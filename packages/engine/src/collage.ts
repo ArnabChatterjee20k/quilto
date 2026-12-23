@@ -13,7 +13,7 @@ export interface CanvasSize {
 
 export interface GridLayout {
   readonly kind: "grid";
-  /** "auto" picks the count that keeps cells closest to square. */
+  /** "auto" weighs how square the cells are against how far the last row stretches. */
   readonly columns: number | "auto";
 }
 
