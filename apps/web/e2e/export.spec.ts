@@ -87,6 +87,12 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
+test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await expectSavedAsShown(page);
+});
+
 test("saved backgrounds are what is on screen", async ({ page }) => {
   test.slow(); // Four pictures.
   await choose(page, await generatePhotos(page, photos));
@@ -116,7 +122,6 @@ test("a clear background is saved without the checkerboard", async ({ page }) =>
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "None", exact: true }).click();
-  await page.locator("aside label", { has: page.getByRole("radio", { name: "Transparent", exact: true }) }).click();
   await expect(page.locator("#background-summary")).toHaveText("Transparent");
   for (const [type, expected] of [["PNG", [0, 0, 0, 0]], ["JPEG", [255, 255, 255, 255]]] as const) {
     const saved = await openSaved(page, await exportPicture(page, type, "Quick share"));
