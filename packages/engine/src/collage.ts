@@ -1,3 +1,5 @@
+import type { Background, Color } from "./background.ts";
+
 /** A photo in the collage. Width and height are upright pixels, after EXIF rotation. */
 export interface Photo {
   readonly id: string;
@@ -47,13 +49,14 @@ export interface Collage {
   readonly margin: number;
   readonly gap: number;
   readonly cornerRadius: number;
-  /** Straight (not premultiplied) RGBA, each 0 to 1. */
-  readonly background: readonly [number, number, number, number];
+  /** A plain color is short for a solid background without grain. */
+  readonly background: Background | Color;
 }
 
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
- * Canvas pixels, origin at the top left. Photos fill their rectangle and are cropped around the center.
+ * Canvas pixels, origin at the top left. Photos fill their rectangle. The sides are cropped equally;
+ * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
  */
 export type Placements = Float32Array;
 
@@ -63,7 +66,7 @@ export interface Tile {
   /** The tile's center, measured from the center of the arrangement. */
   readonly x: number;
   readonly y: number;
-  /** Before turning. The photo fills the tile and is cropped around its center. */
+  /** Before turning. The photo fills the tile and is cropped as in Placements, in its own direction. */
   readonly width: number;
   readonly height: number;
   /** Clockwise degrees, from -180 up to 180. */
