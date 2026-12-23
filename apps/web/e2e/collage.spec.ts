@@ -342,6 +342,26 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("photos get sharper after a tap on a slider and after a touch that is cut off", async ({ page }) => {
+    await page.goto("/?stats");
+    await sharpAfter(page, async () => {
+      await choose(page, await solidPhotos(page, [[1200, 1200]]));
+      await importFinished(page, "1 photo");
+    });
+    const slider = page.locator("#margin ui-slider-control");
+    await slider.scrollIntoViewIfNeeded();
+    const { x, y, height } = (await slider.boundingBox())!;
+    await sharpAfter(page, () => page.touchscreen.tap(x + 10, y + height / 2));
+    expect(await sharperCopyCount(page)).toBe(1);
+
+    const session = await page.context().newCDPSession(page);
+    const canvas = await wholeCanvas(page);
+    await sharpAfter(page, async () => {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: canvas.x + 20, y: canvas.y + 20 }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    });
+  });
+
   test("swiping up over the settings scrolls them and changes nothing, but sideways drags and taps move sliders", async ({ page }) => {
     await choose(page, await solidPhotos(page, colors.map(() => [200, 200])));
     await importFinished(page, "12 photos");
@@ -422,6 +442,19 @@ test.describe("on a phone", () => {
     await expect(page.locator("#photo-toolbar")).toBeHidden();
     await page.touchscreen.tap(first.x + 60, first.y);
     await expect(page.locator("#photo-toolbar")).toBeVisible();
+
+    // Zoomed in, a finger that rests first still picks up a photo that wasn't picked.
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.keyboard.press("0");
+    const seam = { x: (first.x + second.x) / 2, y: first.y };
+    await zoomInAt(page, seam, 2);
+    await touch("touchStart", { x: seam.x - 60, y: seam.y });
+    await page.waitForTimeout(450);
+    await touch("touchMove", { x: seam.x + 60, y: seam.y });
+    await expect(page.locator("#swap-target-ring")).toBeVisible();
+    await touch("touchEnd");
+    await expect(page.locator("#status")).toHaveText("Swapped");
+    await expectColors(page, [[{ x: seam.x - 60, y: seam.y }, colors[0]!], [{ x: seam.x + 60, y: seam.y }, colors[1]!]]);
   });
 
   test("a second finger puts a carried photo back", async ({ page }) => {
@@ -893,6 +926,37 @@ test("an import in which nothing opens leaves an open slider drag and later step
   await expect(undo).toHaveAttribute("title", "Undo: Add 4 photos");
 });
 
+for (const [takeBack, bringBack] of [["Undo", "Redo"], ["Start over", "Undo"]] as const) {
+  const press = (page: Page, button: string) => page.getByRole("button", { name: button, exact: true }).first().click();
+  // Videos are refused at once, and the other files wait for letFilesDecode().
+  const broken = [["a.mp4", "video/mp4"], ["b.mp4", "video/mp4"], ["c.jpg", "image/jpeg"]].map(([name, mimeType]) => ({ name: name!, mimeType: mimeType!, buffer: Buffer.from("no") }));
+
+  test(`${takeBack} and ${bringBack} during an import of only broken files still names them all, and leaves no step`, async ({ page }) => {
+    await watchPictures(page);
+    await choose(page, broken);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    await press(page, takeBack);
+    await press(page, bringBack);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    await page.evaluate(() => window.letFilesDecode());
+    await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4", "c.jpg"]);
+    for (const id of ["undo", "redo"]) await expect(page.locator(`#${id}`)).toBeDisabled();
+  });
+
+  test(`${takeBack} and ${bringBack} during an import still names the files that failed before`, async ({ page }) => {
+    await watchPictures(page);
+    await choose(page, [...broken.slice(0, 2), ...await solidPhotos(page, [[200, 200]])]);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    await press(page, takeBack);
+    await page.evaluate(() => window.letFilesDecode());
+    await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(1);
+    await press(page, bringBack);
+    await importFinished(page, "1 photo");
+    await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
+    await expectPhotoColors(page, [colors[0]!]);
+  });
+}
+
 test("zoomed in, dragging moves the view until a photo is picked", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
@@ -1171,8 +1235,8 @@ test("dropped files and folders that can't be read are listed by name", async ({
 
 test("a photo shown large is drawn from the original's own pixels", async ({ page }) => {
   await page.goto("/?stats");
-  // A panorama too: only its middle is shown, so its thumbnail holds few of the pixels needed.
-  for (const [width, height] of [[2400, 1600], [4000, 1000]] as const) {
+  // Neither loses height, so the line between the colors stays in the middle. A panorama too: its thumbnail holds few of the pixels needed.
+  for (const [width, height] of [[2400, 1500], [4000, 1000]] as const) {
     await choose(page, await generatePhotos(page, [{ name: "halves.jpg", width, height, color: "#2050d0", topColor: "#ffffff" }]));
     await importFinished(page, "1 photo");
     const { x, y, width: canvasWidth, height: canvasHeight } = await wholeCanvas(page);
@@ -1196,6 +1260,38 @@ test("photos don't get sharper during a drag, and do after it", async ({ page })
   expect(await sharperCopyCount(page)).toBe(0);
   await page.mouse.up();
   await expect.poll(() => sharperCopyCount(page)).toBe(4);
+});
+
+test("photos get sharper after zooming, panning, enlarging the window and losing the graphics context", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await page.goto("/?stats");
+  await sharpAfter(page, async () => {
+    await choose(page, await solidPhotos(page, Array(24).fill([1200, 1200])));
+    await importFinished(page, "24 photos");
+  });
+  expect(await sharperCopyCount(page)).toBe(0); // Small enough for the thumbnails.
+
+  await sharpAfter(page, async () => {
+    // With the keyboard, because letting go of a button makes photos sharper too.
+    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+  });
+  expect(await sharperCopyCount(page)).toBeGreaterThan(0);
+
+  await page.mouse.move(300, 300);
+  await sharpAfter(page, () => page.mouse.wheel(300, 0));
+  // Zoomed in, a larger window shows more photos at the same size.
+  await sharpAfter(page, () => page.setViewportSize({ width: 1400, height: 900 }));
+
+  await sharpAfter(page, () => page.evaluate(async () => {
+    const canvas = document.querySelector<HTMLCanvasElement>("#collage")!;
+    const context = canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    const lost = new Promise((resolve) => canvas.addEventListener("webglcontextlost", resolve, { once: true }));
+    context.loseContext();
+    await lost;
+    await new Promise((resolve) => setTimeout(resolve)); // It can't be restored during the event.
+    context.restoreContext();
+  }));
+  expect(await sharperCopyCount(page)).toBeGreaterThan(0);
 });
 
 test("a photo whose file is gone keeps its small picture", async ({ page }) => {
@@ -1375,6 +1471,13 @@ async function zoomInAt(page: Page, { x, y }: Point, times: number): Promise<voi
 async function importFinished(page: Page, count: string): Promise<void> {
   await expect(page.locator("#photo-count")).toHaveText(count);
   await expect(page.locator("#status")).toContainText("Added");
+}
+
+/** Waits until, after this change, the app has asked for sharper copies and nothing is missing. */
+async function sharpAfter(page: Page, change: () => Promise<unknown>): Promise<void> {
+  await page.evaluate(() => performance.clearMarks("photos-sharp"));
+  await change();
+  await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: 10_000 });
 }
 
 async function sharperCopyCount(page: Page): Promise<number> {

@@ -1,0 +1,203 @@
+/** One triangle over the whole target. The scissor limits it to the canvas. */
+export const BACKGROUND_VERTEX_SHADER = `#version 300 es
+void main() {
+  gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1);
+}`;
+
+export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8 } as const;
+
+const PRECISION = `#version 300 es
+precision highp float;
+precision highp int;
+`;
+
+const LINEAR_LIGHT = `
+vec3 linearFromSrgb(vec3 color) {
+  return mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)), vec3(greaterThan(color, vec3(0.04045))));
+}
+vec3 srgbFromLinear(vec3 color) {
+  return mix(color * 12.92, 1.055 * pow(max(color, 0.0), vec3(1.0 / 2.4)) - 0.055, vec3(greaterThan(color, vec3(0.0031308))));
+}
+`;
+
+// Colors are premultiplied sRGB from here on, unless a name says otherwise.
+const PICTURE = `
+uniform sampler2D picture;
+uniform vec4 pictureArea; // x, y, width and height of one copy, in canvas pixels
+uniform bool isTiled;
+uniform vec4 color;
+
+vec4 over(vec4 top, vec4 bottom) {
+  return top + bottom * (1.0 - top.a);
+}
+
+/** The picture over its color. pxPerCanvasPixel is the scale it is drawn at. */
+vec4 pictureAt(vec2 point, float pxPerCanvasPixel) {
+  vec2 inArea = point - pictureArea.xy;
+  vec2 texelsPerPx = vec2(textureSize(picture, 0)) / (pictureArea.zw * pxPerCanvasPixel);
+  vec4 texel = textureLod(picture, inArea / pictureArea.zw, max(0.0, log2(max(texelsPerPx.x, texelsPerPx.y))));
+  if (!isTiled) {
+    vec2 covered = clamp(min(inArea, pictureArea.zw - inArea) * pxPerCanvasPixel + 0.5, 0.0, 1.0);
+    texel *= covered.x * covered.y;
+  }
+  return over(texel, color);
+}
+`;
+
+export const BACKGROUND_FRAGMENT_SHADER = `${PRECISION}
+uniform float elementHeightPx;
+uniform vec3 viewPx;
+uniform vec2 canvasSize;
+uniform int kind;
+uniform float grain;
+uniform float checkerPx; // side of one check, 0 for no checkerboard
+uniform sampler2D colors; // the gradient's ramp or the mesh
+uniform sampler2D blurredPicture;
+uniform vec4 gradientLine; // start and end; for a circle its center and radius
+uniform vec4 shapeColor;
+uniform vec2 patternTurn; // cosine and sine
+uniform float spacing;
+uniform float shapeSize;
+out vec4 result;
+${LINEAR_LIGHT}
+${PICTURE}
+// Hash by Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering" (pcg3d). Integers, so it never drifts.
+uvec3 hash(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v;
+}
+
+/** Gaussian with mean 0 and deviation 1, one value per cell of 2^level canvas pixels. */
+float speck(vec2 point, float level) {
+  vec2 random = vec2(hash(uvec3(uvec2(point * exp2(-level)), uint(level))).xy) / 4294967296.0;
+  return sqrt(-2.0 * log(max(random.x, 1e-9))) * cos(6.283185307 * random.y);
+}
+
+/** Specks stay with the canvas. Shrunk, larger cells stand for many specks, so they never flicker while panning. */
+float grainAt(vec2 point) {
+  float shrink = min(1.0, viewPx.x);
+  float level = max(0.0, -log2(shrink) - 0.15);
+  float next = smoothstep(0.0, 0.25, fract(level));
+  float value = speck(point, floor(level));
+  if (next > 0.0) value = mix(value, speck(point, floor(level) + 1.0), next) / length(vec2(next, 1.0 - next));
+  return value * shrink * 0.1 * grain;
+}
+
+/** Total length of the pieces of width shapeSize, centered on every period-th number, from minus infinity up to x. */
+float lengthUpTo(float x, float period) {
+  float periods = x / period + 0.5;
+  float whole = floor(periods);
+  return whole * shapeSize + clamp((periods - whole - 0.5) * period + shapeSize * 0.5, 0.0, shapeSize);
+}
+
+/** The share of a pixel around x that those pieces cover. Exact, so pieces that touch show no seam. */
+float shareCovered(float x, float period, float pixel) {
+  return (lengthUpTo(x + pixel * 0.5, period) - lengthUpTo(x - pixel * 0.5, period)) / pixel;
+}
+
+float patternCoverage(vec2 point) {
+  vec2 fromCenter = (point - canvasSize * 0.5) * mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) / spacing;
+  float pixel = 1.0 / (spacing * viewPx.x);
+  vec2 inPair = fromCenter - floor(fromCenter * 0.5) * 2.0; // two tiles, to keep the parity and the precision
+  if (kind == ${SHAPE_KINDS.lines}) return shareCovered(inPair.y, 1.0, pixel);
+  if (kind == ${SHAPE_KINDS.checks}) {
+    vec2 even = vec2(shareCovered(inPair.x, 2.0, pixel), shareCovered(inPair.y, 2.0, pixel));
+    vec2 odd = vec2(shareCovered(inPair.x - 1.0, 2.0, pixel), shareCovered(inPair.y - 1.0, 2.0, pixel));
+    return even.x * even.y + odd.x * odd.y;
+  }
+  vec2 inTile = abs(fromCenter - floor(fromCenter + 0.5));
+  float radius = shapeSize * 0.5;
+  // Dots never overlap, so the ones a pixel touches add up.
+  float covered = 0.0;
+  for (int i = 0; i < 4; i++) {
+    covered += clamp((radius - length(inTile - vec2(i & 1, i >> 1))) / pixel + 0.5, 0.0, 1.0);
+  }
+  // Dots too small to tell apart become their average.
+  return mix(min(covered, 1.0), 0.785398163 * shapeSize * shapeSize, smoothstep(0.35, 0.7, pixel));
+}
+
+vec4 backgroundAt(vec2 point) {
+  switch (kind) {
+    case ${SHAPE_KINDS.line}: {
+      vec2 along = gradientLine.zw - gradientLine.xy;
+      return texture(colors, vec2(dot(point - gradientLine.xy, along) / dot(along, along), 0.5));
+    }
+    case ${SHAPE_KINDS.circle}: return texture(colors, vec2(distance(point, gradientLine.xy) / gradientLine.z, 0.5));
+    case ${SHAPE_KINDS.mesh}: {
+      // The first and last texel are exactly on the edges of the canvas.
+      vec2 texels = vec2(textureSize(colors, 0));
+      return texture(colors, (point / canvasSize * (texels - 1.0) + 0.5) / texels);
+    }
+    case ${SHAPE_KINDS.dots}:
+    case ${SHAPE_KINDS.lines}:
+    case ${SHAPE_KINDS.checks}: return over(shapeColor * patternCoverage(point), color);
+    case ${SHAPE_KINDS.picture}: return pictureAt(point, viewPx.x);
+    case ${SHAPE_KINDS.blurred}: {
+      vec2 texels = vec2(textureSize(blurredPicture, 0));
+      vec4 linear = texture(blurredPicture, (point / canvasSize * (texels - 2.0) + 1.0) / texels);
+      return linear.a > 0.0 ? vec4(srgbFromLinear(linear.rgb / linear.a) * linear.a, linear.a) : vec4(0);
+    }
+  }
+  return color;
+}
+
+void main() {
+  // From the canvas's top left corner. Everything below depends only on this, so tiles of an export fit together.
+  vec2 at = vec2(gl_FragCoord.x, elementHeightPx - gl_FragCoord.y) - viewPx.yz;
+  vec2 endPx = canvasSize * viewPx.x;
+  vec2 covered = clamp(min(at + 0.5, endPx) - max(at - 0.5, 0.0), 0.0, 1.0);
+  // The canvas's last pixel shows what is just inside it.
+  vec2 point = min(max(at, 0.5), max(endPx - 0.5, 0.0)) / viewPx.x;
+
+  vec4 drawn = backgroundAt(point);
+  if (grain > 0.0 && drawn.a > 0.0) drawn.rgb = clamp(drawn.rgb / drawn.a + grainAt(point), 0.0, 1.0) * drawn.a;
+  if (checkerPx > 0.0) {
+    ivec2 check = ivec2(floor(at / checkerPx));
+    drawn = over(drawn, vec4(vec3(((check.x + check.y) & 1) == 0 ? 1.0 : 0.88), 1));
+  }
+  drawn *= covered.x * covered.y;
+  // Under half a step of an 8-bit color: it hides the steps in quiet gradients and leaves plain colors alone.
+  drawn += (float(hash(uvec3(uvec2(max(at, 0.0)), 97u)).x) / 4294967296.0 - 0.5) * 0.99 / 255.0;
+  result = vec4(min(drawn.rgb, drawn.a), drawn.a);
+}`;
+
+/**
+ * Draws the picture over its color as premultiplied linear light, ready to blur. The target shows the canvas and a
+ * border that continues its edge pixels.
+ */
+export const PICTURE_FRAGMENT_SHADER = `${PRECISION}
+uniform vec2 canvasSize;
+uniform vec2 targetPx;
+uniform float borderPx;
+out vec4 result;
+${LINEAR_LIGHT}
+${PICTURE}
+void main() {
+  // Top row first, so that it samples like a picture.
+  vec2 canvasPx = targetPx - 2.0 * borderPx;
+  vec2 at = clamp(gl_FragCoord.xy - borderPx, vec2(0.5), canvasPx - 0.5);
+  vec4 drawn = pictureAt(at / canvasPx * canvasSize, max(canvasPx.x / canvasSize.x, canvasPx.y / canvasSize.y));
+  result = drawn.a > 0.0 ? vec4(linearFromSrgb(drawn.rgb / drawn.a) * drawn.a, drawn.a) : vec4(0);
+}`;
+
+/** Halves a picture when deviation is 0, or blurs it along one direction. */
+export const BLUR_FRAGMENT_SHADER = `${PRECISION}
+uniform sampler2D source;
+uniform vec2 targetPx;
+uniform vec2 direction; // one texel
+uniform float deviation; // in texels
+out vec4 result;
+void main() {
+  vec2 at = gl_FragCoord.xy / targetPx;
+  vec4 sum = texture(source, at);
+  float total = 1.0;
+  for (float i = 1.0; i <= ceil(deviation * 3.0); i++) {
+    float weight = exp(-0.5 * i * i / (deviation * deviation));
+    sum += weight * (texture(source, at + direction * i) + texture(source, at - direction * i));
+    total += weight * 2.0;
+  }
+  result = sum / total;
+}`;
