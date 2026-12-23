@@ -15,7 +15,7 @@ export interface CanvasSize {
 
 export interface GridLayout {
   readonly kind: "grid";
-  /** "auto" weighs how square the cells are against how far the last row stretches. */
+  /** "auto" weighs how well the cells fit the photos' shapes against how far the last row stretches. */
   readonly columns: number | "auto";
 }
 
