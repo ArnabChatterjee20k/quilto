@@ -215,6 +215,7 @@ export function createPhotoPicking(
   arrangeButton.addEventListener("click", () => {
     isSwapping = false;
     freeform.start();
+    document.querySelector<HTMLDetailsElement>("details:has(#layout)")!.open = true; // The photo's size and angle are there.
     show(picked);
     canvas.focus({ preventScroll: true });
   });
@@ -312,6 +313,7 @@ export function createPhotoPicking(
       return "carries photo";
     },
     carry(at) {
+      if (!picked) return; // Undo let go of it.
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
       const over = shown.idAt(at);

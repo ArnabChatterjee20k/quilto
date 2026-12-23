@@ -13,6 +13,8 @@ import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
+type Box = Point & { readonly width: number; readonly height: number };
+
 let pageErrors: Error[];
 
 /** What the page and its workers do with pictures, counted by `watchPictures`. */
@@ -190,7 +192,7 @@ test("arrow keys move over the collage, but typing a color doesn't", async ({ pa
   const closer = await zoomLevel(page);
   await openSection(page, "Background");
   await page.getByText("Your own color").click();
-  await page.getByRole("textbox", { name: "Color code" }).focus();
+  await page.getByRole("textbox").focus();
   for (const key of ["-", "+", "0"]) {
     await page.keyboard.press(key);
     await nextFrame(page);
@@ -502,7 +504,7 @@ test("starting over closes the pictures waiting to be drawn, and photos that und
   await expect.poll(async () => (await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(1);
 });
 
-test("starting over closes pictures that are still being decoded once they are ready", async ({ page }) => {
+test("starting over closes the pictures that are on their way", async ({ page }) => {
   await watchPictures(page, { processorCores: 7 });
   await choose(page, await solidPhotos(page, colors.map(() => [120, 80])));
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(6);
@@ -940,6 +942,7 @@ test("a locked photo has a mark, says why it won't move, and keeps its place", a
   const [first, second, third] = (await photoMiddles(page, 4, grid)) as [Point, Point, Point];
   const note = page.locator("#locked-note");
   await page.mouse.click(third.x, third.y);
+  await expect(page.locator("#picked-ring")).toBeVisible(); // From the next frame on.
   const photo = (await page.locator("#picked-ring").boundingBox())!;
   const mark = { x: photo.x + photo.width - 6 - 11, y: photo.y + 6 + 14 }; // Inside the padlock.
   await expectColors(page, [[mark, colors[2]!]]);
@@ -1330,6 +1333,11 @@ test("a photo covers another, goes behind it and trades places with it", async (
   const covered = { x: second.x - 20, y: second.y };
   await expectColors(page, [[covered, colors[1]!], [between, colors[0]!]]);
   await expect(page.getByRole("button", { name: "Send back" })).toBeDisabled();
+  // Its padlock would be on the photo above it.
+  await page.getByRole("button", { name: "Lock place" }).click();
+  const ring = (await page.locator("#picked-ring").boundingBox())!;
+  await expectColors(page, [[{ x: ring.x + ring.width - 17, y: ring.y + 12 }, colors[1]!]]);
+  await page.getByRole("button", { name: "Unlock" }).click();
   await page.getByRole("button", { name: "Bring forward" }).click();
   await expectColors(page, [[covered, colors[0]!]]);
   await page.getByRole("button", { name: "Send back" }).click();
@@ -1363,6 +1371,7 @@ test("Move and resize keeps the photo picked, and its sliders are one undo step"
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   const [first] = (await photoMiddles(page, 4)) as [Point];
+  await openSection(page, "Size");
   await page.mouse.click(first.x, first.y);
   await page.getByRole("button", { name: "Move and resize" }).click();
   await expect(page.getByRole("radio", { name: "Freeform" })).toBeChecked();
@@ -1374,6 +1383,26 @@ test("Move and resize keeps the photo picked, and its sliders are one undo step"
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Turn photo");
   await page.keyboard.press("Control+z");
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Freeform layout");
+});
+
+test("in Freeform the toolbar never covers the fitted collage", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[400, 400]]));
+  await importFinished(page, "1 photo");
+  await page.getByRole("slider", { name: "Space around the edge" }).press("Home");
+  await openSection(page, "Size");
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await openSection(page, "Layout");
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (const size of [{ width: 1440, height: 900 }, { width: 1300, height: 800 }, { width: 1024, height: 700 }, { width: 900, height: 600 }, { width: 390, height: 844 }, { width: 360, height: 740 }]) {
+    await page.setViewportSize(size);
+    await nextFrame(page);
+    const [photo, toolbar, stage] = await Promise.all(["#picked-ring", "#photo-toolbar", "#stage"].map(async (id) => (await page.locator(id).boundingBox())!)) as [Box, Box, Box];
+    expect(toolbar.y, `${size.width}`).toBeGreaterThanOrEqual(photo.y + photo.height);
+    expect(toolbar.x).toBeGreaterThanOrEqual(0);
+    expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(stage.width);
+  }
 });
 
 test("zoomed in, dragging in Freeform moves the view until a photo is picked", async ({ page }) => {

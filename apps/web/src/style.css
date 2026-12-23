@@ -899,7 +899,7 @@ ui-color-picker-input input {
   }
 }
 
-@container (width < 600px) {
+@container (width < 800px) {
   #photo-toolbar {
     column-gap: 0;
   }
@@ -911,7 +911,9 @@ ui-color-picker-input input {
   [data-photo="arrange"] span {
     display: none;
   }
+}
 
+@container (width < 600px) {
   .message,
   #zoom {
     bottom: 8px;
