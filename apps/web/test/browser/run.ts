@@ -1,5 +1,5 @@
 // Draws pictures for saving in Chromium, and checks them against the preview and the saved files.
-// Usage: npm run check:pictures -w @quilto/web
+// Usage: npm run check:pictures -w @quilto/web -- [part of a check's name]
 import { readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
@@ -14,12 +14,17 @@ try {
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);
-  const results = await page.evaluate(() => window.runChecks());
+  const results = await page.evaluate((only) => window.runChecks(only), process.argv[2] ?? "");
   for (const choices of [{ format: "png", scale: 1 }, { format: "jpeg", scale: 2 }, { format: "png", scale: 0.5 }] satisfies PictureChoices[]) {
     const [download, outcome] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.save(chosen), choices)]);
     const base64 = (await readFile(await download.path())).toString("base64");
     const problem = outcome === "saved" ? await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen), [base64, choices] as const) : JSON.stringify(outcome);
     results.push({ name: `saves ${download.suggestedFilename()} at ${choices.scale} with the drawn pixels`, problem });
+  }
+  for (const [format, expected] of [["png", "0,0,0,0"], ["jpeg", "255,255,255,255"]] as const) {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.saveOnClear(chosen), format)]);
+    const corner = await page.evaluate((file) => window.cornerOf(file), (await readFile(await download.path())).toString("base64"));
+    results.push({ name: `a clear background is ${format === "png" ? "clear" : "white"} in a ${format}`, problem: corner === expected ? "" : `it is ${corner}` });
   }
   // The browser may still be copying a picture when the next ones are saved.
   const kept = await page.evaluate(async () => {

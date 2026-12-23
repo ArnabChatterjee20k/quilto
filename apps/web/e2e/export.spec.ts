@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 
-for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Quick share", 0.5], ["JPEG", "Large print", 2]] as const)
+for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Quick share", 1080 / 1600], ["JPEG", "Large print", 2]] as const)
   test(`the saved ${type} in ${scaleName} is the collage, drawn from the original photos`, async ({ page }) => {
     await choose(page, await generatePhotos(page, photos));
     await setSlider(page, "Rounded corners", "Photo style", "ArrowRight", 30);
@@ -40,14 +40,30 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     cells.forEach(([x, y, width, height], i) => {
       const { topColor, color, orientation } = photos[i]!;
       expected.push([x + 2 * scale, y + 2 * scale, "#ffffff"]); // Outside the rounded corner.
+      const upright = sizes[i]!;
+      // Where the colors meet. A third of the height that doesn't fit is cut off at the top.
+      const lostHeight = Math.max(0, upright.height - (upright.width * height) / width);
+      const middle = y + ((upright.height / 2 - lostHeight / 3) / (upright.height - lostHeight)) * height;
       if (orientation === 6) expected.push([x + width * 0.45, y + height / 2, color], [x + width * 0.55, y + height / 2, topColor!]);
-      // The colors meet in the middle. A thumbnail would blur them over many of the file's pixels.
-      else expected.push([x + width / 2, y + height / 2 - 5, topColor ?? color], [x + width / 2, y + height / 2 + 5, color]);
+      // A thumbnail would blur them over many of the file's pixels.
+      else expected.push([x + width / 2, middle - 5, topColor ?? color], [x + width / 2, middle + 5, color]);
     });
     expect(await saved.wrongColors(expected)).toEqual([]);
     await expect(page.locator("#saving-result")).toHaveText(/Your collage is now in Downloads/);
     await expect(page.locator("#saving")).toBeHidden();
   });
+
+test("Quick share is never too small for a post", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const notes = page.locator("#export-scale .note");
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  for (const [size, expected] of [["Post 4:5", ["1080 × 1350", "1080 × 1350", "2160 × 2700"]], ["Photo 3:2", ["1620 × 1080", "2400 × 1600", "4800 × 3200"]]] as const) {
+    await page.getByRole("radio", { name: size }).click();
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(notes).toHaveText(expected);
+    await page.keyboard.press("Escape");
+  }
+});
 
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
@@ -153,11 +169,39 @@ test("a worker that fails says so", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
+test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
+  await beforePictureWorker(page, `{
+    const write = FileSystemSyncAccessHandle.prototype.write;
+    FileSystemSyncAccessHandle.prototype.write = function (bytes) {
+      setTimeout(() => { throw new Error("crash"); });
+      return write.call(this, bytes);
+    };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  await startExport(page, "PNG", "Full quality");
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
+  await expect.poll(() => storedPictures(page)).toBe(0);
+});
+
+test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await exportPicture(page, "PNG", "Quick share");
+  await page.reload();
+  await page.waitForTimeout(300);
+  expect(await storedPictures(page)).toBe(1);
+  await page.addInitScript(() => {
+    const { now } = Date;
+    Date.now = () => now() + 61 * 60 * 1000;
+  });
+  await page.reload();
+  await expect.poll(() => storedPictures(page)).toBe(0);
+});
+
 test("a browser without private storage still saves", async ({ page }) => {
   await beforePictureWorker(page, `navigator.storage.getDirectory = () => Promise.reject(new DOMException("private window", "SecurityError"));`);
   await choose(page, await generatePhotos(page, photos));
   const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
-  expect(saved.width).toBe(1200);
+  expect(saved.width).toBe(1620);
   expect(await storedPictures(page)).toBe(0);
 });
 
