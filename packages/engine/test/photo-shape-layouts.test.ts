@@ -274,8 +274,32 @@ it("justified keeps rows about equally tall with 2 to 60 photos, and still crops
         }
       allCrops.sort((a, b) => a - b);
       expect(allCrops[allCrops.length >> 1], `median crop, ${fewest} to ${most} photos`).toBeLessThan(median);
+      if (fewest === 10) expect(allCrops.at(-1), "worst crop, 10 to 60 photos").toBeLessThan(0.35);
     }
   }
+});
+
+it("justified makes up half of each row's difference by cropping, the other half by height", () => {
+  for (const rows of ["auto", 3] as const)
+    for (let seed = 1; seed <= 20; seed++) {
+      const input = photos(17, seed * 1000);
+      // How far a row's photos are stretched sideways, divided by the row's height, is the same in every row.
+      const shares = place(input, collage(wide, { kind: "justified", rows })).map(
+        (rect, i) => rect.width / rect.height / (input[i]!.width / input[i]!.height) / rect.height);
+      expect(Math.max(...shares) / Math.min(...shares), `${rows} rows, seed ${seed}`).toBeCloseTo(1, 3);
+    }
+});
+
+it("justified weighs cropping against even rows when it picks the row count", () => {
+  const rowCount = (canvas: CanvasSize, ...ratios: number[]) => {
+    const input = ratios.map((ratio, i) => ({ id: String(i), width: ratio * 3000, height: 3000 }));
+    return new Set(place(input, collage(canvas, { kind: "justified", rows: "auto" })).map((rect) => rect.y)).size;
+  };
+  // Another row would crop less here, but make some rows 1.5 to 2.4 times as tall as others.
+  expect(rowCount(square, 2 / 3, 3 / 2)).toBe(1);
+  expect(rowCount({ width: 3000, height: 2000 }, 5, 1, 5, 3 / 4)).toBe(2);
+  // Here two rows crop enough less to make up for differing 1.4 times.
+  expect(rowCount(square, 3 / 4, 3 / 2)).toBe(2);
 });
 
 it("justified keeps requested rows about equally tall too", () => {
