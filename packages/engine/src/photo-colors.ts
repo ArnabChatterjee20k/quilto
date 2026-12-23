@@ -236,8 +236,8 @@ function hueGap(one: Tint, other: Tint): number {
   return Math.min(gap, Math.PI * 2 - gap);
 }
 
-/** Only clearly dark photos get a dark background, so adding one photo rarely flips it. */
+/** The limit lies between a real evening photo under a blue sky, 0.36, and dim daylight and stadium ones, 0.45. */
 function photosAreDark(colors: readonly PhotoColor[]): boolean {
   const lightness = colors.reduce((sum, { color, share }) => sum + oklabFromSrgb(color[0], color[1], color[2])[0] * share, 0);
-  return colors.length > 0 && lightness < 0.35;
+  return colors.length > 0 && lightness < 0.4;
 }

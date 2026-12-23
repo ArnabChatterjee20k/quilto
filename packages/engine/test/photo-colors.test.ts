@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseBackground, photoColors, photoGradient, photoMesh } from "../src/index.ts";
 import type { Color, Thumbnail } from "../src/index.ts";
-import { oklabFromSrgb } from "../src/oklab.ts";
+import { oklabFromSrgb, srgbFromOklab } from "../src/oklab.ts";
 
 type Rgba = readonly [number, number, number, number];
 
@@ -73,6 +73,30 @@ describe("photoColors", () => {
     expect(photoColors([cutout]).map(({ color }) => bytes(color))).toEqual([[20, 160, 80, 255]]);
   });
 
+  it("counts a pixel from half visible on", () => {
+    const veil = (alpha: number) => thumbnail(64, 64, (x) => (x < 32 ? [255, 0, 255, alpha] : [20, 160, 80, 255]));
+    expect(photoColors([veil(127)])).toHaveLength(1);
+    expect(photoColors([veil(128)])).toHaveLength(2);
+  });
+
+  it("finds a small colorful thing among many greys", () => {
+    const greys = thumbnail(100, 100, (x, y) => (x < 5 && y < 8 ? [215, 40, 40, 255] : [x * 2.5, x * 2.5, x * 2.5, 255]));
+    const red = photoColors([greys]).find(({ color }) => chroma(color) > 0.15);
+    expect(bytes(red!.color)).toEqual([215, 40, 40, 255]);
+    expect(red!.share).toBeLessThan(0.01);
+  });
+
+  it("gives the middle of similar shades, once", () => {
+    // Neighbors are 0.05 apart in OKLab, less than anyone calls a different color.
+    const shades = [[0.5, 0.05], [0.5, 0.1]].map(([l, a]) => srgbFromOklab([l!, a!, 0]).map((value) => Math.round(value * 255)) as [number, number, number]);
+    const [paler, stronger] = shades.map((shade) => flat([...shade, 255]));
+    const colors = photoColors([paler!, paler!, stronger!]);
+    expect(colors).toHaveLength(1);
+    expect(colors[0]!.share).toBe(1);
+    expect(chroma(colors[0]!.color)).toBeGreaterThan(0.06);
+    expect(chroma(colors[0]!.color)).toBeLessThan(0.09);
+  });
+
   it("reads one-pixel and very narrow photos", () => {
     expect(photoColors([thumbnail(1, 1, () => [10, 200, 90, 255])])).toHaveLength(1);
     expect(photoColors([thumbnail(128, 1, (x) => (x < 64 ? [255, 0, 0, 255] : [0, 0, 255, 255]))])).toHaveLength(2);
@@ -100,6 +124,41 @@ describe("backgrounds from photos", () => {
     expect(clear).toHaveLength(3);
     expect(chroma(clear[1]!.color)).toBeLessThan(0.004);
     expect(stops([186, 190, 193, 255], [92, 90, 88, 255])).toHaveLength(2);
+  });
+
+  it("leaves out colors too rare or too faint to belong", () => {
+    const [red, green, sand]: Color[] = [[0.8, 0.1, 0.1, 1], [0.1, 0.6, 0.2, 1], [0.74, 0.7, 0.66, 1]];
+    const alone = [{ color: red!, share: 1 }];
+    for (const other of [{ color: green!, share: 0.02 }, { color: sand!, share: 0.7 }]) {
+      const colors = [{ color: red!, share: 1 - other.share }, other];
+      expect(photoGradient(colors)).toEqual(photoGradient(alone));
+      expect(photoMesh(colors)).toEqual(photoMesh(alone));
+    }
+  });
+
+  it("puts each of the photos' main hues in the mesh, clearly visible", () => {
+    const main: Color[] = [[0.8, 0.2, 0.1, 1], [0.1, 0.6, 0.2, 1], [0.1, 0.3, 0.8, 1], [0.5, 0.2, 0.6, 1]];
+    const { points } = photoMesh(main.map((color) => ({ color, share: 0.25 })));
+    const hue = (color: Color) => { const [, a, b] = oklabFromSrgb(color[0], color[1], color[2]); return Math.atan2(b, a); };
+    const closest = points.map((point) => {
+      const likeness = main.map((color) => Math.cos(hue(point.color) - hue(color)));
+      return likeness.indexOf(Math.max(...likeness));
+    });
+    expect(closest.toSorted()).toEqual([0, 1, 2, 3]);
+    for (const { color } of points) expect(chroma(color)).toBeGreaterThan(0.04);
+    for (const { color } of photoGradient([{ color: main[0]!, share: 1 }]).stops) expect(chroma(color)).toBeGreaterThan(0.06);
+  });
+
+  it("goes dark for a night photo under a blue sky, not for a dim daylight one", () => {
+    const lightness = (color: Color) => oklabFromSrgb(color[0], color[1], color[2])[0];
+    const background = (greyShift: number) => {
+      // The sky, ground and lamps of a real evening photo.
+      const night: [Rgba, number][] = [[[38, 50, 86, 255], 36], [[24, 34, 50, 255], 26], [[60, 74, 110, 255], 22], [[92, 98, 120, 255], 12], [[230, 190, 120, 255], 4]];
+      const columns = night.flatMap(([color, share]) => Array<Rgba>(share).fill(color.map((v, i) => (i < 3 ? v + greyShift : v)) as unknown as Rgba));
+      return backgroundColors([thumbnail(100, 60, (x) => columns[x]!)]);
+    };
+    for (const color of background(0)) expect(lightness(color)).toBeLessThan(0.4);
+    for (const color of background(25)) expect(lightness(color)).toBeGreaterThan(0.7);
   });
 
   it("stays calm behind vivid photos, and goes dark only for dark ones", () => {
