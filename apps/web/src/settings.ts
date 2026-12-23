@@ -2,7 +2,7 @@ import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Layout } from "@quilto/engine";
-import { mostSpacing } from "./collage-choices.ts";
+import { gapFor, mostSpacing } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
@@ -103,11 +103,12 @@ export function createSettings(editing: Editing): Settings {
         count.disabled = photoCount < 2;
       }
       const most = mostSpacing(choices, photoCount);
-      showWithin(gap, choices.gap, most.gap);
+      const drawnGap = gapFor(choices, photoCount);
+      showWithin(gap, drawnGap, most.gap);
       showWithin(margin, choices.margin, margin.max ?? 140);
       showWithin(corners, choices.corners, most.corners);
 
-      summarize("layout", `${name}, gap ${Math.min(choices.gap, most.gap)}`);
+      summarize("layout", `${name}, gap ${drawnGap}`);
       summarize("size", choices.size);
       summarize("background", swatches.find((swatch) => swatch.value === choices.background)?.ariaLabel ?? choices.background);
       summarize("photo-style", `Corners ${Math.min(choices.corners, most.corners)}`);
