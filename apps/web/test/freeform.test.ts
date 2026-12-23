@@ -9,12 +9,21 @@ const square = (id: string): Photo => ({ id, width: 100, height: 100 });
 
 function startWith(ids: readonly string[], view: View = { scale: 0.5, offsetX: 10, offsetY: 20 }) {
   const editing = createEditing({ ...startingChoices, photoIds: ids }, () => {});
+  let photos = ids.map(square);
   const now = {
+    /** The same list until photos come, go or get their shape, like in the app. */
     get photos() {
-      return editing.choices.photoIds.map(square);
+      const { photoIds } = editing.choices;
+      if (photos.length !== photoIds.length || photos.some(({ id }, i) => id !== photoIds[i])) photos = photoIds.map(square);
+      return photos;
     },
+    set photos(value) {
+      photos = value;
+    },
+    /** The app has the number of photos of the last frame here. */
+    drawnCount: undefined as number | undefined,
     get collage() {
-      return collageFrom(editing.choices, editing.choices.photoIds.length);
+      return collageFrom(editing.choices, now.drawnCount ?? editing.choices.photoIds.length);
     },
     view,
     windowWidth: 1200,
@@ -200,11 +209,32 @@ describe("freeform", () => {
     expectTidy();
   });
 
+  it("is laid out for the photos there are when many come or go at once, and again when they get their shape", () => {
+    const { editing, now, freeform, placed } = startWith(Array.from({ length: 100 }, (_, i) => `${i}`));
+    const expectTidy = () => {
+      const tidy = placePhotos(now.photos, collageFrom(editing.choices, now.photos.length));
+      placed().placements.forEach((value, i) => expect(value).toBeCloseTo(tidy[i]!, 1));
+    };
+    freeform.start();
+    editing.change("Start over", { photoIds: [] });
+    now.drawnCount = 0;
+    editing.undo();
+    expectTidy();
+    now.drawnCount = undefined;
+    editing.change("Lock photo", { lockedPhotoIds: ["0"] });
+    expectTidy();
+    now.photos = now.photos.map((photo, i) => ({ ...photo, width: 100 + i * 3 }));
+    expectTidy();
+  });
+
   it("turns with the pointer, and resizes with the keys by whole steps, on another canvas size", () => {
     const { editing, now, freeform, drag, middle } = startWith(["a", "b", "c", "d"]);
     freeform.snaps = false;
-    editing.change("Size", { size: "Story 9:16" });
     freeform.start();
+    // The arrangement is for the size at the first change by hand, so on this one it has bands above and below.
+    drag("b", 5, 5);
+    freeform.drop();
+    editing.change("Size", { size: "Story 9:16" });
     drag("a", 0, -2000);
     freeform.drop();
     editing.change("Size", { size: "Photo 3:2" });
