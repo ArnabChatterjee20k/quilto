@@ -71,7 +71,8 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
   }
 
   for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const)
-    addEventListener(type, ({ buttons }) => {
+    addEventListener(type, ({ buttons, isTrusted }) => {
+      if (!isTrusted) return; // The sliders send a copy of a tap's press, after the finger is up.
       if (isPressed === (buttons !== 0)) return;
       isPressed = buttons !== 0;
       postpone();
