@@ -352,6 +352,7 @@ test("Start over takes a picture behind the collage away, and undo brings it bac
   await openTab(page, "Pattern");
   await choose(page, "Picnic");
   await page.getByRole("button", { name: "Start over" }).click();
+  await addPhotos(page, ["#2050d0"], "1 photo");
   await expect(summary(page)).toHaveText("Picnic");
 });
 
@@ -419,6 +420,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       const panel = page.locator("aside");
       for (const title of ["Background", "Layout", "Size", "Background", "Photo style", "Size", "Photo style", "Background"]) {
         const heading = page.locator("aside > details > summary", { hasText: title });
+        // With the last section open, the heading is low in the panel instead of near its top.
+        if (title === "Background") await panel.evaluate((element) => (element.scrollTop = 0));
         await heading.scrollIntoViewIfNeeded();
         await heading.tap();
         await expect(async () => {
