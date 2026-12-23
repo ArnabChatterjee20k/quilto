@@ -1,102 +1,136 @@
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import "@ui-sdk/web/switch";
-import type { CanvasSize, Collage } from "@quilto/engine";
+import type { Layout } from "@quilto/engine";
+import { gapFor, mostSpacing } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
+import type { Editing } from "./editing.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
-const CANVAS_SIZES: Record<string, CanvasSize> = {
-  "1:1": { width: 2160, height: 2160 },
-  "4:5": { width: 2160, height: 2700 },
-  "3:2": { width: 3240, height: 2160 },
-  "16:9": { width: 3840, height: 2160 },
-  "9:16": { width: 2160, height: 3840 },
+const MOST_ROWS_OR_COLUMNS = 60;
+/** The keys that move a slider. */
+const SLIDER_KEYS = /^(Arrow|Page|Home|End)/;
+
+type LayoutKind = Layout["kind"];
+
+/** `name` is on the layout's button. `counts` is what its slider sets, if it has one. */
+const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; withCount(count: number | "auto"): Layout }> = {
+  grid: { name: "Grid", counts: "Columns", withCount: (columns) => ({ kind: "grid", columns }) },
+  justified: { name: "Rows", counts: "Rows", withCount: (rows) => ({ kind: "justified", rows }) },
+  masonry: { name: "Columns", counts: "Columns", withCount: (columns) => ({ kind: "masonry", columns }) },
+  mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
 };
-const MOST_COLUMNS = 60;
-const WIDEST_GAP = 160;
 
 export interface Settings {
-  readonly collage: Collage;
   /**
-   * Fits the controls to the placed photos: columns always show the count in the picture,
-   * and every slider stops where a bigger number would no longer change it.
+   * Puts the choices in the controls. `drawnCount` is the rows or columns in the picture. Every slider stops
+   * where a bigger number would no longer change it.
    */
-  showPlaced(photoCount: number, columns: number): void;
+  show(choices: CollageChoices, photoCount: number, drawnCount: number): void;
 }
 
-/** The settings panel. `onChange` runs on every step of a drag. */
-export function createSettings(onChange: () => void): Settings {
-  const autoColumns = document.querySelector("ui-switch")!;
-  const canvasSize = document.querySelector("ui-segmented-control")!;
+/** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
+export function createSettings(editing: Editing): Settings {
+  const [layout, size] = ["layout", "size"].map((id) => document.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>(`#${id}`)!) as [SegmentedControl, SegmentedControl];
   const background = document.querySelector("ui-color-picker")!;
-  const columns = slider("columns");
+  const count = slider("count");
   const gap = slider("gap");
   const margin = slider("margin");
   const corners = slider("corners");
-  scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider"));
+  const countLabel = document.querySelector<HTMLElement>("#count-label")!;
+  const swatches = [...background.querySelectorAll<HTMLElementTagNameMap["ui-color-picker-swatch-item"]>("ui-color-picker-swatch-item")];
+  // The library calls Sand "light grayish yellow".
+  for (const swatch of swatches) swatch.querySelector("button")!.setAttribute("aria-labelledby", swatch.id);
+  let shownCount = "";
+  /** The key that began the current drag. */
+  let heldKey: string | undefined;
 
-  let collage: Collage = {
-    canvas: CANVAS_SIZES["1:1"]!,
-    layout: { kind: "grid", columns: "auto" },
-    gap: 12,
-    margin: 48,
-    cornerRadius: 6,
-    background: [1, 1, 1, 1],
-  };
-  const change = (changed: Partial<Collage>) => {
-    collage = { ...collage, ...changed };
-    onChange();
-  };
+  layout.addEventListener("valuechange", (event) => {
+    const { name, withCount } = layouts[event.detail.value as LayoutKind];
+    editing.change(`${name} layout`, { layout: withCount("auto") });
+  });
+  size.addEventListener("valuechange", (event) => editing.change("Size", { size: String(event.detail.value) }));
 
-  autoColumns.addEventListener("checkedchange", (event) =>
-    change({ layout: { kind: "grid", columns: event.detail.value ? "auto" : Number(columns.value) } }),
-  );
-  columns.addEventListener("valuechange", (event) => {
-    autoColumns.checked = false;
-    change({ layout: { kind: "grid", columns: Number(event.detail.value) } });
+  changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
+  changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
+  changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
+  changesInDrags(corners, "Rounded corners", (value) => ({ corners: value }));
+  joinDrags(background, "Background");
+  background.addEventListener("valuechange", (event) => editing.change("Background", { background: event.detail.value.slice(0, 7).toLowerCase() }));
+  scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
+
+  function changesInDrags(control: Slider, label: string, changed: (value: number) => Partial<CollageChoices>): void {
+    joinDrags(control, label);
+    control.addEventListener("valuechange", (event) => editing.change(label, changed(Number(event.detail.value))));
+  }
+
+  /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
+  function joinDrags(control: HTMLElement, label: string): void {
+    control.addEventListener("pointerdown", () => {
+      heldKey = undefined;
+      editing.startDrag(label);
+    }, { capture: true });
+    control.addEventListener("keydown", (event) => {
+      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [role=slider]")) return;
+      heldKey = event.key;
+      editing.startDrag(label);
+    }, { capture: true });
+  }
+  for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, () => editing.endDrag());
+  addEventListener("keyup", (event) => {
+    if (event.key === heldKey) editing.endDrag();
   });
-  for (const length of [gap, margin, corners]) length.format = (pixels) => `${pixels} px`;
-  gap.addEventListener("valuechange", (event) => change({ gap: Number(event.detail.value) }));
-  margin.addEventListener("valuechange", (event) => change({ margin: Number(event.detail.value) }));
-  corners.addEventListener("valuechange", (event) => change({ cornerRadius: Number(event.detail.value) }));
-  canvasSize.addEventListener("valuechange", (event) => {
-    const canvas = CANVAS_SIZES[String(event.detail.value)];
-    if (canvas) change({ canvas });
-  });
-  background.addEventListener("valuechange", (event) => change({ background: rgbaFromHex(event.detail.value) }));
+  addEventListener("blur", () => setTimeout(() => editing.endDrag())); // The slider sends its last change on blur too.
 
   return {
-    get collage() {
-      return collage;
-    },
-    showPlaced(photoCount, columnsInUse) {
-      const { canvas } = collage;
-      const halfCell = Math.sqrt((canvas.width * canvas.height) / photoCount) / 2;
-      // Above two thirds, the last two rows share their photos and the picture repeats one with fewer columns.
-      // A single row has more than that. It comes from automatic columns, or from a choice made with more photos.
-      const mostColumns = photoCount <= 3 ? photoCount : Math.min(MOST_COLUMNS, Math.floor((photoCount * 2) / 3));
-      columns.disabled = false; // A disabled slider ignores a new value.
-      showWithin(columns, columnsInUse, Math.max(mostColumns, columnsInUse));
-      columns.disabled = photoCount < 2;
-      showWithin(gap, collage.gap, Math.min(WIDEST_GAP, Math.floor(halfCell)));
-      showWithin(corners, collage.cornerRadius, Math.min(WIDEST_GAP, Math.floor(halfCell)));
+    show(choices, photoCount, drawnCount) {
+      const { name, counts } = layouts[choices.layout.kind];
+      if (layout.value !== choices.layout.kind) layout.value = choices.layout.kind;
+      if (size.value !== choices.size) size.value = choices.size;
+      if (background.value.slice(0, 7).toLowerCase() !== choices.background) background.value = choices.background;
+
+      count.hidden = counts === undefined;
+      if (counts) {
+        const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
+        const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
+        countLabel.textContent = counts;
+        count.querySelector("ui-slider-thumb")!.ariaLabel = counts;
+        if (text !== shownCount) count.format = () => text;
+        shownCount = text;
+        count.disabled = false; // A disabled slider ignores a new value.
+        const value = chosen === "auto" ? 0 : drawnCount;
+        showWithin(count, value, Math.max(2, Math.min(MOST_ROWS_OR_COLUMNS, Math.floor(photoCount / 2)), value));
+        count.disabled = photoCount < 2;
+      }
+      const most = mostSpacing(choices, photoCount);
+      const drawnGap = gapFor(choices, photoCount);
+      showWithin(gap, drawnGap, most.gap);
+      showWithin(margin, choices.margin, margin.max ?? 140);
+      showWithin(corners, choices.corners, most.corners);
+
+      summarize("layout", `${name}, gap ${drawnGap}`);
+      summarize("size", choices.size);
+      summarize("background", swatches.find((swatch) => swatch.value === choices.background)?.ariaLabel ?? choices.background);
+      summarize("photo-style", `Corners ${Math.min(choices.corners, most.corners)}`);
+      document.querySelector<HTMLElement>("#background-swatch")!.style.background = choices.background;
     },
   };
 }
 
 type Slider = HTMLElementTagNameMap["ui-slider"];
+type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
 
 function slider(id: string): Slider {
   return document.querySelector<Slider>(`ui-slider#${id}`)!;
+}
+
+/** The current value, next to a section's title. */
+function summarize(section: string, text: string): void {
+  document.querySelector(`#${section}-summary`)!.textContent = text;
 }
 
 function showWithin(control: Slider, value: number, max: number): void {
   const shown = Math.min(value, max);
   if (control.max !== max) control.max = max;
   if (control.value !== shown) control.value = shown;
-}
-
-function rgbaFromHex(hex: string): Collage["background"] {
-  const channel = (start: number) => parseInt(hex.slice(start, start + 2), 16) / 255;
-  return [channel(1), channel(3), channel(5), 1];
 }

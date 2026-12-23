@@ -21,6 +21,8 @@ const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
 const CAMERA_PHOTO_COUNT = 24;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
+/** Even, so a slider ends where it began and every press changes the picture. */
+const SLIDER_PRESSES = 16;
 /** Photos with different contents. The rest are the same files under other names, decoded just the same. */
 const DISTINCT_PHOTOS = 8;
 /** The targets in AGENTS.md. */
@@ -73,9 +75,17 @@ try {
   const imported = await importPhotos(page, photos.paths);
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
-  const layoutChangeMs = [...(await pressSlider(page, "Gap", 15)), ...(await pressSlider(page, "Columns", 15))];
+  const layoutChangeMs: Record<string, ReturnType<typeof summary>> = {};
+  for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Mosaic", undefined]] as const) {
+    await page.getByRole("radio", { name: layout }).click();
+    layoutChangeMs[layout] = summary([
+      ...(await pressSlider(page, "Space between photos", ["ArrowLeft", "ArrowRight"])),
+      ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
+    ]);
+  }
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
+  const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
   const pixelsDrawn = await page.locator("#collage").evaluate((canvas: HTMLCanvasElement) => `${canvas.width}x${canvas.height}`);
   await page.close();
@@ -103,9 +113,10 @@ try {
       mainThread: chosen,
       mainThreadWhenDropped: dropped,
     },
-    layoutChangeMs: summary(layoutChangeMs),
+    layoutChangeMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     mainThreadMsPerFrame: summary([...panning.ms, ...zooming.ms]),
+    zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
     drawCalls: stats.drawCalls,
     thumbnails: stats.thumbnailCount,
     textureMb: round(stats.textureBytes / 1e6),
@@ -115,11 +126,12 @@ try {
   await writeFile(join(root, "bench-results", "latest.json"), JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results, null, 2));
 
+  const longestLayoutChange = Math.max(...Object.values(layoutChangeMs).map(({ longest }) => longest));
   console.log(`\nGraphics: ${stats.gpuName} (${results.graphics})`);
   // Screens that say 60 are often a little slower, such as 59.94.
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
-    [`Layout change under ${LAYOUT_TARGET_MS} ms`]: results.layoutChangeMs.longest < LAYOUT_TARGET_MS ? "met" : "not met",
+    [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longestLayoutChange < LAYOUT_TARGET_MS ? "met" : "not met",
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
@@ -304,13 +316,13 @@ function startOf({ name, ts, tts }: TraceEvent): Moment {
   return { ts, tts };
 }
 
-/** From each key press to the end of the frame that draws its result, which includes waiting for that frame. */
-async function pressSlider(page: Page, name: string, times: number): Promise<number[]> {
+/** Presses the keys in turn. From each key press to the end of the frame that draws its result, which includes waiting for that frame. */
+async function pressSlider(page: Page, name: string, keys: readonly string[]): Promise<number[]> {
   const durations: number[] = [];
   await page.getByRole("slider", { name }).focus();
-  for (let i = 0; i < times; i++) {
+  for (let i = 0; i < SLIDER_PRESSES; i++) {
     await page.evaluate(() => (window.drawnFrames = []));
-    await page.keyboard.press(i % 2 ? "ArrowLeft" : "ArrowRight");
+    await page.keyboard.press(keys[i % keys.length]!);
     await page.waitForFunction(() => window.drawnFrames.some((frame) => frame.started >= window.keyPressedAt), undefined, { polling: 20 });
     durations.push(await page.evaluate(() => window.drawnFrames.find((frame) => frame.started >= window.keyPressedAt)!.ended - window.keyPressedAt));
   }
@@ -346,6 +358,16 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
     ms: frames.map((frame) => frame.ended - frame.started),
     perSecond: round(((times.length - 1) * 1000) / (times.at(-1)! - times[0]!)),
   };
+}
+
+/** From the last zoom step until every photo on screen has all the pixels it can get. */
+async function zoomInUntilSharp(page: Page): Promise<number> {
+  await page.waitForTimeout(500); // Lets what came before finish.
+  await page.getByRole("button", { name: "Fit" }).click();
+  for (let i = 0; i < 9; i++) await page.getByRole("button", { name: "Zoom in" }).click();
+  const zoomedAt = await page.evaluate(() => (performance.clearMarks("photos-sharp"), performance.now()));
+  await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0, undefined, { polling: 50, timeout: 60_000 });
+  return round((await page.evaluate(() => performance.getEntriesByName("photos-sharp")[0]!.startTime)) - zoomedAt);
 }
 
 function summary(values: readonly number[]) {

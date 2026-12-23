@@ -1,0 +1,91 @@
+import { describe, expect, test } from "vitest";
+import { startingChoices } from "../src/collage-choices.ts";
+import { canRedo, canUndo, createEditing, reachablePhotoIds } from "../src/editing.ts";
+
+const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
+
+test("a cancelled drag leaves no step, and the rest of it is ignored until it ends", () => {
+  let calls = 0;
+  const editing = startEditing(() => calls++);
+  editing.startDrag("Gap");
+  editing.change("Gap", { gap: 20 });
+  expect(canUndo(editing.history)).toBe(true);
+  expect(editing.cancelDrag()).toBe(true);
+  const callsBefore = calls;
+  editing.change("Gap", { gap: 30 });
+  expect(calls).toBe(callsBefore + 1); // The control still has to go back.
+  expect(editing.choices.gap).toBe(startingChoices.gap);
+  editing.endDrag();
+  expect(canUndo(editing.history)).toBe(false);
+  editing.change("Gap", { gap: 30 });
+  expect(editing.choices.gap).toBe(30);
+  expect(editing.cancelDrag()).toBe(false);
+});
+
+test("redo waits while a drag has changed something", () => {
+  const editing = startEditing();
+  editing.change("Gap", { gap: 20 });
+  editing.undo();
+  editing.startDrag("Margin");
+  expect(canRedo(editing.history)).toBe(true);
+  editing.change("Margin", { margin: 1 });
+  expect(canRedo(editing.history)).toBe(false);
+});
+
+test("removed photos stay reachable as long as undo or redo can bring them back", () => {
+  const editing = startEditing();
+  editing.change("Remove photo", { photoIds: ["b"] });
+  expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b"]));
+  editing.undo();
+  editing.change("Add 1 photo", { photoIds: ["a", "b", "c"] });
+  editing.undo();
+  expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b", "c"]));
+  editing.change("Gap", { gap: 20 });
+  expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b"]));
+});
+
+describe("forgetPhotos", () => {
+  test("takes out the step that added them, also under later steps", () => {
+    const editing = startEditing();
+    editing.change("Add 2 photos", { photoIds: ["a", "b", "bad", "worse"] });
+    editing.change("Grid layout", { layout: { kind: "grid", columns: "auto" } });
+    editing.forgetPhotos(["bad", "worse"]);
+    expect(editing.choices.photoIds).toEqual(["a", "b"]);
+    expect(editing.choices.layout.kind).toBe("grid");
+    expect(editing.history.undoSteps.map((step) => step.label)).toEqual(["Grid layout"]);
+    editing.undo();
+    expect(editing.choices).toEqual({ ...startingChoices, photoIds: ["a", "b"] });
+    expect(canUndo(editing.history)).toBe(false);
+  });
+
+  test("leaves an open drag open, with or without a change so far", () => {
+    for (const gap of [14, 20]) {
+      const editing = startEditing();
+      editing.change("Add 1 photo", { photoIds: ["a", "b", "bad"] });
+      editing.startDrag("Gap");
+      if (gap !== startingChoices.gap) editing.change("Gap", { gap });
+      editing.forgetPhotos(["bad"]);
+      expect(editing.choices.gap).toBe(gap);
+      expect(canUndo(editing.history)).toBe(gap !== startingChoices.gap);
+      editing.change("Gap", { gap: 30 });
+      editing.endDrag();
+      expect(editing.history.undoSteps.map((step) => step.label)).toEqual(["Gap"]);
+      editing.undo();
+      expect(editing.choices).toEqual({ ...startingChoices, photoIds: ["a", "b"] });
+    }
+  });
+
+  test("keeps the steps that did something else, and redo", () => {
+    const editing = startEditing();
+    editing.change("Add 2 photos", { photoIds: ["a", "b", "bad", "c"] });
+    editing.change("Remove photo", { photoIds: ["a", "b", "c"] });
+    editing.change("Swap photos", { photoIds: ["b", "a", "c"] });
+    editing.undo();
+    editing.undo();
+    editing.forgetPhotos(["bad"]);
+    expect(editing.history.undoSteps.map((step) => step.label)).toEqual(["Add 2 photos"]);
+    expect(editing.history.redoSteps.map((step) => step.label)).toEqual(["Swap photos"]);
+    editing.redo();
+    expect(editing.choices.photoIds).toEqual(["b", "a", "c"]);
+  });
+});
