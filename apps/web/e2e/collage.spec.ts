@@ -86,7 +86,7 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   ]);
   await importFinished(page, "3 photos");
   await expect(page.locator("#skipped-summary")).toHaveText("2 photos couldn’t be opened");
-  await page.getByText("Show names").click();
+  await page.locator("#skipped-list").getByText("Show names").click();
   await expect(page.getByText(brokenName)).toBeVisible();
   await expect(page.locator("#skipped li")).toHaveText([brokenName, "clip.mp4"]);
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
