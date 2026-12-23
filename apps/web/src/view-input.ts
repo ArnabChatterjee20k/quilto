@@ -7,13 +7,17 @@ export interface ViewCommands {
   fit(): void;
 }
 
+/** What starts a drag. A finger that rested on a photo first can't be meant for the view. */
+export type DragSource = "mouse" | "finger" | "rested finger";
+
 /** What pressing and dragging a photo does. Points are CSS pixels from the canvas element's top left. */
 export interface PhotoCommands {
   press(at: Point): void;
-  /** What a drag that starts here does. `rested` is for a finger that waited on the photo, so it can't be meant for the view. */
-  pickUp(at: Point, rested: boolean): "carries photo" | "moves view" | "nothing";
+  /** What a drag that starts here does. */
+  pickUp(at: Point, source: DragSource): "carries photo" | "moves view" | "nothing";
   carry(at: Point): void;
   drop(): void;
+  /** The drag was interrupted: everything is as it was before. */
   putBack(): void;
 }
 
@@ -88,7 +92,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
       pressedAt = at;
       if (event.pointerType === "touch")
         holding = setTimeout(() => {
-          isCarrying = photos.pickUp(at, true) === "carries photo";
+          isCarrying = photos.pickUp(at, "rested finger") === "carries photo";
           if (isCarrying) stopPressing();
         }, HOLD_MS);
     }
@@ -99,7 +103,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     const at = pointAt(event);
     if (pressedAt) {
       if (Math.hypot(at.x - pressedAt.x, at.y - pressedAt.y) < DRAG_DISTANCE) return;
-      const drag = event.pointerType === "touch" || isSpaceDown ? "moves view" : photos.pickUp(pressedAt, false);
+      const drag = isSpaceDown ? "moves view" : photos.pickUp(pressedAt, event.pointerType === "touch" ? "finger" : "mouse");
       isCarrying = drag === "carries photo";
       isPanning = drag === "moves view";
       stopPressing();
@@ -119,6 +123,12 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     if (isCarrying) photos.drop();
     isCarrying = false;
     stopPressing();
+  });
+  // Another window or a dialog came up, and the button may be let go there.
+  addEventListener("blur", () => {
+    stopPressing();
+    putBack();
+    showCursor();
   });
   element.addEventListener("lostpointercapture", (event) => {
     pointers.delete(event.pointerId);
