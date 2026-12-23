@@ -167,6 +167,26 @@ describe.each(["justified", "masonry", "mosaic"] as const)("%s", (kind) => {
         }
   });
 
+  it("still crops little inside a wide margin", () => {
+    const input = photos(60);
+    for (const margin of [300, 450]) {
+      const sorted = crops(input, place(input, collage(wide, auto, 0, margin)));
+      expect(sorted[30], `margin ${margin}`).toBeLessThan(0.2);
+    }
+  });
+
+  it("leaves each photo at least half its width and height, however large the gap", () => {
+    for (const canvas of [square, wide, tall])
+      for (const count of [2, 9, 60, 200]) {
+        const input = photos(count);
+        const without = place(input, collage(canvas, auto));
+        place(input, collage(canvas, auto, Infinity)).forEach((rect, i) => {
+          expect(rect.width / without[i]!.width).toBeGreaterThan(0.499);
+          expect(rect.height / without[i]!.height).toBeGreaterThan(0.499);
+        });
+      }
+  });
+
   it("keeps the arrangement while the gap changes and the margin moves a little", () => {
     const input = photos(60);
     const centers = (gap: number, margin: number) =>
@@ -226,6 +246,17 @@ it("justified uses the requested rows, in reading order, and rounds or ignores u
   expect(tops(6.9)).toEqual(tops(6));
   expect(tops(Infinity)).toEqual(tops(40));
   for (const rows of [0, -3, 0.5, NaN, -Infinity]) expect(tops(rows)).toEqual(tops("auto"));
+});
+
+it("justified keeps auto rows about equally tall", () => {
+  for (const canvas of [square, wide, tall]) {
+    const spreads = Array.from({ length: 20 }, (_, i) => {
+      const heights = place(photos(200, i + 1), collage(canvas, { kind: "justified", rows: "auto" })).map((rect) => rect.height);
+      return Math.max(...heights) / Math.min(...heights);
+    }).sort((a, b) => a - b);
+    expect(spreads[10], "median").toBeLessThan(1.5);
+    expect(spreads.at(-1), "worst").toBeLessThan(2.5);
+  }
 });
 
 it("justified crops every photo by the same small amount", () => {
