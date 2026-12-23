@@ -15,6 +15,16 @@ The reviewer asks "is this code right?". You ask "does this work for a person?".
 
 Report one row per scenario: what you did, what a person expects, what happened, **pass / fail / not testable here**, and the screenshot path. End with `PASS` only when every scenario passes, otherwise `FAIL` with the failures ordered by how much they would bother a person.
 
+## Run it continuously
+
+Verification happens all through a phase, not once at the end.
+
+- The verifier runs on **every hand-back** of a change a person can see or feel, on the handed-back commit, and again on the combined app before it reaches `main`.
+- Each run covers what changed, every issue waiting for a re-test, and a short pass over the main flow: add photos, change the look, export.
+- When a feature is still being designed or built, the verifier writes its scenarios then, so they don't follow the code.
+- One long-lived verifier keeps its scenarios and results between runs. It works in its own checkout, never in a builder's.
+- An engine-only change has nothing to look at yet. Its scenarios wait until the web app uses it.
+
 ## File what you find
 
 Every failure becomes a GitHub issue, so a builder can pick it up without asking you anything.
