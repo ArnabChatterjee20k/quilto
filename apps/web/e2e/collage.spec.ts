@@ -1396,7 +1396,7 @@ test("a locked photo stays put in Freeform", async ({ page }) => {
   await page.mouse.click(first.x, first.y);
   await page.getByRole("button", { name: "Lock place" }).click();
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Bring forward" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Bring to front" })).toBeDisabled();
   await expect(page.locator("#tile-shape")).toBeHidden();
   await drag(page, first, { x: first.x + 100, y: first.y + 60 });
   await expect(page.locator("#locked-note")).toBeVisible();
@@ -1441,23 +1441,48 @@ test("a photo covers another, goes behind it and trades places with it", async (
   await drag(page, first, { x: first.x + (second.x - first.x) / 2, y: first.y });
   const covered = { x: second.x - 20, y: second.y };
   await expectColors(page, [[covered, colors[1]!], [between, colors[0]!]]);
-  await expect(page.getByRole("button", { name: "Send back" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send to back" })).toBeDisabled();
   // Its padlock would be on the photo above it.
   await page.getByRole("button", { name: "Lock place" }).click();
   const ring = (await page.locator("#picked-ring").boundingBox())!;
   await expectColors(page, [[{ x: ring.x + ring.width - 17, y: ring.y + 12 }, colors[1]!]]);
   await page.getByRole("button", { name: "Unlock" }).click();
-  await page.getByRole("button", { name: "Bring forward" }).click();
+  await page.getByRole("button", { name: "Bring to front" }).click();
   await expectColors(page, [[covered, colors[0]!]]);
   // It could go under the other one, if it weren't locked.
   await page.getByRole("button", { name: "Lock place" }).click();
-  await expect(page.getByRole("button", { name: "Send back" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send to back" })).toBeDisabled();
   await page.getByRole("button", { name: "Unlock" }).click();
-  await page.getByRole("button", { name: "Send back" }).click();
+  await page.getByRole("button", { name: "Send to back" }).click();
   await expectColors(page, [[covered, colors[1]!]]);
   await page.getByRole("button", { name: "Swap" }).click();
   await page.mouse.click(second.x + 40, second.y);
   await expectColors(page, [[covered, colors[0]!], [between, colors[1]!]]);
+});
+
+test("one click brings a photo that was made larger over all others, or under them, as one undo step", async ({ page }) => {
+  const [first, ...others] = await startFreeform(page, 12);
+  const undo = page.getByRole("button", { name: "Undo" });
+  const [front, back] = [page.getByRole("button", { name: "Bring to front" }), page.getByRole("button", { name: "Send to back" })];
+  await page.mouse.click(first.x, first.y);
+  await nextFrame(page);
+  await expect(front).toBeDisabled(); // Nothing lies over it.
+  const canvasBox = await wholeCanvas(page);
+  await page.getByText("Snap to edges and other photos").click();
+  await dragHandle(page, "se", { x: canvasBox.width * 0.75, y: canvasBox.width * 0.75 });
+  await expect(front).toBeEnabled();
+  await expect(back).toBeDisabled();
+  await expectColors(page, others.map((middle, i) => [middle, colors[i + 1]!])); // Made larger, it stays under them.
+  await front.click();
+  await expectColors(page, others.map((middle) => [middle, colors[0]!]));
+  await expect(front).toBeDisabled();
+  await expect(undo).toHaveAttribute("title", "Undo: Bring to front");
+  await back.click();
+  await expectColors(page, others.map((middle, i) => [middle, colors[i + 1]!]));
+  await undo.click();
+  await undo.click();
+  await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
+  await expectColors(page, others.map((middle, i) => [middle, colors[i + 1]!]));
 });
 
 test("a turned photo is drawn, clicked, framed and marked where it is", async ({ page }) => {
@@ -1513,7 +1538,7 @@ test("the padlock of a turned photo is in the first of its own corners that is o
   const { x, y, width, height } = await startWithOnePhoto(page);
   const canvasBox = await wholeCanvas(page);
   await dragHandle(page, "turn", { x: height / 2 + 30, y: height / 2 + 28 });
-  await expect(page.locator("#tile-angle ui-slider-value")).toHaveText("90°");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("90°");
   await page.getByText("Snap to edges and other photos").click();
   // Both of its top corners are on the right now, outside the collage. The next one is at the bottom left.
   const middle = { x: canvasBox.x + canvasBox.width + 14 + 17 - height / 2, y };
@@ -1796,12 +1821,10 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await expect(height).toHaveValue("120%");
   await height.fill("0");
   await page.keyboard.press("Enter");
-  const smallest = await height.inputValue();
-  expect(parseFloat(smallest)).toBeGreaterThanOrEqual(1);
-  expect(parseFloat(smallest)).toBeLessThan(4);
+  await expect(height).toHaveValue("2%");
   await height.fill("0"); // Already as small as it gets, so no step.
   await page.keyboard.press("Enter");
-  await expect(height).toHaveValue(smallest);
+  await expect(height).toHaveValue("2%");
   await angle.fill("270");
   await page.keyboard.press("Enter");
   await expect(angle).toHaveValue("-90°");
@@ -1887,6 +1910,9 @@ test.describe("on a phone", () => {
     const old = await width.inputValue();
     await width.tap();
     await page.keyboard.type("25,5");
+    // At once, because the tap can pick the other photo before the browser moves the focus.
+    await page.locator("#stage").dispatchEvent("pointerdown");
+    await expect(width).toHaveValue("25.5%");
     await page.touchscreen.tap(second.x, second.y);
     await expect(page.locator("#status")).toContainText("Photo 2 of 4");
     await expect(width).toHaveValue(old);

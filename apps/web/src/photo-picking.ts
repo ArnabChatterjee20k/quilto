@@ -71,8 +71,8 @@ export function createPhotoPicking(
   const swapButton = button("swap");
   const lockButton = button("lock");
   const arrangeButton = button("arrange");
-  const forwardButton = button("forward");
-  const backwardButton = button("backward");
+  const frontButton = button("front");
+  const backButton = button("back");
   const guideLines = [...document.querySelectorAll<HTMLElement>(".guide")];
   const pickedRing = document.querySelector<HTMLElement>("#picked-ring")!;
   const targetRing = document.querySelector<HTMLElement>("#swap-target-ring")!;
@@ -115,10 +115,10 @@ export function createPhotoPicking(
     swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
     lockButton.textContent = isLocked(id) ? "Unlock" : "Lock place";
     arrangeButton.hidden = freeform.isOn;
-    forwardButton.hidden = backwardButton.hidden = !freeform.isOn;
+    frontButton.hidden = backButton.hidden = !freeform.isOn;
     if (!freeform.isOn) return;
-    forwardButton.disabled = isLocked(id) || !freeform.canRestack(id, "forward");
-    backwardButton.disabled = isLocked(id) || !freeform.canRestack(id, "backward");
+    frontButton.disabled = isLocked(id) || !freeform.canRestack(id, "front");
+    backButton.disabled = isLocked(id) || !freeform.canRestack(id, "back");
   }
 
   /** The handle of the picked photo at a point. */
@@ -225,13 +225,13 @@ export function createPhotoPicking(
     show(picked);
     canvas.focus({ preventScroll: true });
   });
-  forwardButton.addEventListener("click", () => {
-    editing.change("Bring forward", { arrangement: freeform.restacked(picked!, "forward") });
-    announce("Brought forward");
+  frontButton.addEventListener("click", () => {
+    editing.change("Bring to front", { arrangement: freeform.restacked(picked!, "front") });
+    announce("Brought to front");
   });
-  backwardButton.addEventListener("click", () => {
-    editing.change("Send back", { arrangement: freeform.restacked(picked!, "backward") });
-    announce("Sent back");
+  backButton.addEventListener("click", () => {
+    editing.change("Send to back", { arrangement: freeform.restacked(picked!, "back") });
+    announce("Sent to back");
   });
   button("remove").addEventListener("click", remove);
   button("done").addEventListener("click", () => {
