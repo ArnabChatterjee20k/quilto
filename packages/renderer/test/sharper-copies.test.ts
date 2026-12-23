@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   copyToMake, isSharpEnough, photosNeedingMore, placeInTexture, shareTexture, SMALLEST_SQUARE, type PhotoSize, type Square,
 } from "../src/sharper-copies.ts";
+import { coverCrop } from "../src/thumbnail-atlas.ts";
 import { turnOf } from "../src/turn.ts";
 
 const TEXTURE = 4096;
@@ -84,6 +85,10 @@ test("copies fit their square and the photo, are never enlarged, and are sharp e
           expect(Math.min(copy.x, copy.y), problem).toBeGreaterThanOrEqual(0);
           expect(copy.x + copy.width, problem).toBeLessThanOrEqual(photo.photo.width);
           expect(copy.y + copy.height, problem).toBeLessThanOrEqual(photo.photo.height);
+          // It holds what the photo shows, or else a blurry edge would remain.
+          const [x, y, width, height] = coverCrop(photo.photo.width, photo.photo.height, photo.shownWidth, photo.shownHeight);
+          expect(Math.max(copy.x - x, copy.y - y), problem).toBeLessThan(0.01);
+          expect(Math.min(copy.x + copy.width - x - width, copy.y + copy.height - y - height), problem).toBeGreaterThan(-0.01);
           // Rounding a side up to a multiple of 16 is the only enlarging.
           expect(copy.copyWidth, problem).toBeLessThan(copy.width + 16);
           expect(copy.copyHeight, problem).toBeLessThan(copy.height + 16);
