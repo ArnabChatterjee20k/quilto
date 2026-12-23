@@ -317,7 +317,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   });
 
   function chooseNone(): void {
-    if (current().kind !== "transparent") choose({ kind: "transparent" }, "none");
+    choose({ kind: "transparent" }, "none");
   }
 
   part.addEventListener("valuechange", () => showColor(current()));
