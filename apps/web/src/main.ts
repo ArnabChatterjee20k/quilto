@@ -174,6 +174,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
+  backgroundPanel.stopOpening();
   // The next collage can be for someone else, so no picture of this one stays behind it.
   const { background } = editing.choices;
   const hasPicture = background.kind === "photo" || background.kind === "image";
@@ -190,6 +191,7 @@ function stepBack(): void {
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
   picking.unpick();
   editing.undo();
+  backgroundPanel.stopOpening();
   afterStep(`Undone: ${label}`);
 }
 
@@ -198,6 +200,7 @@ function stepForward(): void {
   const { label } = editing.history.redoSteps.at(-1)!;
   picking.unpick();
   editing.redo();
+  backgroundPanel.stopOpening();
   afterStep(`Redone: ${label}`);
 }
 

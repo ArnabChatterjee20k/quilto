@@ -68,7 +68,7 @@ export function createSettings(editing: Editing, createBackgroundPanel: (joinDra
       editing.startDrag(label);
     }, { capture: true });
     control.addEventListener("keydown", (event) => {
-      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [role=slider]")) return;
+      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=slider]")) return;
       heldKey = event.key;
       editing.startDrag(label);
     }, { capture: true });

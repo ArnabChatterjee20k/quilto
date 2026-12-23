@@ -267,6 +267,150 @@ test("an image that opens late doesn't replace a newer choice, and every picture
   expect((await pictureCounts(page)).largest).toBe(2048);
 });
 
+test("going through photos with a held key reads one file at a time, skips those passed by, and is one undo step", async ({ page }) => {
+  await watchPictures(page);
+  await start(page, ["#d02020", "#20a040", "#2050d0", "#d0a020", "#a020d0", "#20a0d0", "#d06020"]);
+  await openTab(page, "Photo");
+  const choices = page.locator("#background-choices input");
+  await choices.first().check();
+  await expect.poll(async () => (await pictureCounts(page)).reading).toBe(1);
+  await choices.first().focus();
+  // Down again without up in between repeats the key.
+  for (let i = 0; i < 6; i++) await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  await expect(choices.nth(6)).toBeChecked();
+  await expectMargin(page, MARGIN_POINTS.map(() => [0xd0, 0x60, 0x20]), 6);
+  expect(await pictureCounts(page)).toMatchObject({ read: 1, reading: 1 });
+  await allowDecoding(page);
+  await expect.poll(() => pictureCounts(page)).toMatchObject({ read: 2, reading: 0, mostReading: 1 });
+  await expect.poll(async () => { const { opened, closed } = await pictureCounts(page); return opened - closed; }).toBe(0);
+  expect((await pictureCounts(page)).read).toBe(2);
+
+  await page.keyboard.press("Control+z");
+  await expect(choices.first()).toBeChecked();
+  // Separate presses are separate steps.
+  await choices.first().focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Control+z");
+  await expect(choices.nth(1)).toBeChecked();
+});
+
+for (const step of ["Undo", "Start over"]) {
+  test(`${step} while an image opens is not overruled when it arrives`, async ({ page }) => {
+    await watchPictures(page);
+    await start(page, ["#d02020"]);
+    await choose(page, "Linen");
+    await openTab(page, "Image");
+    await page.locator("#background-file").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
+    await expect(page.locator("#background-problem")).toHaveText("Opening “late.jpg”…");
+    await page.locator(step === "Undo" ? "#undo" : "#start-over").click();
+    await expect(page.locator("#background-problem")).toBeHidden();
+    await allowDecoding(page);
+    if (step === "Undo") {
+      await openTab(page, "Image");
+      await expect(page.getByRole("radio", { name: "late.jpg" })).not.toBeChecked();
+      await expect(summary(page)).toHaveText("White");
+      await page.getByRole("button", { name: "Redo" }).click();
+    } else {
+      await expect.poll(async () => (await pictureCounts(page)).reading).toBe(0);
+      await addPhotos(page, ["#2050d0"], "1 photo");
+      await openTab(page, "Image");
+      await expect(page.getByRole("radio", { name: "late.jpg" })).not.toBeChecked();
+    }
+    await expect(summary(page)).toHaveText("Linen");
+  });
+}
+
+test("undo shows a background from earlier photos in its list again", async ({ page }) => {
+  await start(page, ["#d02020", "#d02020"]);
+  const gradient = page.getByRole("radio", { name: "Gradient from your photos" });
+  await openTab(page, "From your photos");
+  await gradient.check();
+  await addPhotos(page, Array(6).fill("#2050d0"), "8 photos");
+  await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toBeChecked();
+  await gradient.check();
+  await openTab(page, "Color");
+  await openTab(page, "From your photos");
+  await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toBeChecked();
+});
+
+test("the angle slider goes to its end and back", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Gradient");
+  await choose(page, "Lagoon");
+  const [angle, value] = [page.getByRole("slider", { name: "Angle" }), page.locator("#background-angle ui-slider-value")];
+  await angle.press("End");
+  await expect(value).toHaveText("360°");
+  await angle.press("ArrowLeft");
+  await expect(value).toHaveText("359°");
+  // A pattern looks the same after half a turn.
+  await openTab(page, "Pattern");
+  await choose(page, "Deckchair");
+  await angle.press("End");
+  await expect(value).toHaveText("180°");
+});
+
+test("swatches: patterns show a few shapes, a late one doesn't cover a newer color, and a dropped photo doesn't stop them", async ({ page }) => {
+  await start(page, ["#d02020", "#2050d0", "#20a040"]);
+  await openTab(page, "Pattern");
+  /** How often the color changes along the middle. */
+  const changes = () => page.locator("label", { has: page.getByRole("radio", { name: "Deckchair" }) }).locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 48, 96, 1);
+    let count = 0;
+    for (let x = 1, isDark = data[0]! < 150; x < 96; x++) if (data[x * 4]! < 150 !== isDark) (isDark = !isDark), count++;
+    return count;
+  });
+  await expect.poll(changes).toBeGreaterThanOrEqual(5);
+  expect(await changes()).toBeLessThanOrEqual(7);
+  const patterns = page.locator("#background-choices canvas");
+  const drawnCount = () => patterns.evaluateAll((all) => all.filter((canvas) => (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(48, 48, 1, 1).data[3]! > 0).length);
+  await expect.poll(drawnCount).toBe(12);
+
+  await openTab(page, "Color");
+  await page.evaluate(() => {
+    document.querySelector<HTMLInputElement>("#suggested-backgrounds input:last-of-type")!.click();
+    document.querySelector<HTMLElement>("ui-color-picker-swatch-item[value='#ffffff']")!.click();
+  });
+  await expect(summary(page)).toHaveText("White");
+  await page.waitForTimeout(500);
+  expect(await page.locator("#background-swatch").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(20, 20, 1, 1).data])).toEqual([255, 255, 255, 255]);
+
+  // Undo takes the photos out while their swatches wait, and adding others drops them.
+  const files = await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#a020d0" }]);
+  await page.evaluate((base64) => {
+    const tab = document.querySelector<HTMLElement>("#background-tab [value=photo]")!;
+    tab.click();
+    const undo = document.querySelector<HTMLButtonElement>("#undo")!;
+    while (!undo.disabled) undo.click();
+    const chosen = new DataTransfer();
+    chosen.items.add(new File([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], "new.jpg", { type: "image/jpeg" }));
+    const input = document.querySelector<HTMLInputElement>("#choose-photos")!;
+    input.files = chosen.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, files[0]!.buffer.toString("base64"));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await openTab(page, "Pattern");
+  await expect.poll(drawnCount).toBe(12);
+});
+
+test("a photo picked while the Photo tab is open comes first, and focus stays in a list that is built again", async ({ page }) => {
+  await start(page, ["#d02020", "#2050d0", "#20a040"]);
+  await openTab(page, "Photo");
+  const choices = page.locator("#background-choices input");
+  await choices.nth(1).check();
+  await choices.nth(1).focus();
+  await addPhotos(page, ["#d0a020"], "4 photos");
+  await expect(choices).toHaveCount(4);
+  await expect(choices.nth(1)).toBeFocused();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await expect(choices.first()).toHaveAccessibleName("photo 1.jpg, the picked photo");
+});
+
 for (const removal of ["Remove photo", "Start over"]) {
   test(`the photo behind the collage still gets sharp after ${removal} while it is being read`, async ({ page }) => {
     await watchPictures(page);
@@ -583,28 +727,43 @@ async function allowDecoding(page: Page): Promise<void> {
   await page.evaluate(() => new BroadcastChannel("background pictures").postMessage("decode"));
 }
 
-async function pictureCounts(page: Page): Promise<{ opened: number; closed: number; largest: number }> {
-  return page.evaluate(() => (window as unknown as { pictures: { opened: number; closed: number; largest: number } }).pictures);
+type PictureCounts = Record<"opened" | "closed" | "largest" | "read" | "reading" | "mostReading", number>;
+
+/** `read` and `reading` are the files that the background worker opened. */
+async function pictureCounts(page: Page): Promise<PictureCounts> {
+  return page.evaluate(() => (window as unknown as { pictures: PictureCounts }).pictures);
 }
 
 /** Counts the pictures that are opened and closed on the page and in workers. In the background worker, decoding waits to be allowed. */
 function countPictures(isWorker: boolean, mustWait = false): void {
   const channel = new BroadcastChannel("background pictures");
-  const pictures = { opened: 0, closed: 0, largest: 0 };
+  const pictures = { opened: 0, closed: 0, largest: 0, read: 0, reading: 0, mostReading: 0 };
   const count = (name: "opened" | "closed", width = 0) => {
     pictures[name]++;
     pictures.largest = Math.max(pictures.largest, width);
     if (isWorker) channel.postMessage({ name, width });
   };
+  const countReading = (by: number) => {
+    if (isWorker) return channel.postMessage({ reading: by });
+    pictures.reading += by;
+    pictures.read += Math.max(0, by);
+    pictures.mostReading = Math.max(pictures.mostReading, pictures.reading);
+  };
   const mayDecode = new Promise<void>((resolve) => channel.addEventListener("message", ({ data }) => {
     if (data === "decode") resolve();
-    else if (!isWorker) count(data.name, data.width);
+    else if (isWorker) return;
+    else if (data.reading) countReading(data.reading);
+    else count(data.name, data.width);
   }));
   if (!isWorker) Object.assign(window, { pictures });
   const create = createImageBitmap;
   globalThis.createImageBitmap = (async (source: ImageBitmapSource, options?: ImageBitmapOptions) => {
-    if (mustWait && source instanceof File) await mayDecode;
-    const picture = await create(source, options);
+    const isBackgroundFile = mustWait && source instanceof File;
+    if (isBackgroundFile) {
+      countReading(1);
+      await mayDecode;
+    }
+    const picture = await create(source, options).finally(() => isBackgroundFile && countReading(-1));
     count("opened", source instanceof File ? 0 : picture.width);
     return picture;
   }) as typeof createImageBitmap;

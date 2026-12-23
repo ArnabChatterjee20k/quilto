@@ -31,6 +31,8 @@ export interface PanelPhotos {
 export interface BackgroundPanel {
   /** Puts the background in the controls. */
   show(choices: CollageChoices): void;
+  /** An image that is still opening only joins the list, because the person went on with something else. */
+  stopOpening(): void;
   /** Offers the photo that is picked in the collage. */
   showPicked(photoId: string | undefined): void;
   /** The picture behind the collage was fine once but can't be read any more. */
@@ -152,7 +154,9 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   function buildChoices(): void {
     const needed = `${tab} ${tab === "photo" ? `${pickedId} ${photosNow()}` : ""}`;
-    if (builtFor === needed) return;
+    // Undo can bring back a background that isn't in the list any more.
+    const isMissing = (tab === "photo" || tab === "photo-colors") && tabOf(current()) === tab && !swatches.some(({ background }) => isSameChoice(background, current()));
+    if (builtFor === needed && !isMissing) return;
     const hadFocus = choicesArea.contains(document.activeElement);
     builtFor = needed;
     const drawn = swatches;
@@ -247,7 +251,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   function showSliders(background: Background): void {
     const values: [Slider, number | undefined, number?][] = [
-      [angle, "angle" in background ? ((background.angle % 360) + 360) % 360 : undefined, background.kind === "pattern" ? 180 : 360],
+      [angle, "angle" in background ? background.angle : undefined, background.kind === "pattern" ? 180 : 360],
       [spread, "radius" in background ? background.radius * 100 : undefined],
       [spacing, "spacing" in background ? background.spacing : undefined],
       // Lines as thick as their distance would be a plain color.
@@ -288,6 +292,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   // The library calls Sand "light grayish yellow".
   for (const item of colorItems) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
   joinDrags(picker, "Background");
+  // Going through the choices with a held arrow key is one step too.
+  for (const choices of [choicesArea, element("suggested-backgrounds")]) joinDrags(choices, "Background");
   picker.addEventListener("valuechange", (event) => changeColor(event.detail.value.slice(0, 7).toLowerCase()));
   // The picker says nothing when the color it already has is chosen, but it may not be the background yet.
   for (const item of colorItems) item.addEventListener("click", () => changeColor(item.value!));
@@ -338,6 +344,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       shown = background;
       shownSize = size;
       showControls();
+    },
+    stopOpening() {
+      imagesChosen++;
+      sayProblem("");
     },
     showPicked(photoId) {
       if (photoId === pickedId) return;
