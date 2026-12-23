@@ -37,6 +37,7 @@ let drawnView = view;
 let viewIsFitted = true;
 let layoutChanged = true;
 let stageResized = true;
+let savingRowHeight = 0;
 let frameRequested = false;
 /** Starting over also cancels a folder that is still being read. */
 let timesStartedOver = 0;
@@ -125,6 +126,12 @@ const noteResize = () => {
   requestFrame();
 };
 new ResizeObserver(noteResize).observe(stage);
+const savingMessages = [element("saving"), element("saving-result")];
+const roomForSaving = new ResizeObserver(() => {
+  savingRowHeight = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  requestFrame();
+});
+for (const message of savingMessages) roomForSaving.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -215,11 +222,14 @@ function fit(): void {
   requestFrame();
 }
 
-/** Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage. */
+/**
+ * Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage.
+ * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
+ */
 function fittedView(): View {
   const { clientWidth: width, clientHeight: height } = stage;
   const side = width < 600 ? 16 : 28;
-  const bottom = width < 600 ? 72 : 88;
+  const bottom = (width < 600 ? 72 : 88) + (savingRowHeight > 0 ? savingRowHeight + 10 : 0);
   const fitted = fitView(collageNow().canvas, { width: width - side * 2, height: height - side - bottom }, 0);
   return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
 }

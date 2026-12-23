@@ -18,10 +18,10 @@
       <button type="button" id="redo" class="icon" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>
         <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m13 4 4 4-4 4" /><path d="M17 8H8.5a4.5 4.5 0 0 0 0 9H12" /></svg>
       </button>
-      <span id="photo-count" hidden><span></span><span class="unit"></span></span>
+      <span id="photo-count" hidden><span></span><span></span></span>
       <span class="spacer"></span>
       <button type="button" id="start-over" class="quiet">Start over</button>
-      <button type="button" id="add-photos" data-choose="photos">Add photos</button>
+      <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
       <ui-dialog id="export-dialog">
         <ui-dialog-trigger><button type="button" id="export" class="primary" disabled>Export</button></ui-dialog-trigger>
         <ui-dialog-backdrop hidden></ui-dialog-backdrop>

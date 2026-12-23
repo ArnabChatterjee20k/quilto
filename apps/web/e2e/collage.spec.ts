@@ -315,16 +315,8 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
       await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
       await page.getByRole("radio", { name }).click();
       for (const box of ["skipped", "import-progress", "photo-toolbar", "removed"]) {
-        // Two boxes are never shown together, so each is checked on its own. Measured right away, because the app's
-        // next frame hides it again.
-        const { stage, zoom, message } = await page.evaluate((shown) => {
-          for (const element of document.querySelectorAll<HTMLElement>(".message")) element.hidden = element.id !== shown;
-          const [stage, zoom, message] = ["stage", "zoom", shown].map((id) => {
-            const { x, y, width, height } = document.getElementById(id)!.getBoundingClientRect();
-            return { x, y, width, height };
-          });
-          return { stage: stage!, zoom: zoom!, message: message! };
-        }, box);
+        // Two of these are never shown together, so each is checked on its own.
+        const { stage, zoom, message } = await shownBoxes(page, box);
         expect(message.width, `${box} is shown`).toBeGreaterThan(0);
         const canvas = await wholeCanvas(page, { size: name });
         expect(canvas.x).toBeGreaterThanOrEqual(stage.x);
@@ -339,10 +331,75 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
         { x: corners.x + (i === 1 ? 4 : corners.width - 4), y: corners.y + (j === 1 ? 4 : corners.height - 4) }, colors[0]!,
       ] as const)));
     }
+
+    // A message about saving comes on top of another one, and the collage makes room for it.
+    const tall = { size: "Story 9:16" };
+    for (const saving of ["saving", "saving-result"]) {
+      await page.evaluate((saving) => {
+        document.getElementById("saving-result-text")!.textContent = "Nothing was saved. Something went wrong. Try again, or pick a smaller size.";
+        for (const element of document.querySelectorAll<HTMLElement>(".message")) element.hidden = element.id !== saving;
+      }, saving);
+      const { height } = (await page.locator(`#${saving}`).boundingBox())!;
+      const canvas = await wholeCanvas(page, tall, height + 10);
+      await expectColors(page, [[{ x: canvas.x + canvas.width / 2, y: canvas.y + 3 }, colors[0]!], [{ x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height + 3 }, "#161617"]]);
+      for (const box of ["import-progress", "photo-toolbar", "skipped", undefined]) {
+        const { message: upper, other } = await shownBoxes(page, saving, box);
+        expect(upper.y, `${saving} above ${box}`).toBeGreaterThanOrEqual(canvas.y + canvas.height);
+        if (other) expect(upper.y + upper.height, `${saving} above ${box}`).toBeLessThanOrEqual(other.y);
+      }
+    }
+    await page.evaluate(() => (document.getElementById("saving-result")!.hidden = true));
+    const canvas = await wholeCanvas(page, tall);
+    await expectColors(page, [[{ x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height - 3 }, colors[0]!]]);
   });
+
+test("the import count stays on one line at every width", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[60, 60]]));
+  await importFinished(page, "1 photo");
+  for (const width of [1440, 1280, 1201, 1100, 960, 922, 900, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [line, row] = await page.evaluate(() => {
+      const progress = document.getElementById("import-progress")!;
+      progress.hidden = false;
+      const count = document.getElementById("import-count")!;
+      count.textContent = "1";
+      const line = count.offsetHeight;
+      count.textContent = "1,000 of 1,000";
+      return [line, count.parentElement!.offsetHeight];
+    });
+    expect(row, `${width} wide`).toBe(line);
+  }
+});
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the number of photos stays in view beside the zoom buttons, and the header fits", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(24).fill([60, 60])));
+    await importFinished(page, "24 photos");
+    const count = page.locator("#photo-count");
+    for (const width of [320, 360, 390, 430, 599]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(count).toBeVisible();
+      const [counted, zoom, canvas] = [(await count.boundingBox())!, (await page.locator("#zoom").boundingBox())!, await wholeCanvas(page)];
+      expect(counted.y, `${width} wide`).toBeGreaterThanOrEqual(canvas.y + canvas.height);
+      expect(counted.y + counted.height).toBeLessThanOrEqual(zoom.y + zoom.height);
+      expect(counted.x + counted.width).toBeLessThan(zoom.x);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      for (const button of await page.locator("header button:visible").all()) {
+        const box = (await button.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [{ x, y }] = (await photoMiddles(page, 24)) as [Point];
+    await page.touchscreen.tap(x, y);
+    await expect(page.locator("#photo-toolbar")).toBeVisible();
+    await expect(count).toBeHidden(); // The toolbar takes its place.
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(count).toBeVisible();
+  });
 
   test("photos get sharper after a tap on a slider and after a touch that is cut off", async ({ page }) => {
     await page.goto("/?stats");
@@ -1457,6 +1514,18 @@ async function nextFrame(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+/** Shows only this message, and `other` with it. Measured right away, because the app's next frame can hide them again. */
+async function shownBoxes(page: Page, shown: string, other?: string) {
+  return page.evaluate(({ shown, other }) => {
+    for (const element of document.querySelectorAll<HTMLElement>(".message")) element.hidden = element.id !== shown && element.id !== other;
+    const boxOf = (id: string) => {
+      const { x, y, width, height } = document.getElementById(id)!.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return { stage: boxOf("stage"), zoom: boxOf("zoom"), message: boxOf(shown), other: other === undefined ? undefined : boxOf(other) };
+  }, { shown, other });
+}
+
 async function expectFitted(page: Page): Promise<void> {
   const { scale } = await wholeCanvas(page);
   await expect.poll(() => zoomLevel(page)).toBe(Math.round(scale * 100));
@@ -1493,11 +1562,11 @@ async function zoomLevel(page: Page): Promise<number> {
 }
 
 /** Where the whole fitted canvas is on the page: above the space kept free for messages. */
-async function wholeCanvas(page: Page, choices: Partial<CollageChoices> = {}) {
+async function wholeCanvas(page: Page, choices: Partial<CollageChoices> = {}, roomForSaving = 0) {
   const stage = (await page.locator("#stage").boundingBox())!;
   const [side, below] = stage.width < 600 ? [16, 72] : [28, 88];
   const { canvas } = collageFrom({ ...startingChoices, ...choices }, 1);
-  const { scale, offsetX, offsetY } = fitView(canvas, { width: stage.width - side * 2, height: stage.height - side - below }, 0);
+  const { scale, offsetX, offsetY } = fitView(canvas, { width: stage.width - side * 2, height: stage.height - side - below - roomForSaving }, 0);
   return { x: stage.x + side + offsetX, y: stage.y + side + offsetY, width: canvas.width * scale, height: canvas.height * scale, scale };
 }
 
