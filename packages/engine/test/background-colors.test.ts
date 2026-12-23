@@ -76,7 +76,7 @@ describe("gradientRamp", () => {
         };
         for (const tint of [0.003, 0.005, 0.01, 0.015]) for (let angle = 0; angle < 6.2; angle += 0.5) {
           const turn = middle(tint, angle) - middle(0, 0);
-          // Seven degrees; it was up to 90 when the tint's hue counted in full.
+          // Seven degrees; it was up to 50 when the tint's hue counted in full.
           expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))).toBeLessThan(0.12);
         }
       }
