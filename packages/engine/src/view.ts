@@ -36,6 +36,23 @@ export function panView(view: View, dx: number, dy: number): View {
   return { scale: view.scale, offsetX: view.offsetX + dx, offsetY: view.offsetY + dy };
 }
 
+/**
+ * Moves the view just enough that the canvas covers at least `part` (0 to 1) of the viewport's width and height,
+ * or is inside it as a whole when it is smaller than that.
+ */
+export function keepCanvasInView(view: View, canvas: CanvasSize, viewport: CanvasSize, part: number): View {
+  const offsetWithin = (offset: number, canvasSide: number, viewportSide: number) => {
+    const size = usableCanvasSide(canvasSide) * view.scale;
+    const visible = Math.min(size, viewportSide * part);
+    return Math.min(viewportSide - visible, Math.max(visible - size, offset));
+  };
+  return {
+    scale: view.scale,
+    offsetX: offsetWithin(view.offsetX, canvas.width, viewport.width),
+    offsetY: offsetWithin(view.offsetY, canvas.height, viewport.height),
+  };
+}
+
 /** Index of the topmost photo at a screen point, or -1. */
 export function photoIndexAt(placements: Placements, view: View, screenPoint: Point): number {
   const x = (screenPoint.x - view.offsetX) / view.scale;
