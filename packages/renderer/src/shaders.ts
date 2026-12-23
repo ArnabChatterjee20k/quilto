@@ -1,3 +1,4 @@
+import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
 import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
@@ -5,6 +6,8 @@ export const VERTEX_SHADER = `#version 300 es
 layout(location = 0) in vec4 cell;
 layout(location = 1) in vec4 crop;
 layout(location = 2) in vec2 chunkAndLayer;
+layout(location = 3) in vec4 sharperPart;
+layout(location = 4) in vec4 sharperPixels;
 uniform vec2 elementPx;
 uniform vec3 viewPx;
 uniform vec2 canvasSize;
@@ -12,6 +15,9 @@ uniform float cornerRadius;
 uniform bool softEdges;
 out vec2 fromCenterPx;
 out vec2 atlasPoint;
+out vec2 sharperPoint;
+flat out vec4 sharperArea;
+flat out float sharperMipLevel;
 flat out vec2 halfSizePx;
 flat out float radiusPx;
 flat out vec2 slotOrigin;
@@ -44,7 +50,20 @@ void main() {
   radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
   atlasPoint = crop.xy + cellPoint * crop.zw;
   slotOrigin = floor((crop.xy + crop.zw * 0.5) / ${SLOT_SIZE}.0) * ${SLOT_SIZE}.0;
-  mipLevel = clamp(log2(crop.z / sizePx.x), 0.0, ${MIP_LEVELS - 1}.0);
+  float thumbnailMipLevel = log2(crop.z / sizePx.x);
+  mipLevel = clamp(thumbnailMipLevel, 0.0, ${MIP_LEVELS - 1}.0);
+  // The sharper copy covers sharperPart of the cell (x, y, width, height; the cell is 0 to 1).
+  // Width 0 turns it off: also when the thumbnail itself has enough pixels.
+  sharperArea = thumbnailMipLevel < 0.0 ? sharperPixels : vec4(0);
+  if (sharperArea.z > 0.0) {
+    // The spare pixels are not blurred away: this little shrinking needs no mipmap.
+    vec2 perPx = sharperPixels.zw / (sharperPart.zw * sizePx);
+    sharperPoint = (cellPoint - sharperPart.xy) / sharperPart.zw * sharperPixels.zw;
+    sharperMipLevel = clamp(log2(max(perPx.x, perPx.y) / ${SPARE}), 0.0, ${SHARPER_MIP_LEVELS - 1}.0);
+  } else {
+    sharperPoint = vec2(0);
+    sharperMipLevel = 0.0;
+  }
   chunk = int(chunkAndLayer.x);
   layer = chunkAndLayer.y;
 }`;
@@ -53,10 +72,14 @@ export const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
+uniform sampler2D sharperCopies;
 uniform bool softEdges;
 uniform bool fadeAtCanvasEdge;
 in vec2 fromCenterPx;
 in vec2 atlasPoint;
+in vec2 sharperPoint;
+flat in vec4 sharperArea;
+flat in float sharperMipLevel;
 flat in vec2 halfSizePx;
 flat in float radiusPx;
 flat in vec2 slotOrigin;
@@ -67,7 +90,15 @@ flat in vec2 canvasStartPx;
 flat in vec2 canvasEndPx;
 out vec4 color;
 
-vec4 thumbnailColor() {
+vec4 photoColor() {
+  // While a layout changes, a cell can show more than its sharper copy holds. The thumbnail fills in the rest.
+  // Points just outside belong to the copy too: they are the smoothed edge of the cell.
+  float slackPx = 3.0 * exp2(sharperMipLevel);
+  if (sharperArea.z > 0.0 && all(greaterThan(sharperPoint, vec2(-slackPx))) && all(lessThan(sharperPoint, sharperArea.zw + slackPx))) {
+    float edge = 0.5 * exp2(ceil(sharperMipLevel));
+    vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
+    return textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
+  }
   // Stay half a texel inside the slot at the coarser mipmap, so filtering never reaches a neighbour.
   float inset = 0.5 * exp2(ceil(mipLevel));
   vec2 inSlot = clamp(atlasPoint, slotOrigin + inset, slotOrigin + ${SLOT_SIZE}.0 - inset);
@@ -89,5 +120,5 @@ void main() {
     vec2 covered = clamp(min(fromCenterPx - canvasStartPx, canvasEndPx - fromCenterPx) + 0.5, 0.0, 1.0);
     coverage *= covered.x * covered.y;
   }
-  color = thumbnailColor() * coverage;
+  color = photoColor() * coverage;
 }`;

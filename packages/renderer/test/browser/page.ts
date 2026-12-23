@@ -1,5 +1,5 @@
 import { fitView, placePhotos, type Collage } from "@quilto/engine";
-import { createRenderer, type Renderer, type RendererStats } from "../../src/index.ts";
+import { createRenderer, THUMBNAIL_SIZE, type Renderer, type RendererStats, type SharperCopy } from "../../src/index.ts";
 
 export interface CheckResult {
   readonly name: string;
@@ -16,6 +16,8 @@ export interface Measurement extends RendererStats {
   readonly medianPanDrawMs: number;
   readonly slowestPanDrawMs: number;
   readonly restoreMs: number;
+  /** `updateSharperCopies` with every photo needing more pixels than its thumbnail has. */
+  readonly slowestSharperUpdateMs: number;
 }
 
 type Color = readonly [number, number, number, number];
@@ -53,10 +55,13 @@ interface Stage {
   readonly renderer: Renderer;
   readonly gl: WebGL2RenderingContext;
   readonly restored: Promise<void>;
-  set(photoId: string, bitmap: Promise<ImageBitmap>): Promise<void>;
+  set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }): Promise<void>;
   /** Draws and returns every pixel, top row first, premultiplied. */
   pixels(): Uint8Array;
 }
+
+/** Mean difference from the originals per channel, thumbnails then sharper copies. */
+const sharpness: string[] = [];
 
 let openRenderer: Renderer | undefined;
 
@@ -72,9 +77,9 @@ function openStage(width: number, height: number, pixelRatio = 1, element = docu
   const gl = element.getContext("webgl2")!;
   return {
     element, renderer, gl, restored,
-    async set(photoId, bitmap) {
+    async set(photoId, bitmap, photoSize) {
       const thumbnail = await bitmap;
-      renderer.setThumbnail(photoId, thumbnail);
+      renderer.setThumbnail(photoId, thumbnail, photoSize);
       thumbnail.close();
     },
     pixels() {
@@ -107,6 +112,108 @@ function expectSame(actual: Uint8Array, expected: Uint8Array): void {
 
 function expectEqual(actual: unknown, expected: unknown, what: string): void {
   if (actual !== expected) throw new Error(`${what} is ${actual}, expected ${expected}`);
+}
+
+type Original = OffscreenCanvas;
+
+function original(width: number, height: number, paint: (context: OffscreenCanvasRenderingContext2D) => void): Original {
+  const canvas = new OffscreenCanvas(width, height);
+  paint(canvas.getContext("2d")!);
+  return canvas;
+}
+
+/** Large and small text, circles and fine lines, on a background that differs by photo. */
+const detailedOriginal = (width: number, height: number, hue: number) => original(width, height, (context) => {
+  context.fillStyle = `hsl(${hue} 60% 85%)`;
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = context.strokeStyle = `hsl(${hue} 60% 15%)`;
+  for (let y = 0; y < height; y += 500) {
+    for (let x = 0; x < width; x += 800) {
+      context.font = "bold 220px sans-serif";
+      context.fillText("UP", x + 30, y + 220);
+      context.font = "70px sans-serif";
+      context.fillText("small text", x + 30, y + 330);
+      context.lineWidth = 10;
+      context.beginPath();
+      context.arc(x + 600, y + 200, 120, 0, Math.PI * 2);
+      context.stroke();
+      for (let line = 0; line < 8; line++) context.fillRect(x + 30 + line * 40, y + 380, 14, 90);
+    }
+  }
+});
+
+/** Colours that change slowly, so any shift or stretch shows as a difference and any resolution looks the same. */
+const smoothOriginal = (width: number, height: number, opacity = 1) => original(width, height, (context) => {
+  context.fillRect(0, 0, width, height);
+  context.globalCompositeOperation = "lighter";
+  // A panorama's thumbnail is only a few pixels high, so its colours change less that way.
+  const range = (side: number) => Math.round(255 * Math.min(1, side * 2 / Math.max(width, height)));
+  for (const [toX, toY, color] of [[width, 0, `${range(width)} 0 0`], [0, height, `0 0 ${range(height)}`]] as const) {
+    const gradient = context.createLinearGradient(0, 0, toX, toY);
+    gradient.addColorStop(0, "black");
+    gradient.addColorStop(1, `rgb(${color})`);
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+  }
+  context.globalCompositeOperation = "destination-in";
+  context.fillStyle = `rgb(0 0 0 / ${opacity})`;
+  context.fillRect(0, 0, width, height);
+});
+
+/** The same way the app makes a thumbnail. */
+function setOriginal(stage: Stage, photoId: string, photo: Original): Promise<void> {
+  const shrink = Math.min(1, THUMBNAIL_SIZE / Math.max(photo.width, photo.height));
+  return stage.set(photoId, createImageBitmap(photo, {
+    resizeWidth: Math.max(1, Math.round(photo.width * shrink)), resizeHeight: Math.max(1, Math.round(photo.height * shrink)),
+    resizeQuality: "high",
+  }), { width: photo.width, height: photo.height });
+}
+
+/** The same way the app must do it: cropping and shrinking in one createImageBitmap call skips pixels in Chromium. */
+function copyOf(photo: Original, { x, y, width, height, copyWidth, copyHeight }: SharperCopy): ImageBitmap {
+  const canvas = new OffscreenCanvas(copyWidth, copyHeight);
+  const context = canvas.getContext("2d")!;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(photo, x, y, width, height, 0, 0, copyWidth, copyHeight);
+  return canvas.transferToImageBitmap();
+}
+
+/** Makes every copy the renderer asks for, until it has them all. Returns how many. */
+async function sharpen(stage: Stage, originalOf: (photoId: string) => Original): Promise<number> {
+  let made = 0;
+  for (let round = 0; ; round++) {
+    const missing = stage.renderer.updateSharperCopies();
+    if (missing.length === 0) return made;
+    if (round === 5) throw new Error(`still asks for ${missing.length} copies, first ${JSON.stringify(missing[0])}`);
+    for (const copy of missing) {
+      const bitmap = copyOf(originalOf(copy.photoId), copy);
+      stage.renderer.setSharperCopy(copy, bitmap);
+      bitmap.close();
+      made++;
+    }
+  }
+}
+
+function meanDifference(actual: Uint8Array, expected: ArrayLike<number>): number {
+  let total = 0;
+  for (let i = 0; i < actual.length; i++) total += Math.abs(actual[i]! - expected[i]!);
+  return total / actual.length;
+}
+
+const WINDOW = { width: 1100, height: 800 };
+const roomyCollage = collageOf(4000, 3000, { gap: 12, margin: 24, background: [1, 1, 1, 1] });
+
+/** Opens the fitted view of `originals`, repeated up to `count` photos. */
+async function openFitted(originals: readonly Original[], count: number, pixelRatio: number) {
+  const stage = openStage(WINDOW.width, WINDOW.height, pixelRatio);
+  const originalOf = (photoId: string) => originals[Number(photoId.split("-")[1]) % originals.length]!;
+  const photoIds = ids(count);
+  for (const id of photoIds) await setOriginal(stage, id, originalOf(id));
+  const placements = placePhotos(photoIds.map((id) => ({ id, width: originalOf(id).width, height: originalOf(id).height })), roomyCollage);
+  const view = fitView(roomyCollage.canvas, WINDOW, 24);
+  stage.renderer.setCollage(roomyCollage, photoIds, placements);
+  stage.renderer.setView(view);
+  return { stage, originalOf, photoIds, placements, view };
 }
 
 const quadrants = (width: number, height: number) => photo(width, height, (x, y) =>
@@ -403,6 +510,187 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(stage, pixels, 80, 80, YELLOW);
   },
 
+  async "few photos are as sharp as drawn straight from the originals"() {
+    const originals = [detailedOriginal(4032, 3024, 20), detailedOriginal(9000, 1500, 200), detailedOriginal(3024, 4032, 120)];
+    for (const count of [1, 2, 12, 40]) {
+      for (const pixelRatio of [1, 2]) {
+        const { stage, originalOf, photoIds, placements, view } = await openFitted(originals, count, pixelRatio);
+        const reference = new OffscreenCanvas(stage.element.width, stage.element.height).getContext("2d", { willReadFrequently: true })!;
+        reference.imageSmoothingQuality = "high";
+        const scale = view.scale * pixelRatio;
+        // The panorama and one ordinary photo, or the only photo.
+        const compared = photoIds.slice(0, 2).map((id, i) => {
+          const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+          const photo = originalOf(id);
+          const shown = Math.min(photo.width / width, photo.height / height);
+          reference.drawImage(photo, (photo.width - width * shown) / 2, (photo.height - height * shown) / 2, width * shown, height * shown,
+            view.offsetX * pixelRatio + x * scale, view.offsetY * pixelRatio + y * scale, width * scale, height * scale);
+          return [view.offsetX * pixelRatio + x * scale, view.offsetY * pixelRatio + y * scale, width * scale, height * scale]
+            .map((length, side) => Math.round(length) + (side < 2 ? 3 : -6)) as [number, number, number, number];
+        });
+        const differences = () => {
+          stage.renderer.draw();
+          return compared.map(([x, y, width, height]) => {
+            const drawn = new Uint8Array(width * height * 4);
+            const bottomFirst = new Uint8Array(drawn.length);
+            stage.gl.readPixels(x, stage.element.height - y - height, width, height, stage.gl.RGBA, stage.gl.UNSIGNED_BYTE, bottomFirst);
+            for (let row = 0; row < height; row++) drawn.set(bottomFirst.subarray(row * width * 4, (row + 1) * width * 4), (height - 1 - row) * width * 4);
+            return meanDifference(drawn, reference.getImageData(x, y, width, height).data);
+          });
+        };
+        const before = differences();
+        await sharpen(stage, originalOf);
+        const after = differences();
+        sharpness.push(`${count} photos, pixel ratio ${pixelRatio}: ${before.map((value, i) => `${value.toFixed(1)} -> ${after[i]!.toFixed(1)}`).join(", ")}, ${stage.renderer.stats.sharperCopyCount} copies`);
+        after.forEach((value, i) => {
+          if (value > Math.max(3, before[i]! / 2)) throw new Error(`photo ${i} of ${count} at pixel ratio ${pixelRatio} differs by ${value.toFixed(1)}, ${before[i]!.toFixed(1)} from its thumbnail`);
+        });
+      }
+    }
+  },
+
+  async "a sharper copy does not move, recolour or flash anything"() {
+    for (const opacity of [1, 0.5]) {
+      const originals = [smoothOriginal(4032, 3024, opacity), smoothOriginal(9001, 700, opacity), smoothOriginal(701, 4000, opacity)];
+      for (const count of [1, 2, 12, 40]) {
+        const { stage, originalOf, photoIds, view } = await openFitted(originals, count, 1.25);
+        const expectClose = (before: Uint8Array, after: Uint8Array, what: string) => {
+          const worst = after.reduce((most, value, i) => Math.max(most, Math.abs(value - before[i]!)), 0);
+          if (worst > 6) throw new Error(`${what} changed pixel ${((at) => [at % stage.element.width, Math.floor(at / stage.element.width)])(Math.floor(after.findIndex((value, i) => Math.abs(value - before[i]!) === worst) / 4))} of ${count} photos by up to ${worst} at opacity ${opacity}`);
+        };
+        const before = stage.pixels();
+        for (const copy of stage.renderer.updateSharperCopies()) {
+          const bitmap = copyOf(originalOf(copy.photoId), copy);
+          stage.renderer.setSharperCopy(copy, bitmap);
+          if (count < 12) expectClose(before, stage.pixels(), "one copy");
+        }
+        expectClose(before, stage.pixels(), "all copies");
+        // Cells of another shape show more than the copies hold, before new copies arrive.
+        const otherShape = { ...roomyCollage, canvas: { width: 5000, height: 1800 } };
+        const photos = photoIds.map((id) => ({ id, width: originalOf(id).width, height: originalOf(id).height }));
+        stage.renderer.setCollage(otherShape, photoIds, placePhotos(photos, otherShape));
+        stage.renderer.setView({ ...view, scale: view.scale * 0.8 });
+        const reshaped = stage.pixels();
+        await sharpen(stage, originalOf);
+        expectClose(reshaped, stage.pixels(), "a new cell shape");
+      }
+    }
+  },
+
+  async "sharper copies stay with their photo and within the budget while zooming, panning and rearranging"() {
+    const colors = ids(60).map((_, i): Color => [i % 4 * 80, Math.floor(i / 4) % 4 * 80, 60 + Math.floor(i / 16) * 50, 255]);
+    const originals = colors.map(([red, green, blue], i) => original(i % 3 ? 2400 : 3600, i % 3 ? 1800 : 600, (context) => {
+      context.fillStyle = `rgb(${red} ${green} ${blue})`;
+      context.fillRect(0, 0, 3600, 1800);
+    }));
+    const { stage, originalOf, photoIds, view } = await openFitted(originals, 60, 2);
+    const thumbnailBytes = stage.renderer.stats.textureBytes;
+    let copiesMade = 0;
+    let mostCopies = 0;
+    for (const [zoom, panX, panY, columns] of [
+      [1, 0, 0, 8], [3, 0.4, 0.3, 8], [9, 0.8, 0.1, 8], [4, 0.7, 0.2, 8], [1.6, 0.2, 0.2, 8], [1, 0, 0, 8], [1, 0, 0, 4],
+      [2.5, 0.5, 0.5, 4], [6, 0.1, 0.9, 4], [1, 0, 0, 12], [2, 0.9, 0.9, 12], [20, 0.5, 0.5, 12], [1, 0, 0, 12],
+    ] as const) {
+      const collage: Collage = { ...roomyCollage, layout: { kind: "grid", columns } };
+      const placements = placePhotos(photoIds.map((id) => ({ id, width: 1, height: 1 })), collage);
+      stage.renderer.setCollage(collage, photoIds, placements);
+      const scale = view.scale * zoom;
+      const now = {
+        scale, offsetX: view.offsetX - panX * (4000 * scale - 4000 * view.scale), offsetY: view.offsetY - panY * (3000 * scale - 3000 * view.scale),
+      };
+      stage.renderer.setView(now);
+      const checkColors = () => {
+        const pixels = stage.pixels();
+        for (let i = 0; i < 60; i++) {
+          const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+          for (const [u, v] of [[0.03, 0.03], [0.5, 0.5], [0.97, 0.97], [0.97, 0.5]] as const) {
+            const pixelX = Math.floor((now.offsetX + (x + width * u) * scale) * 2);
+            const pixelY = Math.floor((now.offsetY + (y + height * v) * scale) * 2);
+            if (pixelX < 0 || pixelY < 0 || pixelX >= stage.element.width || pixelY >= stage.element.height) continue;
+            expectPixel(stage, pixels, pixelX, pixelY, colors[i]!, 2);
+          }
+        }
+      };
+      stage.renderer.updateSharperCopies();
+      checkColors(); // what was kept, moved or shrunk
+      copiesMade += await sharpen(stage, originalOf);
+      checkColors();
+      mostCopies = Math.max(mostCopies, stage.renderer.stats.sharperCopyCount);
+      const extraBytes = stage.renderer.stats.textureBytes - thumbnailBytes;
+      if (extraBytes > 90e6) throw new Error(`sharper copies take ${extraBytes} bytes`);
+    }
+    if (copiesMade < 60 || mostCopies < 20) throw new Error(`only ${copiesMade} copies made, ${mostCopies} at once`);
+    stage.renderer.setView({ ...view, scale: view.scale / 16 });
+    expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for when zoomed far out");
+    expectEqual(stage.renderer.stats.sharperCopyCount, 0, "copies kept when zoomed far out");
+    expectEqual(stage.renderer.stats.textureBytes, thumbnailBytes, "texture bytes when zoomed far out");
+    stage.renderer.draw();
+    stage.renderer.setView(view); // nothing may point at the copies that are gone
+    const placements = placePhotos(photoIds.map((id) => ({ id, width: 1, height: 1 })), { ...roomyCollage, layout: { kind: "grid", columns: 12 } });
+    expectPixel(stage, stage.pixels(), Math.floor((view.offsetX + (placements[0]! + placements[2]! / 2) * view.scale) * 2),
+      Math.floor((view.offsetY + (placements[1]! + placements[3]! / 2) * view.scale) * 2), colors[0]!, 2);
+  },
+
+  async "zooming back out makes room by shrinking a large copy, without changing the picture"() {
+    const { stage, originalOf, view } = await openFitted([smoothOriginal(4032, 3024)], 12, 2);
+    stage.renderer.setView({ scale: view.scale * 8, offsetX: 0, offsetY: 0 });
+    await sharpen(stage, originalOf);
+    expectEqual(stage.renderer.stats.sharperCopyCount, 1, "copies when zoomed in");
+    stage.renderer.setView(view);
+    const before = stage.pixels();
+    const calls = countCalls(stage.gl, ["blitFramebuffer", "texSubImage2D"]);
+    stage.renderer.updateSharperCopies();
+    if (!calls.blitFramebuffer) throw new Error("the large copy was not shrunk");
+    expectEqual(stage.renderer.stats.sharperCopyCount, 1, "copies after zooming out");
+    const after = stage.pixels();
+    const worst = after.reduce((most, value, i) => Math.max(most, Math.abs(value - before[i]!)), 0);
+    if (worst > 6) throw new Error(`the picture changed by up to ${worst}`);
+  },
+
+  async "sharper copies upload nothing while panning, and late ones are ignored"() {
+    const { stage, originalOf, view } = await openFitted([smoothOriginal(1600, 1200)], 6, 1);
+    await sharpen(stage, originalOf);
+    stage.renderer.draw();
+    const calls = countCalls(stage.gl, ["bufferData", "texSubImage2D", "texSubImage3D", "texStorage2D", "blitFramebuffer", "drawArraysInstanced"]);
+    for (let i = 1; i <= 20; i++) {
+      stage.renderer.setView({ scale: view.scale * (1 + i / 10), offsetX: view.offsetX - i * 9, offsetY: view.offsetY - i * 5 });
+      stage.renderer.draw();
+    }
+    expectEqual(calls.drawArraysInstanced, 20, "draw calls");
+    const [missing] = stage.renderer.updateSharperCopies();
+    if (!missing) throw new Error("zooming in to 3x should need sharper copies");
+    const bitmap = copyOf(originalOf(missing.photoId), missing);
+    stage.renderer.removeThumbnail(missing.photoId);
+    stage.renderer.setSharperCopy(missing, bitmap); // removed
+    stage.renderer.setView({ ...view, scale: view.scale / 10 });
+    stage.renderer.updateSharperCopies();
+    stage.renderer.setSharperCopy({ ...missing, photoId: "photo-1" }, bitmap); // no longer needed
+    stage.renderer.dispose();
+    stage.renderer.setSharperCopy({ ...missing, photoId: "photo-1" }, bitmap);
+    expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for after dispose");
+    expectEqual(stage.renderer.stats.sharperCopyCount, 0, "sharper copies");
+    for (const name of ["texSubImage2D", "texSubImage3D", "texStorage2D", "blitFramebuffer"]) expectEqual(calls[name], 0, name);
+  },
+
+  async "sharper copies are asked for again after a lost context"() {
+    const { stage, originalOf } = await openFitted([detailedOriginal(1600, 1200, 60)], 2, 1);
+    await sharpen(stage, originalOf);
+    const before = stage.pixels();
+    await loseAndRestore(stage, async () => {
+      expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for while lost");
+    });
+    expectEqual(await sharpen(stage, originalOf), 2, "copies made again");
+    expectSame(stage.pixels(), before);
+  },
+
+  async "a replaced photo does not keep the old sharper copy"() {
+    const { stage, originalOf } = await openFitted([smoothOriginal(1600, 1200)], 1, 1);
+    await sharpen(stage, originalOf);
+    stage.renderer.draw();
+    await stage.set("photo-0", photo(128, 96, () => GREEN), { width: 1600, height: 1200 });
+    expectPixel(stage, stage.pixels(), 550, 400, GREEN);
+  },
+
   async "everything comes back after a lost context"() {
     const stage = openStage(320, 320);
     stage.renderer.setCollage(collageOf(320, 320, { gap: 2, cornerRadius: 4 }), ids(300), grid(300, 20, 14, 14, 2));
@@ -457,7 +745,7 @@ const checks: Record<string, () => Promise<void>> = {
 
   async "dispose frees every GPU object"() {
     const getContext = HTMLCanvasElement.prototype.getContext;
-    const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader"];
+    const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer"];
     let calls: Record<string, number> | undefined;
     openRenderer?.dispose();
     openRenderer = undefined;
@@ -469,6 +757,10 @@ const checks: Record<string, () => Promise<void>> = {
     try {
       const stage = openStage(50, 50);
       for (const id of ids(300)) await stage.set(id, photo(4, 4, () => RED));
+      const large = smoothOriginal(400, 400);
+      await setOriginal(stage, "large", large);
+      stage.renderer.setCollage(collageOf(300, 300), ["large"], grid(1, 1, 300, 300));
+      expectEqual(await sharpen(stage, () => large), 1, "sharper copies made");
       stage.renderer.dispose();
       for (const kind of kinds) {
         if (!calls?.[`create${kind}`]) throw new Error(`no ${kind} was created`);
@@ -552,14 +844,14 @@ async function measure(photos: number): Promise<Measurement> {
     collageOf(columns * 50, Math.ceil(photos / columns) * 50, { gap: 4, cornerRadius: 6 }), ids(photos), grid(photos, columns, 46, 46, 4));
   const bitmaps = await Promise.all(Array.from({ length: 40 }, (_, i) => samplePhoto(i)));
   const startedAt = performance.now();
-  ids(photos).forEach((id, i) => stage.renderer.setThumbnail(id, bitmaps[i % 40]!));
+  ids(photos).forEach((id, i) => stage.renderer.setThumbnail(id, bitmaps[i % 40]!, { width: 4032, height: 3024 }));
   const setThumbnailMs = (performance.now() - startedAt) / photos;
   stage.pixels(); // waits for the uploads above
   const importTimes: number[] = [];
   for (let i = 0; i < 60; i++) {
     await new Promise(requestAnimationFrame);
     const frameStartedAt = performance.now();
-    for (let j = 0; j < 8; j++) stage.renderer.setThumbnail(`photo-${i * 8 + j}`, bitmaps[(i + j) % 40]!);
+    for (let j = 0; j < 8; j++) stage.renderer.setThumbnail(`photo-${i * 8 + j}`, bitmaps[(i + j) % 40]!, { width: 4032, height: 3024 });
     stage.renderer.draw();
     importTimes.push(performance.now() - frameStartedAt);
   }
@@ -574,11 +866,44 @@ async function measure(photos: number): Promise<Measurement> {
   }
   drawTimes.sort((a, b) => a - b);
   const { stats } = stage.renderer;
+  let slowestSharperUpdateMs = 0;
+  for (const scale of [0.5, 4, 8, 16]) {
+    stage.renderer.setView({ scale, offsetX: 0, offsetY: 0 });
+    const updateStartedAt = performance.now();
+    stage.renderer.updateSharperCopies();
+    slowestSharperUpdateMs = Math.max(slowestSharperUpdateMs, performance.now() - updateStartedAt);
+  }
   const restoreMs = await loseAndRestore(stage);
   return {
     photos, setThumbnailMs, medianImportFrameMs: importTimes[30]!, slowestImportFrameMs: importTimes[59]!,
-    medianPanDrawMs: drawTimes[30]!, slowestPanDrawMs: drawTimes[59]!, restoreMs, ...stats,
+    medianPanDrawMs: drawTimes[30]!, slowestPanDrawMs: drawTimes[59]!, restoreMs, slowestSharperUpdateMs, ...stats,
   };
+}
+
+/** Time to upload one copy, and to have it and one draw finished, by size. The first also waits for the new texture. */
+async function measureCopies(): Promise<Record<string, string>> {
+  const times: Record<string, string> = {};
+  const large = detailedOriginal(4096, 4096, 40);
+  for (const size of [512, 1024, 2048, 4096]) {
+    const stage = openStage(1000, 700);
+    await setOriginal(stage, "a", large);
+    await setOriginal(stage, "b", large);
+    const side = size / 1.2;
+    for (const id of ["a", "b"]) {
+      stage.renderer.setView({ scale: 1, offsetX: id === "a" ? 0 : -side - 1, offsetY: 0 });
+      stage.renderer.setCollage(collageOf(side * 2, side), [id], Float32Array.of(id === "a" ? 0 : side, 0, side, side));
+      const [copy] = stage.renderer.updateSharperCopies();
+      const bitmap = copyOf(large, copy!);
+      stage.pixels();
+      const startedAt = performance.now();
+      stage.renderer.setSharperCopy(copy!, bitmap);
+      const called = performance.now() - startedAt;
+      stage.pixels();
+      times[`${copy!.copyWidth} x ${copy!.copyHeight}${id === "a" ? " first" : ""}`] = `${called.toFixed(1)} / ${(performance.now() - startedAt).toFixed(1)} ms`;
+      bitmap.close();
+    }
+  }
+  return times;
 }
 
 /** 1,000 small photos, with a few missing, for looking at. */
@@ -591,4 +916,4 @@ async function showSample(): Promise<void> {
   stage.renderer.draw();
 }
 
-Object.assign(window, { runChecks, measure, showSample });
+Object.assign(window, { measureCopies, sharpness, runChecks, measure, showSample });

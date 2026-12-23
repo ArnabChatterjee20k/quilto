@@ -1,8 +1,8 @@
 /** Width and height of the square each thumbnail gets in the atlas. */
 export const SLOT_SIZE = 128;
-/** Every WebGL2 device supports textures of 2048, 256 array layers and 16 textures per shader. */
+/** Every WebGL2 device supports textures of 2048, 256 array layers and 16 textures per shader. One is for sharper copies. */
 export const LAYER_SIZE = 1024;
-export const MAX_CHUNKS = 16;
+export const MAX_CHUNKS = 15;
 /** 128 px down to 1 px. */
 export const MIP_LEVELS = 8;
 
@@ -22,7 +22,7 @@ export interface Slot {
   readonly y: number;
 }
 
-/** Layers for the next chunk: at least 256 thumbnails, then a quarter more each time. 16 chunks hold over 15,000. */
+/** Layers for the next chunk: at least 256 thumbnails, then a quarter more each time. 15 chunks hold over 12,000. */
 export function nextChunkLayers(chunkLayers: readonly number[]): number {
   const total = chunkLayers.reduce((sum, layers) => sum + layers, 0);
   return Math.max(4, Math.ceil(total / 4));

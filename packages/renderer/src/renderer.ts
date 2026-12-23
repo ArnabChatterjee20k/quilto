@@ -1,6 +1,10 @@
 import type { Collage, Placements, View } from "@quilto/engine";
 import { FRAGMENT_SHADER, VERTEX_SHADER } from "./shaders.ts";
 import {
+  copyToMake, isSharpEnough, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
+  SMALLEST_SQUARE, type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
+} from "./sharper-copies.ts";
+import {
   coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk,
   writeSlotPixels, type Slot,
 } from "./thumbnail-atlas.ts";
@@ -11,6 +15,8 @@ export const THUMBNAIL_SIZE = SLOT_SIZE;
 export interface RendererStats {
   readonly drawCalls: number;
   readonly thumbnailCount: number;
+  readonly sharperCopyCount: number;
+  /** Thumbnails and sharper copies. */
   readonly textureBytes: number;
   /** Main-thread time of the last draw, in ms. Not GPU time. */
   readonly drawMs: number;
@@ -22,13 +28,26 @@ export interface Renderer {
   /**
    * Copies an upright thumbnail (aspect ratio kept, longest side at most THUMBNAIL_SIZE) to the GPU.
    * The caller still owns the bitmap and closes it. Replaces an earlier thumbnail for the same photo.
+   * `photoSize` is the upright original's size. A photo without it never gets a sharper copy.
    */
-  setThumbnail(photoId: string, thumbnail: ImageBitmap): void;
+  setThumbnail(photoId: string, thumbnail: ImageBitmap, photoSize?: PhotoSize): void;
   /** Frees the photo's space for reuse. */
   removeThumbnail(photoId: string): void;
   /** `photoIds[i]` is drawn at `placements` index i. Photos without a thumbnail draw as a placeholder. */
   setCollage(collage: Collage, photoIds: readonly string[], placements: Placements): void;
   setView(view: View): void;
+  /**
+   * The sharper copies missing at the current view, the largest on screen first. Lets go of the ones no longer needed.
+   * Call it when the view, size and layout have been still for a moment, not on every frame.
+   */
+  updateSharperCopies(): readonly SharperCopy[];
+  /**
+   * Copies a bitmap made as `copy` asks to the GPU, one per frame at most. Make it by drawing the part onto an
+   * OffscreenCanvas with high smoothing quality: cropping and shrinking in one createImageBitmap call skips pixels in
+   * Chromium. The caller still owns the bitmap and closes it. Ignored when the last `updateSharperCopies` no longer
+   * needs it. Draw afterwards.
+   */
+  setSharperCopy(copy: SharperCopy, bitmap: ImageBitmap): void;
   /** CSS size and device pixel ratio of the canvas element. */
   resize(width: number, height: number, pixelRatio: number): void;
   /** Draws now. The caller decides when, once per animation frame at most. */
@@ -43,9 +62,16 @@ interface Thumbnail {
   readonly height: number;
   /** Kept to refill the GPU after a lost context, at most 64 KB. */
   readonly pixels: Uint8ClampedArray;
+  readonly photoSize: PhotoSize | undefined;
 }
 
-const FLOATS_PER_CROP = 6;
+/** A sharper copy on the GPU, in the top left of its square. */
+interface PlacedCopy extends Square {
+  readonly copy: SharperCopy;
+}
+
+const FLOATS_PER_CROP = 14;
+const SHARPER_UNIT = MAX_CHUNKS;
 
 /**
  * Throws when WebGL2 is unavailable. Restores itself after a lost context, calling `onRestored` so the caller can redraw.
@@ -77,6 +103,73 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
 
   let resources = createResources(gl);
   let chunkTextures: WebGLTexture[] = [];
+
+  const sharperTextureSize = Math.min(LARGEST_TEXTURE_SIZE, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+  const sharperCopies = new Map<string, PlacedCopy>();
+  /** Side of the square each photo may have, from the last `updateSharperCopies`. */
+  let sharperSides: ReadonlyMap<string, number> = new Map();
+  let sharper: SharperTexture | undefined;
+  let hasRoomForSharper = true;
+
+  function releaseSharperTexture(): void {
+    sharperCopies.clear();
+    sharperSides = new Map();
+    if (!sharper) return;
+    gl!.deleteTexture(sharper.texture);
+    gl!.deleteFramebuffer(sharper.from);
+    gl!.deleteFramebuffer(sharper.to);
+    sharper = undefined;
+  }
+
+  function createSharperTexture(): SharperTexture | undefined {
+    const texture = gl!.createTexture();
+    gl!.activeTexture(gl!.TEXTURE0 + SHARPER_UNIT);
+    gl!.bindTexture(gl!.TEXTURE_2D, texture);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR);
+    gl!.texStorage2D(gl!.TEXTURE_2D, SHARPER_MIP_LEVELS, gl!.RGBA8, sharperTextureSize, sharperTextureSize);
+    if (gl!.getError() === gl!.OUT_OF_MEMORY) {
+      gl!.deleteTexture(texture);
+      hasRoomForSharper = false;
+      return undefined;
+    }
+    return { texture, from: gl!.createFramebuffer(), to: gl!.createFramebuffer() };
+  }
+
+  /** Copies a square's pixels from one mipmap level to another, averaging when the target is smaller. */
+  function copyLevel(
+    { texture, from, to }: SharperTexture, square: Square, fromLevel: number, toLevel: number, width: number, height: number,
+  ): void {
+    for (const [target, framebuffer, level] of [[gl!.READ_FRAMEBUFFER, from, fromLevel], [gl!.DRAW_FRAMEBUFFER, to, toLevel]] as const) {
+      gl!.bindFramebuffer(target, framebuffer);
+      gl!.framebufferTexture2D(target, gl!.COLOR_ATTACHMENT0, gl!.TEXTURE_2D, texture, level);
+    }
+    const x = square.x >> fromLevel, y = square.y >> fromLevel, toX = square.x >> toLevel, toY = square.y >> toLevel;
+    const smallerBy = Math.max(0, toLevel - fromLevel);
+    gl!.blitFramebuffer(
+      x, y, x + width, y + height, toX, toY, toX + (width >> smallerBy), toY + (height >> smallerBy), gl!.COLOR_BUFFER_BIT, gl!.LINEAR);
+  }
+
+  function makeSharperMipmaps(target: SharperTexture, square: Square, width: number, height: number): void {
+    gl!.disable(gl!.SCISSOR_TEST); // it would limit the copies too
+    for (let level = 1; level < SHARPER_MIP_LEVELS; level++) {
+      copyLevel(target, square, level - 1, level, width >> (level - 1), height >> (level - 1));
+    }
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+  }
+
+  /** Moves a smaller mipmap level to the top of the square, so the copy takes less room without a new decode. */
+  function shrinkSharperCopy(photoId: string, placed: PlacedCopy, side: number): boolean {
+    const { copy } = placed;
+    const level = Math.log2(placed.side / side);
+    const copyWidth = copy.copyWidth >> level, copyHeight = copy.copyHeight >> level;
+    if (level >= SHARPER_MIP_LEVELS || copyWidth << level !== copy.copyWidth || copyHeight << level !== copy.copyHeight) return false;
+    gl!.disable(gl!.SCISSOR_TEST);
+    copyLevel(sharper!, placed, level, 0, copyWidth, copyHeight);
+    const smaller = { ...placed, copy: { ...copy, copyWidth, copyHeight }, side };
+    makeSharperMipmaps(sharper!, smaller, copyWidth, copyHeight);
+    sharperCopies.set(photoId, smaller);
+    return true;
+  }
 
   /** Chunk i stays bound to texture unit i. Growing adds a chunk and never moves existing thumbnails. */
   function addChunkTexture(chunk: number, layers: number): void {
@@ -131,8 +224,20 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
         return;
       }
       const { slot, width, height } = thumbnail;
-      const [x, y, cropWidth, cropHeight] = coverCrop(width, height, placements[i * 4 + 2]!, placements[i * 4 + 3]!);
-      crops.set([slot.x + x, slot.y + y, cropWidth, cropHeight, slot.chunk, slot.layer], i * FLOATS_PER_CROP);
+      // The original's size, because a wide panorama's thumbnail is rounded to a slightly different shape.
+      const photo = thumbnail.photoSize ?? thumbnail;
+      const [x, y, cropWidth, cropHeight] = coverCrop(photo.width, photo.height, placements[i * 4 + 2]!, placements[i * 4 + 3]!);
+      const scaleX = width / photo.width, scaleY = height / photo.height;
+      crops.set([
+        slot.x + x * scaleX, slot.y + y * scaleY, cropWidth * scaleX, cropHeight * scaleY, slot.chunk, slot.layer,
+      ], i * FLOATS_PER_CROP);
+      const placed = sharperCopies.get(photoId);
+      if (!placed) return;
+      const { copy } = placed;
+      crops.set([
+        (copy.x - x) / cropWidth, (copy.y - y) / cropHeight, copy.width / cropWidth, copy.height / cropHeight,
+        placed.x, placed.y, copy.copyWidth, copy.copyHeight,
+      ], i * FLOATS_PER_CROP + 6);
     });
     gl!.bindBuffer(gl!.ARRAY_BUFFER, resources.cropBuffer);
     gl!.bufferData(gl!.ARRAY_BUFFER, crops, gl!.DYNAMIC_DRAW);
@@ -148,6 +253,9 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
     chunkTextures = [];
     chunkLayers.forEach((layers, chunk) => addChunkTexture(chunk, layers));
     thumbnails.forEach(uploadThumbnail);
+    // Sharper copies are asked for again instead of keeping their pixels.
+    sharper = undefined;
+    releaseSharperTexture();
     placementsChanged = cropsChanged = true;
     options.onRestored();
   }
@@ -159,7 +267,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   const gpuName = String(gl.getParameter(gpuNameParameter));
 
   return {
-    setThumbnail(photoId, bitmap) {
+    setThumbnail(photoId, bitmap, photoSize) {
       if (disposed) return; // a decode can finish late
       const shrink = Math.min(1, SLOT_SIZE / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * shrink));
@@ -169,8 +277,9 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       const pixels = pixelReader.getImageData(0, 0, width, height).data;
       const slot = thumbnails.get(photoId)?.slot ?? takeSlot();
       if (!slot) return;
-      const thumbnail = { slot, width, height, pixels };
+      const thumbnail = { slot, width, height, pixels, photoSize };
       thumbnails.set(photoId, thumbnail);
+      sharperCopies.delete(photoId);
       uploadThumbnail(thumbnail);
       cropsChanged = true;
     },
@@ -179,6 +288,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       const thumbnail = thumbnails.get(photoId);
       if (!thumbnail) return;
       thumbnails.delete(photoId);
+      sharperCopies.delete(photoId);
       freeSlots.push(thumbnail.slot);
       cropsChanged = true;
     },
@@ -193,6 +303,64 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
 
     setView(nextView) {
       view = nextView;
+    },
+
+    updateSharperCopies() {
+      if (disposed || gl.isContextLost()) return [];
+      const shown = collage && hasRoomForSharper
+        ? photosNeedingMore(collage, photoIds, placements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize)
+        : new Map<string, ShownPhoto>();
+      const sides = shareTexture(shown, sharperTextureSize);
+      let freeArea = [...sides.values()].reduce((area, side) => area - side * side, sharperTextureSize ** 2);
+      for (const [photoId, placed] of sharperCopies) {
+        const side = sides.get(photoId);
+        if (side === undefined) {
+          // Photos off screen keep theirs until the room is needed, so panning back is sharp at once.
+          if (shown.get(photoId)?.isOnScreen !== false) sharperCopies.delete(photoId);
+        } else if (placed.side > side) {
+          const extraArea = placed.side ** 2 - side ** 2;
+          if (extraArea <= freeArea) {
+            sides.set(photoId, placed.side);
+            freeArea -= extraArea;
+          } else if (!shrinkSharperCopy(photoId, placed, side)) sharperCopies.delete(photoId);
+        }
+      }
+      cropsChanged = true;
+      if (sharperCopies.size === 0 && sides.size === 0) releaseSharperTexture();
+      else sharper ??= createSharperTexture();
+      if (!sharper) return [];
+      sharperSides = sides;
+      return [...sides]
+        .filter(([photoId, side]) => {
+          const placed = sharperCopies.get(photoId);
+          return !placed || !isSharpEnough(placed.copy, shown.get(photoId)!, side);
+        })
+        .map(([photoId, side]) => copyToMake(photoId, shown.get(photoId)!, side))
+        .sort((a, b) => b.copyWidth * b.copyHeight - a.copyWidth * a.copyHeight);
+    },
+
+    setSharperCopy(copy, bitmap) {
+      const { photoId, copyWidth, copyHeight } = copy;
+      if (disposed || gl.isContextLost()) return;
+      if (bitmap.width !== copyWidth || bitmap.height !== copyHeight) {
+        throw new Error(`The sharper copy is ${bitmap.width} x ${bitmap.height}, expected ${copyWidth} x ${copyHeight}`);
+      }
+      const side = Math.max(SMALLEST_SQUARE, 2 ** Math.ceil(Math.log2(Math.max(copyWidth, copyHeight))));
+      const allowedSide = sharperSides.get(photoId);
+      if (!sharper || !thumbnails.has(photoId) || allowedSide === undefined || side > allowedSide) return;
+      const place = placeInTexture(side, sharperTextureSize, sharperCopies.values(), ({ copy: other, side: otherSide }) => {
+        // The one being replaced and those outside the screen go first. One on screen as large as this stays.
+        if (other.photoId === photoId || !sharperSides.has(other.photoId)) return 1;
+        return otherSide < side ? otherSide ** 2 : Infinity;
+      });
+      if (!place) return;
+      for (const { copy: other } of place.inTheWay) sharperCopies.delete(other.photoId);
+      const square = { x: place.x, y: place.y, side };
+      gl.activeTexture(gl.TEXTURE0 + SHARPER_UNIT);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, square.x, square.y, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      makeSharperMipmaps(sharper, square, copyWidth, copyHeight);
+      sharperCopies.set(photoId, { copy, ...square });
+      cropsChanged = true;
     },
 
     resize(width, height, nextPixelRatio) {
@@ -266,7 +434,8 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       return {
         drawCalls,
         thumbnailCount: thumbnails.size,
-        textureBytes: chunkLayers.reduce((total, layers) => total + layers * LAYER_BYTES, 0),
+        sharperCopyCount: sharperCopies.size,
+        textureBytes: chunkLayers.reduce((total, layers) => total + layers * LAYER_BYTES, 0) + (sharper ? sharperBytes(sharperTextureSize) : 0),
         drawMs,
         gpuName,
       };
@@ -278,6 +447,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       element.removeEventListener("webglcontextlost", onContextLost);
       element.removeEventListener("webglcontextrestored", onContextRestored);
       chunkTextures.forEach((texture) => gl.deleteTexture(texture));
+      releaseSharperTexture();
       gl.deleteBuffer(resources.placementBuffer);
       gl.deleteBuffer(resources.cropBuffer);
       gl.deleteVertexArray(resources.vertexArray);
@@ -289,6 +459,19 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       placements = new Float32Array();
     },
   };
+}
+
+/** The texture all sharper copies share, and what is needed to make its mipmaps. */
+interface SharperTexture {
+  readonly texture: WebGLTexture;
+  readonly from: WebGLFramebuffer;
+  readonly to: WebGLFramebuffer;
+}
+
+function sharperBytes(textureSize: number): number {
+  let bytes = 0;
+  for (let level = 0; level < SHARPER_MIP_LEVELS; level++) bytes += (textureSize >> level) ** 2 * 4;
+  return bytes;
 }
 
 interface PixelSpan {
@@ -335,6 +518,7 @@ function createResources(gl: WebGL2RenderingContext) {
   };
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));
+  gl.uniform1i(gl.getUniformLocation(program, "sharperCopies"), SHARPER_UNIT);
 
   const vertexArray = gl.createVertexArray();
   gl.bindVertexArray(vertexArray);
@@ -350,6 +534,8 @@ function createResources(gl: WebGL2RenderingContext) {
   gl.bindBuffer(gl.ARRAY_BUFFER, cropBuffer);
   perPhotoAttribute(1, 4, FLOATS_PER_CROP, 0);
   perPhotoAttribute(2, 2, FLOATS_PER_CROP, 4);
+  perPhotoAttribute(3, 4, FLOATS_PER_CROP, 6);
+  perPhotoAttribute(4, 4, FLOATS_PER_CROP, 10);
 
   return { program, uniforms, vertexArray, placementBuffer, cropBuffer };
 }
