@@ -148,7 +148,6 @@ void main() {
   // From the canvas's top left corner. Everything below depends only on this, so tiles of an export fit together.
   vec2 at = vec2(gl_FragCoord.x, elementHeightPx - gl_FragCoord.y) - viewPx.yz;
   vec2 endPx = canvasSize * viewPx.x;
-  vec2 covered = clamp(min(at + 0.5, endPx) - max(at - 0.5, 0.0), 0.0, 1.0);
   // The canvas's last pixel shows what is just inside it.
   vec2 point = min(max(at, 0.5), max(endPx - 0.5, 0.0)) / viewPx.x;
 
@@ -158,7 +157,6 @@ void main() {
     ivec2 check = ivec2(floor(at / checkerPx));
     drawn = over(drawn, vec4(vec3(((check.x + check.y) & 1) == 0 ? 1.0 : 0.88), 1));
   }
-  drawn *= covered.x * covered.y;
   // Under half a step of an 8-bit color: it hides the steps in quiet gradients and leaves plain colors alone.
   drawn += (float(hash(uvec3(uvec2(max(at, 0.0)), 97u)).x) / 4294967296.0 - 0.5) * 0.99 / 255.0;
   result = vec4(min(drawn.rgb, drawn.a), drawn.a);
