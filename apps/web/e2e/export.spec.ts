@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { placePhotos } from "@quilto/engine";
+import { fitView, placePhotos } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -52,6 +52,128 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     await expect(page.locator("#saving-result")).toHaveText(/Your collage is now in Downloads/);
     await expect(page.locator("#saving")).toBeHidden();
   });
+
+test("a saved Freeform collage is what is on screen", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await setSlider(page, "Rounded corners", "Photo style", "ArrowRight", 30);
+  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  const canvas = page.locator("#collage");
+  const ring = page.locator("#picked-ring");
+  const drag = async (from: { x: number; y: number }, by: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const middle = async (locator: typeof ring) => {
+    const { x, y, width, height } = (await locator.boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  // Picks the first photo, moves it over others, turns it and makes it larger, then brings it forward by one.
+  await canvas.focus();
+  await page.keyboard.press("Enter");
+  await expect(ring).toBeVisible();
+  await drag(await middle(ring), { x: 120, y: 70 });
+  await drag(await middle(page.locator("[data-handle=turn]")), { x: 90, y: 40 });
+  await drag(await middle(page.locator("[data-handle=se]")), { x: 30, y: 50 });
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
+  await page.getByRole("button", { name: "Bring forward" }).click();
+  await expect(undo).not.toHaveAttribute("title", "Undo: Resize photo");
+  expect((await page.locator("#tile-shape ui-slider-value").allTextContents())[2]).not.toBe("0°");
+  await page.keyboard.press("Escape");
+  await expect(ring).toBeHidden();
+  await expectSavedAsShown(page);
+});
+
+test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await expectSavedAsShown(page);
+});
+
+for (const layout of ["Grid", "Freeform"]) {
+  test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
+    test.setTimeout(180_000); // Six pictures.
+    await choose(page, await generatePhotos(page, photos));
+    await page.getByRole("radio", { name: layout, exact: true }).click();
+    await expect(page.locator("#layout-summary")).toContainText(layout);
+    await page.locator("aside > details > summary", { hasText: "Background" }).click();
+    const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+    const summary = page.locator("#background-summary");
+    const saveAs = async (name: string) => {
+      await expect(summary).toHaveText(name);
+      await expectSavedAsShown(page);
+    };
+
+    await page.getByRole("option", { name: "Ink" }).click();
+    await saveAs("Ink");
+    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"]] as const) {
+      await tab(kind);
+      await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
+      await saveAs(name);
+    }
+    await tab("From your photos");
+    await page.locator("#background-choices input").first().check();
+    await expect(summary).not.toHaveText("Picnic");
+    await expectSavedAsShown(page);
+    await tab("Photo");
+    await page.locator("#background-choices").getByRole("radio", { name: "a.jpg", exact: true }).check();
+    await saveAs("Blurred photo");
+    await tab("Image");
+    const [image] = await generatePhotos(page, [{ name: "wide.jpg", width: 3000, height: 1200, color: "#20a040", topColor: "#f0e020" }]);
+    await page.locator("#background-file").setInputFiles(image!);
+    await expect(summary).toHaveText("Your image");
+    await page.getByRole("radio", { name: "Whole image" }).click();
+    await saveAs("Your image");
+  });
+}
+
+test("after Start over took a photo background away, the next collage is saved on white", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.locator("#background-choices input").first().check();
+  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await page.getByRole("button", { name: "Start over" }).click();
+  await choose(page, await generatePhotos(page, photos.slice(1, 3)));
+  const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
+  expect(await saved.colorsAt([[2, 2], [saved.width - 2, saved.height - 2]])).toEqual([[255, 255, 255, 255], [255, 255, 255, 255]]);
+  await expectSavedAsShown(page);
+  // Undo brings the photo back, in the saved picture too.
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await expectSavedAsShown(page);
+});
+
+for (const layout of ["Grid", "Freeform"]) test(`a clear background is saved without the checkerboard in ${layout}`, async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.getByRole("radio", { name: layout, exact: true }).click();
+  await expect(page.locator("#layout-summary")).toContainText(layout);
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "None", exact: true }).click();
+  await expect(page.locator("#background-summary")).toHaveText("Transparent");
+  for (const [type, expected] of [["PNG", [0, 0, 0, 0]], ["JPEG", [255, 255, 255, 255]]] as const) {
+    const saved = await openSaved(page, await exportPicture(page, type, "Quick share"));
+    expect(await saved.colorsAt([[2, 2], [14, 2], [saved.width - 2, saved.height - 2]])).toEqual([expected, expected, expected]);
+  }
+});
+
+test("a background image whose file is gone is named", async ({ page }, testInfo) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  const [image] = await generatePhotos(page, [{ name: "gone.jpg", width: 300, height: 200, color: "#20a040" }]);
+  const path = testInfo.outputPath("gone.jpg");
+  await writeFile(path, image!.buffer);
+  await page.locator("#background-file").setInputFiles(path);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await rm(path);
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving-result-text")).toContainText("The file gone.jpg was moved, deleted or changed.");
+});
 
 test("Quick share is never too small for a post", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
@@ -227,6 +349,35 @@ test("on a phone everything fits", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
 });
 
+/** Saves a picture and compares it with the fitted collage in the window. */
+async function expectSavedAsShown(page: Page): Promise<void> {
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(700); // Sharper copies have arrived.
+  const screen = (await page.locator("#collage").screenshot()).toString("base64");
+
+  const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
+  const share = await page.evaluate(async ({ screen, saved, place }) => {
+    const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
+    const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      draw(context);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    const [onScreen, inFile] = [await open(screen), await open(saved)];
+    const shown = pixelsOf((context) => context.drawImage(onScreen, -place.x, -place.y));
+    const written = pixelsOf((context) => context.drawImage(inFile, 0, 0, place.width, place.height));
+    let different = 0;
+    for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
+    return different / (width * height);
+  }, { screen, saved, place });
+  expect(share).toBeLessThan(0.001); // Edges only.
+}
+
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
   await expect(page.locator("#status")).toContainText("Added");
@@ -298,6 +449,7 @@ async function openSaved(page: Page, file: Buffer) {
   return {
     width, height,
     dpi: density > 0 ? Math.round(file.readUInt32BE(density + 4) * 0.0254) : file.readUInt16BE(14),
+    colorsAt: async (points: readonly (readonly [number, number])[]) => (await look(points.map(([x, y]) => [x, y, ""]))).colors,
     async wrongColors(expected: readonly (readonly [number, number, string])[]) {
       const { colors } = await look(expected);
       return expected.flatMap(([x, y, hex], i) => {

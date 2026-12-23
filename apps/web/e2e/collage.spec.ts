@@ -440,7 +440,7 @@ test.describe("on a phone", () => {
         checked++;
       }
     }
-    expect(checked).toBe(5);
+    expect(checked).toBe(6);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 12 photos");
 
     const gap = page.locator("#gap ui-slider-control");

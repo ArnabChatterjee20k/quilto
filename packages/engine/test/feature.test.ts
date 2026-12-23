@@ -158,7 +158,7 @@ it("feature never makes the first of two photos of one shape the smaller one", (
     }
 });
 
-it.each([["corner", 0.35], ["center", 0.42]] as const)("feature at the %s cuts no photo much, keeps the others alike in size, and makes no slivers", (at, most) => {
+it.each([["corner", 0.33], ["center", 0.36]] as const)("feature at the %s cuts no photo much, keeps the others alike in size, and makes no slivers", (at, most) => {
   for (const canvas of canvases)
     for (const count of [13, 16, 20, 27, 40, 60])
       for (const first of [3 / 4, 3 / 2])
