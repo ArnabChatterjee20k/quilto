@@ -1,4 +1,4 @@
-import type { Collage } from "@quilto/engine";
+import { fitView, placePhotos, type Collage } from "@quilto/engine";
 import { createRenderer, type Renderer, type RendererStats } from "../../src/index.ts";
 
 export interface CheckResult {
@@ -60,9 +60,8 @@ interface Stage {
 
 let openRenderer: Renderer | undefined;
 
-function openStage(width: number, height: number, pixelRatio = 1): Stage {
+function openStage(width: number, height: number, pixelRatio = 1, element = document.createElement("canvas")): Stage {
   openRenderer?.dispose();
-  const element = document.createElement("canvas");
   element.style.cssText = `display: block; width: ${width}px; height: ${height}px`;
   document.body.replaceChildren(element);
   let onRestored = () => {};
@@ -182,6 +181,97 @@ const checks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "photos reach the edge of the canvas without a line of background"() {
+    // Fitted views whose edges fall between pixels. The first one ends on a half pixel.
+    for (const [width, height, pixelRatio, canvasWidth, canvasHeight] of [
+      [1200, 801, 1, 4000, 4000], [801, 1200, 1, 4000, 4000], [555, 403, 1.25, 1920, 1080], [431, 777, 2, 1080, 1350],
+    ] as const) {
+      for (const gap of [0, 4]) {
+        const stage = openStage(width, height, pixelRatio);
+        await stage.set("red", photo(16, 16, () => RED));
+        const collage = collageOf(canvasWidth, canvasHeight, { gap, background: [1, 1, 1, 1] });
+        const photos = ids(100).map((id) => ({ id, width: 100, height: 100 }));
+        const view = fitView(collage.canvas, { width, height }, 24);
+        stage.renderer.setCollage(collage, Array(100).fill("red"), placePhotos(photos, collage));
+        stage.renderer.setView(view);
+        const pixels = stage.pixels();
+        const columnCount = stage.element.width;
+        const isDrawn = (x: number, y: number) => pixels[(y * columnCount + x) * 4 + 3]! > 0;
+        const start = [view.offsetX, view.offsetY].map((offset) => Math.floor(offset * pixelRatio + 1e-3)) as [number, number];
+        const end = [view.offsetX + canvasWidth * view.scale, view.offsetY + canvasHeight * view.scale]
+          .map((edge) => Math.ceil(edge * pixelRatio - 1e-3) - 1) as [number, number];
+        // Well inside the first photo of the row or column.
+        const inPhotoX = Math.round(start[0] + (end[0] - start[0]) * 0.04);
+        const inPhotoY = Math.round(start[1] + (end[1] - start[1]) * 0.04);
+        for (const [x, y] of [[start[0], inPhotoY], [end[0], inPhotoY], [inPhotoX, start[1]], [inPhotoX, end[1]]] as const) {
+          const at = (y * columnCount + x) * 4;
+          if (isDrawn(x, y) && pixels[at + 1]! > 3) {
+            throw new Error(`${width}x${height} gap ${gap}: background shows at ${x},${y}: ${pixels.subarray(at, at + 4)}`);
+          }
+        }
+      }
+    }
+  },
+
+  async "a canvas that ends inside a pixel fades there, on any background"() {
+    // Covers 25% of its first pixel and 50% of its last, both ways. The photo leaves the lower half empty.
+    const stage = openStage(20, 20);
+    await stage.set("a", photo(16, 16, () => RED));
+    stage.renderer.setView({ scale: 1, offsetX: 2.75, offsetY: 2.75 });
+    for (const gap of [0, 4]) {
+      for (const opacity of [0, 1]) {
+        const background = opacity * 255;
+        stage.renderer.setCollage(collageOf(12.75, 12.75, { gap, background: [0, 0, 1, opacity] }), ["a"], new Float32Array([0, 0, 12.75, 6.25]));
+        const pixels = stage.pixels();
+        for (const [x, covered] of [[1, 0], [2, 0.25], [3, 1], [14, 1], [15, 0.5], [16, 0]] as const) {
+          expectPixel(stage, pixels, x, 5, [255 * covered, 0, 0, 255 * covered], 2);
+          expectPixel(stage, pixels, 5, x, x < 8 ? [255 * covered, 0, 0, 255 * covered] : [0, 0, background * covered, background * covered], 2);
+          expectPixel(stage, pixels, x, 12, [0, 0, background * covered, background * covered], 2);
+        }
+        expectPixel(stage, pixels, 2, 2, [16, 0, 0, 16], 2);
+      }
+    }
+  },
+
+  async "slow panning and zooming move everything smoothly and keep photo sizes"() {
+    const stage = openStage(200, 40);
+    await stage.set("a", photo(16, 16, () => WHITE));
+    stage.renderer.setCollage(collageOf(164, 20, { gap: 4 }), Array(7).fill("a"), grid(7, 7, 20, 20, 4));
+    const moves = Array.from({ length: 41 }, (_, i) => ({ scale: 1, offsetX: 5 + i / 20, offsetY: 8 }));
+    const zooms = Array.from({ length: 41 }, (_, i) => ({ scale: 1 + i / 2000, offsetX: 5.3, offsetY: 8 }));
+    let worst = "";
+    let worstPx = 0;
+    for (const view of [...moves, ...zooms]) {
+      stage.renderer.setView(view);
+      const row = stage.pixels().subarray(18 * 200 * 4, 19 * 200 * 4);
+      const canvasPoint = (x: number) => view.offsetX + x * view.scale;
+      const sum = (channel: number, from: number, to: number, weight: (x: number) => number) => {
+        let total = 0;
+        for (let x = Math.round(from); x < Math.round(to); x++) total += row[x * 4 + channel]! / 255 * weight(x + 0.5);
+        return total;
+      };
+      const errors = {
+        "canvas width": sum(3, 0, 200, () => 1) - 164 * view.scale,
+        "canvas center": sum(3, 0, 200, (x) => x) / sum(3, 0, 200, () => 1) - canvasPoint(82),
+        ...Object.fromEntries([0, 3, 6].flatMap((i) => {
+          const from = canvasPoint(i * 24 - 2);
+          const to = canvasPoint(i * 24 + 22);
+          const width = sum(0, from, to, () => 1);
+          return [
+            [`photo ${i} width`, width - 20 * view.scale],
+            [`photo ${i} center`, sum(0, from, to, (x) => x) / width - canvasPoint(i * 24 + 10)],
+          ];
+        })),
+      };
+      for (const [what, error] of Object.entries(errors)) {
+        if (Math.abs(error) <= worstPx) continue;
+        worstPx = Math.abs(error);
+        worst = `${what} is off by ${error.toFixed(3)} px at offset ${view.offsetX}, scale ${view.scale}`;
+      }
+    }
+    if (worstPx > 0.05) throw new Error(worst);
+  },
+
   async "minified detail averages out instead of flickering"() {
     const stage = openStage(10, 10);
     await stage.set("a", photo(128, 128, (x) => x % 4 < 2 ? WHITE : [0, 0, 0, 255]));
@@ -281,10 +371,14 @@ const checks: Record<string, () => Promise<void>> = {
     const stage = openStage(256, 256);
     stage.renderer.setCollage(collageOf(256, 256), ids(256), grid(256, 16, 16, 16));
     for (const id of ids(256)) await stage.set(id, photo(128, 128, () => RED));
+    expectPixel(stage, stage.pixels(), 8, 8, RED);
     const { textureBytes } = stage.renderer.stats;
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < 256; i += 2) stage.renderer.removeThumbnail(`photo-${i}`);
       expectEqual(stage.renderer.stats.thumbnailCount, 128, "thumbnail count");
+      const afterRemoving = stage.pixels();
+      expectPixel(stage, afterRemoving, 8, 8, [36, 36, 38, 255], 2);
+      expectPixel(stage, afterRemoving, 24, 8, RED);
       for (let i = 0; i < 256; i += 2) await stage.set(`photo-${i}`, photo(30, 60, () => GREEN));
     }
     await stage.set("photo-1", photo(60, 30, () => BLUE));
@@ -294,6 +388,19 @@ const checks: Record<string, () => Promise<void>> = {
       const index = Math.floor(i / 256 / 16) * 16 + Math.floor(i % 256 / 16);
       expectPixel(stage, pixels, i % 256, Math.floor(i / 256), index === 1 ? BLUE : index % 2 ? RED : GREEN);
     }
+  },
+
+  async "a replacement with another shape gets its own crop"() {
+    const stage = openStage(100, 100);
+    stage.renderer.setCollage(collageOf(100, 100), ["a"], grid(1, 1, 100, 100));
+    await stage.set("a", quadrants(128, 32));
+    expectPixel(stage, stage.pixels(), 20, 20, RED);
+    await stage.set("a", quadrants(32, 128));
+    const pixels = stage.pixels();
+    expectPixel(stage, pixels, 20, 20, RED);
+    expectPixel(stage, pixels, 80, 20, GREEN);
+    expectPixel(stage, pixels, 20, 80, BLUE);
+    expectPixel(stage, pixels, 80, 80, YELLOW);
   },
 
   async "everything comes back after a lost context"() {
@@ -328,6 +435,24 @@ const checks: Record<string, () => Promise<void>> = {
     }
     expectEqual(calls.drawArraysInstanced, 20, "counted draw calls");
     expectEqual(calls.bufferData! + calls.bufferSubData! + calls.texSubImage3D! + calls.texStorage3D!, 0, "uploads");
+  },
+
+  async "a disposed renderer leaves the next one on the same element alone"() {
+    const first = openStage(50, 50);
+    const second = openStage(50, 50, 1, first.element);
+    const collage = collageOf(50, 50);
+    second.renderer.setCollage(collage, ["a"], grid(1, 1, 50, 50));
+    await second.set("a", photo(8, 8, () => BLUE));
+    const calls = countCalls(second.gl, ["createTexture", "texSubImage3D", "bufferData", "clear", "drawArraysInstanced"]);
+    await first.set("late", photo(8, 8, () => GREEN));
+    first.renderer.setCollage(collage, ["late"], grid(1, 1, 50, 50));
+    first.renderer.resize(20, 20, 1);
+    first.renderer.draw();
+    first.renderer.dispose();
+    for (const [name, count] of Object.entries(calls)) expectEqual(count, 0, `${name} calls after dispose`);
+    expectEqual(first.renderer.stats.thumbnailCount, 0, "thumbnail count after dispose");
+    expectEqual(second.element.width, 50, "element width");
+    expectPixel(second, second.pixels(), 25, 25, BLUE);
   },
 
   async "dispose frees every GPU object"() {
