@@ -102,7 +102,7 @@ describe("placePhotos", () => {
         const full = Math.min(columns, count);
         expect(rows.reduce((sum, row) => sum + row, 0)).toBe(count);
         expect(rows).toHaveLength(Math.ceil(count / columns));
-        rows.slice(0, -2).forEach((row) => expect(row).toBe(full));
+        rows.slice(0, -3).forEach((row) => expect(row).toBe(full));
         rows.forEach((row) => expect(row * 2).toBeGreaterThanOrEqual(full));
       }
   });
@@ -115,11 +115,14 @@ describe("placePhotos", () => {
           if (rowCounts(count, collage(canvas, columns, 12))[0] !== columns) expect.fail(`${columns} columns of ${count} photos`);
   });
 
-  it("stretches a nearly full last row, and shares a nearly empty one with the row above", () => {
+  it("shares a short last row with the rows above, so its cells hardly stretch", () => {
     const canvas = { width: 1000, height: 1000 };
     expect(rowCounts(11, collage(canvas, 4))).toEqual([4, 4, 3]);
     expect(rowCounts(21, collage(canvas, 10))).toEqual([10, 6, 5]);
     expect(rowCounts(7, collage(canvas, 3))).toEqual([3, 2, 2]);
+    expect(rowCounts(18, collage(canvas, 5))).toEqual([5, 5, 4, 4]);
+    expect(rowCounts(17, collage(canvas, 5))).toEqual([5, 4, 4, 4]);
+    expect(rowCounts(41, collage(canvas, 8))).toEqual([8, 8, 8, 6, 6, 5]);
   });
 
   it("picks natural-looking auto grids", () => {
@@ -144,6 +147,7 @@ describe("placePhotos", () => {
 
   it("fits auto cells to mostly upright photos, so they keep their height", () => {
     expect(rowLengths(repeated(12, upright), collage({ width: 3000, height: 2000 }, "auto", 12, 30))).toEqual([6, 6]);
+    expect(rowLengths(repeated(10, upright), collage({ width: 1080, height: 1920 }, "auto", 10, 20))).toEqual([4, 3, 3]);
     for (const canvas of ordinaryCanvases) {
       const lost: number[] = [];
       for (let count = 8; count <= 60; count++) lost.push(...heightLost(repeated(count, upright), collage(canvas, "auto", 10, 20)));
@@ -151,6 +155,46 @@ describe("placePhotos", () => {
       expect(lost[Math.floor(lost.length * 0.5)], "median").toBeLessThan(0.12);
       expect(lost[Math.floor(lost.length * 0.9)], "worst tenth").toBeLessThan(0.36);
     }
+  });
+
+  it("fits auto cells to the photos with wide gaps too", () => {
+    for (const canvas of ordinaryCanvases) {
+      const shapes = Array.from({ length: 31 }, (_, i) => {
+        const placements = placePhotos(repeated(30 + i, upright), collage(canvas, "auto", canvas.width * 0.03, 20));
+        return placements[2]! / placements[3]!;
+      }).sort((a, b) => a - b);
+      expect(shapes[15], "median cell shape").toBeGreaterThan(0.5);
+      expect(shapes[15], "median cell shape").toBeLessThan(0.8);
+    }
+  });
+
+  it("prefers full rows when they crop about as little", () => {
+    expect(rowLengths(repeated(8, [4 / 3, 3 / 2]), collage({ width: 3000, height: 2000 }, "auto", 10, 20))).toEqual([4, 4]);
+  });
+
+  it("does not stretch the last row of landscape photos until it cuts off their tops", () => {
+    const landscape = [4 / 3, 3 / 2];
+    const canvas = { width: 1800, height: 1200 };
+    expect(rowLengths(repeated(18, landscape), collage(canvas, "auto", 14, 30))).toEqual([5, 5, 4, 4]);
+    expect(rowLengths(repeated(17, landscape), collage(canvas, "auto", 14, 30))).toEqual([5, 4, 4, 4]);
+    for (let count = 11; count <= 60; count++) {
+      const worst = Math.max(...heightLost(repeated(count, landscape), collage(canvas, "auto", 14, 30)));
+      expect(worst, `${count} photos`).toBeLessThan(0.2);
+    }
+  });
+
+  it("keeps auto columns when two photos trade places", () => {
+    const shapes = [3 / 4, 3 / 2, 2 / 3, 16 / 9, 4 / 3, 16 / 9, 16 / 9, 4 / 3, 1];
+    for (const canvas of ordinaryCanvases)
+      for (let count = 4; count <= 30; count++) {
+        const photos = repeated(count, shapes);
+        const columns = rowLengths(photos, collage(canvas, "auto", 10, 20))[0];
+        for (let other = 1; other < count; other++) {
+          const swapped = [...photos];
+          [swapped[0], swapped[other]] = [photos[other]!, photos[0]!];
+          expect(rowLengths(swapped, collage(canvas, "auto", 10, 20))[0], `${count} photos, 1 and ${other + 1}`).toBe(columns);
+        }
+      }
   });
 
   it("keeps auto cells close to square for photos of mixed shapes", () => {

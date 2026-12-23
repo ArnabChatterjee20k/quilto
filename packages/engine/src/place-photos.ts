@@ -36,8 +36,8 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
 
   let index = 0;
   for (let row = 0; row < rows; row++) {
-    const rowEnd = endOfRow(row, rows, columns, count);
-    const rowCount = rowEnd - index;
+    const rowCount = photosInRow(row, rows, columns, count);
+    const rowEnd = index + rowCount;
     const cellWidth = (width - gap * (rowCount - 1)) / rowCount;
     const y = margin + row * (cellHeight + gap);
     for (let column = 0; index < rowEnd; column++, index++) {
@@ -78,48 +78,43 @@ function fittingGap(gap: number, width: number, height: number, columns: number,
 }
 
 /**
- * Rows are stretched to the full width, so a leftover photo never leaves a hole. When under half
- * a row is left over, the last two rows share their photos, so no cell gets over about twice as wide.
+ * Rows are stretched to the full width, so a leftover photo never leaves a hole. The last three rows
+ * share their photos evenly, so the cells of a short last row stay close to the others. The first
+ * row keeps the chosen columns, unless there are only two rows and under half a row would be left.
  */
-function photosInLastRow(count: number, columns: number): number {
+function photosInRow(row: number, rows: number, columns: number, count: number): number {
   const leftover = count % columns || columns;
-  return leftover * 2 < columns ? Math.floor((columns + leftover) / 2) : leftover;
-}
-
-/** The index after a row's last photo. */
-function endOfRow(row: number, rows: number, columns: number, count: number): number {
-  if (row === rows - 1) return count;
-  return row === rows - 2 ? count - photosInLastRow(count, columns) : (row + 1) * columns;
+  const sharing = rows > 2 ? Math.min(rows - 1, 3) : leftover * 2 < columns ? rows : 1;
+  const full = rows - sharing;
+  return row < full ? columns : Math.floor((count - full * columns + rows - 1 - row) / sharing);
 }
 
 /**
  * Weighs how far cells are from the photos' own shapes against how much the last row is stretched.
- * Losing height counts more than losing width, because that is what cuts off heads.
+ * Every photo is weighed against every row, so moving photos around never changes the columns.
  */
 function bestColumns(photos: readonly Photo[], width: number, height: number, requestedGap: number): number {
   const count = photos.length;
-  // Wide photos count as nearly square: they look fine without their sides, but wide cells behead the upright photos among them.
-  const photoShapes = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.5, 1.2)));
+  const cropAt = averageCrop(photos);
   let best = 0;
   let bestCost = Infinity;
   for (let columns = 1; columns <= count; columns++) {
     const rows = Math.ceil(count / columns);
     const gap = fittingGap(requestedGap, width, height, columns, rows);
     const cellHeight = (height - gap * (rows - 1)) / rows;
-    const cellShape = (photosInRow: number) => (width - gap * (photosInRow - 1)) / photosInRow / cellHeight;
+    const cellShape = (across: number) => (width - gap * (across - 1)) / across / cellHeight;
     // More columns always make narrower cells, so far too wide and far too narrow ones need no closer look.
     if (cellShape(columns) > 4 && columns < count) continue;
     if (cellShape(columns) < 1 / 8 && best > 0) break;
 
-    let cost = Math.log(columns / photosInLastRow(count, columns)) ** 2 * 0.1 * count;
-    let index = 0;
-    for (let row = 0; row < rows && cost < bestCost; row++) {
-      const rowEnd = endOfRow(row, rows, columns, count);
-      const rowShape = Math.log(cellShape(rowEnd - index));
-      for (; index < rowEnd; index++) {
-        const crop = rowShape - photoShapes[index]!;
-        cost += crop * crop * (crop > 0 ? 1.5 : 1);
-      }
+    const lastRow = photosInRow(rows - 1, rows, columns, count);
+    let cost = Math.log(columns / lastRow) ** 2 * 0.1 * count;
+    // All rows above the last three are full.
+    const fullRows = Math.max(0, rows - 3);
+    if (fullRows > 0) cost += fullRows * columns * cropAt(cellShape(columns));
+    for (let row = fullRows; row < rows; row++) {
+      const across = photosInRow(row, rows, columns, count);
+      cost += across * cropAt(cellShape(across));
     }
     if (cost < bestCost) {
       best = columns;
@@ -127,4 +122,34 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
     }
   }
   return Math.max(1, best);
+}
+
+/**
+ * How badly cells of a given shape crop the photos on average: the squared log ratio of the shapes.
+ * Losing height counts more than losing width, because that is what cuts off heads.
+ */
+function averageCrop(photos: readonly Photo[]): (cellShape: number) => number {
+  const count = photos.length;
+  // Wide photos count as nearly square: they look fine without their sides, but wide cells behead the upright photos among them.
+  const shapes = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.5, 1.2))).sort();
+  // Running totals over the sorted shapes give the sum for any cell shape without a look at every photo.
+  const sums = new Float64Array(count + 1);
+  const squares = new Float64Array(count + 1);
+  shapes.forEach((shape, i) => {
+    sums[i + 1] = sums[i]! + shape;
+    squares[i + 1] = squares[i]! + shape * shape;
+  });
+  return (cellShape) => {
+    const cell = Math.log(cellShape);
+    let narrower = 0;
+    for (let end = count; narrower < end;) {
+      const middle = (narrower + end) >> 1;
+      if (shapes[middle]! < cell) narrower = middle + 1;
+      else end = middle;
+    }
+    const crop = (photos: number, sum: number, square: number) => cell * cell * photos - 2 * cell * sum + square;
+    const losingHeight = crop(narrower, sums[narrower]!, squares[narrower]!);
+    const losingWidth = crop(count - narrower, sums[count]! - sums[narrower]!, squares[count]! - squares[narrower]!);
+    return (losingHeight * 1.5 + losingWidth) / count;
+  };
 }
