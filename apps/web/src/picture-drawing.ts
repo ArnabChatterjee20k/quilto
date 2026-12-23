@@ -104,6 +104,7 @@ function wholePixel(position: number): number {
 }
 
 function drawBackground(context: OffscreenCanvasRenderingContext2D, { collage }: Picture, { width, height }: PictureSize): void {
+  if (!("length" in collage.background)) throw new Error("Only plain colors can be saved so far");
   const [red, green, blue, opacity] = collage.background;
   context.clearRect(0, 0, width, height);
   context.fillStyle = `rgb(${red * 255} ${green * 255} ${blue * 255} / ${opacity})`;
