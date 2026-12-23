@@ -1500,7 +1500,8 @@ test("a padlock is never beside the collage", async ({ page }) => {
   const { x, y, width, height } = await startWithOnePhoto(page);
   const canvasBox = await wholeCanvas(page);
   await page.getByText("Snap to edges and other photos").click();
-  const middle = { x: canvasBox.x + canvasBox.width - 20, y };
+  // The middle of the mark would be 14 pixels to the right of the collage.
+  const middle = { x: canvasBox.x + canvasBox.width + 14 + 17 - width / 2, y };
   await drag(page, { x, y }, middle);
   await page.getByRole("button", { name: "Lock place" }).click();
   // The body of the padlock is a little under the middle of the mark.
