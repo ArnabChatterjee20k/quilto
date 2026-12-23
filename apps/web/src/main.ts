@@ -5,7 +5,7 @@ import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { listenForFiles } from "./chosen-files.ts";
 import { collageFrom, startingChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -364,6 +364,13 @@ function showScreen(): void {
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
+  // Only while it is needed, because browsers may keep a page without it ready for the back button.
+  if (hasPhotosToLose(editing.history)) addEventListener("beforeunload", askBeforeLeaving);
+  else removeEventListener("beforeunload", askBeforeLeaving);
+}
+
+function askBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
 }
 
 function showStep(button: HTMLButtonElement, name: string, isPossible: boolean, label: string | undefined): void {
