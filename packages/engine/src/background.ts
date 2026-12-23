@@ -6,7 +6,9 @@ export type Color = readonly [red: number, green: number, blue: number, alpha: n
  * grain and blur go from 0 (none) to 1 (strongest).
  *
  * Blur 1 is a Gaussian with a standard deviation of a tenth of the canvas's short side. It blurs
- * the placed picture together with the color around it, as if the canvas's edge pixels went on outside.
+ * the finished picture, already drawn over its color, as if the canvas's edge pixels went on outside.
+ * It averages premultiplied linear light, not sRGB as CSS filters do: that would leave a dark line
+ * between bright colors, and dim small lights.
  *
  * Grain is grey Gaussian noise with a mean of 0 and a standard deviation of 0.1 * grain. Every canvas
  * pixel has one value, which depends only on its column and row. It is added to the straight sRGB
@@ -74,7 +76,8 @@ export interface MeshBackground {
  *     lines:  abs(dv) <= size / 2
  *     checks: max(abs(du), abs(dv)) <= size / 2, and column + row is even
  *
- * shapeColor is drawn over color, with edges smoothed over one screen or export pixel.
+ * shapeColor is drawn over color, with edges smoothed over one screen or export pixel. Where shapes
+ * touch there is no edge, so no seam shows.
  */
 export interface PatternBackground {
   readonly kind: "pattern";
@@ -111,7 +114,7 @@ export interface PhotoBackground {
   readonly kind: "photo";
   readonly photoId: string;
   readonly blur: number;
-  /** Shows alone when the photo is missing. */
+  /** Shows through the photo's transparent parts, and alone when the photo is missing. */
   readonly color: Color;
   readonly grain: number;
 }
