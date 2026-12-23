@@ -92,6 +92,10 @@ const picking = createPhotoPicking(canvas, editing, freeform, {
   },
   idAt,
   boxOf,
+  get collage() {
+    const { width, height } = collageNow().canvas;
+    return { x: view.offsetX, y: view.offsetY, width: width * view.scale, height: height * view.scale, angle: 0 };
+  },
   get isZoomedIn() {
     return view.scale > fittedView().scale * 1.001;
   },
@@ -151,7 +155,7 @@ function startRenderer(): Renderer {
 function addPhotos(files: readonly File[]): void {
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.arrangement });
+  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(reachablePhotoIds(editing.history));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -311,7 +315,7 @@ function placeAll(): void {
   layoutChanged = false;
   const photos = library.photosOf(editing.choices.photoIds);
   const collage = collageFrom(editing.choices, photos.length);
-  const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement!, collage.canvas) : undefined;
+  const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
   const placements = tiles?.placements ?? placePhotos(photos, collage);
   const ids = tiles?.photoIds ?? photos.map((photo) => photo.id);
   const { kind } = collage.layout;
@@ -342,7 +346,7 @@ function showScreen(): void {
   const [number, word] = photoCountText(count).split(" ") as [string, string];
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
-  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.`;
+  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);

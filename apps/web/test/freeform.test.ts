@@ -94,9 +94,9 @@ describe("freeform", () => {
     const { x, y } = middle("b");
     freeform.startDrag("b", { x, y: y - 100 }, "turn");
     freeform.dragTo({ x: x + 100 * Math.sin(Math.PI / 9), y: y - 100 * Math.cos(Math.PI / 9) });
-    expect(freeform.shapeOf("b")!.angle).toBeCloseTo(20, 3);
+    expect(freeform.placeOf("b")!.angle).toBeCloseTo(20, 3);
     freeform.dragTo({ x: x - 100, y });
-    expect(freeform.shapeOf("b")!.angle).toBeCloseTo(-90, 3);
+    expect(freeform.placeOf("b")!.angle).toBeCloseTo(-90, 3);
   });
 
   it("nudges by the same part of the window, however far zoomed in", () => {
@@ -108,19 +108,21 @@ describe("freeform", () => {
       freeform.nudge("a", { x: 1, y: 0 }, false);
       expect(middle("a").x - before.x).toBeCloseTo(12, 1);
     }
-    const { width, height } = freeform.shapeOf("a")!;
+    const { width, height } = freeform.placeOf("a")!;
     freeform.nudge("a", { x: -1, y: 0 }, true);
-    expect(freeform.shapeOf("a")!.width).toBeLessThan(width);
-    expect(freeform.shapeOf("a")!.height).toBeCloseTo(height, 6);
+    expect(freeform.placeOf("a")!.width).toBeLessThan(width);
+    expect(freeform.placeOf("a")!.height).toBeCloseTo(height, 6);
   });
 
   it("sets a size in parts of the canvas, and leaves the rest", () => {
     const { editing, freeform } = startWith(["a", "b"]);
     freeform.start();
-    const { height } = freeform.shapeOf("a")!;
+    const { height } = freeform.placeOf("a")!;
     editing.change("Resize photo", { arrangement: freeform.reshaped("a", { width: 0.25 }) });
     editing.change("Turn photo", { arrangement: freeform.reshaped("a", { angle: 30 }) });
-    expect(freeform.shapeOf("a")).toEqual({ width: expect.closeTo(0.25, 5), height: expect.closeTo(height, 5), angle: 30 });
+    expect(freeform.placeOf("a")).toMatchObject({ width: expect.closeTo(0.25, 5), height: expect.closeTo(height, 5), angle: 30 });
+    editing.change("Resize photo", { arrangement: freeform.reshaped("a", { height: 0.4 }) });
+    expect(freeform.placeOf("a")).toMatchObject({ width: expect.closeTo(0.25, 5), height: expect.closeTo(0.4, 5) });
   });
 
   it("swaps two photos with their place, size, angle and stacking", () => {
@@ -131,7 +133,7 @@ describe("freeform", () => {
     editing.change("Swap photos", { arrangement: freeform.swapped("a", "c") });
     expect(placed().photoIds).toEqual(["c", "b", "a"]);
     expect(placed().placements).toEqual(placements);
-    expect(freeform.shapeOf("c")!.angle).toBe(30);
+    expect(freeform.placeOf("c")!.angle).toBe(30);
   });
 
   it("keeps every other photo in place when photos come and go, and brings a removed one back where it was", () => {
@@ -139,11 +141,11 @@ describe("freeform", () => {
     freeform.start();
     drag("a", 80, 50);
     freeform.drop();
-    editing.change("Add", { photoIds: ["a", "b", "c", "d", "e"], arrangement: freeform.arrangement });
+    editing.change("Add", { photoIds: ["a", "b", "c", "d", "e"], arrangement: freeform.kept });
     const places = ["a", "b", "c", "d", "e"].map(middle);
-    editing.change("Remove photo", withoutPhotos({ ...editing.choices, arrangement: freeform.arrangement }, new Set(["b"])));
+    editing.change("Remove photo", withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set(["b"])));
     expect(["a", "c", "d", "e"].map(middle)).toEqual([places[0], places[2], places[3], places[4]]);
-    editing.change("Add", { photoIds: [...editing.choices.photoIds, "f"], arrangement: freeform.arrangement });
+    editing.change("Add", { photoIds: [...editing.choices.photoIds, "f"], arrangement: freeform.kept });
     expect(["a", "c", "d", "e"].map(middle)).toEqual([places[0], places[2], places[3], places[4]]);
     editing.undo();
     editing.undo();
@@ -154,10 +156,69 @@ describe("freeform", () => {
     const { editing, freeform, drag, placed } = startWith(["a", "b"]);
     freeform.start();
     drag("a", 80, 50);
-    editing.change("Add", { photoIds: ["a", "b", "c"], arrangement: freeform.arrangement });
+    editing.change("Add", { photoIds: ["a", "b", "c"], arrangement: freeform.kept });
     freeform.dragTo({ x: 300, y: 300 });
     freeform.drop();
     expect(placed().photoIds).toEqual(["a", "b", "c"]);
+  });
+
+  it("is tidy again whenever nothing was changed by hand", () => {
+    const { editing, now, freeform, drag, placed, middle } = startWith(["a", "b"]);
+    const expectTidy = () => {
+      const tidy = placePhotos(now.photos, now.collage);
+      placed().placements.forEach((value, i) => expect(value).toBeCloseTo(tidy[i]!, 1));
+      expect(freeform.kept).toBeNull();
+    };
+    const grid = { layout: { kind: "grid", columns: 3 }, isFreeform: false } as const;
+    freeform.start();
+    editing.change("Grid layout", { ...grid, arrangement: freeform.kept });
+    editing.change("Add", { photoIds: ["a", "b", "c", "d", "e"], arrangement: freeform.kept });
+    freeform.start();
+    expectTidy();
+    editing.change("Size", { size: "Story 9:16" });
+    expectTidy();
+    editing.change("Remove photo", withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set(["b"])));
+    expectTidy();
+
+    // Undoing the only change by hand counts as well, and so does taking it back.
+    drag("a", 50, 80);
+    freeform.drop();
+    editing.undo();
+    drag("a", 50, 80);
+    freeform.putBack();
+    editing.change("Grid layout", { ...grid, arrangement: freeform.kept });
+    freeform.start();
+    expectTidy();
+
+    drag("a", 50, 80);
+    freeform.drop();
+    const moved = middle("a");
+    editing.change("Grid layout", { ...grid, arrangement: freeform.kept });
+    freeform.start();
+    expect(middle("a")).toEqual(moved);
+    freeform.startAgain();
+    expectTidy();
+  });
+
+  it("turns with the pointer, and resizes with the keys by whole steps, on another canvas size", () => {
+    const { editing, now, freeform, drag, middle } = startWith(["a", "b", "c", "d"]);
+    freeform.snaps = false;
+    editing.change("Size", { size: "Story 9:16" });
+    freeform.start();
+    drag("a", 0, -2000);
+    freeform.drop();
+    editing.change("Size", { size: "Photo 3:2" });
+    const { x, y } = middle("a");
+    expect(y).toBeCloseTo(now.view.offsetY, 1); // It hangs over the top edge.
+    const around = (degrees: number) => ({ x: x + 200 * Math.sin((degrees * Math.PI) / 180), y: y - 200 * Math.cos((degrees * Math.PI) / 180) });
+    freeform.startDrag("a", around(90), "turn");
+    freeform.dragTo(around(120));
+    freeform.drop();
+    expect(freeform.placeOf("a")!.angle).toBeCloseTo(30, 3);
+
+    const { width } = freeform.placeOf("a")!;
+    freeform.nudge("a", { x: 1, y: 0 }, true);
+    expect(freeform.placeOf("a")!.width).toBeCloseTo(width + 0.01, 5);
   });
 
   it("starts tidy when none of the photos were there before", () => {
@@ -165,8 +226,8 @@ describe("freeform", () => {
     freeform.start();
     drag("a", 80, 50);
     freeform.drop();
-    editing.change("Start over", { photoIds: [], arrangement: freeform.arrangement });
-    editing.change("Add", { photoIds: ["c", "d"], arrangement: freeform.arrangement });
+    editing.change("Start over", { photoIds: [], arrangement: freeform.kept });
+    editing.change("Add", { photoIds: ["c", "d"], arrangement: freeform.kept });
     const tidy = placePhotos(now.photos, now.collage);
     placed().placements.forEach((value, i) => expect(value).toBeCloseTo(tidy[i]!, 1));
   });
@@ -178,7 +239,7 @@ describe("freeform", () => {
     drag("a", 80, 50);
     freeform.drop();
     const moved = middle("a");
-    editing.change("Grid layout", { layout: { kind: "grid", columns: 1 }, isFreeform: false, arrangement: freeform.arrangement });
+    editing.change("Grid layout", { layout: { kind: "grid", columns: 1 }, isFreeform: false, arrangement: freeform.kept });
     freeform.start();
     expect(middle("a")).toEqual(moved);
     editing.change("Rows layout", { layout: startingChoices.layout });

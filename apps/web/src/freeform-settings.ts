@@ -37,7 +37,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
       section.hidden = !choices.isFreeform;
       if (section.hidden) return;
       const isLocked = pickedId !== undefined && choices.lockedPhotoIds.includes(pickedId);
-      const shape = pickedId === undefined || isLocked ? undefined : freeform.shapeOf(pickedId);
+      const shape = pickedId === undefined || isLocked ? undefined : freeform.placeOf(pickedId);
       hint.textContent = isLocked ? "This photo is locked. Unlock it to move it."
         : shape ? "Corners resize. Sides change the shape. The top handle turns it."
         : "Drag a photo to move it. Click one to resize or turn it.";

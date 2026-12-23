@@ -51,11 +51,13 @@ export function createSettings(editing: Editing, freeform: Freeform): Settings {
   let shownCount = "";
   /** The key that began the current drag. */
   let heldKey: string | undefined;
+  /** The open drag is one of these controls'. Photo drags end by themselves. */
+  let isDragging = false;
 
   layout.addEventListener("valuechange", (event) => {
     if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
-    editing.change(`${name} layout`, { layout: withCount("auto"), isFreeform: false, arrangement: freeform.arrangement });
+    editing.change(`${name} layout`, { layout: withCount("auto"), isFreeform: false, arrangement: freeform.kept });
   });
   size.addEventListener("valuechange", (event) => editing.change("Size", { size: String(event.detail.value) }));
 
@@ -72,23 +74,29 @@ export function createSettings(editing: Editing, freeform: Freeform): Settings {
     control.addEventListener("valuechange", (event) => editing.change(label, changed(Number(event.detail.value))));
   }
 
+  function endDrag(): void {
+    if (isDragging) editing.endDrag();
+    isDragging = false;
+  }
+
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
   function joinDrags(control: HTMLElement, label: string): void {
-    control.addEventListener("pointerdown", () => {
-      heldKey = undefined;
+    const startDrag = (key?: string) => {
+      heldKey = key;
+      isDragging = true;
       editing.startDrag(label);
-    }, { capture: true });
+    };
+    control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
       if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [role=slider]")) return;
-      heldKey = event.key;
-      editing.startDrag(label);
+      startDrag(event.key);
     }, { capture: true });
   }
-  for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, () => editing.endDrag());
+  for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, endDrag);
   addEventListener("keyup", (event) => {
-    if (event.key === heldKey) editing.endDrag();
+    if (event.key === heldKey) endDrag();
   });
-  addEventListener("blur", () => setTimeout(() => editing.endDrag())); // The slider sends its last change on blur too.
+  addEventListener("blur", () => setTimeout(endDrag)); // The slider sends its last change on blur too.
 
   return {
     changesInDrags,

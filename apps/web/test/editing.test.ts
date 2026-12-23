@@ -45,6 +45,23 @@ test("removed photos stay reachable as long as undo or redo can bring them back"
 });
 
 describe("forgetPhotos", () => {
+  test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {
+    const tile = (photoId: string, x: number) => ({ photoId, x, y: 0, width: 10, height: 10, angle: 0, locked: false });
+    const [a, b, c, movedC] = [tile("a", 0), tile("b", 20), tile("c", 40), tile("c", 90)];
+    const arranged = (...tiles: typeof a[]) => ({ arrangement: { width: 100, height: 100, tiles } });
+    const editing = startEditing();
+    editing.change("Move photo", { isFreeform: true, ...arranged(a, b) });
+    editing.change("Add c", { photoIds: ["a", "b", "c"], ...arranged(a, b) });
+    editing.change("Add bad", { photoIds: ["a", "b", "c", "bad"], ...arranged(a, b, c) });
+    editing.change("Move c", arranged(a, b, movedC));
+    editing.change("Send back", arranged(movedC, a, b));
+    editing.undo();
+    editing.forgetPhotos(["bad"]);
+    expect(editing.history.undoSteps.map((step) => step.label)).toEqual(["Move photo", "Add c", "Move c"]);
+    expect(editing.history.redoSteps.map((step) => step.label)).toEqual(["Send back"]);
+    expect(editing.choices.arrangement!.tiles).toContain(movedC);
+  });
+
   test("takes out the step that added them, also under later steps", () => {
     const editing = startEditing();
     editing.change("Add 2 photos", { photoIds: ["a", "b", "bad", "worse"] });

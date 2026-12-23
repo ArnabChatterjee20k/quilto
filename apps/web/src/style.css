@@ -653,6 +653,12 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
+/* Only for people who use the keyboard. */
+body:not(:has(#collage:focus-visible)) #key-hint,
+#key-hint:has(+ #tile-shape[hidden]) {
+  display: none;
+}
+
 #freeform-settings label {
   display: flex;
   align-items: center;
