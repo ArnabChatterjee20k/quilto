@@ -1,8 +1,10 @@
 import "@ui-sdk/web/checkbox";
 import type { Editing } from "./editing.ts";
-import type { Freeform } from "./freeform.ts";
+import type { Freeform, TileShape } from "./freeform.ts";
 import { layoutNames } from "./settings.ts";
 import type { Slider, SliderChanges } from "./settings.ts";
+import { createTypedNumber } from "./typed-number.ts";
+import type { NumberField } from "./typed-number.ts";
 
 export interface FreeformSettings {
   /** Shows the picked photo's size and angle, or how to pick one. */
@@ -20,13 +22,32 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   let shownPicked: string | undefined;
   let shownChoices: unknown;
 
-  width.format = height.format = (value) => `${value} %`;
-  angle.format = (value) => `${value}°`;
-  changesInDrags(width, "Resize photo", (value) => ({ arrangement: freeform.reshaped(shownPicked!, { width: value / 100 }) }));
-  changesInDrags(height, "Resize photo", (value) => ({ arrangement: freeform.reshaped(shownPicked!, { height: value / 100 }) }));
-  changesInDrags(angle, "Turn photo", (value) => ({ arrangement: freeform.reshaped(shownPicked!, { angle: value }) }));
+  const percent = { style: "unit", unit: "percent" } as const;
+  joinNumber(width, percent, "Resize photo", (value) => ({ width: value / 100 }));
+  joinNumber(height, percent, "Resize photo", (value) => ({ height: value / 100 }));
+  joinNumber(angle, { style: "unit", unit: "degree", unitDisplay: "narrow" }, "Turn photo", (value) => ({ angle: value }));
   snapping.addEventListener("checkedchange", (event) => (freeform.snaps = event.detail.value === true));
   again.addEventListener("click", () => freeform.startAgain());
+
+  /** The slider and the field above it change the same number. */
+  function joinNumber(slider: Slider, format: Intl.NumberFormatOptions, label: string, shape: (value: number) => Partial<TileShape>): void {
+    changesInDrags(slider, label, (value) => ({ arrangement: freeform.reshaped(shownPicked!, shape(value)) }));
+    createTypedNumber(fieldOf(slider), format, (value) => {
+      const arrangement = freeform.reshaped(shownPicked!, shape(value));
+      const [before, after] = [freeform.arrangement, arrangement].map(({ tiles }) => tiles.find(({ photoId }) => photoId === shownPicked));
+      const isSame = before?.width === after?.width && before?.height === after?.height && before?.angle === after?.angle;
+      if (!isSame) editing.change(label, { arrangement });
+      showShape(); // A side has a smallest size, and 270° is -90°.
+    });
+  }
+
+  function showShape(): void {
+    const shape = shownPicked === undefined ? undefined : freeform.placeOf(shownPicked);
+    if (!shape) return;
+    showNumber(width, shape.width * 100);
+    showNumber(height, shape.height * 100);
+    showNumber(angle, shape.angle === -180 ? 180 : shape.angle);
+  }
 
   return {
     show(pickedId) {
@@ -43,18 +64,22 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
         : "Drag a photo to move it. Click one to resize or turn it.";
       again.textContent = `Start again from ${layoutNames[choices.layout.kind]}`;
       pickedSliders.hidden = shape === undefined;
-      if (!shape) return;
-      showNumber(width, shape.width * 100);
-      showNumber(height, shape.height * 100);
-      showNumber(angle, shape.angle === -180 ? 180 : shape.angle);
+      if (shape) showShape();
     },
   };
 }
 
+function fieldOf(slider: Slider): NumberField {
+  return slider.parentElement!.querySelector("ui-number-input")!;
+}
+
 /** A drag can make a photo larger than the slider would. */
 function showNumber(slider: Slider, exact: number): void {
-  const value = Math.round(exact * 10) / 10;
+  const value = Math.round(exact * 10) / 10 || 0; // Not -0, which the field would show.
+  const field = fieldOf(slider);
   const max = Number(slider.dataset.max);
   if (slider.max !== Math.max(max, value)) slider.max = Math.max(max, value);
   if (slider.value !== value) slider.value = value;
+  if (slider.id !== "tile-angle") field.max = slider.max; // An angle goes around.
+  if (field.value !== value) field.value = value;
 }

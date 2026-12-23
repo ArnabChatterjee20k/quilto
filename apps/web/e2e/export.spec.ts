@@ -81,7 +81,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
   await page.getByRole("button", { name: "Bring forward" }).click();
   await expect(undo).not.toHaveAttribute("title", "Undo: Resize photo");
-  expect((await page.locator("#tile-shape ui-slider-value").allTextContents())[2]).not.toBe("0°");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).not.toHaveValue("0°");
   await page.keyboard.press("Escape");
   await expect(ring).toBeHidden();
   await expectSavedAsShown(page);

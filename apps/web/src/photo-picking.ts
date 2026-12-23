@@ -44,6 +44,8 @@ export interface ShownPhotos {
 export interface PhotoPicking extends PhotoCommands {
   readonly pickedId: string | undefined;
   unpick(): void;
+  /** Ends a drag or swap before undo or redo. The photo stays picked if it is still there afterwards. */
+  settle(): void;
   /** Goes one step back: out of swapping, then out of the picked photo. Returns false when nothing was picked. */
   stepBack(): boolean;
   /** Puts the rings and lock marks where the photos are now. Only right after drawing, because it can copy a photo from the canvas. */
@@ -308,6 +310,13 @@ export function createPhotoPicking(
       freeform.drop();
       show(undefined);
     },
+    settle() {
+      endKeyDrag();
+      freeform.drop();
+      isCarrying = isSwapping = false;
+      lockedTarget = undefined;
+      show(picked);
+    },
     stepBack() {
       if (!picked) return false;
       const wasSwapping = isSwapping;
@@ -338,7 +347,7 @@ export function createPhotoPicking(
       return "carries photo";
     },
     carry(at) {
-      if (!picked) return; // Undo let go of it.
+      if (!isCarrying) return; // Undo ended it.
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
       const over = shown.idAt(at);
@@ -356,13 +365,14 @@ export function createPhotoPicking(
       else show(picked);
     },
     putBack() {
+      if (!isCarrying) return;
       freeform.putBack();
       isCarrying = false;
       lockedTarget = undefined;
       show(freeform.isOn ? picked : undefined);
     },
     showMarks(cornerRadius, view) {
-      if (picked && !shown.boxOf(picked)) show(undefined); // It turned out to be unreadable.
+      if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined;
