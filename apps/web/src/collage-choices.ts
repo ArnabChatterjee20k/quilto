@@ -11,8 +11,8 @@ export interface CollageChoices {
   readonly layout: Layout;
   readonly isFreeform: boolean;
   /**
-   * Where the person put each photo in Freeform. It stays while another layout is shown, so it is there to come back to.
-   * Photos that came or went since the last change to it are matched when it is shown. Locks are in `lockedPhotoIds` only.
+   * Where the person put each photo in Freeform. Null until they change something by hand: photos are then where `layout`
+   * has them. It stays while another layout is shown, so it is there to come back to. Photos that came or went since the last change to it are matched when it is shown. Locks are in `lockedPhotoIds` only.
    */
   readonly arrangement: Arrangement | null;
   /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */

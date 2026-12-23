@@ -785,6 +785,25 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
+/* One is over the other, so nothing moves under a click that takes the focus from the collage. */
+#freeform-hints {
+  display: grid;
+}
+
+#freeform-hints p {
+  grid-area: 1 / 1;
+}
+
+/* Only for people who use the keyboard. */
+body:not(:has(#collage:focus-visible)) #key-hint,
+body:has(#collage:focus-visible) #freeform-hints:not(:has(+ #tile-shape[hidden])) p:first-child {
+  visibility: hidden;
+}
+
+#freeform-hints:has(+ #tile-shape[hidden]) #key-hint {
+  display: none;
+}
+
 #freeform-settings label {
   display: flex;
   align-items: center;

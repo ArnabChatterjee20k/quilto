@@ -32,6 +32,8 @@ export interface ShownPhotos {
   readonly ids: readonly string[];
   idAt(point: Point): string | undefined;
   boxOf(photoId: string): ScreenBox | undefined;
+  /** The whole canvas on screen. */
+  readonly collage: ScreenBox;
   /** Closer than the whole canvas, so photos can be outside the window. */
   readonly isZoomedIn: boolean;
   /** Moves the view if the photo is outside it. */
@@ -133,6 +135,7 @@ export function createPhotoPicking(
       sayLocked(id);
       return "nothing";
     }
+    endKeyDrag();
     isSwapping = false;
     isCarrying = true;
     carriedAt = undefined; // The photo itself moves, so no copy does.
@@ -195,7 +198,7 @@ export function createPhotoPicking(
   function remove(): void {
     const id = picked!;
     show(undefined);
-    editing.change("Remove photo", withoutPhotos({ ...editing.choices, arrangement: freeform.arrangement }, new Set([id])));
+    editing.change("Remove photo", withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id])));
     announce("Photo removed");
     canvas.focus({ preventScroll: true });
   }
@@ -220,8 +223,14 @@ export function createPhotoPicking(
     show(picked);
     canvas.focus({ preventScroll: true });
   });
-  forwardButton.addEventListener("click", () => editing.change("Bring forward", { arrangement: freeform.restacked(picked!, "forward") }));
-  backwardButton.addEventListener("click", () => editing.change("Send back", { arrangement: freeform.restacked(picked!, "backward") }));
+  forwardButton.addEventListener("click", () => {
+    editing.change("Bring forward", { arrangement: freeform.restacked(picked!, "forward") });
+    announce("Brought forward");
+  });
+  backwardButton.addEventListener("click", () => {
+    editing.change("Send back", { arrangement: freeform.restacked(picked!, "backward") });
+    announce("Sent back");
+  });
   button("remove").addEventListener("click", remove);
   button("done").addEventListener("click", () => {
     show(undefined);
@@ -256,21 +265,33 @@ export function createPhotoPicking(
     shown.reveal(next);
   }
 
-  /** Everything while the key is down is one undo step. */
+  /** Everything while the key is down is one undo step, or two if Shift changes in between. */
   function nudge(key: string, direction: Point, resizes: boolean): void {
     if (isLocked(picked!)) return sayLocked(picked!);
-    if (heldKey === undefined && !editing.history.gesture) {
+    const label = resizes ? "Resize photo" : "Move photo";
+    const { gesture } = editing.history;
+    if (heldKey === undefined && !gesture) {
       heldKey = key;
-      editing.startDrag(resizes ? "Resize photo" : "Move photo");
-    }
+      editing.startDrag(label);
+    } else if (heldKey !== undefined && gesture && gesture.label !== label) editing.startDrag(label); // After Escape there is none.
     freeform.nudge(picked!, direction, resizes);
   }
-  addEventListener("keyup", ({ key }) => {
-    if (key !== heldKey) return;
+  function endKeyDrag(): void {
+    if (heldKey === undefined) return;
     heldKey = undefined;
+    const { gesture } = editing.history;
     editing.endDrag();
+    const place = picked && gesture && gesture.state !== editing.choices ? freeform.placeOf(picked) : undefined;
+    if (!place) return;
+    const percent = (part: number) => `${Math.round(part * 100)}%`;
+    announce(gesture!.label === "Move photo"
+      ? `Moved to ${percent(place.x)} across, ${percent(place.y)} down`
+      : `Now ${percent(place.width)} wide, ${percent(place.height)} high`);
+  }
+  addEventListener("keyup", ({ key }) => {
+    if (key === heldKey) endKeyDrag();
   });
-  addEventListener("blur", () => (heldKey = undefined)); // The settings end the drag.
+  addEventListener("blur", endKeyDrag);
 
   canvas.addEventListener("pointermove", (event) => {
     if (event.buttons !== 0 || !picked) return;
@@ -295,7 +316,10 @@ export function createPhotoPicking(
       return true;
     },
     press(at) {
-      if (!handleOfPicked(at, HANDLE_REACH)) pickOrSwap(shown.idAt(at));
+      const id = shown.idAt(at);
+      // Handles only take drags, so a click on one picks the other photo that is seen there.
+      if ((id === undefined || id === picked) && handleOfPicked(at, HANDLE_REACH)) return;
+      pickOrSwap(id);
     },
     pickUp(at, source) {
       if (freeform.isOn) return pickUpTile(at, source);
@@ -357,7 +381,7 @@ export function createPhotoPicking(
       const { lockedPhotoIds } = editing.choices;
       const locked = new Set(lockedPhotoIds);
       const markable = (freeform.isOn && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
-      drawLockMarks(lockMarks, canvas, markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius);
+      drawLockMarks(lockMarks, canvas, markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, shown.collage);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
       lockedNote.hidden = noted === undefined;
       if (!noted) return;
