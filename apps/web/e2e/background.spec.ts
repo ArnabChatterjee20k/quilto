@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { fitView, gradientExtent, gradientRamp } from "@quilto/engine";
 import type { Background, GradientBackground } from "@quilto/engine";
+import type { Renderer } from "@quilto/renderer";
 import { gradientChoices, patternChoices, suggestedChoices } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -277,7 +278,10 @@ for (const removal of ["Remove photo", "Start over"]) {
     await expect(page.locator("#status")).toContainText("Added");
     await openBackground(page);
     await openTab(page, "Photo");
+    await recordPictureSteps(page);
     await page.locator("#background-choices input").first().check();
+    // In any other order, a photo removed in between could come back.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { steps: string[] }).steps)).toEqual(["set photo", "request", "small picture", "read file"]);
     await page.getByRole("slider", { name: "Blur" }).press("Home");
     await expect(summary(page)).toHaveText("Photo");
     const edge = async () => (await marginPixels(page, [[0.02, 0.495], [0.02, 0.505]])).map(([, green]) => green!);
@@ -291,7 +295,7 @@ for (const removal of ["Remove photo", "Start over"]) {
       await expect(page.locator("#photo-count")).toHaveText("1 photo");
     }
     await allowDecoding(page);
-    if (removal === "Start over") await page.getByRole("button", { name: "Undo" }).click();
+    if (removal === "Start over") await page.locator("#undo").click();
     await expect.poll(async () => { const [above, below] = await edge(); return above! >= 250 && below! <= 40; }).toBe(true);
     await expect(summary(page)).toHaveText("Photo");
     await expect(page.getByRole("alert")).toBeHidden();
@@ -428,7 +432,36 @@ async function watchPictures(page: Page): Promise<void> {
     await route.fulfill({ response, body: `(${countPictures})(true, ${route.request().url().includes("background-worker")});\n${await response.text()}` });
   });
   await page.addInitScript(countPictures, false);
-  await page.goto("/");
+  await page.goto("/?stats");
+}
+
+/** Lists what the page does to show another background picture, in order. */
+async function recordPictureSteps(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const steps: string[] = [];
+    const { renderer } = window as unknown as { renderer: Renderer };
+    const { setBackground, requestBackgroundPicture, setBackgroundPicture } = renderer;
+    Object.assign(window, { steps });
+    Object.assign(renderer, {
+      setBackground(background: Background) {
+        steps.push(`set ${background.kind}`);
+        setBackground(background);
+      },
+      requestBackgroundPicture() {
+        steps.push("request");
+        return requestBackgroundPicture();
+      },
+      setBackgroundPicture(picture: Parameters<Renderer["setBackgroundPicture"]>[0]) {
+        steps.push(picture!.bitmap.width < 100 ? "small picture" : "picture");
+        return setBackgroundPicture(picture);
+      },
+    } satisfies Partial<Renderer>);
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
+      if (message.request?.task === "decode") steps.push("read file");
+      post.call(this, message, ...rest);
+    };
+  });
 }
 
 async function allowDecoding(page: Page): Promise<void> {

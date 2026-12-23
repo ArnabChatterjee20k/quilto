@@ -16,7 +16,7 @@ export interface BackgroundPictures {
   imageName(imageId: string): string;
   /** Whether the color behind the image shows through it. */
   hasClearParts(imageId: string): boolean;
-  /** Gives the renderer the picture its current background needs. Call it after every change of background. */
+  /** Gives the renderer the picture its background needs. Set the background there first: a request belongs to the one it has. */
   show(background: Background): void;
   /** Gives it again, after the renderer lost everything. */
   showAgain(): void;
@@ -80,6 +80,7 @@ export function createBackgroundPictures(
     if (background.kind !== "image" && background.kind !== "photo") return;
     const { kind } = background;
     const id = background.kind === "image" ? background.imageId : background.photoId;
+    // Before reading anything, so a photo that is removed meanwhile can't come back.
     const asked = request = renderer.requestBackgroundPicture();
     const give = (bitmap: ImageBitmap, { width, height }: { width: number; height: number }) => {
       renderer.setBackgroundPicture({ request: asked, kind, id, bitmap, width, height });

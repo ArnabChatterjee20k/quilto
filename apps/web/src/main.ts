@@ -139,7 +139,7 @@ new ResizeObserver(noteResize).observe(stage);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
-if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { rendererStats: () => renderer.stats });
+if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
 function startRenderer(): Renderer {
   try {
