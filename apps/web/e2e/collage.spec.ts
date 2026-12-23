@@ -309,6 +309,8 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
     const files = Array.from({ length: 40 }, (_, i) => ({ ...photo!, name: `${i}.jpg` }));
     await choose(page, [...files, { ...photo!, name: `${"long name ".repeat(30)}.jpg`, buffer: Buffer.from("no") }]);
     await importFinished(page, "40 photos");
+    const { width, height } = (await page.locator("#stage").boundingBox())!;
+    expect([width % 1, height % 1], "whole pixels, or the canvas is stretched and gets blurry").toEqual([0, 0]);
     await page.getByRole("slider", { name: "Space around the edge" }).press("Home");
     for (const name of ["Square", "Photo 3:2", "Story 9:16"]) {
       await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));

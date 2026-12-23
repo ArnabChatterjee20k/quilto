@@ -600,6 +600,7 @@ ui-checkbox svg {
   border-radius: 8px;
   color: #c9c7c3;
   font-size: 14px;
+  line-height: 20px; /* A canvas area of whole pixels keeps the collage sharp. */
   white-space: nowrap;
   cursor: pointer;
 }
@@ -987,7 +988,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 /* The settings go under the canvas, except on a phone held sideways */
 @media (width < 600px), (width < 880px) and (height > 520px) {
   body {
-    grid-template: auto minmax(0, 1fr) auto minmax(0, 32dvh) / minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) auto minmax(0, round(32dvh, 1px)) / minmax(0, 1fr);
   }
 
   body[data-empty] {
