@@ -45,6 +45,19 @@ describe("zoomViewAt", () => {
     const view = { scale: 8, offsetX: 10, offsetY: 20 };
     expect(zoomViewAt(view, { x: 300, y: 200 }, 2, limits)).toEqual(view);
   });
+
+  it("never moves the opposite way when the scale starts outside the limits", () => {
+    const cursor = { x: 300, y: 200 };
+    const far = fitView({ width: 20000, height: 20000 }, { width: 1200, height: 800 }, 40);
+    expect(far.scale).toBeLessThan(limits.min);
+    expect(zoomViewAt(far, cursor, 0.9, limits)).toEqual(far);
+    expect(zoomViewAt(far, cursor, 1.1, limits).scale).toBeCloseTo(far.scale * 1.1, 9);
+
+    const near = fitView({ width: 64, height: 64 }, { width: 1200, height: 800 }, 40);
+    expect(near.scale).toBeGreaterThan(limits.max);
+    expect(zoomViewAt(near, cursor, 1.1, limits)).toEqual(near);
+    expect(zoomViewAt(near, cursor, 0.9, limits).scale).toBeCloseTo(near.scale * 0.9, 9);
+  });
 });
 
 it("panView moves by screen pixels", () => {

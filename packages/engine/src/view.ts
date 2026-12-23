@@ -15,7 +15,10 @@ export function fitView(canvas: CanvasSize, viewport: CanvasSize, padding: numbe
 
 /** Zooms by `factor`, keeping the canvas point under `screenPoint` where it is. */
 export function zoomViewAt(view: View, screenPoint: Point, factor: number, limits: { min: number; max: number }): View {
-  const scale = Math.min(limits.max, Math.max(limits.min, view.scale * factor));
+  // A view can start outside the limits. Include its scale, so clamping never moves it the opposite way.
+  const min = Math.min(limits.min, view.scale);
+  const max = Math.max(limits.max, view.scale);
+  const scale = Math.min(max, Math.max(min, view.scale * factor));
   // The clamped ratio, not `factor`: otherwise the view would slide once a limit is reached.
   const ratio = scale / view.scale;
   return {
