@@ -73,11 +73,14 @@ export interface Tile {
 }
 
 /**
- * The freeform layout: every photo where the user put it. Plain data, and no canvas edit changes it:
- * its width by height area is scaled evenly to fit whatever the canvas size is, and centered.
+ * The freeform layout: every photo where the user put it. Plain data, and changing the canvas size does not change it.
  * Keep it while another layout is shown, and it is there to come back to.
  */
 export interface Arrangement {
+  /**
+   * The canvas it was started on. This never changes: on any other canvas the area is scaled evenly to fit, and centered.
+   * A tile whose center would then be off the canvas is shown with its center on the nearest edge.
+   */
   readonly width: number;
   readonly height: number;
   /** In stacking order, the bottom tile first. */

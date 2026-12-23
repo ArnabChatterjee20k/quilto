@@ -2,6 +2,17 @@ import { usableCanvasSide } from "./canvas-side.ts";
 import type { Arrangement, CanvasSize, Photo, Placements, Point, Tile, TilePlacements, View } from "./collage.ts";
 import { cellRatio } from "./slices.ts";
 
+/** A side cannot be made shorter than this share of the canvas's short side, unless it already is. */
+export const minTileShare = 0.02;
+
+/** The canvas as the arrangement sees it, centered on it. Lengths are in arrangement pixels. */
+export interface CanvasArea {
+  /** Canvas pixels per arrangement pixel. */
+  readonly scale: number;
+  readonly halfWidth: number;
+  readonly halfHeight: number;
+}
+
 /** Starts from where a layout put the photos on this canvas. */
 export function arrangementFrom(photos: readonly Photo[], placements: Placements, canvas: CanvasSize): Arrangement {
   const width = usableCanvasSide(canvas.width);
@@ -22,25 +33,31 @@ export function arrangementFrom(photos: readonly Photo[], placements: Placements
   return { width, height, tiles };
 }
 
-/** Canvas pixels per arrangement pixel. */
-export function arrangementScale(arrangement: Arrangement, canvas: CanvasSize): number {
-  const scale = Math.min(
-    usableCanvasSide(canvas.width) / arrangement.width,
-    usableCanvasSide(canvas.height) / arrangement.height,
-  );
-  return scale > 0 && Number.isFinite(scale) ? scale : 1;
+export function canvasArea(arrangement: Arrangement, canvas: CanvasSize): CanvasArea {
+  const width = usableCanvasSide(canvas.width);
+  const height = usableCanvasSide(canvas.height);
+  const fit = Math.min(width / arrangement.width, height / arrangement.height);
+  const scale = fit > 0 && Number.isFinite(fit) ? fit : 1;
+  return { scale, halfWidth: width / scale / 2, halfHeight: height / scale / 2 };
+}
+
+/** The tile as it is shown: with its center on the canvas. */
+export function shownTile(tile: Tile, { halfWidth, halfHeight }: CanvasArea): Tile {
+  const x = clamp(tile.x, -halfWidth, halfWidth);
+  const y = clamp(tile.y, -halfHeight, halfHeight);
+  return x === tile.x && y === tile.y ? tile : { ...tile, x, y };
 }
 
 export function placeTiles(arrangement: Arrangement, canvas: CanvasSize): TilePlacements {
   const { tiles } = arrangement;
-  const scale = arrangementScale(arrangement, canvas);
-  const centerX = usableCanvasSide(canvas.width) / 2;
-  const centerY = usableCanvasSide(canvas.height) / 2;
+  const area = canvasArea(arrangement, canvas);
+  const { scale } = area;
   const placements = new Float32Array(tiles.length * 4);
   const angles = new Float32Array(tiles.length);
   const photoIds = tiles.map((tile, i) => {
-    placements[i * 4] = centerX + (tile.x - tile.width / 2) * scale;
-    placements[i * 4 + 1] = centerY + (tile.y - tile.height / 2) * scale;
+    const { x, y } = shownTile(tile, area);
+    placements[i * 4] = (area.halfWidth + x - tile.width / 2) * scale;
+    placements[i * 4 + 1] = (area.halfHeight + y - tile.height / 2) * scale;
     placements[i * 4 + 2] = tile.width * scale;
     placements[i * 4 + 3] = tile.height * scale;
     angles[i] = tile.angle;
@@ -51,16 +68,14 @@ export function placeTiles(arrangement: Arrangement, canvas: CanvasSize): TilePl
 
 /** Photo id of the topmost tile at a screen point, or null. Parts hanging over the canvas edge are not drawn, so not found. */
 export function tileAt(arrangement: Arrangement, canvas: CanvasSize, view: View, screenPoint: Point): string | null {
-  const canvasX = (screenPoint.x - view.offsetX) / view.scale;
-  const canvasY = (screenPoint.y - view.offsetY) / view.scale;
-  const width = usableCanvasSide(canvas.width);
-  const height = usableCanvasSide(canvas.height);
-  if (!(canvasX >= 0 && canvasX < width && canvasY >= 0 && canvasY < height)) return null;
-  const scale = arrangementScale(arrangement, canvas);
-  const x = (canvasX - width / 2) / scale;
-  const y = (canvasY - height / 2) / scale;
+  const area = canvasArea(arrangement, canvas);
+  const { scale, halfWidth, halfHeight } = area;
+  const x = (screenPoint.x - view.offsetX) / view.scale / scale - halfWidth;
+  const y = (screenPoint.y - view.offsetY) / view.scale / scale - halfHeight;
+  if (!(x >= -halfWidth && x < halfWidth && y >= -halfHeight && y < halfHeight)) return null;
   const tile = arrangement.tiles.findLast((tile) => {
-    const fromCenter = turned(x - tile.x, y - tile.y, -tile.angle);
+    const shown = shownTile(tile, area);
+    const fromCenter = turned(x - shown.x, y - shown.y, -tile.angle);
     return fromCenter.x >= -tile.width / 2 && fromCenter.x < tile.width / 2
       && fromCenter.y >= -tile.height / 2 && fromCenter.y < tile.height / 2;
   });
@@ -101,10 +116,10 @@ export function matchPhotos(arrangement: Arrangement, photos: readonly Photo[]):
 
 /**
  * Changes what a tile covers. "forward" and "backward" pass the next tile that overlaps it,
- * because passing any other tile would look like nothing happened. Locked tiles stay.
+ * because passing any other tile would look like nothing happened on this canvas. Locked tiles stay.
  */
 export function restackTile(
-  arrangement: Arrangement, photoId: string, to: "front" | "forward" | "backward" | "back",
+  arrangement: Arrangement, canvas: CanvasSize, photoId: string, to: "front" | "forward" | "backward" | "back",
 ): Arrangement {
   const { tiles } = arrangement;
   const index = tiles.findIndex((tile) => tile.photoId === photoId);
@@ -112,7 +127,9 @@ export function restackTile(
   if (!tile || tile.locked) return arrangement;
   // Layouts are placed in 32-bit numbers, so neighbors that only touch can overlap by a rounding error.
   const touching = (arrangement.width + arrangement.height) * 1e-6;
-  const overlaps = (other: Tile) => tilesOverlap(tile, other, touching);
+  const area = canvasArea(arrangement, canvas);
+  const shown = shownTile(tile, area);
+  const overlaps = (other: Tile) => tilesOverlap(shown, shownTile(other, area), touching);
   let target: number;
   switch (to) {
     case "front": target = tiles.length - 1; break;
@@ -131,6 +148,44 @@ export function setTileLocked(arrangement: Arrangement, photoId: string, locked:
   const tile = arrangement.tiles[index];
   if (!tile || tile.locked === locked) return arrangement;
   return { ...arrangement, tiles: arrangement.tiles.with(index, { ...tile, locked }) };
+}
+
+/**
+ * Sets a tile's exact width and height, in canvas pixels before turning, and angle, in clockwise degrees.
+ * What is left out or not a number stays, and so does the center. A side is kept between the smallest size and
+ * 10 times the canvas's long side. Locked tiles stay as they are.
+ */
+export function setTileShape(
+  arrangement: Arrangement, canvas: CanvasSize, photoId: string,
+  shape: { readonly width?: number; readonly height?: number; readonly angle?: number },
+): Arrangement {
+  const index = arrangement.tiles.findIndex((tile) => tile.photoId === photoId);
+  const tile = arrangement.tiles[index];
+  if (!tile || tile.locked) return arrangement;
+  const area = canvasArea(arrangement, canvas);
+  const longest = Math.max(area.halfWidth, area.halfHeight) * 20;
+  const side = (asked: number | undefined, present: number) =>
+    asked === undefined || Number.isNaN(asked)
+      ? present
+      : clamp(asked / area.scale, Math.min(shortestSide(area), present), Math.max(longest, present));
+  const width = side(shape.width, tile.width);
+  const height = side(shape.height, tile.height);
+  const angle = shape.angle !== undefined && Number.isFinite(shape.angle) ? usualAngle(shape.angle) : tile.angle;
+  return { ...arrangement, tiles: arrangement.tiles.with(index, { ...tile, width, height, angle }) };
+}
+
+/** The smallest a side can be made, in arrangement pixels. */
+export function shortestSide({ halfWidth, halfHeight }: CanvasArea): number {
+  return Math.min(halfWidth, halfHeight) * 2 * minTileShare;
+}
+
+/** The same angle, from -180 up to 180 degrees. */
+export function usualAngle(degrees: number): number {
+  return (((degrees + 180) % 360) + 360) % 360 - 180;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
 /** Turns a vector clockwise, y pointing down. */
