@@ -697,7 +697,7 @@ test("the small picture of a background shows its blur after its photo is remove
   await openTab(page, "Photo");
   const first = page.locator("#background-choices label").first();
   /** Just above and below the line in the photo. A blurred picture mixes them. */
-  const atLine = () => first.locator("canvas").evaluate((canvas: HTMLCanvasElement) => [18, 30].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
+  const atLine = () => first.locator("canvas").evaluate((canvas: HTMLCanvasElement) => [21, 27].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
   await expect.poll(async () => (await atLine())[1]).toBeGreaterThan(0);
   const [above, below] = await atLine();
   expect(below! - above!).toBeLessThan(150);
