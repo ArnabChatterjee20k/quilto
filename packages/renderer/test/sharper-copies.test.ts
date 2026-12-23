@@ -31,7 +31,7 @@ test("a panorama needs more by the size of the part shown, not by its longest si
   const shown = shownIn(40, (i) => i % 2 ? PANORAMA : PHOTO);
   const sides = shareTexture(shown, TEXTURE);
   expect(sides.get("1")).toBe(sides.get("0") ?? 256);
-  const copy = copyToMake("1", shown.get("1")!, sides.get("1")!);
+  const copy = copyToMake(1, "1", shown.get("1")!, sides.get("1")!);
   expect(copy.width).toBeLessThan(PANORAMA.width / 3);
   expect(copy.x * 2 + copy.width).toBe(PANORAMA.width);
 });
@@ -45,7 +45,7 @@ test("a turned photo counts as on screen where it really is", () => {
   // 1000 x 100, on a 500 x 500 screen.
   const isOnScreen = (x: number, y: number, angle: number) => photosNeedingMore(
     { ...collage, canvas: { width: 2000, height: 2000 } }, ["a"], Float32Array.of(x, y, 1000, 100), { scale: 1, offsetX: 0, offsetY: 0 },
-    1, { width: 500, height: 500 }, () => PHOTO, Float32Array.of(angle)).get("a")!.isOnScreen;
+    1, { width: 500, height: 500 }, () => PHOTO, Float32Array.of(angle)).get("a")!.visibleArea > 0;
   expect(isOnScreen(-100, 700, 0)).toBe(false);
   expect(isOnScreen(-100, 700, 90)).toBe(true);
   expect(isOnScreen(-100, 700, 135)).toBe(true);
@@ -76,7 +76,7 @@ test("copies fit their square and the photo, are never enlarged, and are sharp e
         expect(areaOf(sides)).toBeLessThanOrEqual(TEXTURE * TEXTURE);
         for (const [photoId, side] of sides) {
           const photo = shown.get(photoId)!;
-          const copy = copyToMake(photoId, photo, side);
+          const copy = copyToMake(1, photoId, photo, side);
           const problem = JSON.stringify({ count, pixelRatio, zoom, side, photo, copy });
           expect(copy.copyWidth % 16 + copy.copyHeight % 16, problem).toBe(0);
           expect(Math.min(copy.copyWidth, copy.copyHeight), problem).toBeGreaterThan(0);
@@ -107,6 +107,62 @@ test("few photos on a dense screen all get at least one pixel per screen pixel",
       expect(side).toBeGreaterThanOrEqual(Math.max(shownWidth, shownHeight) * Math.min(1, scale));
     }
   }
+});
+
+describe("when the texture is too small for all copies", () => {
+  const window = { width: 1440, height: 900 };
+  /** The view zoomed in on the middle of the window. */
+  const zoomed = (zoom: number): View => {
+    const { scale, offsetX, offsetY } = fitView(collage.canvas, window, 24);
+    return { scale: scale * zoom, offsetX: 720 + (offsetX - 720) * zoom, offsetY: 450 + (offsetY - 450) * zoom };
+  };
+  const pixelsPerNeeded = (side: number | undefined, { scale, shownWidth, shownHeight }: ReturnType<typeof shownIn> extends Map<string, infer S> ? S : never) =>
+    (side ?? 0) / (Math.max(shownWidth, shownHeight) * Math.min(1, scale));
+
+  test("the photo filling the screen stays sharp", () => {
+    for (const [count, zoom] of [[9, 2.8], [40, 6], [12, 4]] as const) {
+      const shown = shownIn(count, () => PHOTO, 2, window, zoomed(zoom));
+      const sides = shareTexture(shown, TEXTURE);
+      expect(areaOf(sides)).toBeLessThanOrEqual(TEXTURE * TEXTURE);
+      const [largestId, largest] = [...shown].reduce((a, b) => b[1].visibleArea > a[1].visibleArea ? b : a);
+      expect(pixelsPerNeeded(sides.get(largestId), largest), `${count} photos`).toBeGreaterThan(0.9);
+    }
+  });
+
+  test("no photo gets a smaller square than an equally large one that shows less", () => {
+    let halved = 0;
+    for (const count of [5, 9, 24, 40, 200]) {
+      for (const zoom of [1, 1.6, 2.8, 4.1, 7]) {
+        for (const pixelRatio of [2, 3]) {
+          const shown = shownIn(count, (i) => i % 4 ? PHOTO : PANORAMA, pixelRatio, window, zoomed(zoom));
+          const sides = shareTexture(shown, TEXTURE);
+          const photos = [...shown].filter(([, { visibleArea }]) => visibleArea > 0).map(([id, photo]) => ({
+            side: sides.get(id) ?? 0, visibleArea: photo.visibleArea, photo: photo.photo,
+            needed: Math.max(photo.shownWidth, photo.shownHeight) * Math.min(1, photo.scale),
+          }));
+          for (const a of photos) {
+            if (a.side < a.needed) halved++;
+            for (const b of photos) {
+              if (a.photo === b.photo && a.needed >= b.needed && a.visibleArea > b.visibleArea * 1.02) expect(a.side).toBeGreaterThanOrEqual(b.side);
+            }
+          }
+        }
+      }
+    }
+    expect(halved).toBeGreaterThan(100);
+  });
+
+  test("equal photos get equal squares", () => {
+    for (const [count, pixelRatio, width, height] of [[6, 2, 2560, 1440], [12, 3, 2560, 1440], [20, 3, 1440, 900]] as const) {
+      const shown = shownIn(count, () => PHOTO, pixelRatio, { width, height });
+      const sides = shareTexture(shown, TEXTURE);
+      const needed = [...shown.values()].map(({ scale, shownWidth, shownHeight }) => Math.max(shownWidth, shownHeight) * Math.min(1, scale));
+      expect(Math.max(...needed) / Math.min(...needed)).toBeLessThan(1.001);
+      expect(needed.reduce((area, side) => area + (2 ** Math.ceil(Math.log2(side))) ** 2, 0)).toBeGreaterThan(TEXTURE * TEXTURE);
+      expect(sides.size).toBe(count);
+      expect(new Set(sides.values()).size).toBe(1);
+    }
+  });
 });
 
 describe("placeInTexture", () => {

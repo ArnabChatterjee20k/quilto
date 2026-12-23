@@ -675,6 +675,109 @@ const checks: Record<string, () => Promise<void>> = {
     for (const name of ["texSubImage2D", "texSubImage3D", "texStorage2D", "blitFramebuffer"]) expectEqual(calls[name], 0, name);
   },
 
+  async "only the latest request for a photo is accepted"() {
+    const { stage, view } = await openFitted([smoothOriginal(3200, 2400)], 1, 1);
+    const { renderer } = stage;
+    const [red, blue] = [RED, BLUE].map((color) => original(3200, 2400, (context) => {
+      context.fillStyle = `rgb(${color[0]} 0 ${color[2]})`;
+      context.fillRect(0, 0, 3200, 2400);
+    })) as [Original, Original];
+    const next = () => renderer.updateSharperCopies()[0]!;
+    // The photo is replaced, or removed and added again, while its copy is being made.
+    await setOriginal(stage, "photo-0", red);
+    const redCopy = next();
+    const deliverRed = () => {
+      renderer.setSharperCopy(redCopy, copyOf(red, redCopy));
+      expectEqual(renderer.stats.sharperCopyCount, 0, "copies of the earlier photo");
+    };
+    await setOriginal(stage, "photo-0", blue);
+    deliverRed();
+    next();
+    deliverRed();
+    renderer.removeThumbnail("photo-0");
+    await setOriginal(stage, "photo-0", blue);
+    deliverRed();
+    expectPixel(stage, stage.pixels(), 550, 400, BLUE);
+    // The same request keeps its number, so it is not made twice.
+    const small = next();
+    renderer.setView({ ...view, offsetX: view.offsetX + 5 });
+    expectEqual(next().request, small.request, "request after a small pan");
+    // A larger copy overtakes a smaller one.
+    renderer.setView({ ...view, scale: view.scale * 2.5 });
+    const large = next();
+    if (large.copyWidth <= small.copyWidth) throw new Error("zooming in should need a larger copy");
+    const calls = countCalls(stage.gl, ["texSubImage2D"]);
+    for (const copy of [small, large, small, large]) renderer.setSharperCopy(copy, copyOf(blue, copy));
+    expectEqual(calls.texSubImage2D, 1, "uploads, only the large one once");
+    expectEqual(renderer.updateSharperCopies().length, 0, "copies asked for after the large one");
+  },
+
+  async "a late copy that is too large now is ignored, and removing a photo removes its copy"() {
+    const { stage, originalOf, view } = await openFitted([smoothOriginal(4032, 3024)], 12, 2);
+    stage.renderer.setView({ scale: view.scale * 6, offsetX: 0, offsetY: 0 });
+    const tooLarge = stage.renderer.updateSharperCopies()[0]!;
+    stage.renderer.setView(view);
+    await sharpen(stage, originalOf);
+    expectEqual(stage.renderer.stats.sharperCopyCount, 12, "copies at the fitted view");
+    stage.renderer.setSharperCopy(tooLarge, copyOf(originalOf(tooLarge.photoId), tooLarge));
+    expectEqual(stage.renderer.stats.sharperCopyCount, 12, "copies after a late large one");
+    expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for after a late large one");
+    stage.renderer.removeThumbnail("photo-3");
+    expectEqual(stage.renderer.stats.sharperCopyCount, 11, "copies after removing a photo");
+  },
+
+  async "panning away and back is sharp at once"() {
+    const { stage, originalOf, view } = await openFitted([detailedOriginal(1600, 1200, 60)], 12, 1);
+    const at = (offsetX: number) => stage.renderer.setView({ scale: view.scale * 3, offsetX, offsetY: 0 });
+    at(0);
+    if (await sharpen(stage, originalOf) === 0) throw new Error("no copies needed");
+    const before = stage.pixels();
+    at(-1500);
+    if (await sharpen(stage, originalOf) === 0) throw new Error("panning showed no other photos");
+    at(0);
+    expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for after panning back");
+    expectSame(stage.pixels(), before);
+  },
+
+  async "a photo that shows more than its copy holds has no visible line inside"() {
+    // The copy is white and the thumbnail black, so the way one turns into the other can be measured.
+    const stage = openStage(600, 600);
+    const [black, white] = ["black", "white"].map((color) => original(2400, 600, (context) => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 2400, 600);
+    })) as [Original, Original];
+    await setOriginal(stage, "a", black);
+    const collage = collageOf(600, 600);
+    stage.renderer.setCollage(collage, ["a"], Float32Array.of(0, 0, 300, 600));
+    await sharpen(stage, () => white);
+    stage.renderer.setCollage(collage, ["a"], Float32Array.of(0, 0, 600, 600));
+    const row = stage.pixels().filter((_, i) => i % 4 === 0).slice(300 * 600, 301 * 600);
+    expectEqual(row[300], 255, "middle");
+    expectEqual(row[2], 0, "side");
+    const steepest = row.reduce((most, value, x) => Math.max(most, Math.abs(value - (row[x - 1] ?? value))), 0);
+    if (steepest > 6) throw new Error(`a step of ${steepest} from one pixel to the next`);
+  },
+
+  async "a renderer created while the context is lost asks for copies later"() {
+    const element = document.createElement("canvas");
+    const extension = element.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    const lost = new Promise((resolve) => element.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      resolve(undefined);
+    }, { once: true }));
+    extension.loseContext();
+    await lost;
+    const stage = openStage(400, 400, 1, element);
+    const large = smoothOriginal(1600, 1600);
+    await setOriginal(stage, "a", large);
+    stage.renderer.setCollage(collageOf(400, 400), ["a"], grid(1, 1, 400, 400));
+    expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for while lost");
+    await new Promise((resolve) => setTimeout(resolve));
+    extension.restoreContext();
+    await stage.restored;
+    expectEqual(await sharpen(stage, () => large), 1, "copies made");
+  },
+
   async "sharper copies are asked for again after a lost context"() {
     const { stage, originalOf } = await openFitted([detailedOriginal(1600, 1200, 60)], 2, 1);
     await sharpen(stage, originalOf);
@@ -773,6 +876,18 @@ const checks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a tile that only its turn brings on screen gets a sharper copy"() {
+    const stage = openStage(300, 300);
+    const large = smoothOriginal(1600, 1200);
+    await setOriginal(stage, "a", large);
+    const copiesAt = (angle: number) => {
+      stage.renderer.setCollage(collageOf(1000, 1000), ["a"], Float32Array.of(-50, 350, 400, 60), Float32Array.of(angle));
+      return stage.renderer.updateSharperCopies().length;
+    };
+    expectEqual(copiesAt(0), 0, "copies asked for while it is below the screen");
+    expectEqual(copiesAt(80), 1, "copies asked for once it reaches in");
+  },
+
   async "corners turn with their tile"() {
     const stage = openStage(200, 200);
     await stage.set("a", photo(64, 64, () => WHITE));
@@ -786,6 +901,11 @@ const checks: Record<string, () => Promise<void>> = {
   async "a turned tile cut off at the canvas edge shows no background there"() {
     const stage = openStage(120, 120);
     await stage.set("a", photo(64, 64, () => RED));
+    // A nearly straight side ends 0.4 px inside the canvas. Its first pixel is 25% canvas and shows what is just inside:
+    // 60% tile, though the middle of the pixel is outside the tile.
+    stage.renderer.setCollage(collageOf(100.25, 100.25, { background: [0, 1, 0, 1] }), ["a"], Float32Array.of(0.4, 20, 60, 60), Float32Array.of(0.5));
+    stage.renderer.setView({ scale: 1, offsetX: 9.75, offsetY: 9.75 });
+    expectPixel(stage, stage.pixels(), 9, 59, [38, 26, 0, 64], 6);
     for (const angle of [20, 45, 90, -160]) {
       for (const gap of [0, 4]) {
         for (const opacity of [0, 1]) {

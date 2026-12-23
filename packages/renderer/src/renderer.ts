@@ -1,8 +1,8 @@
 import type { Collage, Placements, View } from "@quilto/engine";
 import { FRAGMENT_SHADER, VERTEX_SHADER } from "./shaders.ts";
 import {
-  copyToMake, isSharpEnough, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
-  SMALLEST_SQUARE, type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
+  copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
+  type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
 } from "./sharper-copies.ts";
 import { turnOf } from "./turn.ts";
 import {
@@ -41,15 +41,18 @@ export interface Renderer {
   setCollage(collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array): void;
   setView(view: View): void;
   /**
-   * The sharper copies missing at the current view, the largest on screen first. Lets go of the ones no longer needed.
-   * Call it when the view, size and layout have been still for a moment, not on every frame.
+   * The sharper copies missing at the current view, the largest first. Lets go of the ones no longer needed.
+   * Call it when the view, size and layout have been still for a moment, not on every frame. The answer replaces the
+   * previous one. A copy that is still being made and still good enough keeps its `request` number.
+   * Once all have arrived, call it again until it returns nothing: making room can remove a smaller copy.
+   * It keeps asking for a photo that never arrives, so skip photos that could not be decoded, also when repeating.
    */
   updateSharperCopies(): readonly SharperCopy[];
   /**
    * Copies a bitmap made as `copy` asks to the GPU, one per frame at most. Make it by drawing the part onto an
    * OffscreenCanvas with high smoothing quality: cropping and shrinking in one createImageBitmap call skips pixels in
-   * Chromium. The caller still owns the bitmap and closes it. Ignored when the last `updateSharperCopies` no longer
-   * needs it. Draw afterwards.
+   * Chromium. The caller still owns the bitmap and closes it. Ignored unless it is the latest
+   * request for its photo and not done yet. Draw afterwards.
    */
   setSharperCopy(copy: SharperCopy, bitmap: ImageBitmap): void;
   /** CSS size and device pixel ratio of the canvas element. */
@@ -110,15 +113,20 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   let resources = createResources(gl);
   let chunkTextures: WebGLTexture[] = [];
 
-  const sharperTextureSize = Math.min(LARGEST_TEXTURE_SIZE, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+  /** 0 until the first update: the limit is unknown while the context is lost. */
+  let sharperTextureSize = 0;
   const sharperCopies = new Map<string, PlacedCopy>();
   /** Side of the square each photo may have, from the last `updateSharperCopies`. */
   let sharperSides: ReadonlyMap<string, number> = new Map();
+  /** What the last `updateSharperCopies` asked for and has not arrived. */
+  const requestedCopies = new Map<string, SharperCopy>();
+  let requestCount = 0;
   let sharper: SharperTexture | undefined;
   let hasRoomForSharper = true;
 
   function releaseSharperTexture(): void {
     sharperCopies.clear();
+    requestedCopies.clear();
     sharperSides = new Map();
     if (!sharper) return;
     gl!.deleteTexture(sharper.texture);
@@ -287,6 +295,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       const thumbnail = { slot, width, height, pixels, photoSize };
       thumbnails.set(photoId, thumbnail);
       sharperCopies.delete(photoId);
+      requestedCopies.delete(photoId);
       uploadThumbnail(thumbnail);
       cropsChanged = true;
     },
@@ -296,6 +305,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       if (!thumbnail) return;
       thumbnails.delete(photoId);
       sharperCopies.delete(photoId);
+      requestedCopies.delete(photoId);
       freeSlots.push(thumbnail.slot);
       cropsChanged = true;
     },
@@ -315,6 +325,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
 
     updateSharperCopies() {
       if (disposed || gl.isContextLost()) return [];
+      sharperTextureSize ||= Math.min(LARGEST_TEXTURE_SIZE, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)));
       const shown = collage && hasRoomForSharper
         ? photosNeedingMore(collage, photoIds, placements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize, angles)
         : new Map<string, ShownPhoto>();
@@ -324,7 +335,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
         const side = sides.get(photoId);
         if (side === undefined) {
           // Photos off screen keep theirs until the room is needed, so panning back is sharp at once.
-          if (shown.get(photoId)?.isOnScreen !== false) sharperCopies.delete(photoId);
+          if (shown.get(photoId)?.visibleArea !== 0) sharperCopies.delete(photoId);
         } else if (placed.side > side) {
           const extraArea = placed.side ** 2 - side ** 2;
           if (extraArea <= freeArea) {
@@ -338,12 +349,17 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       else sharper ??= createSharperTexture();
       if (!sharper) return [];
       sharperSides = sides;
-      return [...sides]
-        .filter(([photoId, side]) => {
-          const placed = sharperCopies.get(photoId);
-          return !placed || !isSharpEnough(placed.copy, shown.get(photoId)!, side);
-        })
-        .map(([photoId, side]) => copyToMake(photoId, shown.get(photoId)!, side))
+      const underway = new Map(requestedCopies);
+      requestedCopies.clear();
+      for (const [photoId, side] of sides) {
+        const photo = shown.get(photoId)!;
+        const placed = sharperCopies.get(photoId);
+        if (placed && isSharpEnough(placed.copy, photo, side)) continue;
+        const earlier = underway.get(photoId);
+        const isGoodEnough = earlier && squareFor(earlier) <= side && isSharpEnough(earlier, photo, side);
+        requestedCopies.set(photoId, isGoodEnough ? earlier : copyToMake(++requestCount, photoId, photo, side));
+      }
+      return [...requestedCopies.values()]
         .sort((a, b) => b.copyWidth * b.copyHeight - a.copyWidth * a.copyHeight);
     },
 
@@ -353,9 +369,9 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       if (bitmap.width !== copyWidth || bitmap.height !== copyHeight) {
         throw new Error(`The sharper copy is ${bitmap.width} x ${bitmap.height}, expected ${copyWidth} x ${copyHeight}`);
       }
-      const side = Math.max(SMALLEST_SQUARE, 2 ** Math.ceil(Math.log2(Math.max(copyWidth, copyHeight))));
-      const allowedSide = sharperSides.get(photoId);
-      if (!sharper || !thumbnails.has(photoId) || allowedSide === undefined || side > allowedSide) return;
+      if (!sharper || requestedCopies.get(photoId)?.request !== copy.request) return;
+      requestedCopies.delete(photoId);
+      const side = squareFor(copy);
       const place = placeInTexture(side, sharperTextureSize, sharperCopies.values(), ({ copy: other, side: otherSide }) => {
         // The one being replaced and those outside the screen go first. One on screen as large as this stays.
         if (other.photoId === photoId || !sharperSides.has(other.photoId)) return 1;

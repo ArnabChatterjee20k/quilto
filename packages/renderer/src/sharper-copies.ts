@@ -7,6 +7,8 @@ import { coverCrop, SLOT_SIZE } from "./thumbnail-atlas.ts";
  * x, y, width and height are the part of the upright original to copy, in its pixels.
  */
 export interface SharperCopy {
+  /** Tells this request from other ones for the same photo. A later one replaces it, unless it is still good enough. */
+  readonly request: number;
   readonly photoId: string;
   readonly x: number;
   readonly y: number;
@@ -39,7 +41,8 @@ export interface ShownPhoto {
   /** The part of the original inside the cell. */
   readonly shownWidth: number;
   readonly shownHeight: number;
-  readonly isOnScreen: boolean;
+  /** How much of the canvas on screen it covers, in square canvas pixels. 0 when it is off screen. */
+  readonly visibleArea: number;
 }
 
 /** The photos that need more pixels than their thumbnail has, on screen or not. */
@@ -65,11 +68,13 @@ export function photosNeedingMore(
     const scale = Math.max(width / photo.width, height / photo.height) * canvasScale;
     if (longestSide <= SLOT_SIZE || !(longestSide * scale > SLOT_SIZE * THUMBNAIL_STRETCH)) continue;
     const [, , shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height);
-    // The box around the turned tile.
+    // How much of the box around the turned tile is on screen stands for how much of the tile is.
     const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
     const reachX = (width * cos + height * sin) / 2, reachY = (width * sin + height * cos) / 2;
     const centerX = x + width / 2, centerY = y + height / 2;
-    const isOnScreen = centerX - reachX < right && centerX + reachX > left && centerY - reachY < bottom && centerY + reachY > top;
+    const visibleX = Math.max(0, Math.min(right, centerX + reachX) - Math.max(left, centerX - reachX));
+    const visibleY = Math.max(0, Math.min(bottom, centerY + reachY) - Math.max(top, centerY - reachY));
+    const visibleArea = width * height * (visibleX * visibleY) / (reachX * reachY * 4);
     // A photo can be in the collage more than once.
     const other = found.get(photoIds[i]!);
     found.set(photoIds[i]!, {
@@ -77,42 +82,49 @@ export function photosNeedingMore(
       scale: Math.max(scale, other?.scale ?? 0),
       shownWidth: Math.max(shownWidth, other?.shownWidth ?? 0),
       shownHeight: Math.max(shownHeight, other?.shownHeight ?? 0),
-      isOnScreen: isOnScreen || (other?.isOnScreen ?? false),
+      visibleArea: visibleArea + (other?.visibleArea ?? 0),
     });
   }
   return found;
 }
 
 /**
- * Gives each photo on screen a square in the texture: side in pixels by photo id. When they don't all fit, squares are halved,
- * starting with the photos that lose least. Sides are powers of two, so whatever fits by area can also be placed.
+ * Gives each photo on screen a square in the texture: side in pixels by photo id. When they don't all fit, squares are
+ * halved where the least blur per freed pixel shows, so what fills the screen stays sharpest. Equal photos are halved
+ * together. Sides are powers of two, so whatever fits by area can also be placed.
  */
 export function shareTexture(shown: ReadonlyMap<string, ShownPhoto>, textureSize: number): Map<string, number> {
-  const squares = [...shown].filter(([, { isOnScreen }]) => isOnScreen).map(([photoId, { photo, scale, shownWidth, shownHeight }]) => {
-    const needed = Math.max(shownWidth, shownHeight) * Math.min(1, scale);
+  const squares = [...shown].filter(([, { visibleArea }]) => visibleArea > 0).map(([photoId, { photo, scale, shownWidth, shownHeight, visibleArea }]) => {
+    const longestShown = Math.max(shownWidth, shownHeight);
+    const needed = longestShown * Math.min(1, scale);
+    // Smaller squares hold hardly more detail than the thumbnail and are not worth decoding the photo for.
+    const thumbnailPixels = longestShown * SLOT_SIZE / Math.max(photo.width, photo.height);
+    const smaller = (side: number) => side > SMALLEST_SQUARE && side / 2 > thumbnailPixels * THUMBNAIL_STRETCH ? side / 2 : 0;
+    const blur = (side: number) => Math.log2(Math.max(1, needed / Math.max(side, thumbnailPixels)));
+    const lossPerPixel = (side: number) => {
+      const half = smaller(side);
+      return visibleArea * (blur(half) - blur(side)) / (side * side - half * half);
+    };
     const side = Math.min(textureSize, Math.max(SMALLEST_SQUARE, 2 ** Math.ceil(Math.log2(needed))));
-    return { photoId, side, needed, thumbnailScale: SLOT_SIZE / Math.max(photo.width, photo.height), shownWidth, shownHeight };
+    return { photoId, side, loss: lossPerPixel(side), smaller, lossPerPixel };
   });
   let area = squares.reduce((total, { side }) => total + side * side, 0);
-  squares.sort((a, b) => a.needed / a.side - b.needed / b.side);
   while (area > textureSize * textureSize) {
+    let least = Infinity;
+    for (const { side, loss } of squares) if (side > 0) least = Math.min(least, loss);
     for (const square of squares) {
-      if (area <= textureSize * textureSize) break;
-      if (square.side === 0) continue;
-      const half = square.side > SMALLEST_SQUARE ? square.side / 2 : 0;
+      if (square.side === 0 || square.loss > least * 1.01) continue;
+      const half = square.smaller(square.side);
       area -= square.side * square.side - half * half;
       square.side = half;
+      square.loss = square.lossPerPixel(half);
     }
   }
-  // A square so small that it holds no more detail than the thumbnail is not worth decoding the photo for.
-  return new Map(squares
-    .filter(({ side, thumbnailScale, shownWidth, shownHeight }) =>
-      side / Math.max(shownWidth, shownHeight) > thumbnailScale * THUMBNAIL_STRETCH)
-    .map(({ photoId, side }) => [photoId, side]));
+  return new Map(squares.filter(({ side }) => side > 0).map(({ photoId, side }) => [photoId, side]));
 }
 
-/** The copy that fills a square of `side` pixels as well as `shown` needs. */
-export function copyToMake(photoId: string, { photo, scale, shownWidth, shownHeight }: ShownPhoto, side: number): SharperCopy {
+/** The copy that fills a square of `side` pixels as well as the photo needs. */
+export function copyToMake(request: number, photoId: string, { photo, scale, shownWidth, shownHeight }: ShownPhoto, side: number): SharperCopy {
   const copyScale = Math.min(1, scale * SPARE, side / Math.max(shownWidth, shownHeight));
   const centered = (whole: number, shown: number) => {
     const part = Math.min(whole, shown * SPARE, side / copyScale);
@@ -122,7 +134,12 @@ export function copyToMake(photoId: string, { photo, scale, shownWidth, shownHei
   const [x, width] = centered(photo.width, shownWidth);
   const [y, height] = centered(photo.height, shownHeight);
   const copySide = (part: number) => Math.min(side, Math.ceil(part * copyScale / SIDE_STEP) * SIDE_STEP);
-  return { photoId, x, y, width, height, copyWidth: copySide(width), copyHeight: copySide(height) };
+  return { request, photoId, x, y, width, height, copyWidth: copySide(width), copyHeight: copySide(height) };
+}
+
+/** Side of the smallest square a copy fits in. */
+export function squareFor({ copyWidth, copyHeight }: SharperCopy): number {
+  return Math.max(SMALLEST_SQUARE, 2 ** Math.ceil(Math.log2(Math.max(copyWidth, copyHeight))));
 }
 
 /** Whether a copy shows everything in the cell as sharply as a new one in a square of `side` would. */
