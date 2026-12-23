@@ -1,4 +1,4 @@
-import { usableCanvasSide } from "./canvas-side.ts";
+import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
 import type { Collage, Layout, Photo, Placements } from "./collage.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
@@ -14,8 +14,7 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
 
   const canvasWidth = usableCanvasSide(collage.canvas.width);
   const canvasHeight = usableCanvasSide(collage.canvas.height);
-  // However large the margin, a tenth of the short side stays for photos.
-  const margin = Math.min(lengthOrZero(collage.margin), Math.min(canvasWidth, canvasHeight) * 0.45);
+  const margin = usableMargin(collage.margin, canvasWidth, canvasHeight);
   const width = canvasWidth - margin * 2;
   const height = canvasHeight - margin * 2;
   const requestedGap = lengthOrZero(collage.gap);
