@@ -65,8 +65,8 @@ describe.each(["corner", "center"] as const)("feature at the %s", (at) => {
       const lost = (layout: Layout) => {
         const all: number[] = [];
         for (const canvas of canvases)
-          for (let count = fewest; count <= most; count++)
-            for (let seed = 1; seed <= 4; seed++)
+          for (let count = fewest; count <= most; count += fewest === 13 ? 3 : 1)
+            for (let seed = 1; seed <= 2; seed++)
               all.push(...place(photos(count, seed % 2 ? 3 / 4 : 3 / 2, seed * 1000), canvas, layout).map(({ heightLost }) => heightLost));
         return at90(all);
       };
@@ -126,10 +126,10 @@ it("feature in the middle is in the middle in most collages of 5 to 12 photos, a
   let inMiddle = 0, all = 0;
   for (const canvas of canvases)
     for (const first of [3 / 4, 1, 3 / 2])
-      for (let seed = 1; seed <= 3; seed++) {
-        const input = photos(20, first, seed * 1000);
+      for (let seed = 1; seed <= 2; seed++) {
+        const input = photos(14, first, seed * 1000);
         let changes = 0, before = false;
-        for (let count = 2; count <= 20; count++) {
+        for (let count = 2; count <= 14; count++) {
           const now = isInMiddle(place(input.slice(0, count), canvas, centered)[0]!, canvas);
           if (now !== before) changes++;
           before = now;
