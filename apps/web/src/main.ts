@@ -8,11 +8,14 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
+import { createCollageKeeping } from "./collage-keeping.ts";
 import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
+import { createKeepingNotes } from "./keeping-notes.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -59,6 +62,8 @@ let frameRequested = false;
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
 let timesStartedOver = 0;
+/** Photos of an earlier visit are getting their thumbnails. */
+let isComingBack = false;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
 let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; angles?: Float32Array | undefined; cornerRadius: number; rowsOrColumns: number } = {
@@ -66,14 +71,23 @@ let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; place
 };
 
 const renderer = startRenderer();
-const decoder = createPhotoDecoder();
+const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
+  if (!library.has(photoId)) return;
+  const file = library.fileOf(photoId);
+  keeping.addPicture(photoId, { name: file.name, ...copy }, file);
+});
 const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   layoutChanged = true;
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
-const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background));
+const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, { name: file.name, ...picture }, file));
 const editing = createEditing(startingChoices, (before) => {
+  showChange(before);
+  keeping.noteChange(editing.choices, editing.history.gesture !== null);
+});
+
+function showChange(before: CollageChoices): void {
   const { choices } = editing;
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
@@ -104,7 +118,7 @@ const editing = createEditing(startingChoices, (before) => {
   if (choices.size !== before.size) viewIsFitted = true;
   layoutChanged = true;
   requestFrame();
-});
+}
 const freeform = createFreeform(editing, {
   get photos() {
     return library.photosOf(editing.choices.photoIds);
@@ -198,6 +212,7 @@ const exporting = createExporting({
 listenForFiles(async (files) => {
   const timesBefore = timesStartedOver;
   const chosen = await files;
+  await comeBack;
   if (chosen.length > 0 && timesStartedOver === timesBefore) addPhotos(chosen);
 });
 listenForViewInput(canvas, { pan, zoom, fit }, picking);
@@ -242,6 +257,29 @@ addEventListener("resize", noteResize); // Also fires when only the pixel ratio 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
+const keepingNotes = createKeepingNotes(() => keeping.removeOthers(), keepFocus);
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, library.takeThumbnail, (state) => {
+  keepingNotes.showState(state);
+  askBeforeLosing();
+});
+const comeBack = bringBack();
+
+/** Opens the collage of the last visit. */
+async function bringBack(): Promise<void> {
+  const opened = await keeping.open();
+  const { choices, pictures } = opened;
+  if (choices) {
+    const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
+    library.restore(pictures.filter((picture) => !isImage(picture)));
+    for (const image of pictures.filter(isImage)) backgroundPictures.restore(image);
+    isComingBack = true;
+    editing.startFrom(choices);
+  }
+  const news = keepingNotes.showOpened(opened);
+  if (news) announce(news);
+  document.body.removeAttribute("data-opening");
+}
+
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
@@ -259,6 +297,8 @@ function startRenderer(): Renderer {
 }
 
 function addPhotos(files: readonly File[]): void {
+  isComingBack = false;
+  keepingNotes.hideOpened();
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.kept });
@@ -270,6 +310,7 @@ function addPhotos(files: readonly File[]): void {
 
 function startOver(): void {
   timesStartedOver++;
+  keepingNotes.hideOpened();
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
@@ -433,7 +474,7 @@ function drawFrame(): void {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
     stageResized = false;
   }
-  const finished = library.takeArrivals();
+  const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
   hasMoved ||= layoutChanged || cropsChanged;
@@ -449,6 +490,7 @@ function drawFrame(): void {
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
   renderer.draw();
+  if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   // The photo toolbar can have gone since the last frame.
   keepFocus(() => {
     picking.showMarks(drawn.cornerRadius * view.scale, view);
@@ -464,11 +506,12 @@ function drawFrame(): void {
 function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
   layoutChanged = true;
   picking.stopCropping(); // Real sizes can move its frame.
-  const news = openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
+  const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   editing.forgetPhotos(unreadableIds);
+  isComingBack = false;
   keepFocus(showScreen);
-  announce(news.join(". "));
+  if (news.length > 0) announce(news.join(". "));
 }
 
 function placeAll(): void {
@@ -541,8 +584,14 @@ function showScreen(): void {
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
-  // Only while it is needed, because browsers may keep a page without it ready for the back button.
-  if (hasPhotosToLose(editing.history)) addEventListener("beforeunload", askBeforeLeaving);
+  askBeforeLosing();
+}
+
+/** Only while it is needed, because browsers may keep a page without it ready for the back button. */
+function askBeforeLosing(): void {
+  // Photos that only undo can bring back are not kept.
+  const wouldLose = hasPhotosToLose(editing.history) && (keeping.isUnkept || editing.choices.photoIds.length === 0);
+  if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
 
@@ -557,7 +606,7 @@ function showStep(button: HTMLButtonElement, name: string, isPossible: boolean, 
 
 function showProgress(): void {
   const { done, total } = library.progress;
-  progress.hidden = total === 0;
+  progress.hidden = total === 0 || isComingBack;
   if (total === 0) return;
   progress.max = total;
   progress.value = done;

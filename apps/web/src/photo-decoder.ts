@@ -1,5 +1,5 @@
 import type { SharperCopy } from "@quilto/renderer";
-import type { DecodedPhoto, PhotoRequest } from "./photo-worker.ts";
+import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
 /** Each worker decodes one photo at a time and a 12 MP photo takes about 48 MB, so this caps memory too. */
 const MOST_WORKERS = 6;
@@ -23,7 +23,7 @@ interface Waiting<Request> {
   onDecoded(decoded: DecodedPhoto): void;
 }
 
-export function createPhotoDecoder(): PhotoDecoder {
+export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}): PhotoDecoder {
   const workerCount = Math.min(MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
   /** One worker stays free, so photos that are added now don't wait for a copy. */
   const mostCopiesAtOnce = Math.max(1, workerCount - 1);
@@ -63,7 +63,8 @@ export function createPhotoDecoder(): PhotoDecoder {
       onDecoded(decoded);
       decodeWaiting();
     };
-    worker.onmessage = ({ data }: MessageEvent<DecodedPhoto>) => {
+    worker.onmessage = ({ data }: MessageEvent<DecodedPhoto | SmallCopy>) => {
+      if ("small" in data) return onSmallCopy(data);
       idleWorkers.push(worker);
       finish(data);
     };

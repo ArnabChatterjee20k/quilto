@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(aside, #zoom, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(aside, #zoom, #keeping, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -163,6 +163,28 @@ header > strong {
   color: var(--quiet);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+#keeping {
+  margin-right: 8px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+#keeping[data-problem] {
+  color: var(--accent-text);
+}
+
+#keeping-where {
+  margin: 0;
+  padding: 16px 20px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+/* The start screen would only flash before the last collage is there. */
+[data-opening] #empty {
+  visibility: hidden;
 }
 
 #start-over {
@@ -667,7 +689,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar):not([hidden])) :is(#import-progress, #skipped) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar):not([hidden])) :is(#import-progress, #skipped, #kept-note) {
   display: none;
 }
 
@@ -740,7 +762,8 @@ ui-progress-indicator {
 }
 
 #skipped,
-#removed {
+#removed,
+#kept-note {
   padding: 4px 4px 4px 16px;
 }
 
@@ -1265,6 +1288,13 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   aside {
     border-top: 1px solid var(--line);
     border-left: 0;
+  }
+}
+
+/* Only in the settings, where the header has no room for it. */
+@media (width < 780px) {
+  #keeping {
+    display: none;
   }
 }
 

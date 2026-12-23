@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/src/style.css" />
     <script type="module" src="/src/main.ts"></script>
   </head>
-  <body data-empty>
+  <body data-empty data-opening>
     <header>
       <strong>Quilto</strong>
       <button type="button" id="undo" class="icon" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>
@@ -20,6 +20,7 @@
       </button>
       <span id="photo-count" hidden><span></span><span></span></span>
       <span class="spacer"></span>
+      <span id="keeping"></span>
       <button type="button" id="start-over" class="quiet">Start over</button>
       <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
       <ui-dialog id="export-dialog">
@@ -67,7 +68,7 @@
         <div id="sample-photos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div>
           <h1>Add your photos</h1>
-          <p>One photo or a thousand. They never leave your device.</p>
+          <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
         </div>
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
@@ -92,6 +93,16 @@
       <div id="removed" class="message" hidden>
         <span>All photos removed</span>
         <button type="button" id="undo-removal" class="quiet accent">Undo</button>
+      </div>
+
+      <div id="kept-note" class="message" hidden>
+        <span id="kept-note-text"></span>
+        <details id="kept-note-names" class="names">
+          <summary>Show names</summary>
+          <ul></ul>
+        </details>
+        <button type="button" id="remove-others" class="quiet accent" hidden></button>
+        <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="saving" class="message" hidden>
@@ -433,6 +444,7 @@
           </ui-slider>
         </div>
       </details>
+      <p id="keeping-where"></p>
     </aside>
 
     <div id="drop-hint" aria-hidden="true">Drop to add photos</div>
