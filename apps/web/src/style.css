@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#presets, aside, #zoom, #start-over, #add-photos, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #start-over, #add-photos, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -519,6 +519,10 @@ ui-progress-indicator {
 
 /* Presets */
 
+#panel-choice {
+  display: none;
+}
+
 #presets {
   grid-column: 1;
   display: grid;
@@ -559,6 +563,7 @@ ui-progress-indicator {
 }
 
 ui-checkbox {
+  flex: none;
   display: grid;
   width: 18px;
   height: 18px;
@@ -986,7 +991,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 }
 
 /* The settings go under the canvas, except on a phone held sideways */
-@media (width < 600px), (width < 880px) and (height > 520px) {
+@media (width < 480px), (width < 880px) and (height > 520px) {
   body {
     grid-template: auto minmax(0, 1fr) auto minmax(0, round(32dvh, 1px)) / minmax(0, 1fr);
   }
@@ -1034,6 +1039,59 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
+/* Presets or settings, so that the collage stays large enough to judge a look by */
+@media (width < 480px), (width < 600px) and (height > 520px) {
+  body:not([data-empty]) {
+    grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
+  }
+
+  body:not([data-panel="settings"]) aside,
+  [data-panel="settings"] #presets {
+    display: none;
+  }
+
+  aside {
+    height: round(36dvh, 1px);
+    border-top: 0;
+  }
+
+  #presets {
+    border-top: 0;
+  }
+
+  #panel-choice {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  #panel-choice ui-segmented-control-item {
+    display: grid;
+    place-items: center;
+    height: 44px;
+    border-bottom: 2px solid var(--line);
+    color: var(--quiet);
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  #panel-choice [data-checked] {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  #panel-choice ui-segmented-control-item:focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* On the narrowest phones, in two lines. */
+  #preset-controls label {
+    line-height: 18px;
+    white-space: normal;
+  }
+}
+
 /* On a phone held sideways, everything about presets is on one line that scrolls. */
 @media (height <= 520px) {
   #presets {
@@ -1059,6 +1117,19 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     align-items: center;
     overflow: visible;
     mask-image: none;
+  }
+}
+
+/* On the smallest ones, the settings leave more room, so that Shuffle is in sight. */
+@media (480px <= width < 600px) and (height <= 520px) {
+  body:not([data-empty]) {
+    grid-template-columns: minmax(0, 1fr) 256px;
+  }
+
+  #preset-controls label {
+    width: min-content;
+    line-height: 18px;
+    white-space: normal;
   }
 }
 

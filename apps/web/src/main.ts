@@ -103,7 +103,7 @@ const settings = createSettings(editing, (joinDrags) => (backgroundPanel = creat
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const presetStrip = createPresetStrip(canvas, renderer, editing, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
+const presetStrip = createPresetStrip(canvas, renderer, editing, settings.joinDrags, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
 const picking = createPhotoPicking(canvas, editing, {
   get ids() {
     return drawn.ids;
@@ -121,6 +121,10 @@ listenForFiles(async (files) => {
   const timesBefore = timesStartedOver;
   const chosen = await files;
   if (chosen.length > 0 && timesStartedOver === timesBefore) addPhotos(chosen);
+});
+// Only there on a narrow screen, where presets and settings together would leave no room for the collage.
+element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => {
+  document.body.dataset.panel = detail.value ?? "presets";
 });
 listenForViewInput(canvas, { pan, zoom, fit }, picking);
 element("start-over").addEventListener("click", startOver);
@@ -320,9 +324,9 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
-  // Previews wait while the view moves, so that it moves smoothly.
+  // Previews wait while the view or a photo moves, so that it moves smoothly.
   if (viewMoved && presetStrip.isOutdated) requestFrame();
-  else if (presetStrip.drawNext()) renderer.setCollage(collageNow(), drawn.ids, drawn.placements);
+  else if (!picking.isCarrying && presetStrip.drawNext()) renderer.setCollage(collageNow(), drawn.ids, drawn.placements);
   viewMoved = false;
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();

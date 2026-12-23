@@ -1,13 +1,14 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
 import { collagePresets, lookOf, placePhotos, shuffledLook, shuffledPhotos } from "@quilto/engine";
-import type { Collage, CollageLook, Photo, PhotoColor, Thumbnail } from "@quilto/engine";
+import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Placements, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { collageFrom, gapFor } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import type { JoinDrags } from "./settings.ts";
 
 /** In CSS pixels. */
 const PREVIEW_HEIGHT = 84;
@@ -30,7 +31,7 @@ export interface PresetStrip {
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
-  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
+  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
   requestFrame: () => void, onBackground: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -52,7 +53,7 @@ export function createPresetStrip(
   const presetOf = new WeakMap<CollageChoices, string>();
   let shown = editing.choices;
   presetOf.set(shown, "gallery");
-  /** The photos in the previews. They stay the same while they are in the collage, so Shuffle doesn't change every preview. */
+  /** The photos in the previews: the first ones, in the collage's order. With this few photos, the big one here is the big one there. */
   let sample: readonly Photo[] = [];
   let colors: readonly PhotoColor[] = [];
   let colorsOf: ReadonlySet<string> = new Set();
@@ -60,25 +61,37 @@ export function createPresetStrip(
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
 
+  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), colors });
+
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, corners, background }: CollageLook): Partial<CollageLook> {
     return { corners, ...(keepLayout.checked ? {} : { layout, gap, margin }), ...(keepBackground.checked ? {} : { background }) };
   }
 
-  strip.addEventListener("valuechange", (event) => {
-    const { preset } = previews.find(({ item }) => item.value === event.detail.value)!;
-    const count = library.photosOf(editing.choices.photoIds).length;
-    editing.change(`${preset.name} preset`, chosenPart(lookOf(preset, count, colors)));
-    presetOf.set(editing.choices, preset.id);
+  function choose(presetId: string): void {
+    const { preset } = previews.find(({ item }) => item.value === presetId)!;
+    editing.change("Preset", chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))));
+    presetOf.set(editing.choices, presetId);
     if (!keepBackground.checked) onBackground();
     show(editing.choices);
+  }
+  joinDrags(strip, "Preset");
+  strip.addEventListener("valuechange", (event) => choose(String(event.detail.value)));
+  // The marked preset can give something else by now: other photos have come, or it was chosen with a Keep box on.
+  const chooseAgain = ({ target }: Event) => {
+    const item = (target as HTMLElement).closest("ui-segmented-control-item");
+    if (item && item.value === strip.value) choose(item.value);
+  };
+  strip.addEventListener("click", chooseAgain);
+  strip.addEventListener("keydown", (event) => {
+    if (event.key === " " || event.key === "Enter") chooseAgain(event);
   });
   element("shuffle").addEventListener("click", () => {
     const { choices } = editing;
-    const count = library.photosOf(choices.photoIds).length;
+    const photos = library.photosOf(choices.photoIds);
     const keep = { layout: keepLayout.checked === true, background: keepBackground.checked === true };
     editing.change("Shuffle", {
-      ...chosenPart(shuffledLook({ ...choices, gap: gapFor(choices, count) }, count, colors, keep, Math.random)),
+      ...chosenPart(shuffledLook({ ...choices, gap: gapFor(choices, photos.length) }, photosToSuit(photos), keep, Math.random)),
       photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random),
     });
     if (!keep.background) onBackground();
@@ -110,7 +123,8 @@ export function createPresetStrip(
     const photos = library.photosOf(shown.photoIds);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return false;
-    sample = sampleOf(photos, sample);
+    // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
+    if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return false;
     const samples = new Map(photos.flatMap(({ id }) => {
       const picture = library.pictureOf(id);
@@ -122,23 +136,30 @@ export function createPresetStrip(
       void findColors(samples);
       return false;
     }
+    const shownPhotos = sample;
     for (const preview of previews) {
-      const choices = { ...shown, ...chosenPart(lookOf(preview.preset, sample.length, colors)) };
+      const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       const collage = collageFrom(choices, sample.length);
       const drawnFor = JSON.stringify([collage, sample, devicePixelRatio]);
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      drawAndRead(collage, sample, Math.round((height * collage.canvas.width) / collage.canvas.height), height, (image) => {
+      drawAndRead(collage, sample, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
           preview.drawnFor = "";
           isOutdated = true;
           return;
         }
+        // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
+        const behind = choices.background.kind === "photo" && !keepBackground.checked
+          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }) : null;
+        if (preview.drawnFor !== drawnFor) return behind?.close();
         preview.picture.width = image.width;
         preview.picture.height = image.height;
         preview.picture.getContext("2d")!.putImageData(image, 0, 0);
+        if (behind) drawAround(preview.picture, behind, placePhotos(shownPhotos, collage), collage);
+        behind?.close();
       });
       requestFrame();
       return true;
@@ -152,15 +173,14 @@ export function createPresetStrip(
    * Draws in the corner of the collage's own canvas and reads that back, so it takes no decoding and no thumbnails of its
    * own. The picture is smaller than asked when the canvas is.
    */
-  function drawAndRead(collage: Collage, photos: readonly Photo[], width: number, height: number, onRead: (image: ImageData | undefined) => void): void {
+  function drawAndRead(collage: Collage, photos: readonly Photo[], width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     const fit = Math.min(1, canvas.width / width, canvas.height / height);
     renderer.setCollage(collage, photos.map(({ id }) => id), placePhotos(photos, collage));
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
     underway++;
-    void renderer.readDrawing(Math.max(1, Math.floor(width * fit)), Math.max(1, Math.floor(height * fit))).then((image) => {
+    void renderer.readDrawing(Math.max(1, Math.floor(width * fit)), Math.max(1, Math.floor(height * fit))).then(onRead).finally(() => {
       underway--;
-      onRead(image);
       showBusy();
     });
   }
@@ -198,12 +218,25 @@ export function createPresetStrip(
 
 type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
 
-/** The photos from before that are still there, and then the first others. */
-function sampleOf(photos: readonly Photo[], before: readonly Photo[]): readonly Photo[] {
-  const byId = new Map(photos.map((photo) => [photo.id, photo]));
-  const kept = before.map(({ id }) => byId.get(id)).filter((photo) => photo !== undefined);
-  const keptIds = new Set(kept.map(({ id }) => id));
-  return [...kept, ...photos.filter(({ id }) => !keptIds.has(id)).slice(0, PHOTOS_IN_PREVIEW)].slice(0, PHOTOS_IN_PREVIEW);
+/** Puts the background everywhere but where the photos are. */
+function drawAround(picture: HTMLCanvasElement, background: ImageBitmap, placements: Placements, { canvas, cornerRadius }: Collage): void {
+  const scale = picture.width / canvas.width;
+  const around = new Path2D();
+  around.rect(0, 0, picture.width, picture.height);
+  for (let i = 0; i < placements.length; i += 4)
+    around.roundRect(placements[i]! * scale, placements[i + 1]! * scale, placements[i + 2]! * scale, placements[i + 3]! * scale, cornerRadius * scale);
+  const context = picture.getContext("2d")!;
+  context.save();
+  context.clip(around, "evenodd");
+  context.drawImage(background, 0, 0);
+  context.restore();
+}
+
+/** Whether all of `some` are among `photos`, in the same order. */
+function isInOrder(some: readonly Photo[], photos: readonly Photo[]): boolean {
+  let found = 0;
+  for (const { id } of photos) if (id === some[found]?.id) found++;
+  return found === some.length;
 }
 
 function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {

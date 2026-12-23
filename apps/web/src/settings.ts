@@ -22,6 +22,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
 };
 
 export interface Settings {
+  readonly joinDrags: JoinDrags;
   /**
    * Puts the choices in the controls. `drawnCount` is the rows or columns in the picture. Every slider stops
    * where a bigger number would no longer change it.
@@ -68,7 +69,7 @@ export function createSettings(editing: Editing, createBackgroundPanel: (joinDra
       editing.startDrag(label);
     }, { capture: true });
     control.addEventListener("keydown", (event) => {
-      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=slider]")) return;
+      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=radio], [role=slider]")) return;
       heldKey = event.key;
       editing.startDrag(label);
     }, { capture: true });
@@ -80,6 +81,7 @@ export function createSettings(editing: Editing, createBackgroundPanel: (joinDra
   addEventListener("blur", () => setTimeout(() => editing.endDrag())); // The slider sends its last change on blur too.
 
   return {
+    joinDrags,
     show(choices, photoCount, drawnCount) {
       const { name, counts } = layouts[choices.layout.kind];
       if (layout.value !== choices.layout.kind) layout.value = choices.layout.kind;

@@ -307,13 +307,13 @@ test("an image that opens late doesn't replace the background of a preset or Shu
     await expect(page.locator("#background-problem")).toHaveText(`Opening “${names[i]}”…`);
   };
   await open(0);
-  await page.locator("#preset-strip").getByRole("radio", { name: "Midnight" }).click();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Aurora" }).click();
   await expect(page.locator("#background-problem")).toBeHidden();
   await openTab(page, "Image");
   await open(1);
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(page.locator("#background-problem")).toBeHidden();
-  await expect(summary(page)).not.toHaveText("Midnight"); // Shuffle never keeps the background.
+  await expect(summary(page)).not.toHaveText("Aurora"); // Shuffle never keeps the background.
   const shuffled = await summary(page).textContent();
   await allowDecoding(page);
   await openTab(page, "Image");
@@ -651,6 +651,8 @@ async function addPhotos(page: Page, colors: readonly string[], count: string): 
   await page.locator("#choose-photos").setInputFiles(files);
   await expect(page.locator("#photo-count")).toHaveText(count);
   await expect(page.locator("#status")).toContainText("Added");
+  const settings = page.locator("#panel-choice [value=settings]"); // Only on a narrow screen.
+  if (await settings.isVisible()) await settings.click();
 }
 
 /** A PNG that is clear, except for a black left half if `hasBlackHalf`. */

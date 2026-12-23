@@ -1,9 +1,8 @@
 import type { Background } from "./background.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
-import { collagePresets, lookOf, presetPatterns } from "./collage-presets.ts";
-import type { Backdrop, CollageLook } from "./collage-presets.ts";
+import { blurredPhoto, collagePresets, lookOf, presetPatterns } from "./collage-presets.ts";
+import type { Backdrop, CollageLook, PhotosToSuit } from "./collage-presets.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
-import type { PhotoColor } from "./photo-colors.ts";
 
 /** What Shuffle must leave as it is. */
 export interface KeptParts {
@@ -31,12 +30,14 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
 }
 
 /** Another look: one preset's arrangement in front of a background that suits it. */
-export function shuffledLook(current: CollageLook, photoCount: number, colors: readonly PhotoColor[], keep: KeptParts, random: Random): CollageLook {
+export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: KeptParts, random: Random): CollageLook {
   const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
-  const backdrops = backdropsFor(colors);
-  const currentBackdrop = [...backdrops].find(([, choices]) => choices.some((choice) => isSameBackground(choice, current.background)))?.[0];
+  const photoCount = photos.ids.length;
+  const backdrops = backdropsFor(photos, photoCount > 0 ? pick(photos.ids) : undefined);
+  const currentBackdrop = current.background.kind === "photo" ? "From photos"
+    : [...backdrops].find(([, choices]) => choices.some((choice) => isSameBackground(choice, current.background)))?.[0];
 
-  const arrangements = collagePresets.map((preset) => ({ suits: preset.suits, look: lookOf(preset, photoCount, colors) })).filter(({ suits, look }) => {
+  const arrangements = collagePresets.map((preset) => ({ suits: preset.suits, look: lookOf(preset, photos) })).filter(({ suits, look }) => {
     if (keep.layout) return suits.length > 0 && look.corners !== current.corners;
     // With so few photos, other layouts put them in the same places.
     const looksAlike = look.margin === current.margin && look.corners === current.corners && (photoCount < 4 || look.layout.kind === current.layout.kind);
@@ -54,12 +55,15 @@ export function shuffledLook(current: CollageLook, photoCount: number, colors: r
   return { layout: keep.layout ? current.layout : layout, gap, margin, corners, background };
 }
 
-function backdropsFor(colors: readonly PhotoColor[]): ReadonlyMap<Backdrop, readonly Background[]> {
+/** Bright enough to take the eye off the photos. They can still be chosen by hand. */
+const tooLoud: ReadonlySet<string> = new Set(["electric", "limeade"]);
+
+function backdropsFor({ colors }: PhotosToSuit, photoId: string | undefined): ReadonlyMap<Backdrop, readonly Background[]> {
   const backdrops = new Map<Backdrop, Background[]>([
     ["Pattern", Object.values(presetPatterns)],
-    ["From photos", [photoGradient(colors), photoMesh(colors)]],
+    ["From photos", [photoGradient(colors), photoMesh(colors), ...(photoId === undefined ? [] : [blurredPhoto(photoId)])]],
   ]);
-  for (const { group, background } of [...gradientPresets, ...meshPresets]) backdrops.set(group, [...(backdrops.get(group) ?? []), background]);
+  for (const { id, group, background } of [...gradientPresets, ...meshPresets]) if (!tooLoud.has(id)) backdrops.set(group, [...(backdrops.get(group) ?? []), background]);
   return backdrops;
 }
 
