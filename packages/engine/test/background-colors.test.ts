@@ -66,6 +66,14 @@ describe("gradientRamp", () => {
     expect(chroma(texel(gradientRamp(ends(hex("#ffffff"), hex("#000000"))), 128))).toBeLessThan(0.001);
   });
 
+  it("keeps half the chroma halfway between exact opposites", () => {
+    for (const angle of [0, 1, 2]) {
+      const [from, to] = [0.1, -0.1].map((a): Color => [...srgbFromOklab([0.7, a * Math.cos(angle), a * Math.sin(angle)]), 1]);
+      // An odd number of texels puts one exactly in the middle.
+      expect(chroma(texel(gradientRamp(ends(from!, to!), 255), 127))).toBeCloseTo(0.05, 3);
+    }
+  });
+
   it("lets a barely tinted grey or white end steer the hue no more than a pure one", () => {
     const hue = (color: Color) => { const [, a, b] = oklabFromSrgb(color[0], color[1], color[2]); return Math.atan2(b, a); };
     for (const colored of ["#2060e0", "#e02020", "#20b040", "#8a5fd0", "#e0a020"].map(hex)) {
@@ -214,9 +222,7 @@ describe("presets", () => {
     looks.forEach((one, i) => {
       for (let j = i + 1; j < looks.length; j++) {
         const difference = one.reduce((sum, lab, k) => sum + Math.hypot(...lab.map((part, n) => part - looks[j]![k]![n]!)), 0) / 3;
-        // The two that were hardest to tell apart behind photos.
-        const least = gradientPresets[i]!.id === "blush" && gradientPresets[j]!.id === "peach" ? 0.05 : 0.025;
-        expect(difference, `${gradientPresets[i]!.name} and ${gradientPresets[j]!.name}`).toBeGreaterThan(least);
+        expect(difference, `${gradientPresets[i]!.name} and ${gradientPresets[j]!.name}`).toBeGreaterThan(0.025);
       }
     });
   });
