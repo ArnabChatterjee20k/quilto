@@ -1,15 +1,19 @@
+import { usableCanvasSide } from "./canvas-side.ts";
 import type { CanvasSize, Placements, Point, View } from "./collage.ts";
 
 /** Centers the whole canvas in a viewport, leaving `padding` CSS pixels on each side. */
 export function fitView(canvas: CanvasSize, viewport: CanvasSize, padding: number): View {
+  const canvasWidth = usableCanvasSide(canvas.width);
+  const canvasHeight = usableCanvasSide(canvas.height);
+  const inset = (padding || 0) * 2; // NaN counts as no padding.
   // At least one pixel each way, so a collapsed viewport still gives a usable scale.
-  const width = Math.max(1, viewport.width - padding * 2);
-  const height = Math.max(1, viewport.height - padding * 2);
-  const scale = Math.min(width / Math.max(1, canvas.width), height / Math.max(1, canvas.height));
+  const width = Math.max(1, viewport.width - inset);
+  const height = Math.max(1, viewport.height - inset);
+  const scale = Math.min(width / Math.max(1, canvasWidth), height / Math.max(1, canvasHeight));
   return {
     scale,
-    offsetX: (viewport.width - canvas.width * scale) / 2,
-    offsetY: (viewport.height - canvas.height * scale) / 2,
+    offsetX: (viewport.width - canvasWidth * scale) / 2,
+    offsetY: (viewport.height - canvasHeight * scale) / 2,
   };
 }
 

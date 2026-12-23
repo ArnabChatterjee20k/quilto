@@ -20,6 +20,18 @@ describe("fitView", () => {
       expect(Object.values(view).every(Number.isFinite)).toBe(true);
     }
   });
+
+  it("treats a canvas side that is not a normal number as 0, and NaN padding as none", () => {
+    const viewport = { width: 1200, height: 800 };
+    for (const bad of [NaN, Infinity, -Infinity, 1e39, -5]) {
+      expect(fitView({ width: bad, height: 400 }, viewport, 20)).toEqual(fitView({ width: 0, height: 400 }, viewport, 20));
+      expect(fitView({ width: 400, height: bad }, viewport, 20)).toEqual(fitView({ width: 400, height: 0 }, viewport, 20));
+      const view = fitView({ width: bad, height: bad }, viewport, 20);
+      expect(view.scale).toBeGreaterThan(0);
+      expect(Object.values(view).every(Number.isFinite)).toBe(true);
+    }
+    expect(fitView({ width: 400, height: 400 }, viewport, NaN)).toEqual(fitView({ width: 400, height: 400 }, viewport, 0));
+  });
 });
 
 describe("zoomViewAt", () => {

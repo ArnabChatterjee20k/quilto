@@ -146,6 +146,16 @@ describe("placePhotos", () => {
       ]) expect(placePhotos(photos(10), input).every((value) => value >= 0 && Number.isFinite(value))).toBe(true);
   });
 
+  it("treats a canvas side that is not finite as a 32-bit float as 0", () => {
+    for (const bad of [Infinity, 1e39])
+      for (const columns of ["auto", 3] as const) {
+        expect(placePhotos(photos(10), collage({ width: bad, height: 500 }, columns, 5, 5)))
+          .toEqual(placePhotos(photos(10), collage({ width: 0, height: 500 }, columns, 5, 5)));
+        const placements = placePhotos(photos(10), collage({ width: bad, height: bad }, columns, 5, 5));
+        expect(placements.every((value) => value >= 0 && Number.isFinite(value))).toBe(true);
+      }
+  });
+
   it("places 1,000 photos far inside one frame", () => {
     const input = photos(1000);
     const times = Array.from({ length: 200 }, (_, i) => {
