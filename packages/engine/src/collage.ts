@@ -5,6 +5,20 @@ export interface Photo {
   readonly id: string;
   readonly width: number;
   readonly height: number;
+  /** Which part its frame shows. Kept with the photo, so it goes along to every place and layout. */
+  readonly crop?: PhotoCrop;
+}
+
+/** The frame is always filled, whatever is asked for. Without a crop, or with only a zoom of 1, Placements says what shows. */
+export interface PhotoCrop {
+  /** How much larger than the smallest size that fills the frame. From 1, see `photoZoomLimits`. */
+  readonly zoom: number;
+  /**
+   * The point of the upright photo in the middle of the frame, from 0 (left or top) to 1. Near the photo's edge the
+   * frame stops at the edge, and the point stays in view. Unset in a direction, what shows there is as usual.
+   */
+  readonly x?: number;
+  readonly y?: number;
 }
 
 /** The finished picture's size in pixels. */
@@ -55,7 +69,7 @@ export interface Collage {
 
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
- * Canvas pixels, origin at the top left. Photos fill their rectangle. The sides are cropped equally;
+ * Canvas pixels, origin at the top left. Photos fill their rectangle. Unless a photo has its own crop, the sides are cropped equally;
  * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
  */
 export type Placements = Float32Array;
