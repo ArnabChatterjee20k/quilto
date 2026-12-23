@@ -1320,7 +1320,10 @@ test("in Freeform a photo is moved, resized and turned by hand, each as one undo
   const [first, second] = await startFreeform(page, 4);
   const canvasBox = await wholeCanvas(page);
   await expectPhotoColors(page, colors.slice(0, 4)); // Where they were.
-  const shape = () => page.locator("#tile-shape ui-number-input input").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  const shape = async () => {
+    await nextFrame(page);
+    return page.locator("#tile-shape ui-number-input input").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  };
   const undo = page.getByRole("button", { name: "Undo" });
 
   // Down, with the middle over the lower edge of where it was.
@@ -1907,6 +1910,7 @@ test.describe("on a phone", () => {
     await page.touchscreen.tap(first.x, first.y);
     const width = page.getByRole("textbox", { name: "Photo width in percent" });
     await expect(width).toHaveAttribute("inputmode", "decimal");
+    await nextFrame(page);
     const old = await width.inputValue();
     await width.tap();
     await page.keyboard.type("25,5");
