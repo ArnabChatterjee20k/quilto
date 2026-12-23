@@ -1,0 +1,61 @@
+# quilto-imaging
+
+Writes PNG and JPEG pictures from horizontal strips of RGBA pixels. It never holds the whole picture: file bytes come out while strips go in. The same code runs natively and as WebAssembly.
+
+## Limits
+
+| | PNG | JPEG |
+|---|---|---|
+| Longest side | 2,147,483,647 px | 65,500 px |
+| In WebAssembly | also at most 4 GiB of pixels, about 1,073 megapixels | same as native |
+| Transparency | kept | laid over a background colour |
+| Resolution | 1 to 65,535 DPI | 1 to 65,535 DPI |
+
+- JPEG can store sides up to 65,535 px, but libjpeg, which Chromium and many other programs use, opens nothing over 65,500.
+- Strips are straight (not premultiplied) RGBA, 8 bits per channel, whole rows without padding. Any number of rows works.
+- The picture is marked as sRGB: an `sRGB` chunk in PNG, an Exif tag in JPEG. There is no embedded ICC profile.
+- PNG stores pixels per metre, so 300 DPI reads back as 299.9994.
+- JPEG quality 90 and up keeps colour at full resolution; below that, colour is halved in both directions.
+- Bad settings and strips give an error. Running out of memory ends the process, or this encoder's wasm instance; memory needed depends on the width and the strip size, not the height.
+
+## Memory and speed
+
+An A2 picture at 300 DPI (4961 x 7016, 139 MB of pixels) with some grain, in strips of 64 rows (1.3 MB). Measured on a shared 4-core cloud machine, so times are rough and only cover encoding.
+
+| | PNG | JPEG, quality 92 |
+|---|---|---|
+| Native time | 1.3 s | 0.6 s |
+| Native peak memory of the whole process | 5.0 MB | 4.3 MB |
+| Chromium worker time | 2.3 s | 1.0 s |
+| Chromium wasm memory | 4.7 MB | 2.9 MB |
+| File size | 46 MB | 6.5 MB |
+
+The wasm file is 189 KB, 84 KB with gzip.
+
+## Dependencies
+
+- [`png`](https://crates.io/crates/png) (image-rs): its `StreamWriter` keeps two rows, one filtered row, the compressor's window and one 64 KB chunk.
+- [`jpeg-encoder`](https://crates.io/crates/jpeg-encoder): small, pure Rust and builds for wasm. It only accepts whole pictures, so this crate gives it one row of blocks (8 or 16 pixel rows) at a time and joins the results with standard restart markers. The pixels are identical to encoding the whole picture at once, and a file grows by 2 bytes per row of blocks. It reads blocks from RGB rows of that height, which is all that is held.
+- `zune-png` and `zune-jpeg` only decode in tests.
+
+There is no `wasm-bindgen`: seven plain functions and `web/picture-encoder.ts` do the job without an extra build tool.
+
+`jpeg-encoder` contains code from the Independent JPEG Group. An app that ships this crate must say: "this software is based in part on the work of the Independent JPEG Group".
+
+## Build, test, measure
+
+```bash
+cargo test
+cargo build --release --target wasm32-unknown-unknown
+cd crates/imaging
+node --test web/picture-encoder.test.ts
+node web/measure.ts                                              # Chromium
+cargo run --release --example measure -- png /tmp                # native; or jpeg
+```
+
+## Using it in the apps
+
+It is not wired in yet.
+
+- **Browser**: build the wasm and copy it next to the app's assets. In the export worker, compile it once with `WebAssembly.compileStreaming(fetch(url))`, call `PictureEncoder.create(module, settings)` per export, then for each strip: draw it, `writeStrip(pixels)`, and write the returned bytes to the file stream. Pixels read from WebGL may be premultiplied and upside down; both must be undone first.
+- **Tauri**: depend on this crate, keep a `PictureEncoder` in the app state (it can move between threads), and write what `write_strip` returns to the open file.

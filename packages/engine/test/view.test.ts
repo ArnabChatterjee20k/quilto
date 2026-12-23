@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitView, panView, photoIndexAt, placePhotos, zoomViewAt } from "../src/index.ts";
+import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, zoomViewAt } from "../src/index.ts";
 import type { Collage, Point, View } from "../src/index.ts";
 
 const canvasPoint = (view: View, point: Point): Point => ({
@@ -19,6 +19,18 @@ describe("fitView", () => {
       expect(view.scale).toBeGreaterThan(0);
       expect(Object.values(view).every(Number.isFinite)).toBe(true);
     }
+  });
+
+  it("treats a canvas side that is not a normal number as 0, and NaN padding as none", () => {
+    const viewport = { width: 1200, height: 800 };
+    for (const bad of [NaN, Infinity, -Infinity, 1e39, -5]) {
+      expect(fitView({ width: bad, height: 400 }, viewport, 20)).toEqual(fitView({ width: 0, height: 400 }, viewport, 20));
+      expect(fitView({ width: 400, height: bad }, viewport, 20)).toEqual(fitView({ width: 400, height: 0 }, viewport, 20));
+      const view = fitView({ width: bad, height: bad }, viewport, 20);
+      expect(view.scale).toBeGreaterThan(0);
+      expect(Object.values(view).every(Number.isFinite)).toBe(true);
+    }
+    expect(fitView({ width: 400, height: 400 }, viewport, NaN)).toEqual(fitView({ width: 400, height: 400 }, viewport, 0));
   });
 });
 
@@ -45,10 +57,48 @@ describe("zoomViewAt", () => {
     const view = { scale: 8, offsetX: 10, offsetY: 20 };
     expect(zoomViewAt(view, { x: 300, y: 200 }, 2, limits)).toEqual(view);
   });
+
+  it("never moves the opposite way when the scale starts outside the limits", () => {
+    const cursor = { x: 300, y: 200 };
+    const far = fitView({ width: 20000, height: 20000 }, { width: 1200, height: 800 }, 40);
+    expect(far.scale).toBeLessThan(limits.min);
+    expect(zoomViewAt(far, cursor, 0.9, limits)).toEqual(far);
+    expect(zoomViewAt(far, cursor, 1.1, limits).scale).toBeCloseTo(far.scale * 1.1, 9);
+
+    const near = fitView({ width: 64, height: 64 }, { width: 1200, height: 800 }, 40);
+    expect(near.scale).toBeGreaterThan(limits.max);
+    expect(zoomViewAt(near, cursor, 1.1, limits)).toEqual(near);
+    expect(zoomViewAt(near, cursor, 0.9, limits).scale).toBeCloseTo(near.scale * 0.9, 9);
+  });
 });
 
 it("panView moves by screen pixels", () => {
   expect(panView({ scale: 2, offsetX: 1, offsetY: 2 }, 10, -5)).toEqual({ scale: 2, offsetX: 11, offsetY: -3 });
+});
+
+describe("keepCanvasInView", () => {
+  const viewport = { width: 1200, height: 800 };
+  const visible = (offset: number, size: number, viewportSide: number) =>
+    Math.min(viewportSide, offset + size) - Math.max(0, offset);
+
+  it("keeps a quarter of the viewport covered, or a small canvas whole, wherever the view was moved", () => {
+    for (const canvas of [{ width: 2160, height: 2160 }, { width: 3840, height: 2160 }, { width: 10, height: 20000 }])
+      for (const scale of [0.01, 0.37, 1, 8])
+        for (const offsetX of [-1e9, -500, 0, 700, 1e9])
+          for (const offsetY of [-1e9, -500, 0, 700, 1e9]) {
+            const view = keepCanvasInView({ scale, offsetX, offsetY }, canvas, viewport, 1 / 4);
+            expect(view.scale).toBe(scale);
+            expect(visible(view.offsetX, canvas.width * scale, 1200)).toBeGreaterThanOrEqual(Math.min(300, canvas.width * scale) - 1e-6);
+            expect(visible(view.offsetY, canvas.height * scale, 800)).toBeGreaterThanOrEqual(Math.min(200, canvas.height * scale) - 1e-6);
+            expect(keepCanvasInView(view, canvas, viewport, 1 / 4)).toEqual(view);
+          }
+  });
+
+  it("leaves a view alone while enough of the canvas shows", () => {
+    const view = { scale: 0.5, offsetX: 899, offsetY: -299 };
+    expect(keepCanvasInView(view, { width: 2000, height: 1000 }, viewport, 1 / 4)).toEqual(view);
+    expect(keepCanvasInView(panView(view, 5, -5), { width: 2000, height: 1000 }, viewport, 1 / 4)).toEqual({ scale: 0.5, offsetX: 900, offsetY: -300 });
+  });
 });
 
 describe("photoIndexAt", () => {

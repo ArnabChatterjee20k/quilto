@@ -1,4 +1,10 @@
-import type { Collage, Photo, Placements } from "./collage.ts";
+import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
+import type { Collage, Layout, Photo, Placements } from "./collage.ts";
+import { justifiedRows } from "./justified-rows.ts";
+import { masonryColumns } from "./masonry.ts";
+import { mosaicBlocks } from "./mosaic.ts";
+import { placeSlices } from "./slices.ts";
+import type { Slice } from "./slices.ts";
 
 /** Computes every photo's rectangle. Pure: the same input always gives the same result. */
 export function placePhotos(photos: readonly Photo[], collage: Collage): Placements {
@@ -6,13 +12,17 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
   const placements = new Float32Array(count * 4);
   if (count === 0) return placements;
 
-  const canvasWidth = lengthOrZero(collage.canvas.width);
-  const canvasHeight = lengthOrZero(collage.canvas.height);
-  // However large the margin, a tenth of the short side stays for photos.
-  const margin = Math.min(lengthOrZero(collage.margin), Math.min(canvasWidth, canvasHeight) * 0.45);
+  const canvasWidth = usableCanvasSide(collage.canvas.width);
+  const canvasHeight = usableCanvasSide(collage.canvas.height);
+  const margin = usableMargin(collage.margin, canvasWidth, canvasHeight);
   const width = canvasWidth - margin * 2;
   const height = canvasHeight - margin * 2;
   const requestedGap = lengthOrZero(collage.gap);
+
+  if (collage.layout.kind !== "grid") {
+    const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
+    return placeSlices(arrange(photos, collage.layout, shape), count, margin, margin, width, height, requestedGap);
+  }
 
   const requested = collage.layout.columns;
   const columns =
@@ -40,6 +50,24 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
     }
   }
   return placements;
+}
+
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" }>, shape: number): Slice {
+  switch (layout.kind) {
+    case "justified": return justifiedRows(photos, layout, shape);
+    case "masonry": return masonryColumns(photos, layout, shape);
+    case "mosaic": return mosaicBlocks(photos, layout, shape);
+  }
+}
+
+/**
+ * The width over height that photos are arranged for. It follows the space inside the margin in
+ * steps of 10%, so photos do not swap places on every small move of the margin slider.
+ */
+function arrangementShape(canvasShape: number, innerShape: number): number {
+  const step = Math.log(1.1);
+  const shape = canvasShape * Math.exp(Math.round(Math.log(innerShape / canvasShape) / step) * step);
+  return shape > 0 ? Math.min(1e6, Math.max(1e-6, shape)) : 1;
 }
 
 function lengthOrZero(length: number): number {

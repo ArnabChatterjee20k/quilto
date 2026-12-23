@@ -1,0 +1,9 @@
+/** A canvas side safe to compute with: 0 unless it is positive and finite as a 32-bit float. */
+export function usableCanvasSide(side: number): number {
+  return side > 0 && Number.isFinite(Math.fround(side)) ? side : 0;
+}
+
+/** The margin that fits: however large it is, a tenth of the short side stays for photos. */
+export function usableMargin(margin: number, canvasWidth: number, canvasHeight: number): number {
+  return margin > 0 ? Math.min(margin, Math.min(canvasWidth, canvasHeight) * 0.45) : 0;
+}
