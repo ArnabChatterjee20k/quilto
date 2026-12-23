@@ -1003,7 +1003,7 @@ const checks: Record<string, () => Promise<void>> = {
       stage.renderer.setCollage(collageOf(300, 300), ["large"], grid(1, 1, 300, 300));
       expectEqual(await sharpen(stage, () => large), 1, "sharper copies made");
       stage.renderer.setBackground({ kind: "photo", photoId: "large", blur: 0.5, color: [0, 0, 0, 1], grain: 0 });
-      stage.renderer.setBackgroundPicture({ kind: "photo", id: "large", bitmap: await photo(8, 8, () => RED), width: 400, height: 400 });
+      stage.renderer.setBackgroundPicture({ request: stage.renderer.requestBackgroundPicture(), kind: "photo", id: "large", bitmap: await photo(8, 8, () => RED), width: 400, height: 400 });
       stage.renderer.draw();
       stage.renderer.setBackground({ kind: "mesh", points: [{ x: 0, y: 0, color: [1, 0, 0, 1] }, { x: 1, y: 1, color: [0, 0, 1, 1] }], grain: 0 });
       stage.renderer.draw();
