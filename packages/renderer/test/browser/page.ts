@@ -281,10 +281,14 @@ const checks: Record<string, () => Promise<void>> = {
     const stage = openStage(256, 256);
     stage.renderer.setCollage(collageOf(256, 256), ids(256), grid(256, 16, 16, 16));
     for (const id of ids(256)) await stage.set(id, photo(128, 128, () => RED));
+    expectPixel(stage, stage.pixels(), 8, 8, RED);
     const { textureBytes } = stage.renderer.stats;
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < 256; i += 2) stage.renderer.removeThumbnail(`photo-${i}`);
       expectEqual(stage.renderer.stats.thumbnailCount, 128, "thumbnail count");
+      const afterRemoving = stage.pixels();
+      expectPixel(stage, afterRemoving, 8, 8, [36, 36, 38, 255], 2);
+      expectPixel(stage, afterRemoving, 24, 8, RED);
       for (let i = 0; i < 256; i += 2) await stage.set(`photo-${i}`, photo(30, 60, () => GREEN));
     }
     await stage.set("photo-1", photo(60, 30, () => BLUE));
@@ -294,6 +298,19 @@ const checks: Record<string, () => Promise<void>> = {
       const index = Math.floor(i / 256 / 16) * 16 + Math.floor(i % 256 / 16);
       expectPixel(stage, pixels, i % 256, Math.floor(i / 256), index === 1 ? BLUE : index % 2 ? RED : GREEN);
     }
+  },
+
+  async "a replacement with another shape gets its own crop"() {
+    const stage = openStage(100, 100);
+    stage.renderer.setCollage(collageOf(100, 100), ["a"], grid(1, 1, 100, 100));
+    await stage.set("a", quadrants(128, 32));
+    expectPixel(stage, stage.pixels(), 20, 20, RED);
+    await stage.set("a", quadrants(32, 128));
+    const pixels = stage.pixels();
+    expectPixel(stage, pixels, 20, 20, RED);
+    expectPixel(stage, pixels, 80, 20, GREEN);
+    expectPixel(stage, pixels, 20, 80, BLUE);
+    expectPixel(stage, pixels, 80, 80, YELLOW);
   },
 
   async "everything comes back after a lost context"() {
