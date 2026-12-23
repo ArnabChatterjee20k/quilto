@@ -10,9 +10,10 @@ const scatter = (canvas: CanvasSize, margin = 0, layout: Layout = { kind: "scatt
   canvas, layout, gap: 0, margin, cornerRadius: 0, background: [1, 1, 1, 1],
 });
 
-/** Repeatable photos in common shapes, or only upright ones. */
-function photos(count: number, seed = 1, upright = false): Photo[] {
-  const shapes = upright ? [3 / 4, 2 / 3, 9 / 16] : [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1, 4 / 3, 3 / 4, 16 / 9];
+const usualShapes = [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1, 4 / 3, 3 / 4, 16 / 9];
+
+/** Repeatable photos in common shapes, or in the given ones. */
+function photos(count: number, seed = 1, shapes = usualShapes): Photo[] {
   let state = seed;
   return Array.from({ length: count }, (_, i) => {
     state = (state * 48271) % 2147483647;
@@ -39,9 +40,9 @@ function seen(input: readonly Photo[], collage: Collage): { shares: number[]; em
 it("covers the whole area inside the margin and hides no photo", () => {
   for (const canvas of canvases)
     for (const count of [1, 2, 3, 4, 6, 9, 14, 23, 40])
-      for (const upright of [false, true])
+      for (const shapes of [usualShapes, [3 / 4, 2 / 3, 9 / 16], [3 / 2], [3, 1 / 3, 1], [3, 2.5, 1 / 3, 0.4]])
         for (const margin of [0, 60]) {
-          const { shares, empty } = seen(photos(count, count, upright), scatter(canvas, margin));
+          const { shares, empty } = seen(photos(count, count, shapes), scatter(canvas, margin));
           const label = `${count} photos, ${canvas.width}x${canvas.height}, margin ${margin}`;
           expect(empty, label).toBe(0);
           expect(Math.min(...shares), label).toBeGreaterThan(0.55);
@@ -78,6 +79,13 @@ it("lets only corners hang over the area", () => {
 
 it("is the same every time, and mostly stays when a photo is added", () => {
   for (const canvas of canvases) {
+    // A turn depends on the photo, not on how many there are. Only a new flat neighbor may limit it.
+    const alike = photos(40, 1, [3 / 4]);
+    for (let count = 12; count < 40; count++) {
+      const before = placeLayout(alike.slice(0, count), scatter(canvas)).angles;
+      const after = placeLayout(alike.slice(0, count + 1), scatter(canvas)).angles;
+      expect(before.filter((angle, i) => Math.abs(angle - after[i]!) < 0.5).length / count).toBeGreaterThan(0.8);
+    }
     expect(placeLayout(photos(23), scatter(canvas))).toEqual(placeLayout(photos(23), scatter(canvas)));
     const input = photos(60);
     let stayed = 0, all = 0;
@@ -92,7 +100,7 @@ it("is the same every time, and mostly stays when a photo is added", () => {
 });
 
 it("swaps two photos of one shape by their place in the order, and leaves the others", () => {
-  const input = photos(12, 1, true).map((photo) => ({ ...photo, width: 2000 }));
+  const input = photos(12).map((photo) => ({ ...photo, width: 2000 }));
   const swapped = input.with(2, input[7]!).with(7, input[2]!);
   const { placements, angles, photoIds } = placeLayout(swapped, scatter(canvases[0]!));
   expect(placements).toEqual(placeLayout(input, scatter(canvases[0]!)).placements);
@@ -150,4 +158,34 @@ it("placeLayout leaves the photos of every other layout straight", () => {
 it("places 1,000 photos far inside one frame", () => {
   const input = photos(1000);
   expect(partOfAllowedTime(10, 20, (run) => placeLayout(input, scatter(canvases[1]!, run)))).toBeLessThan(1);
+});
+
+it("does not line up photos of one shape in rows", () => {
+  for (const [ratio, canvas] of [[3 / 2, canvases[0]!], [3 / 4, canvases[1]!], [1, canvases[0]!]] as const)
+    for (const count of [30, 60]) {
+      const { placements } = placeLayout(photos(count, 1, [ratio]), scatter(canvas));
+      const boxes = Array.from({ length: count }, (_, i) => ({ x: placements[i * 4]! + placements[i * 4 + 2]! / 2, y: placements[i * 4 + 1]! + placements[i * 4 + 3]! / 2, width: placements[i * 4 + 2]!, height: placements[i * 4 + 3]! }));
+      // How far the middle of each photo is above or below the closest one in the next column, in photo heights.
+      const steps = boxes.flatMap((box) => {
+        const beside = boxes.filter((other) => other.x > box.x + box.width * 0.5 && other.x < box.x + box.width * 1.4);
+        return beside.length > 0 ? [Math.min(...beside.map((other) => Math.abs(other.y - box.y))) / box.height] : [];
+      }).sort((a, b) => a - b);
+      expect(steps[steps.length >> 1], `${count} of ${ratio.toFixed(2)}`).toBeGreaterThan(0.17);
+    }
+});
+
+it("shifts photos a little from the middle, and not always the way they are turned", () => {
+  const input = photos(400, 1, [3 / 4]);
+  const { placements, angles } = placeLayout(input, scatter(canvases[1]!));
+  // Photos of one column have their middles in one line unless they are shifted.
+  const middles = [...angles].map((_, i) => placements[i * 4]! + placements[i * 4 + 2]! / 2);
+  const width = placements[2]!;
+  const shifts = middles.map((middle) => {
+    const column = middles.filter((other) => Math.abs(other - middle) < width * 0.3).sort((a, b) => a - b);
+    return middle - (column[0]! + column.at(-1)!) / 2;
+  });
+  expect(Math.max(...shifts) / width).toBeGreaterThan(0.01);
+  const sameWay = shifts.filter((shift, i) => Math.sign(shift) === Math.sign(angles[i]!)).length / shifts.length;
+  expect(sameWay).toBeGreaterThan(0.3);
+  expect(sameWay).toBeLessThan(0.7);
 });
