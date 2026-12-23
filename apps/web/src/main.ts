@@ -28,7 +28,7 @@ const photos = new Map<string, Photo>();
 const fileNames = new Map<string, string>();
 /** Decoded, waiting to be copied to the GPU. */
 const decoded: ThumbnailResult[] = [];
-let failedPhotoIds: string[] = [];
+const failedPhotoIds = new Set<string>();
 let importing = { done: 0, total: 0 };
 let photosEverChosen = 0;
 let timesCleared = 0;
@@ -112,7 +112,7 @@ function startOver(): void {
   for (const id of photos.keys()) renderer.removeThumbnail(id);
   photos.clear();
   fileNames.clear();
-  failedPhotoIds = [];
+  failedPhotoIds.clear();
   importing = { done: 0, total: 0 };
   progress.hidden = true;
   skipped.hidden = true;
@@ -174,7 +174,7 @@ function copyDecodedToGpu(): void {
   while (copied < decoded.length && (copied === 0 || performance.now() - started < UPLOAD_BUDGET_MS)) {
     const result = decoded[copied++]!;
     if (result.thumbnail === null) {
-      failedPhotoIds.push(result.photoId);
+      failedPhotoIds.add(result.photoId);
       continue;
     }
     renderer.setThumbnail(result.photoId, result.thumbnail);
@@ -190,10 +190,10 @@ function copyDecodedToGpu(): void {
 
 /** Real sizes and removed files change the layout once, here, instead of once per photo. */
 function finishImport(): void {
-  const skippedNames = failedPhotoIds.map((id) => fileNames.get(id)!);
+  const skippedNames = [...fileNames].filter(([id]) => failedPhotoIds.has(id)).map(([, name]) => name);
   for (const id of failedPhotoIds) photos.delete(id);
   fileNames.clear();
-  failedPhotoIds = [];
+  failedPhotoIds.clear();
   const added = `Added ${photoCountText(importing.total - skippedNames.length)}`;
   importing = { done: 0, total: 0 };
   layoutChanged = true;

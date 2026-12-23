@@ -42,7 +42,7 @@ async function droppedFiles(dropped: DataTransfer): Promise<File[]> {
   const sources = [...dropped.items]
     .filter((item) => item.kind === "file")
     .map((item) => item.webkitGetAsEntry() ?? item.getAsFile());
-  const files = await Promise.all(sources.map((source) => (source instanceof FileSystemEntry ? filesIn(source) : source)));
+  const files = await Promise.all(sources.map((source) => (source === null || source instanceof File ? source : filesIn(source))));
   return files.flat().filter((file) => file !== null);
 }
 

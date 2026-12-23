@@ -53,7 +53,7 @@ export function createSettings(onChange: () => void): Settings {
     autoColumns.checked = false;
     change({ layout: { kind: "grid", columns: Number(event.detail.value) } });
   });
-  for (const length of [gap, margin, corners]) length.format = { style: "unit", unit: "pixel" };
+  for (const length of [gap, margin, corners]) length.format = (pixels) => `${pixels} px`;
   gap.addEventListener("valuechange", (event) => change({ gap: Number(event.detail.value) }));
   margin.addEventListener("valuechange", (event) => change({ margin: Number(event.detail.value) }));
   corners.addEventListener("valuechange", (event) => change({ cornerRadius: Number(event.detail.value) }));

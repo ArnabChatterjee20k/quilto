@@ -118,12 +118,12 @@ test("dragging pans, and resizing the window only refits an untouched view", asy
   const middle = { x: x + width / 2, y: y + width / 2 };
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
-  await page.mouse.move(middle.x + width, middle.y, { steps: 4 });
+  await page.mouse.move(middle.x + width * 0.6, middle.y, { steps: 4 });
   await page.mouse.up();
-  await expectColors(page, [[middle, "#111113"], [{ x: middle.x + width, y: middle.y }, colors[0]!]]);
+  await expectColors(page, [[middle, "#111113"], [{ x: middle.x + width * 0.6, y: middle.y }, colors[0]!]]);
 
   await page.setViewportSize({ width: 1200, height: 800 });
-  await expectColors(page, [[{ x: middle.x + width, y: middle.y }, colors[0]!]]);
+  await expectColors(page, [[{ x: middle.x + width * 0.6, y: middle.y }, colors[0]!]]);
   expect(await zoomLevel(page)).toBe(small);
 });
 
