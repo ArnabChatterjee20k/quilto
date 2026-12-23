@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
-import type { Layout } from "@quilto/engine";
+import type { Background, Layout } from "@quilto/engine";
+import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -18,8 +19,11 @@ describe("collageFrom", () => {
     }
   });
 
-  it("reads the background color", () => {
-    expect(collageFrom({ ...startingChoices, background: "#ff8000" }, 1).background).toEqual([1, 128 / 255, 0, 1]);
+  it("passes the background on, with a pattern's spacing in canvas pixels", () => {
+    const { background } = suggestedChoices[0]!;
+    expect(collageFrom({ ...startingChoices, background }, 1).background).toBe(background);
+    const pattern = { ...patternChoices[0]!.background, spacing: 50 } as Background;
+    expect(collageFrom({ ...startingChoices, size: "Square", background: pattern }, 1).background).toEqual({ ...pattern, spacing: 108 });
   });
 
   it("leaves most of the canvas to the photos, however many there are and whatever is chosen", () => {

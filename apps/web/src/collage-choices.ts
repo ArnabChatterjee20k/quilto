@@ -1,4 +1,5 @@
-import type { CanvasSize, Collage, Layout } from "@quilto/engine";
+import type { Background, CanvasSize, Collage, Layout } from "@quilto/engine";
+import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -13,8 +14,8 @@ export interface CollageChoices {
   readonly gap: number | "auto";
   readonly margin: number;
   readonly corners: number;
-  /** "#rrggbb" */
-  readonly background: string;
+  /** Whole, also when it was made from the photos, so it stays the same when they change. */
+  readonly background: Background;
 }
 
 export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
@@ -37,7 +38,7 @@ export const startingChoices: CollageChoices = {
   gap: "auto",
   margin: 56,
   corners: 0,
-  background: "#ffffff",
+  background: solid("#ffffff"),
 };
 
 export const widestGap = 50;
@@ -66,14 +67,13 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   const canvas = canvasSizes[choices.size]!;
   const most = mostSpacing(choices, photoCount);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
-  const channel = (start: number) => parseInt(choices.background.slice(start, start + 2), 16) / 255;
   return {
     canvas,
     layout: choices.layout,
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
     cornerRadius: pixels(Math.min(choices.corners, most.corners)),
-    background: [channel(1), channel(3), channel(5), 1],
+    background: inCanvasPixels(choices.background, canvas),
   };
 }
 

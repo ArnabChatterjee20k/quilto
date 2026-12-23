@@ -31,6 +31,7 @@ export interface ShownPhotos {
 
 export interface PhotoPicking extends PhotoCommands {
   readonly hasPicked: boolean;
+  readonly pickedId: string | undefined;
   unpick(): void;
   /** Goes one step back: out of swapping, then out of the picked photo. Returns false when nothing was picked. */
   stepBack(): boolean;
@@ -183,6 +184,9 @@ export function createPhotoPicking(
   return {
     get hasPicked() {
       return picked !== undefined;
+    },
+    get pickedId() {
+      return picked;
     },
     unpick: () => show(undefined),
     stepBack() {

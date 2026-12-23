@@ -1,7 +1,7 @@
-import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Layout } from "@quilto/engine";
+import type { BackgroundPanel } from "./background-panel.ts";
 import { gapFor, mostSpacing } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -30,17 +30,13 @@ export interface Settings {
 }
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
-export function createSettings(editing: Editing): Settings {
+export function createSettings(editing: Editing, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel): Settings {
   const [layout, size] = ["layout", "size"].map((id) => document.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>(`#${id}`)!) as [SegmentedControl, SegmentedControl];
-  const background = document.querySelector("ui-color-picker")!;
   const count = slider("count");
   const gap = slider("gap");
   const margin = slider("margin");
   const corners = slider("corners");
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
-  const swatches = [...background.querySelectorAll<HTMLElementTagNameMap["ui-color-picker-swatch-item"]>("ui-color-picker-swatch-item")];
-  // The library calls Sand "light grayish yellow".
-  for (const swatch of swatches) swatch.querySelector("button")!.setAttribute("aria-labelledby", swatch.id);
   let shownCount = "";
   /** The key that began the current drag. */
   let heldKey: string | undefined;
@@ -55,8 +51,7 @@ export function createSettings(editing: Editing): Settings {
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: value }));
-  joinDrags(background, "Background");
-  background.addEventListener("valuechange", (event) => editing.change("Background", { background: event.detail.value.slice(0, 7).toLowerCase() }));
+  const backgroundPanel = createBackgroundPanel(joinDrags);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
 
   function changesInDrags(control: Slider, label: string, changed: (value: number) => Partial<CollageChoices>): void {
@@ -87,7 +82,6 @@ export function createSettings(editing: Editing): Settings {
       const { name, counts } = layouts[choices.layout.kind];
       if (layout.value !== choices.layout.kind) layout.value = choices.layout.kind;
       if (size.value !== choices.size) size.value = choices.size;
-      if (background.value.slice(0, 7).toLowerCase() !== choices.background) background.value = choices.background;
 
       count.hidden = counts === undefined;
       if (counts) {
@@ -110,26 +104,28 @@ export function createSettings(editing: Editing): Settings {
 
       summarize("layout", `${name}, gap ${drawnGap}`);
       summarize("size", choices.size);
-      summarize("background", swatches.find((swatch) => swatch.value === choices.background)?.ariaLabel ?? choices.background);
       summarize("photo-style", `Corners ${Math.min(choices.corners, most.corners)}`);
-      document.querySelector<HTMLElement>("#background-swatch")!.style.background = choices.background;
+      backgroundPanel.show(choices);
     },
   };
 }
 
-type Slider = HTMLElementTagNameMap["ui-slider"];
+/** Makes everything between pressing and letting go of a control one undo step with this label. */
+export type JoinDrags = (control: HTMLElement, label: string) => void;
+
+export type Slider = HTMLElementTagNameMap["ui-slider"];
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
 
-function slider(id: string): Slider {
+export function slider(id: string): Slider {
   return document.querySelector<Slider>(`ui-slider#${id}`)!;
 }
 
 /** The current value, next to a section's title. */
-function summarize(section: string, text: string): void {
+export function summarize(section: string, text: string): void {
   document.querySelector(`#${section}-summary`)!.textContent = text;
 }
 
-function showWithin(control: Slider, value: number, max: number): void {
+export function showWithin(control: Slider, value: number, max: number): void {
   const shown = Math.min(value, max);
   if (control.max !== max) control.max = max;
   if (control.value !== shown) control.value = shown;

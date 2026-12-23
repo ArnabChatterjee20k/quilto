@@ -3,9 +3,12 @@ import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, zoomView
 import type { Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { createBackgroundPanel } from "./background-panel.ts";
+import type { BackgroundPanel } from "./background-panel.ts";
+import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import { collageFrom, startingChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInBackground, reachablePhotoIds } from "./editing.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
@@ -52,6 +55,7 @@ const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
+const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background));
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
   if (choices === before) {
@@ -60,15 +64,35 @@ const editing = createEditing(startingChoices, (before) => {
     showScreen();
     return;
   }
+  if (differsOnlyInBackground(choices, before)) {
+    showBackground();
+    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    showScreen();
+    requestFrame();
+    return;
+  }
   if (choices.photoIds !== before.photoIds) {
-    library.show(choices.photoIds);
+    library.show(choices.photoIds, choices.background.kind === "photo" ? choices.background.photoId : undefined);
     if (choices.photoIds.length > 0) removed.hidden = true;
   }
   if (choices.size !== before.size) viewIsFitted = true;
   layoutChanged = true;
   requestFrame();
 });
-const settings = createSettings(editing);
+let backgroundPanel: BackgroundPanel;
+const settings = createSettings(editing, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {
+  get ids() {
+    return drawn.ids;
+  },
+  get isImporting() {
+    return library.isImporting;
+  },
+  get pickedId() {
+    return picking.pickedId;
+  },
+  pictureOf: library.pictureOf,
+  nameOf: (id) => library.fileOf(id).name,
+})));
 const picking = createPhotoPicking(canvas, editing, {
   get ids() {
     return drawn.ids;
@@ -101,7 +125,7 @@ addEventListener("keydown", (event) => {
   if (key === "escape") {
     if (!editing.cancelDrag() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
-    if ((event.target as HTMLElement).closest("input:not([type=range])")) return; // Undoes typing.
+    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
   } else return;
@@ -120,7 +144,9 @@ if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { r
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
+      showsCheckerboard: true,
       onRestored() {
+        backgroundPictures.showAgain();
         sharperPhotos.postpone();
         requestFrame();
       },
@@ -211,6 +237,12 @@ function fittedView(): View {
   return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
 }
 
+/** The photos stay as they are, so this can follow a slider. */
+function showBackground(): void {
+  renderer.setBackground(collageNow().background);
+  backgroundPictures.show(editing.choices.background);
+}
+
 function collageNow() {
   return collageFrom(editing.choices, drawn.ids.length);
 }
@@ -269,6 +301,7 @@ function drawFrame(): void {
   renderer.draw();
   // The photo toolbar can have gone since the last frame.
   keepFocus(() => picking.showMarks(drawn.cornerRadius * view.scale));
+  backgroundPanel.showPicked(picking.pickedId);
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrame();
 }
@@ -293,6 +326,7 @@ function placeAll(): void {
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius, rowsOrColumns };
   renderer.setCollage(collage, ids, placements);
+  backgroundPictures.show(editing.choices.background);
   settings.show(editing.choices, photos.length, rowsOrColumns);
   keepFocus(showScreen);
 }

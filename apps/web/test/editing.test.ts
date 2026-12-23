@@ -44,6 +44,14 @@ test("removed photos stay reachable as long as undo or redo can bring them back"
   expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b"]));
 });
 
+test("the photo behind the collage stays reachable without being in it", () => {
+  const editing = startEditing();
+  editing.change("Background", { background: { kind: "photo", photoId: "b", blur: 0.3, color: [1, 1, 1, 1], grain: 0 } });
+  editing.change("Remove photo", { photoIds: ["a"] });
+  for (let i = 0; i < 300; i++) editing.change(`Step ${i}`, { gap: i % 50 });
+  expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b"]));
+});
+
 describe("forgetPhotos", () => {
   test("takes out the step that added them, also under later steps", () => {
     const editing = startEditing();

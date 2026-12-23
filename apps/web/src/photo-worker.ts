@@ -1,5 +1,7 @@
+import type { Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
+import { sampleOf } from "./photo-sample.ts";
 
 /** Asks for a thumbnail, or for `copy` when there is one. */
 export interface PhotoRequest {
@@ -8,9 +10,9 @@ export interface PhotoRequest {
   readonly copy?: SharperCopy;
 }
 
-/** `width` and `height` are the original's upright pixels. A file that can't be read has no bitmap. */
+/** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
 export type DecodedPhoto =
-  | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number }
+  | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number; readonly sample?: Thumbnail }
   | { readonly photoId: string; readonly bitmap: null };
 
 addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
@@ -24,7 +26,9 @@ async function decode({ photoId, file, copy }: PhotoRequest): Promise<DecodedPho
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     original = await createImageBitmap(file);
     const { width, height } = original;
-    return { photoId, bitmap: copy ? makeSharperCopy(original, copy) : await makeThumbnail(original), width, height };
+    if (copy) return { photoId, bitmap: makeSharperCopy(original, copy), width, height };
+    const bitmap = await makeThumbnail(original);
+    return { photoId, bitmap, width, height, sample: sampleOf(bitmap) };
   } catch {
     return { photoId, bitmap: null };
   } finally {

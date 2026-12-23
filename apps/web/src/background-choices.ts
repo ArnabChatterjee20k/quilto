@@ -1,0 +1,124 @@
+import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
+import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PhotoColor } from "@quilto/engine";
+
+/** The kinds of background to choose from, as the panel groups them. */
+export type BackgroundTab = "color" | "gradient" | "photo-colors" | "pattern" | "photo" | "image" | "none";
+
+export interface BackgroundChoice {
+  readonly name: string;
+  readonly background: Background;
+}
+
+const presets = [...gradientPresets, ...meshPresets];
+
+export const suggestedChoices: readonly BackgroundChoice[] = suggestedPresetIds.map((id) => presets.find((preset) => preset.id === id)!);
+
+/** The gradients and meshes, group by group. */
+export const gradientChoices: readonly (readonly [BackgroundGroup, readonly BackgroundChoice[]])[] =
+  [...new Set(presets.map(({ group }) => group))].map((name) => [name, presets.filter(({ group }) => group === name)]);
+
+/** Like the other lengths the person chooses, `spacing` is in thousandths of the canvas width. */
+export const patternChoices: readonly BackgroundChoice[] = [
+  pattern("Oat dots", "dots", 30, 0.3, 45, "#d8b99a", "#f6ede1"),
+  pattern("Mint dots", "dots", 44, 0.5, 0, "#bfe0d0", "#eef8f2"),
+  pattern("Star dots", "dots", 36, 0.16, 30, "#e9d9a6", "#1c2540"),
+  pattern("Berry dots", "dots", 52, 0.62, 45, "#c9415f", "#f4b8b4"),
+  pattern("Shell stripes", "lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
+  pattern("Deckchair", "lines", 60, 0.5, 90, "#3f7f93", "#f3efe4"),
+  pattern("Pencil lines", "lines", 24, 0.06, 0, "#a9bccb", "#fbfaf6"),
+  pattern("Dusk slant", "lines", 40, 0.4, 135, "#4a3d6b", "#352b50"),
+  pattern("Pistachio checks", "checks", 40, 1, 0, "#cfdcb9", "#edf2e2"),
+  pattern("Picnic", "checks", 48, 1, 0, "#d9604c", "#fbf1e4"),
+  pattern("Harlequin", "checks", 56, 1, 45, "#e7b04a", "#2f5a60"),
+  pattern("Slate tiles", "checks", 44, 0.86, 45, "#4b5560", "#39424c"),
+];
+
+/** Lets an unblurred photo behind sharp ones never be the first thing a person sees. */
+export const startingBlur = 0.35;
+
+/** Backgrounds made from the photos' main colors: none for photos without anything visible. */
+export function photoColorChoices(colors: readonly PhotoColor[]): BackgroundChoice[] {
+  if (colors.length === 0) return [];
+  return [
+    { name: "Gradient from your photos", background: photoGradient(colors) },
+    { name: "Color mix from your photos", background: photoMesh(colors) },
+    ...colors.map(({ color }) => ({ name: `${hexOf(color)} from your photos`, background: solid(hexOf(color)) })),
+  ];
+}
+
+/** Where the panel shows a background. A gradient that isn't built in was made from photos. */
+export function tabOf(background: Background): BackgroundTab {
+  switch (background.kind) {
+    case "solid": return "color";
+    case "transparent": return "none";
+    case "linear-gradient":
+    case "radial-gradient":
+    case "mesh": return presets.some((preset) => isSameChoice(preset.background, background)) ? "gradient" : "photo-colors";
+    default: return background.kind;
+  }
+}
+
+/** Whether two backgrounds differ only in what the sliders set. */
+export function isSameChoice(one: Background, other: Background): boolean {
+  return one === other || chosenPart(one) === chosenPart(other);
+}
+
+function chosenPart(background: Background): string {
+  switch (background.kind) {
+    case "linear-gradient": return JSON.stringify(["linear", background.stops]);
+    case "radial-gradient": return JSON.stringify(["radial", background.x, background.y, background.stops]);
+    case "mesh": return JSON.stringify(["mesh", background.points]);
+    case "pattern": return JSON.stringify([background.shape, background.shapeColor, background.color]);
+    case "image": return `image ${background.imageId}`;
+    case "photo": return `photo ${background.photoId}`;
+    case "solid": return `solid ${hexOf(background.color)}`;
+    case "transparent": return "transparent";
+  }
+}
+
+/** The chosen background with the grain that is in use. A picture in place of one of the same kind also keeps its blur, fit and color. */
+export function withAdjustmentsOf(current: Background, chosen: Background): Background {
+  if (chosen.kind === "transparent") return chosen;
+  const grain = current.kind === "transparent" ? 0 : current.grain;
+  if (current.kind === "image" && chosen.kind === "image") return { ...current, imageId: chosen.imageId };
+  if (current.kind === "photo" && chosen.kind === "photo") return { ...current, photoId: chosen.photoId };
+  return { ...chosen, grain };
+}
+
+/** The value next to the closed section's title. */
+export function nameOf(background: Background, nameOfColor: (hex: string) => string | undefined): string {
+  switch (background.kind) {
+    case "solid": return nameOfColor(hexOf(background.color)) ?? hexOf(background.color);
+    case "transparent": return "Transparent";
+    case "image": return "Your image";
+    case "photo": return background.blur > 0 ? "Blurred photo" : "Photo";
+    case "pattern":
+      return patternChoices.find((choice) => isSameChoice(choice.background, background))?.name
+        ?? { dots: "Dots", lines: "Lines", checks: "Checks" }[background.shape];
+    default: return presets.find((preset) => isSameChoice(preset.background, background))?.name ?? "From your photos";
+  }
+}
+
+/** The background with its lengths in canvas pixels, for the engine and the renderer. Its lists stay the same ones. */
+export function inCanvasPixels(background: Background, canvas: CanvasSize): Background {
+  if (background.kind !== "pattern") return background;
+  return { ...background, spacing: Math.max(backgroundLimits.minSpacing, (background.spacing * canvas.width) / 1000) };
+}
+
+export function solid(hex: string, grain = 0): Background {
+  return { kind: "solid", color: colorOf(hex), grain };
+}
+
+/** From "#rrggbb". */
+export function colorOf(hex: string): Color {
+  const channel = (start: number) => parseInt(hex.slice(start, start + 2), 16) / 255;
+  return [channel(1), channel(3), channel(5), 1];
+}
+
+export function hexOf([red, green, blue]: Color): string {
+  return `#${[red, green, blue].map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function pattern(name: string, shape: PatternBackground["shape"], spacing: number, size: number, angle: number, shapeHex: string, hex: string): BackgroundChoice {
+  return { name, background: { kind: "pattern", shape, spacing, size, angle, shapeColor: colorOf(shapeHex), color: colorOf(hex), grain: 0 } };
+}
