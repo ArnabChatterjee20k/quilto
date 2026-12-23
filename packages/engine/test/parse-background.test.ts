@@ -64,6 +64,32 @@ describe("parseBackground", () => {
     expect(expectError(parseBackground({ kind: "video" }))).toContain("kind must be one of: solid,");
   });
 
+  it("accepts every number up to its limits and nothing just outside them", () => {
+    const { minRadius, maxRadius, minSpacing, maxSpacing } = backgroundLimits;
+    const point = { x: 0, y: 0, color: red };
+    const ranges: [name: string, min: number, max: number, value: (n: number) => unknown][] = [
+      ["grain", 0, 1, (grain) => ({ ...examples[1], grain })],
+      ["alpha", 0, 1, (alpha) => ({ ...examples[1], color: [1, 0, 0, alpha] })],
+      ["linear angle", -360, 360, (angle) => ({ ...examples[2], angle })],
+      ["first stop", 0, 1, (position) => ({ ...examples[2], stops: [{ position, color: red }, { position: 1, color: red }] })],
+      ["last stop", 0, 1, (position) => ({ ...examples[2], stops: [{ position: 0, color: red }, { position, color: red }] })],
+      ["center x", 0, 1, (x) => ({ ...examples[3], x })],
+      ["center y", 0, 1, (y) => ({ ...examples[3], y })],
+      ["radius", minRadius, maxRadius, (radius) => ({ ...examples[3], radius })],
+      ["mesh x", -0.5, 1.5, (x) => ({ ...examples[4], points: [point, { ...point, x }] })],
+      ["mesh y", -0.5, 1.5, (y) => ({ ...examples[4], points: [point, { ...point, y }] })],
+      ["spacing", minSpacing, maxSpacing, (spacing) => ({ ...examples[5], spacing })],
+      ["size", 0, 1, (size) => ({ ...examples[5], size })],
+      ["pattern angle", -360, 360, (angle) => ({ ...examples[5], angle })],
+      ["image blur", 0, 1, (blur) => ({ ...examples[6], blur })],
+      ["photo blur", 0, 1, (blur) => ({ ...examples[7], blur })],
+    ];
+    for (const [name, min, max, value] of ranges) {
+      for (const inside of [min, max]) expect(parseBackground(value(inside)).ok, `${name} ${inside}`).toBe(true);
+      for (const outside of [min - 0.001, max + 0.001]) expect(parseBackground(value(outside)).ok, `${name} ${outside}`).toBe(false);
+    }
+  });
+
   it("keeps lists, ids and files within their limits", () => {
     const stop = { position: 0.5, color: red };
     const withStops = (count: number) => parseBackground({ ...examples[2], stops: Array(count).fill(stop) });
