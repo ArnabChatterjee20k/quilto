@@ -9,6 +9,8 @@ import type { ThumbnailResult } from "./thumbnail-worker.ts";
 const UPLOAD_BUDGET_MS = 4;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
+/** Handing over 1,000 files at once would hold up the page for about 40 ms. */
+const FILES_PER_MESSAGE = 100;
 
 export interface FinishedImport {
   readonly openedCount: number;
@@ -57,14 +59,26 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, on
     onArrival();
   });
 
+  /** Photos whose shape is still to be read. The layout changes once, when all are. */
+  const shapeless: ShapeRequest[] = [];
+  let isReadingShapes = false;
   const shapeWorker = new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" });
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
     for (const { photoId, width, height } of data) {
       const entry = library.get(photoId);
       if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
     }
-    if (data.length > 0) onShapes();
+    if (shapeless.length > 0) readNextShapes();
+    else {
+      isReadingShapes = false;
+      onShapes();
+    }
   };
+
+  function readNextShapes(): void {
+    isReadingShapes = true;
+    shapeWorker.postMessage(shapeless.splice(0, FILES_PER_MESSAGE));
+  }
 
   function freeThumbnail(photoId: string): void {
     renderer.removeThumbnail(photoId);
@@ -76,7 +90,8 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, on
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
         library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false });
-      shapeWorker.postMessage(added);
+      shapeless.push(...added);
+      if (!isReadingShapes) readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
     show(photoIds) {
