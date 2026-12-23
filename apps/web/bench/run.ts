@@ -16,7 +16,8 @@ const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
 const CAMERA_PHOTO_COUNT = 24;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
-const SLIDER_PRESSES = 15;
+/** Even, so a slider ends where it began and every press changes the picture. */
+const SLIDER_PRESSES = 16;
 /** Photos with different contents. The rest are the same files under other names, decoded just the same. */
 const DISTINCT_PHOTOS = 8;
 /** The targets in AGENTS.md. */
@@ -270,11 +271,8 @@ async function panAndZoom(page: Page) {
 /** From the last zoom step until every photo on screen has all the pixels it can get. */
 async function zoomInUntilSharp(page: Page): Promise<number> {
   await page.waitForTimeout(500); // Lets what came before finish.
-  const level = await page.locator("#zoom-level").textContent();
-  await page.keyboard.down("Control");
-  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -25);
-  await page.keyboard.up("Control");
-  await page.waitForFunction((before) => document.querySelector("#zoom-level")!.textContent !== before, level);
+  await page.getByRole("button", { name: "Fit" }).click();
+  for (let i = 0; i < 9; i++) await page.getByRole("button", { name: "Zoom in" }).click();
   const zoomedAt = await page.evaluate(() => (performance.clearMarks("photos-sharp"), performance.now()));
   await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0, undefined, { polling: 50, timeout: 60_000 });
   return round((await page.evaluate(() => performance.getEntriesByName("photos-sharp")[0]!.startTime)) - zoomedAt);
