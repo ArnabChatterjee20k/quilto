@@ -1,4 +1,4 @@
-import { fitView, placePhotos, type Collage, type View } from "@quilto/engine";
+import { fitView, placePhotos, type Collage, type PhotoCrop, type View } from "@quilto/engine";
 import { describe, expect, test } from "vitest";
 import {
   copyToMake, isSharpEnough, photosNeedingMore, placeInTexture, shareTexture, SMALLEST_SQUARE, type PhotoSize, type Square,
@@ -100,6 +100,36 @@ test("copies fit their square and the photo, are never enlarged, and are sharp e
     }
   }
   expect(checked).toBeGreaterThan(300);
+});
+
+test("a zoomed photo gets a copy of the part it shows, which stays good enough for small moves only", () => {
+  const cell = Float32Array.of(0, 0, 400, 300);
+  const shownAt = (...crops: PhotoCrop[]) => photosNeedingMore(
+    { ...collage, canvas: { width: 400, height: 300 } }, crops.map(() => "a"), Float32Array.from(crops.flatMap(() => [...cell])),
+    { scale: 1, offsetX: 0, offsetY: 0 }, 1, { width: 400, height: 300 }, () => PHOTO, undefined, crops).get("a")!;
+  for (const zoom of [1.5, 3, 8, 1e9])
+    for (const x of [undefined, 0, 0.3, 1, NaN]) for (const y of [undefined, 0, 0.7, 1]) {
+      const shown = shownAt({ zoom, x, y } as PhotoCrop);
+      const side = shareTexture(new Map([["a", shown]]), TEXTURE).get("a")!;
+      const copy = copyToMake(1, "a", shown, side);
+      const problem = JSON.stringify({ zoom, x, y, shown, copy });
+      expect(isSharpEnough(copy, shown, side), problem).toBe(true);
+      expect(Math.min(copy.x, copy.y), problem).toBeGreaterThanOrEqual(0);
+      expect(copy.x + copy.width, problem).toBeLessThanOrEqual(PHOTO.width);
+      expect(copy.y + copy.height, problem).toBeLessThanOrEqual(PHOTO.height);
+      expect(copy.width, problem).toBeLessThan(shown.shownWidth * 1.2 + 3);
+      // One copy pixel for each screen pixel, or everything the original has.
+      expect(copy.copyWidth / copy.width, problem).toBeGreaterThan(Math.min(1, 400 / shown.shownWidth) * 0.95);
+    }
+  const shown = shownAt({ zoom: 4, x: 0.5, y: 0.5 });
+  const copy = copyToMake(1, "a", shown, 512);
+  expect(isSharpEnough(copy, shownAt({ zoom: 4, x: 0.505, y: 0.495 }), 512)).toBe(true);
+  expect(isSharpEnough(copy, shownAt({ zoom: 4, x: 0.6, y: 0.5 }), 512)).toBe(false);
+  // Twice in the collage, showing two parts: one copy holds both.
+  for (const [first, second] of [[0.2, 0.8], [0.8, 0.2]] as const) {
+    const both = shownAt({ zoom: 4, x: first, y: first }, { zoom: 4, x: second, y: second });
+    for (const point of [0.2, 0.8]) expect(isSharpEnough(copyToMake(1, "a", both, 1024), shownAt({ zoom: 4, x: point, y: point }), 256)).toBe(true);
+  }
 });
 
 test("few photos on a dense screen all get at least one pixel per screen pixel", () => {

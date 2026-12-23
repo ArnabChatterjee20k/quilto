@@ -8,7 +8,7 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { collageFrom, startingChoices } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
@@ -48,6 +48,8 @@ let stageResized = true;
 let savingRowHeight = 0;
 let isPressed = false;
 let frameRequested = false;
+/** The background colors that the edge line was last shown or hidden for. */
+let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
 let timesStartedOver = 0;
 
@@ -82,6 +84,7 @@ const editing = createEditing(startingChoices, (before) => {
   if (choices.photoIds !== before.photoIds) {
     library.show(choices.photoIds, choices.background.kind === "photo" ? choices.background.photoId : undefined);
     if (choices.photoIds.length > 0) removed.hidden = true;
+    else backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
   layoutChanged = true;
@@ -104,7 +107,8 @@ const freeform = createFreeform(editing, {
 let backgroundPanel: BackgroundPanel;
 const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {
   get ids() {
-    return drawn.ids;
+    // In Freeform, the drawn ids are in the order of the pile, which changes when a photo goes forward.
+    return editing.choices.photoIds.filter((id) => drawn.indexes.has(id));
   },
   get isImporting() {
     return library.isImporting;
@@ -226,11 +230,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  backgroundPanel.stopOpening();
-  // The next collage can be for someone else, so no picture of this one stays behind it.
-  const { background } = editing.choices;
-  const hasPicture = background.kind === "photo" || background.kind === "image";
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], ...(hasPicture && { background: startingChoices.background }) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], background: backgroundWithoutPhotos(editing.choices) });
   exporting.dismissResult();
   removed.hidden = false;
   announce("All photos removed");
@@ -317,6 +317,10 @@ function showBackground(): void {
 
 function findEdge(): void {
   const { background } = editing.choices;
+  // What the sliders set doesn't matter, and going through a photo's pixels at every step takes time.
+  const colors = JSON.stringify({ ...background, angle: 0, radius: 0, spacing: 0, size: 0, blur: 0, grain: 0 });
+  if (colors === edgeFoundFor) return;
+  edgeFoundFor = colors;
   element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
 }
 
@@ -428,7 +432,6 @@ function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: bool
   return Math.max(1, starts.size);
 }
 
-/** Switches between the start screen and the editor, and shows what undo and redo would do. */
 function showEdge(): void {
   const { style } = element("collage-edge");
   const { width, height } = collageNow().canvas;
@@ -437,6 +440,7 @@ function showEdge(): void {
   style.transform = `translate(${view.offsetX}px, ${view.offsetY}px)`;
 }
 
+/** Switches between the start screen and the editor, and shows what undo and redo would do. */
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   document.body.toggleAttribute("data-empty", count === 0);
