@@ -16,8 +16,8 @@ const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
 const CAMERA_PHOTO_COUNT = 24;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
-/** Photos with different contents. The rest are the same files under other names, decoded just the same. */
 const SLIDER_PRESSES = 15;
+/** Photos with different contents. The rest are the same files under other names, decoded just the same. */
 const DISTINCT_PHOTOS = 8;
 /** The targets in AGENTS.md. */
 const LAYOUT_TARGET_MS = 50;
@@ -63,6 +63,7 @@ try {
     ]);
   }
   const moving = await panAndZoom(page);
+  const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
   await page.close();
 
@@ -84,6 +85,7 @@ try {
     },
     layoutChangeMs,
     panAndZoom: { mainThreadMsPerFrame: summary(moving.frameMs), framesPerSecond: moving.framesPerSecond },
+    zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
     drawCalls: stats.drawCalls,
     thumbnails: stats.thumbnailCount,
     textureMb: round(stats.textureBytes / 1e6),
@@ -263,6 +265,19 @@ async function panAndZoom(page: Page) {
   const frames = await page.evaluate(() => window.drawnFrames);
   const seconds = (frames.at(-1)!.ended - frames[0]!.started) / 1000;
   return { frameMs: frames.map((frame) => frame.ended - frame.started), framesPerSecond: round((frames.length - 1) / seconds) };
+}
+
+/** From the last zoom step until every photo on screen has all the pixels it can get. */
+async function zoomInUntilSharp(page: Page): Promise<number> {
+  await page.waitForTimeout(500); // Lets what came before finish.
+  const level = await page.locator("#zoom-level").textContent();
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -25);
+  await page.keyboard.up("Control");
+  await page.waitForFunction((before) => document.querySelector("#zoom-level")!.textContent !== before, level);
+  const zoomedAt = await page.evaluate(() => (performance.clearMarks("photos-sharp"), performance.now()));
+  await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0, undefined, { polling: 50, timeout: 60_000 });
+  return round((await page.evaluate(() => performance.getEntriesByName("photos-sharp")[0]!.startTime)) - zoomedAt);
 }
 
 function summary(values: readonly number[]) {
