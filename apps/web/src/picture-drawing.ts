@@ -1,4 +1,5 @@
-import { coverCrop } from "@quilto/renderer";
+import { coverCrop, turnOf } from "@quilto/renderer";
+import { createPictureBackground } from "./picture-background.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 
 /** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
@@ -26,7 +27,7 @@ export class UnreadablePhotos extends Error {
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
 ): Promise<void> {
-  await checkFiles(picture.photos);
+  await checkFiles(picture.backgroundPhoto ? [...picture.photos, picture.backgroundPhoto] : picture.photos);
   const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(bandPixels / size.width)));
   const boxes = picture.photos.map((_, i) => boxOf(picture, i, size));
   const bands = Array.from({ length: Math.ceil(size.height / bandRows) }, (_, band) => {
@@ -42,18 +43,28 @@ export async function drawPicture(
 
   const context = new OffscreenCanvas(size.width, bandRows).getContext("2d", { willReadFrequently: true });
   if (!context) throw new RangeError("No memory for the canvas");
-  for (const { top, bottom, indexes } of bands) {
-    // Whole rows only, so a photo comes out the same in every band.
-    context.setTransform(1, 0, 0, 1, 0, -top);
-    drawBackground(context, picture, size);
-    await inOrder(indexes.map((i) => picture.photos[i]!), (bitmap, at) => {
-      drawPhoto(context, bitmap, boxes[indexes[at]!]!, top, bottom);
-      advance(photoSteps);
-    });
-    for (let y = top; y < bottom; y += STRIP_ROWS) {
-      onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
-      advance(1);
+  const background = await createPictureBackground(picture, size, async (photo) => {
+    const bitmap = await decode(photo);
+    if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
+    return bitmap;
+  });
+  try {
+    for (const { top, bottom, indexes } of bands) {
+      context.resetTransform();
+      background.draw(context, top);
+      // Whole rows only, so a photo comes out the same in every band.
+      context.translate(0, -top);
+      await inOrder(indexes.map((i) => picture.photos[i]!), (bitmap, at) => {
+        drawPhoto(context, bitmap, boxes[indexes[at]!]!, top, bottom);
+        advance(photoSteps);
+      });
+      for (let y = top; y < bottom; y += STRIP_ROWS) {
+        onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
+        advance(1);
+      }
     }
+  } finally {
+    background.dispose();
   }
 }
 
@@ -64,8 +75,8 @@ interface PhotoBox {
   readonly width: number;
   readonly height: number;
   readonly radius: number;
-  /** Clockwise, around the center. */
-  readonly radians: number;
+  /** Cosine and sine of the clockwise turn around the center. */
+  readonly turn: readonly [number, number];
   /** All pixels it can touch. */
   readonly left: number;
   readonly right: number;
@@ -77,44 +88,37 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   // The sides are rounded to whole pixels, so each has its own scale. They differ by under half a pixel over the whole side.
   const scaleX = size.width / collage.canvas.width;
   const scaleY = size.height / collage.canvas.height;
-  const angle = angles?.[index] ?? 0;
-  let left = placements[index * 4]! * scaleX;
-  let top = placements[index * 4 + 1]! * scaleY;
-  let right = left + placements[index * 4 + 2]! * scaleX;
-  let bottom = top + placements[index * 4 + 3]! * scaleY;
-  // Two smoothed edges that touch would let the background through as a thin line.
-  if (collage.gap <= 0 && angle === 0) [left, top, right, bottom] = [left, top, right, bottom].map(wholePixel) as [number, number, number, number];
-  const width = right - left;
-  const height = bottom - top;
+  const turn = turnOf(angles?.[index]);
+  const [cos, sin] = [Math.abs(turn[0]), Math.abs(turn[1])];
+  const isStraight = cos === 0 || sin === 0;
+  let width = placements[index * 4 + 2]! * scaleX;
+  let height = placements[index * 4 + 3]! * scaleY;
+  let middleX = placements[index * 4]! * scaleX + width / 2;
+  let middleY = placements[index * 4 + 1]! * scaleY + height / 2;
   if (!(width > 0 && height > 0)) return undefined;
-  const radians = (angle * Math.PI) / 180;
-  const [cos, sin] = [Math.abs(Math.cos(radians)), Math.abs(Math.sin(radians))];
+  // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
+  if (collage.gap <= 0 && isStraight) {
+    const [across, down] = [width * cos + height * sin, width * sin + height * cos];
+    const [left, top] = [Math.round(middleX - across / 2), Math.round(middleY - down / 2)];
+    // The next photo starts here, stored as a slightly different number. Rounded up a little early, they overlap instead of leaving a line.
+    const [right, bottom] = [Math.round(middleX + across / 2 + 0.01), Math.round(middleY + down / 2 + 0.01)];
+    [middleX, middleY] = [(left + right) / 2, (top + bottom) / 2];
+    [width, height] = cos === 1 ? [right - left, bottom - top] : [bottom - top, right - left];
+    if (!(width > 0 && height > 0)) return undefined;
+  }
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
-  const middleX = (left + right) / 2, middleY = (top + bottom) / 2;
   return {
-    x: left, y: top, width, height, radians,
+    x: middleX - width / 2, y: middleY - height / 2, width, height, turn,
     radius: Math.max(0, Math.min(collage.cornerRadius * scaleX, width / 2, height / 2)),
     left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
   };
 }
 
-/** Neighbours share an edge that is stored as two slightly different numbers. Both go to the same pixel. */
-function wholePixel(position: number): number {
-  return Math.round(Math.round(position * 64) / 64);
-}
-
-function drawBackground(context: OffscreenCanvasRenderingContext2D, { collage }: Picture, { width, height }: PictureSize): void {
-  const [red, green, blue, opacity] = collage.background;
-  context.clearRect(0, 0, width, height);
-  context.fillStyle = `rgb(${red * 255} ${green * 255} ${blue * 255} / ${opacity})`;
-  context.fillRect(0, 0, width, height);
-}
-
 /** Draws the rows of a photo that are in the band from `bandTop` to `bandBottom`. */
 function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, bandTop: number, bandBottom: number): void {
   const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height);
-  const { x, y, width, height, radius, radians } = box;
-  if (radius === 0 && radians === 0 && [x, y, width, height].every(Number.isInteger)) {
+  const { x, y, width, height, radius, turn: [cos, sin] } = box;
+  if (radius === 0 && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, ...crop, x, y, width, height);
     return;
@@ -130,9 +134,20 @@ function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitm
   if (!shape) throw new RangeError("No memory for a photo");
   shape.imageSmoothingQuality = "high";
   shape.translate(x + width / 2 - left, y + height / 2 - top);
-  shape.rotate(radians);
-  const reachX = Math.ceil(width / 2) + 1, reachY = Math.ceil(height / 2) + 1;
+  shape.transform(cos, sin, -sin, cos, 0, 0);
+  const reachX = width / 2 + 1, reachY = height / 2 + 1;
   shape.drawImage(bitmap, ...crop, -reachX, -reachY, reachX * 2, reachY * 2);
+  // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
+  // would get stronger from a second drawing.
+  shape.save();
+  shape.beginPath();
+  // Slanted, the photo's own edge is smoothed already and would fade twice.
+  const inset = cos === 0 || sin === 0 ? 0 : 1;
+  shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
+  shape.clip();
+  shape.globalCompositeOperation = "copy";
+  shape.drawImage(bitmap, ...crop, -width / 2, -height / 2, width, height);
+  shape.restore();
   shape.globalCompositeOperation = "destination-in";
   shape.beginPath();
   shape.roundRect(-width / 2, -height / 2, width, height, radius);

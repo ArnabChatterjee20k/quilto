@@ -1,5 +1,7 @@
 /** Where a picture is written until it is complete. */
 export interface PictureFile {
+  /** For `removePicture`. Undefined in memory. */
+  readonly name?: string;
   write(bytes: Uint8Array<ArrayBuffer>): void;
   /** The finished file. Nothing can be written afterwards. */
   finish(type: string): Promise<Blob>;
@@ -33,6 +35,11 @@ export async function removePictures(isSpare: (writtenAt: number) => boolean): P
   }
 }
 
+/** Removes one that was left unfinished. */
+export async function removePicture(name: string): Promise<void> {
+  await (await privateFolder())?.removeEntry(name).catch(() => {});
+}
+
 async function writtenAtIn(folder: FileSystemDirectoryHandle, name: string): Promise<number | undefined> {
   try {
     return (await (await folder.getFileHandle(name)).getFile()).lastModified;
@@ -59,6 +66,7 @@ async function openOnDisk(): Promise<PictureFile | undefined> {
       const disk = await handle.createSyncAccessHandle(); // Fails while another tab writes this one.
       disk.truncate(0);
       return {
+        name,
         write(bytes) {
           if (disk.write(bytes) < bytes.length) throw new DOMException("The disk is full", "QuotaExceededError");
         },
