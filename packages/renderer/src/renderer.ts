@@ -73,6 +73,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   let cropsChanged = false;
   let drawCalls = 0;
   let drawMs = 0;
+  let disposed = false;
 
   let resources = createResources(gl);
   let chunkTextures: WebGLTexture[] = [];
@@ -159,6 +160,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
 
   return {
     setThumbnail(photoId, bitmap) {
+      if (disposed) return; // a decode can finish late
       const shrink = Math.min(1, SLOT_SIZE / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * shrink));
       const height = Math.max(1, Math.round(bitmap.height * shrink));
@@ -182,6 +184,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
     },
 
     setCollage(nextCollage, nextPhotoIds, nextPlacements) {
+      if (disposed) return;
       collage = nextCollage;
       photoIds = nextPhotoIds;
       placements = nextPlacements;
@@ -193,6 +196,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
     },
 
     resize(width, height, nextPixelRatio) {
+      if (disposed) return;
       pixelRatio = nextPixelRatio;
       const widthPx = Math.max(1, Math.round(width * pixelRatio));
       const heightPx = Math.max(1, Math.round(height * pixelRatio));
@@ -202,6 +206,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
     },
 
     draw() {
+      if (disposed) return;
       const startedAt = performance.now();
       drawCalls = 0;
       gl.viewport(0, 0, element.width, element.height);
@@ -255,6 +260,8 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
     },
 
     dispose() {
+      if (disposed) return;
+      disposed = true;
       element.removeEventListener("webglcontextlost", onContextLost);
       element.removeEventListener("webglcontextrestored", onContextRestored);
       chunkTextures.forEach((texture) => gl.deleteTexture(texture));

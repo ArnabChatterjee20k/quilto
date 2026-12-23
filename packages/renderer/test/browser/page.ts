@@ -60,9 +60,8 @@ interface Stage {
 
 let openRenderer: Renderer | undefined;
 
-function openStage(width: number, height: number, pixelRatio = 1): Stage {
+function openStage(width: number, height: number, pixelRatio = 1, element = document.createElement("canvas")): Stage {
   openRenderer?.dispose();
-  const element = document.createElement("canvas");
   element.style.cssText = `display: block; width: ${width}px; height: ${height}px`;
   document.body.replaceChildren(element);
   let onRestored = () => {};
@@ -345,6 +344,24 @@ const checks: Record<string, () => Promise<void>> = {
     }
     expectEqual(calls.drawArraysInstanced, 20, "counted draw calls");
     expectEqual(calls.bufferData! + calls.bufferSubData! + calls.texSubImage3D! + calls.texStorage3D!, 0, "uploads");
+  },
+
+  async "a disposed renderer leaves the next one on the same element alone"() {
+    const first = openStage(50, 50);
+    const second = openStage(50, 50, 1, first.element);
+    const collage = collageOf(50, 50);
+    second.renderer.setCollage(collage, ["a"], grid(1, 1, 50, 50));
+    await second.set("a", photo(8, 8, () => BLUE));
+    const calls = countCalls(second.gl, ["createTexture", "texSubImage3D", "bufferData", "clear", "drawArraysInstanced"]);
+    await first.set("late", photo(8, 8, () => GREEN));
+    first.renderer.setCollage(collage, ["late"], grid(1, 1, 50, 50));
+    first.renderer.resize(20, 20, 1);
+    first.renderer.draw();
+    first.renderer.dispose();
+    for (const [name, count] of Object.entries(calls)) expectEqual(count, 0, `${name} calls after dispose`);
+    expectEqual(first.renderer.stats.thumbnailCount, 0, "thumbnail count after dispose");
+    expectEqual(second.element.width, 50, "element width");
+    expectPixel(second, second.pixels(), 25, 25, BLUE);
   },
 
   async "dispose frees every GPU object"() {
