@@ -903,9 +903,28 @@ ui-checkbox svg {
   border-radius: 2px;
 }
 
-ui-slider {
+ui-slider,
+.typed-slider {
   display: grid;
   gap: 6px;
+}
+
+.typed-slider .row {
+  align-items: center;
+}
+
+.typed-slider input {
+  width: 84px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #59595c;
+  border-radius: 8px;
+  background: var(--stage);
+  color: inherit;
+  font: inherit;
+  font-size: 16px; /* A smaller one makes phones zoom in. */
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 ui-slider[data-disabled] {
