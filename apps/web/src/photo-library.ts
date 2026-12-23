@@ -29,6 +29,7 @@ export interface PhotoLibrary {
   /** The photos that can be shown: all but the ones that could not be opened. Until its shape is known, a photo is square. */
   photosOf(photoIds: readonly string[]): Photo[];
   fileName(photoId: string): string;
+  hasThumbnail(photoId: string): boolean;
   readonly progress: { readonly done: number; readonly total: number };
   readonly hasArrivals: boolean;
   /** Copies decoded thumbnails to the GPU, for a few milliseconds. Returns what an import brought when it is complete. */
@@ -126,6 +127,7 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, on
     },
     photosOf: (photoIds) => photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo),
     fileName: (photoId) => library.get(photoId)!.file.name,
+    hasThumbnail: (photoId) => withThumbnail.has(photoId),
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
     },

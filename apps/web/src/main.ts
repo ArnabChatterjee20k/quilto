@@ -10,6 +10,7 @@ import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
+import { createPresetStrip } from "./preset-strip.ts";
 import { createSettings } from "./settings.ts";
 import { listenForViewInput } from "./view-input.ts";
 
@@ -31,6 +32,8 @@ const numbers = new Intl.NumberFormat("en");
 
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
 let viewIsFitted = true;
+/** Since the last frame, by the person. */
+let viewMoved = false;
 let layoutChanged = true;
 let stageResized = true;
 let frameRequested = false;
@@ -52,6 +55,7 @@ const editing = createEditing(startingChoices, (before) => {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    presetStrip.show(choices);
     showScreen();
     return;
   }
@@ -64,6 +68,7 @@ const editing = createEditing(startingChoices, (before) => {
   requestFrame();
 });
 const settings = createSettings(editing);
+const presetStrip = createPresetStrip(canvas, renderer, editing, library, announce, requestFrame);
 const picking = createPhotoPicking(canvas, editing, {
   get ids() {
     return drawn.ids;
@@ -177,6 +182,7 @@ function pan(dx: number, dy: number): void {
   if (canvas.hidden || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
+  viewMoved = true;
   requestFrame();
 }
 
@@ -184,6 +190,7 @@ function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.c
   if (canvas.hidden) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
+  viewMoved = true;
   requestFrame();
 }
 
@@ -249,6 +256,10 @@ function drawFrame(): void {
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
+  // Previews wait while the view moves, so that it moves smoothly.
+  if (viewMoved && presetStrip.isOutdated) requestFrame();
+  else if (presetStrip.drawNext()) renderer.setCollage(collageNow(), drawn.ids, drawn.placements);
+  viewMoved = false;
   renderer.setView(view);
   renderer.draw();
   // The photo toolbar can have gone since the last frame.
@@ -278,6 +289,7 @@ function placeAll(): void {
   drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius, rowsOrColumns };
   renderer.setCollage(collage, ids, placements);
   settings.show(editing.choices, photos.length, rowsOrColumns);
+  presetStrip.show(editing.choices);
   keepFocus(showScreen);
 }
 

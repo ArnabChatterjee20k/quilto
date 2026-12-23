@@ -34,7 +34,7 @@
 
 body {
   display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 321px;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 321px;
   height: 100dvh;
   margin: 0;
   overflow: hidden;
@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(aside, #zoom, #start-over, #add-photos, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#presets, aside, #zoom, #start-over, #add-photos, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -504,9 +504,117 @@ ui-progress-indicator {
   opacity: 1;
 }
 
+/* Presets */
+
+#presets {
+  grid-column: 1;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0 6px;
+  border-top: 1px solid var(--line);
+}
+
+#preset-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+}
+
+#presets-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#preset-name {
+  overflow: hidden;
+  color: var(--quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#preset-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--soft);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+ui-checkbox {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #8d8b88;
+  border-radius: 5px;
+}
+
+ui-checkbox[data-checked] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+ui-checkbox svg {
+  display: block;
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#preset-strip {
+  display: flex;
+  gap: 12px;
+  padding: 6px 48px 6px 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #59595c transparent;
+  /* The last ones fade out, so it shows that there are more. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+#preset-strip ui-segmented-control-item {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  min-width: 60px;
+  border-radius: 8px;
+  color: #c9c7c3;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#preset-strip canvas {
+  display: block;
+  height: var(--preview-height, 84px);
+  border-radius: 6px;
+  background: var(--tile);
+}
+
+#preset-strip [data-checked] {
+  color: var(--text);
+}
+
+#preset-strip [data-checked] canvas {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#preset-strip ui-segmented-control-item:focus-visible {
+  outline-offset: 5px;
+}
+
 /* Settings: one section open at a time, closed ones show their value */
 
 aside {
+  grid-area: 2 / 2 / -1;
   overflow: auto;
   overscroll-behavior: contain;
   border-left: 1px solid var(--line);
@@ -739,7 +847,7 @@ ui-color-picker-input input {
 /* The settings go under the canvas, except on a phone held sideways */
 @media (width < 600px), (width < 880px) and (height > 520px) {
   body {
-    grid-template: auto minmax(0, 1fr) minmax(0, 44dvh) / minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) auto minmax(0, 32dvh) / minmax(0, 1fr);
   }
 
   body[data-empty] {
@@ -747,6 +855,7 @@ ui-color-picker-input input {
   }
 
   aside {
+    grid-area: auto;
     border-top: 1px solid var(--line);
     border-left: 0;
   }
@@ -767,6 +876,49 @@ ui-color-picker-input input {
     font-size: 34px;
   }
 
+  #preset-controls {
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  #preset-controls :is(h2, #preset-name, .spacer) {
+    display: none;
+  }
+
+  #preset-strip {
+    --preview-height: 60px;
+    padding-left: 12px;
+  }
+}
+
+/* On a phone held sideways, everything about presets is on one line that scrolls. */
+@media (height <= 520px) {
+  #presets {
+    display: flex;
+    padding: 2px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  #preset-controls {
+    gap: 12px;
+    padding-right: 4px;
+  }
+
+  #preset-controls :is(h2, #preset-name, .spacer),
+  #preset-strip span {
+    display: none;
+  }
+
+  #preset-strip {
+    --preview-height: 40px;
+    flex: none;
+    align-items: center;
+    overflow: visible;
+    mask-image: none;
+  }
 }
 
 /* Next to the zoom buttons there is less room for messages, and on a phone none. */

@@ -1,4 +1,4 @@
-import type { CanvasSize, Collage, Layout } from "@quilto/engine";
+import type { Background, CanvasSize, Collage, Color, Layout } from "@quilto/engine";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -13,8 +13,8 @@ export interface CollageChoices {
   readonly gap: number;
   readonly margin: number;
   readonly corners: number;
-  /** "#rrggbb" */
-  readonly background: string;
+  /** A pattern's spacing is in thousandths too. Whole, also when it was made from the photos, so it stays the same when they change. */
+  readonly background: Background;
 }
 
 export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
@@ -37,7 +37,7 @@ export const startingChoices: CollageChoices = {
   gap: 14,
   margin: 56,
   corners: 0,
-  background: "#ffffff",
+  background: solid("#ffffff"),
 };
 
 export const widestGap = 50;
@@ -59,15 +59,25 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   const canvas = canvasSizes[choices.size]!;
   const most = mostSpacing(choices, photoCount);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
-  const channel = (start: number) => parseInt(choices.background.slice(start, start + 2), 16) / 255;
+  const { background } = choices;
   return {
     canvas,
     layout: choices.layout,
     gap: pixels(Math.min(choices.gap, most.gap)),
     margin: pixels(choices.margin),
     cornerRadius: pixels(Math.min(choices.corners, most.corners)),
-    background: [channel(1), channel(3), channel(5), 1],
+    background: background.kind === "pattern" ? { ...background, spacing: pixels(background.spacing) } : background,
   };
+}
+
+/** From "#rrggbb". */
+export function solid(hex: string): Background {
+  const channel = (start: number) => parseInt(hex.slice(start, start + 2), 16) / 255;
+  return { kind: "solid", color: [channel(1), channel(3), channel(5), 1], grain: 0 };
+}
+
+export function hexOf([red, green, blue]: Color): string {
+  return `#${[red, green, blue].map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. */

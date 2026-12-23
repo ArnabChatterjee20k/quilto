@@ -2,7 +2,7 @@ import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Layout } from "@quilto/engine";
-import { mostSpacing } from "./collage-choices.ts";
+import { hexOf, mostSpacing, solid } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
@@ -56,7 +56,9 @@ export function createSettings(editing: Editing): Settings {
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: value }));
   joinDrags(background, "Background");
-  background.addEventListener("valuechange", (event) => editing.change("Background", { background: event.detail.value.slice(0, 7).toLowerCase() }));
+  background.addEventListener("valuechange", (event) => editing.change("Background", { background: solid(event.detail.value.slice(0, 7).toLowerCase()) }));
+  // The picker says nothing when the color it already has is chosen, but a preset can have replaced it.
+  for (const swatch of swatches) swatch.addEventListener("click", () => editing.change("Background", { background: solid(swatch.value!) }));
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
 
   function changesInDrags(control: Slider, label: string, changed: (value: number) => Partial<CollageChoices>): void {
@@ -87,7 +89,8 @@ export function createSettings(editing: Editing): Settings {
       const { name, counts } = layouts[choices.layout.kind];
       if (layout.value !== choices.layout.kind) layout.value = choices.layout.kind;
       if (size.value !== choices.size) size.value = choices.size;
-      if (background.value.slice(0, 7).toLowerCase() !== choices.background) background.value = choices.background;
+      const color = choices.background.kind === "solid" ? hexOf(choices.background.color) : undefined;
+      if (color && background.value.slice(0, 7).toLowerCase() !== color) background.value = color;
 
       count.hidden = counts === undefined;
       if (counts) {
@@ -109,9 +112,11 @@ export function createSettings(editing: Editing): Settings {
 
       summarize("layout", `${name}, gap ${Math.min(choices.gap, most.gap)}`);
       summarize("size", choices.size);
-      summarize("background", swatches.find((swatch) => swatch.value === choices.background)?.ariaLabel ?? choices.background);
+      summarize("background", color ? (swatches.find((swatch) => swatch.value === color)?.ariaLabel ?? color) : "From a preset");
       summarize("photo-style", `Corners ${Math.min(choices.corners, most.corners)}`);
-      document.querySelector<HTMLElement>("#background-swatch")!.style.background = choices.background;
+      const swatch = document.querySelector<HTMLElement>("#background-swatch")!;
+      swatch.hidden = !color;
+      swatch.style.background = color ?? "";
     },
   };
 }

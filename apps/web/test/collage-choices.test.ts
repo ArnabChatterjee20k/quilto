@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Layout } from "@quilto/engine";
-import { canvasSizes, collageFrom, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, mostSpacing, photosSwapped, solid, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -19,7 +19,7 @@ describe("collageFrom", () => {
   });
 
   it("reads the background color", () => {
-    expect(collageFrom({ ...startingChoices, background: "#ff8000" }, 1).background).toEqual([1, 128 / 255, 0, 1]);
+    expect(collageFrom({ ...startingChoices, background: solid("#ff8000") }, 1).background).toEqual({ kind: "solid", color: [1, 128 / 255, 0, 1], grain: 0 });
   });
 
   it("leaves most of the canvas to the photos, however many there are and whatever is chosen", () => {
