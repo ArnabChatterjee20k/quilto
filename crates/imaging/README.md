@@ -46,16 +46,16 @@ There is no `wasm-bindgen`: seven plain functions and `web/picture-encoder.ts` d
 
 ```bash
 cargo test
-cargo build --release --target wasm32-unknown-unknown
+npm run build:imaging   # writes web/quilto_imaging.wasm
 cd crates/imaging
 node --test web/picture-encoder.test.ts
 node web/measure.ts                                              # Chromium
 cargo run --release --example measure -- png /tmp                # native; or jpeg
 ```
 
+The compiled `web/quilto_imaging.wasm` is kept in the repo, so the web app starts without Rust. Commit it with every change to this crate, `Cargo.lock` or `rust-toolchain.toml`. The build gives the same bytes on every Linux machine; CI rebuilds it and fails when they differ. Other systems may give different bytes.
+
 ## Using it in the apps
 
-It is not wired in yet.
-
-- **Browser**: build the wasm and copy it next to the app's assets. In the export worker, compile it once with `WebAssembly.compileStreaming(fetch(url))`, call `PictureEncoder.create(module, settings)` per export, then for each strip: draw it, `writeStrip(pixels)`, and write the returned bytes to the file stream. Pixels read from WebGL may be premultiplied and upside down; both must be undone first.
+- **Browser**: `apps/web/src/picture-worker.ts` draws each strip, passes it to `PictureEncoder` and writes the returned bytes to disk.
 - **Tauri**: depend on this crate, keep a `PictureEncoder` in the app state (it can move between threads), and write what `write_strip` returns to the open file.

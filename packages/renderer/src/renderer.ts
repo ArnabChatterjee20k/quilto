@@ -116,9 +116,9 @@ const CHECK_SIZE = 8;
  * `showsCheckerboard` draws one wherever the background lets something through. Leave it out for an export.
  */
 export function createRenderer(
-  element: HTMLCanvasElement, options: { onRestored(): void; readonly showsCheckerboard?: boolean },
+  element: HTMLCanvasElement | OffscreenCanvas, options: { onRestored(): void; readonly showsCheckerboard?: boolean },
 ): Renderer {
-  const gl = element.getContext("webgl2", {
+  const gl = (element as HTMLCanvasElement).getContext("webgl2", {
     antialias: false, depth: false, stencil: false, powerPreference: "high-performance",
   });
   if (!gl) throw new Error("WebGL2 is unavailable");
