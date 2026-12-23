@@ -24,7 +24,7 @@ describe("handleAt", () => {
     expect(handleAt(tiny, { x: 512, y: 410 }, 22, area)).toBeUndefined();
     expect(handleAt(tiny, { x: 507, y: 407 }, 22, area)).toBeUndefined();
     expect(handleAt(tiny, { x: 490, y: 390 }, 22, area)).toBe("nw");
-    expect(handleAt(tiny, { x: 512, y: 380 }, 22, area)).toBe("turn"); // Nearer than the corners.
+    expect(handleAt(tiny, { x: 521, y: 380 }, 22, area)).toBe("turn"); // Nearer than the corners.
     expect(handleAt(tiny, { x: 535, y: 410 }, 22, area)).toBeUndefined();
   });
 

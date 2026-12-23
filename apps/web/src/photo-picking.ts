@@ -135,6 +135,7 @@ export function createPhotoPicking(
     }
     isSwapping = false;
     isCarrying = true;
+    carriedAt = undefined; // The photo itself moves, so no copy does.
     show(id);
     freeform.startDrag(id, at, handle);
     return "carries photo";

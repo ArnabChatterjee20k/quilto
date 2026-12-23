@@ -1280,6 +1280,21 @@ test("Escape takes a move back, and guides show only while a photo is dragged", 
   await page.mouse.up();
 });
 
+test("in Freeform the photo itself moves, not a copy, also after a swap in another layout", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const [first, second] = (await photoMiddles(page, 4)) as [Point, Point];
+  await drag(page, first, second);
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 20, first.y + 90, { steps: 4 });
+  await nextFrame(page);
+  await expect(page.locator("#carried-photo")).toBeHidden();
+  await expectColors(page, [[{ x: first.x + 20, y: first.y + 90 }, colors[1]!]]);
+  await page.mouse.up();
+});
+
 test("a locked photo stays put in Freeform", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   await page.mouse.click(first.x, first.y);
