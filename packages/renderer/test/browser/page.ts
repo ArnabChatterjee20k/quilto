@@ -1,5 +1,10 @@
 import { fitView, placePhotos, type Collage } from "@quilto/engine";
-import { createRenderer, THUMBNAIL_SIZE, type Renderer, type RendererStats, type SharperCopy } from "../../src/index.ts";
+import { createRenderer, THUMBNAIL_SIZE, type RendererStats, type SharperCopy } from "../../src/index.ts";
+import { backgroundChecks } from "./backgrounds.ts";
+import {
+  BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage,
+  photo, RED, WHITE, YELLOW, type Color, type Stage,
+} from "./stage.ts";
 
 export interface CheckResult {
   readonly name: string;
@@ -23,99 +28,8 @@ export interface Measurement extends RendererStats {
   readonly slowestSharperUpdateMs: number;
 }
 
-type Color = readonly [number, number, number, number];
-const RED: Color = [255, 0, 0, 255];
-const GREEN: Color = [0, 255, 0, 255];
-const BLUE: Color = [0, 0, 255, 255];
-const YELLOW: Color = [255, 255, 0, 255];
-const WHITE: Color = [255, 255, 255, 255];
-const CLEAR: Color = [0, 0, 0, 0];
-
-function photo(width: number, height: number, colorAt: (x: number, y: number) => Color): Promise<ImageBitmap> {
-  const image = new ImageData(width, height);
-  for (let i = 0; i < width * height; i++) image.data.set(colorAt(i % width, Math.floor(i / width)), i * 4);
-  return createImageBitmap(image);
-}
-
-function collageOf(width: number, height: number, changes: Partial<Collage> = {}): Collage {
-  return {
-    canvas: { width, height }, layout: { kind: "grid", columns: "auto" },
-    margin: 0, gap: 0, cornerRadius: 0, background: [0, 0, 0, 1], ...changes,
-  };
-}
-
-function grid(count: number, columns: number, cellWidth: number, cellHeight: number, gap = 0): Float32Array {
-  return Float32Array.from({ length: count * 4 }, (_, i) => {
-    const index = Math.floor(i / 4);
-    return [(index % columns) * (cellWidth + gap), Math.floor(index / columns) * (cellHeight + gap), cellWidth, cellHeight][i % 4]!;
-  });
-}
-
-const ids = (count: number, prefix = "photo") => Array.from({ length: count }, (_, i) => `${prefix}-${i}`);
-
-interface Stage {
-  readonly element: HTMLCanvasElement;
-  readonly renderer: Renderer;
-  readonly gl: WebGL2RenderingContext;
-  readonly restored: Promise<void>;
-  set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }): Promise<void>;
-  /** Draws and returns every pixel, top row first, premultiplied. */
-  pixels(): Uint8Array;
-}
-
 /** Mean difference from the originals per channel, thumbnails then sharper copies. */
 const sharpness: string[] = [];
-
-let openRenderer: Renderer | undefined;
-
-function openStage(width: number, height: number, pixelRatio = 1, element = document.createElement("canvas")): Stage {
-  openRenderer?.dispose();
-  element.style.cssText = `display: block; width: ${width}px; height: ${height}px`;
-  document.body.replaceChildren(element);
-  let onRestored = () => {};
-  const restored = new Promise<void>((resolve) => { onRestored = resolve; });
-  const renderer = createRenderer(element, { onRestored });
-  openRenderer = renderer;
-  renderer.resize(width, height, pixelRatio);
-  const gl = element.getContext("webgl2")!;
-  return {
-    element, renderer, gl, restored,
-    async set(photoId, bitmap, photoSize) {
-      const thumbnail = await bitmap;
-      renderer.setThumbnail(photoId, thumbnail, photoSize);
-      thumbnail.close();
-    },
-    pixels() {
-      renderer.draw();
-      const stride = element.width * 4;
-      const bottomFirst = new Uint8Array(stride * element.height);
-      gl.readPixels(0, 0, element.width, element.height, gl.RGBA, gl.UNSIGNED_BYTE, bottomFirst);
-      const topFirst = new Uint8Array(bottomFirst.length);
-      for (let y = 0; y < element.height; y++) {
-        topFirst.set(bottomFirst.subarray(y * stride, (y + 1) * stride), (element.height - 1 - y) * stride);
-      }
-      return topFirst;
-    },
-  };
-}
-
-function expectPixel(stage: Stage, pixels: Uint8Array, x: number, y: number, color: Color, tolerance = 1): void {
-  const at = (y * stage.element.width + x) * 4;
-  for (let channel = 0; channel < 4; channel++) {
-    if (Math.abs(pixels[at + channel]! - color[channel]!) > tolerance) {
-      throw new Error(`pixel ${x},${y} is ${pixels.subarray(at, at + 4)}, expected ${color}`);
-    }
-  }
-}
-
-function expectSame(actual: Uint8Array, expected: Uint8Array): void {
-  const different = actual.findIndex((value, i) => value !== expected[i]);
-  if (different >= 0) throw new Error(`pictures differ at byte ${different}: ${actual[different]} and ${expected[different]}`);
-}
-
-function expectEqual(actual: unknown, expected: unknown, what: string): void {
-  if (actual !== expected) throw new Error(`${what} is ${actual}, expected ${expected}`);
-}
 
 type Original = OffscreenCanvas;
 
@@ -1008,8 +922,7 @@ const checks: Record<string, () => Promise<void>> = {
     const getContext = HTMLCanvasElement.prototype.getContext;
     const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer"];
     let calls: Record<string, number> | undefined;
-    openRenderer?.dispose();
-    openRenderer = undefined;
+    disposeStage();
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: never) {
       const gl = getContext.apply(this, args) as unknown as WebGL2RenderingContext;
       calls ??= countCalls(gl, kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`]));
@@ -1022,6 +935,11 @@ const checks: Record<string, () => Promise<void>> = {
       await setOriginal(stage, "large", large);
       stage.renderer.setCollage(collageOf(300, 300), ["large"], grid(1, 1, 300, 300));
       expectEqual(await sharpen(stage, () => large), 1, "sharper copies made");
+      stage.renderer.setBackground({ kind: "photo", photoId: "large", blur: 0.5, color: [0, 0, 0, 1], grain: 0 });
+      stage.renderer.setBackgroundPicture({ kind: "photo", id: "large", bitmap: await photo(8, 8, () => RED), width: 400, height: 400 });
+      stage.renderer.draw();
+      stage.renderer.setBackground({ kind: "mesh", points: [{ x: 0, y: 0, color: [1, 0, 0, 1] }, { x: 1, y: 1, color: [0, 0, 1, 1] }], grain: 0 });
+      stage.renderer.draw();
       stage.renderer.dispose();
       for (const kind of kinds) {
         if (!calls?.[`create${kind}`]) throw new Error(`no ${kind} was created`);
@@ -1034,39 +952,9 @@ const checks: Record<string, () => Promise<void>> = {
   },
 };
 
-function countCalls(gl: WebGL2RenderingContext, names: readonly string[]): Record<string, number> {
-  const calls: Record<string, number> = {};
-  const methods = gl as unknown as Record<string, (...args: unknown[]) => unknown>;
-  for (const name of names) {
-    calls[name] = 0;
-    const method = methods[name]!;
-    methods[name] = (...args) => {
-      calls[name]!++;
-      return method.apply(gl, args);
-    };
-  }
-  return calls;
-}
-
-/** Returns how long the renderer took to restore itself, in ms. */
-async function loseAndRestore(stage: Stage, whileLost?: () => Promise<void>): Promise<number> {
-  const lost = new Promise((resolve) => stage.element.addEventListener("webglcontextlost", resolve, { once: true }));
-  const extension = stage.gl.getExtension("WEBGL_lose_context")!;
-  extension.loseContext();
-  await lost;
-  await whileLost?.();
-  await new Promise((resolve) => setTimeout(resolve)); // restoring is not allowed inside the lost event
-  let startedAt = 0;
-  // Capturing on the window runs before the renderer's own listener.
-  window.addEventListener("webglcontextrestored", () => { startedAt = performance.now(); }, { once: true, capture: true });
-  const restoredAt = stage.restored.then(() => performance.now());
-  extension.restoreContext();
-  return await restoredAt - startedAt;
-}
-
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries(checks)) {
+  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks })) {
     let problem = "";
     try {
       await check();

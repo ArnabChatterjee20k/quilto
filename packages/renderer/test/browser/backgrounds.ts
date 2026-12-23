@@ -1,0 +1,393 @@
+import {
+  gradientExtent, gradientPresets, gradientRamp, meshColorAt, meshPresets, meshUniforms, type Background, type Color as Straight,
+  type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
+} from "@quilto/engine";
+import {
+  BLUE, CLEAR, collageOf, countCalls, expectEqual, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, WHITE,
+  type Color, type Stage,
+} from "./stage.ts";
+
+const premultiplied = ([red, green, blue, alpha]: Straight): Straight => [red * alpha, green * alpha, blue * alpha, alpha];
+const presetNamed = (id: string) => [...gradientPresets, ...meshPresets].find((preset) => preset.id === id)!.background;
+
+const CLEAR_ENDS: readonly Background[] = [
+  { kind: "linear-gradient", angle: 37, grain: 0, stops: [{ position: 0.1, color: [1, 0, 0, 1] }, { position: 0.8, color: [0, 0.4, 1, 0] }] },
+  { kind: "radial-gradient", x: 0.2, y: 0.9, radius: 0.6, grain: 0, stops: [{ position: 0, color: [1, 1, 0, 0.3] }, { position: 1, color: [0, 0.5, 0.2, 1] }] },
+];
+const CLEAR_MESH: Background = {
+  kind: "mesh", grain: 0, points: [{ x: -0.3, y: 0.1, color: [1, 0, 0, 1] }, { x: 0.8, y: 0.2, color: [0, 1, 0, 0] }, { x: 0.5, y: 1.2, color: [0, 0, 1, 0.6] }],
+};
+const DOTS: PatternBackground = {
+  kind: "pattern", shape: "dots", spacing: 40, size: 0.6, angle: 0, shapeColor: [1, 1, 1, 1], color: [0, 0, 0, 1], grain: 0,
+};
+const IMAGE: ImageBackground = { kind: "image", imageId: "sky", fit: "cover", blur: 0, color: [0, 0, 1, 1], grain: 0 };
+
+/** The canvas drawn at a scale, from the element's corner. */
+function show(stage: Stage, background: Background, width: number, height: number, scale = 1, offsetX = 0, offsetY = 0): Uint8Array {
+  stage.renderer.setCollage(collageOf(width, height, { background }), [], new Float32Array());
+  stage.renderer.setView({ scale, offsetX, offsetY });
+  return stage.pixels();
+}
+
+async function givePicture(stage: Stage, bitmap: Promise<ImageBitmap>, kind: "image" | "photo" = "image", id = "sky"): Promise<void> {
+  const picture = await bitmap;
+  stage.renderer.setBackgroundPicture({ kind, id, bitmap: picture, width: picture.width, height: picture.height });
+  picture.close();
+}
+
+/** Compares every pixel with premultiplied colors from 0 to 1, given for canvas points. */
+function expectColors(stage: Stage, pixels: Uint8Array, what: string, scale: number, tolerance: number, colorAt: (x: number, y: number) => Straight): void {
+  for (let y = 0; y < stage.element.height; y += 3) {
+    for (let x = 0; x < stage.element.width; x += 3) {
+      const expected = colorAt((x + 0.5) / scale, (y + 0.5) / scale);
+      const at = (y * stage.element.width + x) * 4;
+      for (let i = 0; i < 4; i++) {
+        if (Math.abs(pixels[at + i]! - expected[i]! * 255) > tolerance) {
+          throw new Error(`${what}: ${x},${y} is ${pixels.subarray(at, at + 4)}, expected ${expected.map((value) => (value * 255).toFixed(1))}`);
+        }
+      }
+    }
+  }
+}
+
+function gradientColors(background: GradientBackground, width: number, height: number): (x: number, y: number) => Straight {
+  const ramp = gradientRamp(background.stops);
+  const extent = gradientExtent(background, { width, height });
+  return (x, y) => {
+    let position: number;
+    if (extent.kind === "circle") position = Math.hypot(x - extent.center.x, y - extent.center.y) / extent.radius;
+    else {
+      const [acrossX, acrossY] = [extent.end.x - extent.start.x, extent.end.y - extent.start.y];
+      position = ((x - extent.start.x) * acrossX + (y - extent.start.y) * acrossY) / (acrossX ** 2 + acrossY ** 2);
+    }
+    const texel = Math.min(255, Math.max(0, position * 256 - 0.5));
+    const first = Math.min(254, Math.floor(texel));
+    return [0, 1, 2, 3].map((i) => ramp[first * 4 + i]! + (ramp[first * 4 + 4 + i]! - ramp[first * 4 + i]!) * (texel - first)) as unknown as Straight;
+  };
+}
+
+/** Mean and deviation of one channel. */
+function spread(pixels: Uint8Array, channel = 0): { mean: number; deviation: number } {
+  let sum = 0;
+  let squares = 0;
+  for (let i = channel; i < pixels.length; i += 4) {
+    sum += pixels[i]!;
+    squares += pixels[i]! ** 2;
+  }
+  const mean = sum / (pixels.length / 4);
+  return { mean, deviation: Math.sqrt(squares / (pixels.length / 4) - mean ** 2) };
+}
+
+function expectNear(actual: number, expected: number, tolerance: number, what: string): void {
+  if (!(Math.abs(actual - expected) <= tolerance)) throw new Error(`${what} is ${actual}, expected ${expected} within ${tolerance}`);
+}
+
+const srgbFromLinear = (value: number) => value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+
+/** Share of a standard Gaussian below x. */
+function gaussianBelow(x: number): number {
+  let sum = 0;
+  for (let at = -6; at < x; at += 0.001) sum += Math.exp(-at * at / 2) * 0.001;
+  return sum / Math.sqrt(2 * Math.PI);
+}
+
+export const backgroundChecks: Record<string, () => Promise<void>> = {
+  async "gradients match the engine's colors"() {
+    for (const ratio of [1, 2]) {
+      const stage = openStage(150, 100, ratio);
+      for (const background of [...gradientPresets.map((preset) => preset.background), ...CLEAR_ENDS]) {
+        const pixels = show(stage, background, 300, 200, 0.5);
+        expectColors(stage, pixels, JSON.stringify(background), ratio / 2, 2, gradientColors(background as GradientBackground, 300, 200));
+      }
+    }
+  },
+
+  async "meshes match the engine's colors"() {
+    const stage = openStage(150, 100);
+    for (const background of [...meshPresets.map((preset) => preset.background), CLEAR_MESH] as MeshBackground[]) {
+      const uniforms = meshUniforms(background.points);
+      expectColors(stage, show(stage, background, 300, 200, 0.5), JSON.stringify(background), 0.5, 2, (x, y) => premultiplied(meshColorAt(uniforms, x / 300, y / 200)));
+    }
+  },
+
+  async "quiet gradients have no bands"() {
+    const stage = openStage(256, 256);
+    for (const id of ["linen", "paper", "midnight"]) {
+      // Drawn four times as large as the element, so that one step of color is wide.
+      const background = presetNamed(id) as GradientBackground;
+      const pixels = show(stage, background, 1024, 1024);
+      const colorAt = gradientColors(background, 1024, 1024);
+      for (let top = 0; top < 256; top += 4) {
+        for (let left = 0; left < 256; left += 64) {
+          for (let channel = 0; channel < 3; channel++) {
+            let difference = 0;
+            for (let i = 0; i < 256; i++) {
+              const [x, y] = [left + i % 64, top + (i >> 6)];
+              difference += pixels[(y * 256 + x) * 4 + channel]! - colorAt(x + 0.5, y + 0.5)[channel]! * 255;
+            }
+            // Without dithering, the middle between two steps is off by half a step.
+            expectNear(difference / 256, 0, 0.2, `${id}: mean difference at ${left},${top}`);
+          }
+        }
+      }
+    }
+  },
+
+  async "patterns match their definition"() {
+    const stage = openStage(120, 90);
+    for (const shape of ["dots", "lines", "checks"] as const) {
+      for (const [size, angle, spacing, scale] of [[0.6, 0, 40, 1], [1, 0, 40, 1], [1, 30, 33, 1], [0.3, -200, 50, 0.7], [0, 20, 40, 1]] as const) {
+        const [width, height] = [120 / scale, 90 / scale];
+        const turn = angle * Math.PI / 180;
+        const isInside = (x: number, y: number) => {
+          const u = ((x - width / 2) * Math.cos(turn) + (y - height / 2) * Math.sin(turn)) / spacing;
+          const v = ((y - height / 2) * Math.cos(turn) - (x - width / 2) * Math.sin(turn)) / spacing;
+          const [column, row] = [Math.floor(u + 0.5), Math.floor(v + 0.5)];
+          if (shape === "dots") return Math.hypot(u - column, v - row) < size / 2;
+          if (shape === "lines") return Math.abs(v - row) < size / 2 || size === 1;
+          return Math.max(Math.abs(u - column), Math.abs(v - row)) < size / 2 && (column + row) % 2 === 0;
+        };
+        // An edge may be smoothed a little differently than by counting 64 points in the pixel.
+        const pixels = show(stage, { ...DOTS, shape, size, angle, spacing }, width, height, scale);
+        expectColors(stage, pixels, `${shape} of size ${size} at ${angle}`, scale, 36, (x, y) => {
+          let inside = 0;
+          for (let i = 0; i < 64; i++) if (isInside(x + ((i % 8 + 0.5) / 8 - 0.5) / scale, y + (((i >> 3) + 0.5) / 8 - 0.5) / scale)) inside++;
+          return [inside / 64, inside / 64, inside / 64, 1];
+        });
+        if (shape === "lines" && size === 1 && pixels.some((value) => value !== 255)) throw new Error("lines that touch show a seam");
+      }
+    }
+  },
+
+  async "patterns too small to see become their average"() {
+    const stage = openStage(100, 100);
+    for (const [shape, share] of [["dots", Math.PI / 4 * 0.36], ["lines", 0.6], ["checks", 0.18]] as const) {
+      const { mean, deviation } = spread(show(stage, { ...DOTS, shape, spacing: 5, angle: 10 }, 5000, 5000, 0.02));
+      expectNear(mean, share * 255, 4, `mean of small ${shape}`);
+      expectNear(deviation, 0, 9, `unevenness of small ${shape}`);
+    }
+  },
+
+  async "images cover, fit inside and repeat"() {
+    // Twice as wide as high: red, then green.
+    const image = () => photo(80, 40, (x) => x < 40 ? RED : GREEN);
+    const stage = openStage(100, 100);
+    show(stage, IMAGE, 100, 100);
+    await givePicture(stage, image());
+    const cover = show(stage, IMAGE, 100, 100);
+    for (const [x, color] of [[2, RED], [46, RED], [54, GREEN], [97, GREEN]] as const) expectPixel(stage, cover, x, 50, color);
+    const contain = show(stage, { ...IMAGE, fit: "contain" }, 100, 100);
+    for (const [y, color] of [[10, BLUE], [23, BLUE], [26, RED], [73, RED], [76, BLUE]] as const) expectPixel(stage, contain, 20, y, color);
+    // The longer side may be half the canvas's short side, 50, so a copy is 50 x 25.
+    const tile = show(stage, { ...IMAGE, fit: "tile" }, 100, 100);
+    for (const [x, color] of [[12, RED], [37, GREEN], [62, RED], [87, GREEN]] as const) {
+      for (const y of [5, 30, 90]) expectPixel(stage, tile, x, y, color);
+    }
+    // On a large canvas a copy keeps its own size.
+    const small = show(stage, { ...IMAGE, fit: "tile" }, 1000, 1000);
+    for (const [x, color] of [[20, RED], [60, GREEN], [95, RED]] as const) expectPixel(stage, small, x, 50, color);
+  },
+
+  async "a missing picture shows its color"() {
+    const stage = openStage(40, 40);
+    const photoBackground: Background = { kind: "photo", photoId: "sky", blur: 0.5, color: [0, 1, 0, 1], grain: 0 };
+    const expectAll = (background: Background, color: Color) => {
+      const pixels = show(stage, background, 40, 40);
+      for (const at of [0, 20, 39]) expectPixel(stage, pixels, at, at, color);
+    };
+    expectAll(photoBackground, GREEN);
+    await givePicture(stage, photo(8, 8, () => RED), "image");
+    await givePicture(stage, photo(8, 8, () => RED), "photo", "other");
+    expectAll(photoBackground, GREEN);
+    await givePicture(stage, photo(8, 8, () => RED), "photo");
+    expectAll(photoBackground, RED);
+    await givePicture(stage, photo(8, 8, () => WHITE), "photo", "other");
+    expectAll(photoBackground, RED);
+    expectAll({ ...IMAGE, blur: 0.5 }, BLUE);
+    expectAll(photoBackground, RED);
+    stage.renderer.removeThumbnail("sky");
+    expectAll(photoBackground, GREEN);
+    expectEqual(stage.renderer.stats.textureBytes, 0, "texture bytes");
+  },
+
+  async "a picture's clear parts show its color"() {
+    const stage = openStage(40, 40);
+    for (const blur of [0, 0.3]) {
+      const background: Background = { ...IMAGE, blur };
+      show(stage, background, 40, 40);
+      await givePicture(stage, photo(40, 40, () => CLEAR));
+      expectPixel(stage, show(stage, background, 40, 40), 20, 20, BLUE);
+      await givePicture(stage, photo(40, 40, () => [255, 0, 0, 128]));
+      expectPixel(stage, show(stage, background, 40, 40), 20, 20, [128, 0, 127, 255], 2);
+      expectPixel(stage, show(stage, { ...background, color: [0, 0, 0, 0] }, 40, 40), 20, 20, [128, 0, 0, 128], 2);
+    }
+  },
+
+  async "blur averages linear light and goes on outside the canvas"() {
+    const stage = openStage(200, 200);
+    for (const [blur, edge] of [[1, 100], [0.3, 100], [1, 20], [0.05, 100]] as const) {
+      const background: Background = { ...IMAGE, blur };
+      show(stage, background, 200, 200);
+      await givePicture(stage, photo(200, 200, (x) => x < edge ? [0, 0, 0, 255] : WHITE));
+      const pixels = show(stage, background, 200, 200);
+      for (let x = 0; x < 200; x += 5) {
+        const expected = srgbFromLinear(gaussianBelow((x + 0.5 - edge) / (20 * blur))) * 255;
+        for (const y of [0, 100, 199]) expectNear(pixels[(y * 200 + x) * 4]!, expected, 6, `blur ${blur} at ${x},${y}`);
+      }
+    }
+  },
+
+  async "grain has its strength, fades when shrunk and stays on the canvas"() {
+    const stage = openStage(200, 200);
+    const grey: Background = { kind: "solid", color: [0.5, 0.5, 0.5, 1], grain: 0.5 };
+    const full = show(stage, grey, 2000, 2000);
+    expectNear(spread(full).mean, 127.5, 0.5, "mean");
+    expectNear(spread(full).deviation, 0.05 * 255, 0.5, "deviation");
+    expectEqual(spread(full, 3).deviation, 0, "deviation of alpha");
+    for (const scale of [0.7, 0.5, 0.37, 0.1]) {
+      expectNear(spread(show(stage, grey, 2000, 2000, scale)).deviation, scale * 0.05 * 255, 0.5, `deviation at scale ${scale}`);
+    }
+    const enlarged = show(stage, grey, 2000, 2000, 4);
+    for (let i = 0; i < 200; i++) expectPixel(stage, enlarged, i, i, [...enlarged.subarray((i & ~3) * 804, (i & ~3) * 804 + 4)] as unknown as Color);
+    for (const scale of [1, 0.37]) {
+      const before = show(stage, grey, 2000, 2000, scale, -30.3, -40.6);
+      const after = show(stage, grey, 2000, 2000, scale, -37.3, -45.6);
+      for (let y = 0; y < 190; y += 3) {
+        for (let x = 0; x < 190; x += 3) {
+          const from = ((y + 5) * 200 + x + 7) * 4;
+          expectPixel(stage, after, x, y, [...before.subarray(from, from + 4)] as unknown as Color);
+        }
+      }
+    }
+  },
+
+  async "a checkerboard shows only on screen and only through the background"() {
+    const checks = (stage: Stage, background: Background) => {
+      const pixels = show(stage, background, 32, 32, 1, 4, 4);
+      return [6, 14].map((x) => [...pixels.subarray((6 * 40 + x) * 4, (6 * 40 + x) * 4 + 4)].join());
+    };
+    const clear: Background = { kind: "transparent" };
+    const half: Background = { kind: "solid", color: [1, 0, 0, 0.5], grain: 0 };
+    const red: Background = { ...half, color: [1, 0, 0, 1] };
+    const plain = openStage(40, 40);
+    expectEqual(checks(plain, clear).join(" "), "0,0,0,0 0,0,0,0", "transparent export");
+    expectEqual(checks(plain, half).join(" "), "128,0,0,128 128,0,0,128", "half clear export");
+    const screen = openStage(40, 40, 1, undefined, true);
+    expectEqual(checks(screen, clear).join(" "), "255,255,255,255 224,224,224,255", "checkerboard");
+    const mixed = show(screen, half, 32, 32, 1, 4, 4);
+    expectPixel(screen, mixed, 6, 6, [255, 128, 128, 255]);
+    expectPixel(screen, mixed, 14, 6, [240, 112, 112, 255]);
+    expectEqual(checks(screen, red).join(" "), "255,0,0,255 255,0,0,255", "opaque on screen");
+    expectPixel(screen, show(screen, clear, 32, 32, 1, 4, 4), 1, 1, CLEAR);
+  },
+
+  async "a new angle, color or grain uploads nothing and leaves the photos alone"() {
+    const stage = openStage(100, 100);
+    await stage.set("a", photo(16, 16, () => RED));
+    const blurred: Background = { ...IMAGE, blur: 0.4 };
+    const gradient = presetNamed("sundown") as GradientBackground & { kind: "linear-gradient" };
+    stage.renderer.setCollage(collageOf(100, 100, { background: blurred }), ["a"], grid(1, 1, 20, 20));
+    await givePicture(stage, photo(64, 64, (x) => x < 32 ? RED : WHITE));
+    stage.renderer.draw();
+    const uploads = ["texImage2D", "texStorage2D", "texSubImage2D", "texSubImage3D", "bufferData", "bufferSubData", "generateMipmap"];
+    const calls = countCalls(stage.gl, [...uploads, "drawArrays", "drawArraysInstanced"]);
+    const steps: Background[] = [
+      { ...blurred, grain: 0.3 }, { ...blurred, grain: 0.6 }, { ...DOTS, angle: 5 }, { ...DOTS, shapeColor: [1, 0, 0, 1] },
+      { kind: "solid", color: [0.2, 0.3, 0.4, 1], grain: 0.1 },
+    ];
+    for (const background of steps) {
+      stage.renderer.setBackground(background);
+      stage.renderer.draw();
+    }
+    for (const name of uploads) expectEqual(calls[name], 0, name);
+    expectEqual(calls.drawArrays, steps.length, "background draws");
+    expectEqual(calls.drawArraysInstanced, steps.length, "photo draws");
+    for (const angle of [10, 20, 30]) {
+      stage.renderer.setBackground({ ...gradient, angle });
+      stage.renderer.setView({ scale: 1, offsetX: angle, offsetY: 0 });
+      stage.renderer.draw();
+    }
+    expectEqual(calls.texImage2D, 1, "uploads of one gradient");
+    expectPixel(stage, stage.pixels(), 35, 5, RED);
+  },
+
+  async "blur is worked out once"() {
+    const stage = openStage(100, 100);
+    const blurred: Background = { ...IMAGE, blur: 0.4 };
+    show(stage, blurred, 400, 400);
+    await givePicture(stage, photo(64, 64, (x) => x < 32 ? RED : WHITE));
+    show(stage, blurred, 400, 400);
+    const calls = countCalls(stage.gl, ["drawArrays"]);
+    for (let i = 0; i < 5; i++) show(stage, blurred, 400, 400, 0.25 + i / 10, i, -i);
+    expectEqual(calls.drawArrays, 5, "draws in five frames");
+    show(stage, { ...blurred, blur: 0.5 }, 400, 400);
+    if (calls.drawArrays! < 8) throw new Error("a new strength did not blur again");
+  },
+
+  async "a background drawn in tiles is the same as in one piece"() {
+    const kinds: readonly Background[] = [
+      ...["sundown", "ember", meshPresets[0]!.id].map(presetNamed), { ...DOTS, angle: 25 }, { ...DOTS, shape: "checks", size: 1 },
+      { ...IMAGE, fit: "tile" }, { ...IMAGE, blur: 0.5 }, { ...IMAGE, fit: "contain" }, ...CLEAR_ENDS,
+    ].map((background) => ({ ...background, grain: 0.3 }) as Background);
+    for (const scale of [1, 1.5]) {
+      const [width, height] = [240 * scale, 160 * scale];
+      const drawAll = async (tileWidth: number, tileHeight: number) => {
+        const pictures = kinds.map(() => new Uint8Array(width * height * 4));
+        const stage = openStage(tileWidth, tileHeight);
+        for (const [i, background] of kinds.entries()) {
+          show(stage, background, 240, 160);
+          await givePicture(stage, photo(90, 60, (x, y) => [x * 2, y * 4, 128, 255]));
+          for (let top = 0; top < height; top += tileHeight) {
+            for (let left = 0; left < width; left += tileWidth) {
+              const pixels = show(stage, background, 240, 160, scale, -left, -top);
+              for (let y = 0; y < tileHeight; y++) {
+                pictures[i]!.set(pixels.subarray(y * tileWidth * 4, (y + 1) * tileWidth * 4), ((top + y) * width + left) * 4);
+              }
+            }
+          }
+        }
+        return pictures;
+      };
+      const whole = await drawAll(width, height);
+      const tiled = await drawAll(width / 3, height / 2);
+      for (const [i, background] of kinds.entries()) {
+        try {
+          expectSame(tiled[i]!, whole[i]!);
+        } catch (error) {
+          throw new Error(`${background.kind} at scale ${scale}: ${error}`);
+        }
+      }
+    }
+  },
+
+  async "no background shows beside a photo at the canvas edge"() {
+    const stage = openStage(60, 60);
+    await stage.set("a", photo(16, 16, () => RED));
+    const draw = (background: Background) => {
+      stage.renderer.setCollage(collageOf(50, 50, { background }), ["a"], grid(1, 1, 50, 50));
+      stage.renderer.setView({ scale: 1, offsetX: 3.4, offsetY: 4.7 });
+      return stage.pixels();
+    };
+    const plain = draw({ kind: "solid", color: [0, 0, 1, 1], grain: 0 });
+    for (const background of [presetNamed("sundown"), { ...DOTS, grain: 1 }]) {
+      // Dithering may move a partly covered pixel by one step.
+      const different = draw(background).findIndex((value, i) => Math.abs(value - plain[i]!) > 1);
+      if (different >= 0) throw new Error(`${background.kind} shows at byte ${different}`);
+    }
+  },
+
+  async "backgrounds return after a lost context"() {
+    const stage = openStage(60, 60);
+    const image = () => photo(60, 60, (x) => x < 30 ? RED : GREEN);
+    const blurred: Background = { ...IMAGE, blur: 0.4 };
+    show(stage, blurred, 60, 60);
+    await givePicture(stage, image());
+    const before = show(stage, blurred, 60, 60);
+    const gradient = show(stage, presetNamed("sundown"), 60, 60);
+    await loseAndRestore(stage, () => givePicture(stage, image()));
+    expectSame(show(stage, presetNamed("sundown"), 60, 60), gradient);
+    expectPixel(stage, show(stage, blurred, 60, 60), 30, 30, BLUE);
+    await givePicture(stage, image());
+    expectSame(show(stage, blurred, 60, 60), before);
+  },
+};

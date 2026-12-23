@@ -1,3 +1,5 @@
+import type { Background, Color } from "./background.ts";
+
 /** A photo in the collage. Width and height are upright pixels, after EXIF rotation. */
 export interface Photo {
   readonly id: string;
@@ -26,8 +28,8 @@ export interface Collage {
   readonly margin: number;
   readonly gap: number;
   readonly cornerRadius: number;
-  /** Straight (not premultiplied) RGBA, each 0 to 1. */
-  readonly background: readonly [number, number, number, number];
+  /** A plain color is short for a solid background without grain. */
+  readonly background: Background | Color;
 }
 
 /**
