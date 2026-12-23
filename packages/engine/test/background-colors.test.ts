@@ -91,8 +91,22 @@ describe("gradientRamp", () => {
 
   it("fades to transparent without showing the transparent stop's color", () => {
     const ramp = gradientRamp(ends([1, 0, 0, 1], [0, 0, 1, 0]));
-    for (let i = 0; i < 256; i++) expectNear(texel(ramp, i), [1, 0, 0, 1 - (i + 0.5) / 256], 1e-3);
-    expect(gradientRamp(ends([1, 0, 0, 0], [0, 0, 1, 0])).every(Number.isFinite)).toBe(true);
+    for (let i = 0; i < 256; i++) {
+      const alpha = 1 - (i + 0.5) / 256;
+      expectNear(texel(ramp, i), [alpha, 0, 0, alpha], 1e-3);
+    }
+    expect(gradientRamp(ends([1, 0, 0, 0], [0, 0, 1, 0])).every((value) => value === 0)).toBe(true);
+  });
+
+  it("keeps its color where a filter averages across a hard edge to transparent", () => {
+    const edge = (from: Color, to: Color) => {
+      const ramp = gradientRamp([{ position: 0, color: from }, { position: 0.5, color: from }, { position: 0.5, color: to }, { position: 1, color: to }]);
+      return texel(ramp, 127).map((value, i) => (value + texel(ramp, 128)[i]!) / 2);
+    };
+    expectNear(edge([1, 0, 0, 1], [0, 0, 1, 0]), [0.5, 0, 0, 0.5], 1e-6);
+    expectNear(edge([0, 0, 0, 0], [1, 1, 1, 1]), [0.5, 0.5, 0.5, 0.5], 1e-6);
+    // Half-transparent red next to opaque blue: a third of the visible color is red.
+    expectNear(edge([1, 0, 0, 0.5], [0, 0, 1, 1]), [0.25, 0, 0.5, 0.75], 1e-6);
   });
 });
 

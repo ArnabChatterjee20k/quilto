@@ -3,8 +3,12 @@ import type { CanvasSize, Point } from "./collage.ts";
 import { oklabFromSrgb, srgbFromOklab } from "./oklab.ts";
 
 /**
- * The gradient's colors as a row of straight sRGB RGBA texels, for a linearly filtered float
- * texture: sample it at the gradient position, clamped to its edges.
+ * The gradient's colors as a row of premultiplied sRGB RGBA texels, for a linearly filtered float
+ * texture: sample it at the gradient position, clamped to its edges. Premultiplied, because
+ * filtering averages neighboring texels, and a transparent one must not add its color.
+ *
+ * Nothing sharper than one texel survives: a hard edge blurs over 1 / texels of the gradient,
+ * and a narrower band can be missed.
  *
  * Colors mix in OKLab, on a path halfway between the straight line and the shorter arc around
  * the hue circle. The line alone passes through grey between opposite hues. The arc alone gives
@@ -22,14 +26,16 @@ export function gradientRamp(stops: readonly ColorStop[], texels = 256): Float32
     const after = stops[next] ?? before;
     if (!before || !after) break;
     const span = after.position - before.position;
-    ramp.set(span > 0 && next > 0 ? mixColors(before.color, after.color, (position - before.position) / span) : before.color, i * 4);
+    const [red, green, blue, alpha] =
+      span > 0 && next > 0 ? mixColors(before.color, after.color, (position - before.position) / span) : before.color;
+    ramp.set([red * alpha, green * alpha, blue * alpha, alpha], i * 4);
   }
   return ramp;
 }
 
 function mixColors(from: Color, to: Color, amount: number): Color {
   const alpha = from[3] + (to[3] - from[3]) * amount;
-  if (alpha <= 0) return [from[0], from[1], from[2], 0];
+  if (alpha <= 0) return [0, 0, 0, 0];
   // Weighing by alpha keeps the color of a transparent stop from showing.
   const weight = (amount * to[3]) / alpha;
   const [fromLightness, fromA, fromB] = oklabFromSrgb(from[0], from[1], from[2]);
@@ -96,7 +102,8 @@ export function meshUniforms(points: MeshBackground["points"]): Float32Array {
 }
 
 /**
- * The mesh color at a canvas fraction: the reference for a shader that reads the same uniforms.
+ * The mesh color at a canvas fraction, straight, not premultiplied like gradientRamp: the
+ * reference for a shader that reads the same uniforms.
  *
  * Each point weighs exp(-meshSharpness * distance²) times its alpha. The weighted mean is
  * taken in OKLab, because hues of more than two colors have no order to go around in. Opposite
