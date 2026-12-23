@@ -473,6 +473,30 @@ test("choosing a folder skips hidden files and folders, and reads the rest in na
   }
 });
 
+test("a hidden folder the person picks themselves is read, without the hidden ones inside it", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [photo, hidden] = await solidPhotos(page, Array(2).fill([200, 200]));
+    const picked = join(folder, ".wallpapers");
+    await mkdir(join(picked, ".thumbnails"), { recursive: true });
+    await writeFile(join(picked, ".thumbnails", "1.jpg"), hidden!.buffer);
+    await writeFile(join(picked, "2.jpg"), photo!.buffer);
+    await writeFile(join(folder, ".DS_Store"), "x");
+
+    await page.locator("#choose-folder").setInputFiles(picked);
+    await importFinished(page, "1 photo");
+    await expectPhotoColors(page, colors.slice(0, 1));
+
+    await page.getByRole("button", { name: "Start over" }).click();
+    await drop(page, [picked, join(folder, ".DS_Store")]);
+    await importFinished(page, "1 photo");
+    await expectPhotoColors(page, colors.slice(0, 1));
+    await expect(page.locator("#skipped")).toBeHidden();
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
 test("a big drop keeps photos and folders in order and doesn't ask about every photo", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
