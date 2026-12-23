@@ -91,7 +91,8 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
 function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   const isSameList = (one: readonly string[], other: readonly string[]) => one === other || (one.length === other.length && one.every((id, i) => id === other[i]));
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
-    && first.layout === second.layout && first.size === second.size && first.gap === second.gap
+    && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
+    && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
 }
 
