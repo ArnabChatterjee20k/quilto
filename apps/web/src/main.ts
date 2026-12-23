@@ -81,6 +81,7 @@ const editing = createEditing(startingChoices, (before) => {
   if (choices.photoIds !== before.photoIds) {
     library.show(choices.photoIds, choices.background.kind === "photo" ? choices.background.photoId : undefined);
     if (choices.photoIds.length > 0) removed.hidden = true;
+    else backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
   layoutChanged = true;
@@ -214,7 +215,6 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  backgroundPanel.stopOpening();
   editing.change("Start over", { photoIds: [], lockedPhotoIds: [], background: backgroundWithoutPhotos(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");

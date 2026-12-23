@@ -340,7 +340,7 @@ test("going through photos with a held key reads one file at a time, skips those
   await expect(choices.nth(1)).toBeChecked();
 });
 
-for (const step of ["Undo", "Redo", "Start over"]) {
+for (const step of ["Undo", "Redo", "Start over", "Removing the last photo"]) {
   test(`${step} while an image opens is not overruled when it arrives`, async ({ page }) => {
     await watchPictures(page);
     await start(page, ["#d02020"]);
@@ -349,7 +349,12 @@ for (const step of ["Undo", "Redo", "Start over"]) {
     await openTab(page, "Image");
     await page.locator("#background-file").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
     await expect(page.locator("#background-problem")).toHaveText("Opening “late.jpg”…");
-    await page.locator(`#${step.toLowerCase().replace(" ", "-")}`).click();
+    if (step === "Removing the last photo") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.locator("#photo-toolbar [data-photo=remove]").click();
+      await expect(page.locator("#collage")).toBeHidden();
+    } else await page.locator(`#${step.toLowerCase().replace(" ", "-")}`).click();
     await expect(page.locator("#background-problem")).toBeHidden();
     await allowDecoding(page);
     if (step === "Undo") {
@@ -359,7 +364,7 @@ for (const step of ["Undo", "Redo", "Start over"]) {
       await page.getByRole("button", { name: "Redo" }).click();
     } else {
       await expect.poll(async () => (await pictureCounts(page)).reading).toBe(0);
-      if (step === "Start over") await addPhotos(page, ["#2050d0"], "1 photo");
+      if (step === "Start over" || step === "Removing the last photo") await addPhotos(page, ["#2050d0"], "1 photo");
       await openTab(page, "Image");
       await expect(page.getByRole("radio", { name: "late.jpg" })).not.toBeChecked();
     }
