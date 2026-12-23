@@ -1,5 +1,5 @@
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { EditHistory, EditStep } from "@quilto/engine";
+import type { EditHistory, EditStep, Tile } from "@quilto/engine";
 import { withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
@@ -75,23 +75,40 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
     return known.get(choices)!;
   };
   /** `nextTo` is what is current just before undoing or redoing the last step. */
-  const thatStillDoSomething = (steps: readonly EditStep<CollageChoices>[], nextTo: CollageChoices) => {
-    const cleaned = steps.map((step) => ({ ...step, state: without(step.state) }));
-    return cleaned.filter((step, i) => !isSameChoices(step.state, cleaned[i + 1]?.state ?? nextTo));
-  };
-  const beforeDrag = without(gesture?.state ?? current);
+  const thatStillDoSomething = (steps: readonly EditStep<CollageChoices>[], nextTo: CollageChoices) =>
+    steps
+      .filter(({ state }, i) => {
+        const next = steps[i + 1]?.state ?? nextTo;
+        // Adding also writes down where earlier photos were put automatically, which nobody sees.
+        const [before, after] = [without(state), without(next)];
+        const isSamePlaces = state.photoIds !== next.photoIds && isSameByHand(before, after);
+        return !isSameChoices(before, isSamePlaces ? { ...after, arrangement: before.arrangement } : after);
+      })
+      .map((step) => ({ ...step, state: without(step.state) }));
+  const lastBeforeDrag = gesture?.state ?? current;
+  const beforeDrag = without(lastBeforeDrag);
   return {
     current: without(current),
-    undoSteps: thatStillDoSomething(undoSteps, beforeDrag),
-    redoSteps: thatStillDoSomething(redoSteps, beforeDrag),
+    undoSteps: thatStillDoSomething(undoSteps, lastBeforeDrag),
+    redoSteps: thatStillDoSomething(redoSteps, lastBeforeDrag),
     gesture: gesture && { ...gesture, state: beforeDrag },
   };
+}
+
+/** One arrangement is the other with photos on top that nobody moved. */
+function isSameByHand(first: CollageChoices, second: CollageChoices): boolean {
+  if (!first.arrangement || !second.arrangement) return false;
+  const shown = new Set(second.photoIds);
+  const [fewer, more] = [first, second].map(({ arrangement }) => arrangement!.tiles.filter(({ photoId }) => shown.has(photoId)))
+    .sort((one, other) => one.length - other.length) as unknown as [readonly Tile[], readonly Tile[]];
+  return fewer.every((tile, i) => tile === more[i]);
 }
 
 function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   const isSameList = (one: readonly string[], other: readonly string[]) => one === other || (one.length === other.length && one.every((id, i) => id === other[i]));
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
-    && first.layout === second.layout && first.size === second.size && first.gap === second.gap
+    && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
+    && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
 }
 
@@ -100,6 +117,11 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
   // Most steps leave the photos alone and share one list.
   const lists = new Set([current, ...[...undoSteps, ...redoSteps, ...(gesture ? [gesture] : [])].map((step) => step.state)].map(({ photoIds }) => photoIds));
   return new Set([...lists].flat());
+}
+
+/** Whether there are photos in the collage, also ones still being added, or undo or redo could bring some back. */
+export function hasPhotosToLose({ current, undoSteps, redoSteps }: EditHistory<CollageChoices>): boolean {
+  return current.photoIds.length > 0 || [...undoSteps, ...redoSteps].some(({ state }) => state.photoIds.length > 0);
 }
 
 /** Whether redo would do something now. Its steps wait while a drag has changed something. */

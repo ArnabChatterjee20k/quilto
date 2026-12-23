@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { startingChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, hasPhotosToLose, reachablePhotoIds } from "../src/editing.ts";
 
 const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
 
@@ -32,6 +32,22 @@ test("redo waits while a drag has changed something", () => {
   expect(canRedo(editing.history)).toBe(false);
 });
 
+test("there are photos to lose until neither the collage nor undo or redo has any", () => {
+  const editing = createEditing(startingChoices, () => {});
+  expect(hasPhotosToLose(editing.history)).toBe(false);
+  editing.change("Gap", { gap: 20 });
+  expect(hasPhotosToLose(editing.history)).toBe(false);
+  editing.change("Add 1 photo", { photoIds: ["a"] });
+  expect(hasPhotosToLose(editing.history)).toBe(true);
+  editing.change("Start over", { photoIds: [] });
+  expect(hasPhotosToLose(editing.history)).toBe(true);
+  editing.undo();
+  editing.undo();
+  expect(hasPhotosToLose(editing.history)).toBe(true);
+  editing.forgetPhotos(["a"]); // Its file could not be opened.
+  expect(hasPhotosToLose(editing.history)).toBe(false);
+});
+
 test("removed photos stay reachable as long as undo or redo can bring them back", () => {
   const editing = startEditing();
   editing.change("Remove photo", { photoIds: ["b"] });
@@ -45,6 +61,30 @@ test("removed photos stay reachable as long as undo or redo can bring them back"
 });
 
 describe("forgetPhotos", () => {
+  test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {
+    const tile = (photoId: string, x: number) => ({ photoId, x, y: 0, width: 10, height: 10, angle: 0, locked: false });
+    const [a, b, c, movedC] = [tile("a", 0), tile("b", 20), tile("c", 40), tile("c", 90)];
+    const arranged = (...tiles: typeof a[]) => ({ arrangement: { width: 100, height: 100, tiles } });
+    const editing = startEditing();
+    editing.change("Move photo", { isFreeform: true, ...arranged(a, b) });
+    editing.change("Add c", { photoIds: ["a", "b", "c"], ...arranged(a, b) });
+    editing.change("Add bad", { photoIds: ["a", "b", "c", "bad"], ...arranged(a, b, c) });
+    editing.change("Move c", arranged(a, b, movedC));
+    editing.change("Send back", arranged(movedC, a, b));
+    editing.undo();
+    editing.forgetPhotos(["bad"]);
+    expect(editing.history.undoSteps.map((step) => step.label)).toEqual(["Move photo", "Add c", "Move c"]);
+    expect(editing.history.redoSteps.map((step) => step.label)).toEqual(["Send back"]);
+    expect(editing.choices.arrangement!.tiles).toContain(movedC);
+
+    const other = startEditing();
+    other.change("Add c", { photoIds: ["a", "b", "c"], isFreeform: true, ...arranged(a, b) });
+    other.change("Move c", arranged(a, b, movedC));
+    other.change("Add bad", { photoIds: ["a", "b", "c", "bad"] });
+    other.forgetPhotos(["bad"]);
+    expect(other.history.undoSteps.map((step) => step.label)).toEqual(["Add c", "Move c"]);
+  });
+
   test("takes out the step that added them, also under later steps", () => {
     const editing = startEditing();
     editing.change("Add 2 photos", { photoIds: ["a", "b", "bad", "worse"] });
