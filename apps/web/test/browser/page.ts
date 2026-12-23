@@ -293,6 +293,27 @@ const checks: Record<string, () => Promise<void>> = {
     otherTab.terminate();
     while (await exists("unfinished-other")) await removeSavedPictures();
   },
+  "leaves nothing behind after Cancel just before the end": async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const names = async () => {
+      const found: string[] = [];
+      for await (const name of folder.keys()) found.push(name);
+      return found.sort().join();
+    };
+    const before = await names();
+    const picture = await pictureOf();
+    for (let i = 0; i < 5; i++) {
+      await new Promise<void>((resolve) => {
+        const saving = savePicture(picture, { format: "jpeg", scale: 0.5 }, 300, (part) => {
+          if (part < 1) return;
+          saving.cancel();
+          resolve();
+        });
+      });
+    }
+    for (let i = 0; i < 40 && (await names()) !== before; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await names()) === before, `${await names()} are there, and ${before} before`);
+  },
   "leaves nothing behind after Cancel at any moment, also when the browser is slow to let go": async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
     const unfinished = async () => {

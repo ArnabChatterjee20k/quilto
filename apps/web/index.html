@@ -22,6 +22,27 @@
       <span class="spacer"></span>
       <button type="button" id="start-over" class="quiet">Start over</button>
       <button type="button" id="add-photos" data-choose="photos">Add photos</button>
+      <ui-dialog id="export-dialog">
+        <ui-dialog-trigger><button type="button" id="export" class="primary" disabled>Export</button></ui-dialog-trigger>
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content initial-focus="content" hidden>
+          <ui-dialog-title>Export your collage</ui-dialog-title>
+          <ui-segmented-control id="export-format" aria-label="File type" default-value="png">
+            <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
+            <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
+            <ui-segmented-control-item value="quick-share"><span>Quick share</span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="full-quality"><span>Full quality</span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="large-print"><span>Large print</span><span class="note"></span></ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
+          <div class="dialog-buttons">
+            <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
+            <button type="button" id="save-picture" class="primary">Save image</button>
+          </div>
+        </ui-dialog-content>
+      </ui-dialog>
     </header>
 
     <main id="stage" aria-label="Canvas">
@@ -57,7 +78,7 @@
 
       <div id="skipped" class="message" hidden>
         <span id="skipped-summary"></span>
-        <details id="skipped-list">
+        <details id="skipped-list" class="names">
           <summary>Show names</summary>
           <ul></ul>
         </details>
@@ -67,6 +88,23 @@
       <div id="removed" class="message" hidden>
         <span>All photos removed</span>
         <button type="button" id="undo-removal" class="quiet accent">Undo</button>
+      </div>
+
+      <div id="saving" class="message" hidden>
+        <ui-progress aria-label="Saving your collage" value="0" max="1">
+          <div class="row"><span>Saving your collage. <span class="hint">You can keep editing.</span></span><span id="saving-percent"></span></div>
+          <ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track>
+        </ui-progress>
+        <button type="button" id="cancel-saving" class="quiet accent">Cancel</button>
+      </div>
+
+      <div id="saving-result" class="message" hidden>
+        <span id="saving-result-text"></span>
+        <details id="unreadable-names" class="names">
+          <summary>Show file names</summary>
+          <ul></ul>
+        </details>
+        <button type="button" id="dismiss-saving-result" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="photo-toolbar" class="message" role="toolbar" aria-label="Selected photo" hidden>

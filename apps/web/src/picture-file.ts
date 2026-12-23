@@ -1,13 +1,13 @@
 /** Where a picture is written until it is complete. */
 export interface PictureFile {
   write(bytes: Uint8Array<ArrayBuffer>): void;
-  /** The finished file. Nothing can be written afterwards. */
-  finish(type: string): Promise<Blob>;
+  /** Nothing can be written afterwards. The picture itself when it is in memory. On disk, `takeFinishedPicture` gives it. */
+  finish(type: string): Promise<Blob | undefined>;
   /** Gives the space back. */
   discard(): Promise<void>;
 }
 
-/** Only workers have this, and TypeScript only knows it there. */
+/** TypeScript doesn't know these yet. Only workers have the second one. */
 interface WorkerFileHandle extends FileSystemFileHandle {
   move(name: string): Promise<void>;
   createSyncAccessHandle(): Promise<{ write(bytes: Uint8Array<ArrayBuffer>): number; truncate(size: number): void; flush(): void; close(): void }>;
@@ -93,11 +93,10 @@ async function openOnDisk(unfinishedName: string): Promise<PictureFile | undefin
     write(bytes) {
       if (disk.write(bytes) < bytes.length) throw new DOMException("The disk is full", "QuotaExceededError");
     },
-    async finish(type) {
+    async finish() {
       disk.flush();
       disk.close();
-      await replaceOldest(folder, handle);
-      return (await handle.getFile()).slice(undefined, undefined, type);
+      return undefined;
     },
     async discard() {
       disk.close();
@@ -106,7 +105,17 @@ async function openOnDisk(unfinishedName: string): Promise<PictureFile | undefin
   };
 }
 
-/** Gives a complete picture the name that was unused for longest. */
+/**
+ * Gives a complete picture the name that was unused for longest. For the page, not the worker: until the page takes it,
+ * Cancel can still remove it.
+ */
+export async function takeFinishedPicture(unfinishedName: string, type: string): Promise<Blob> {
+  const folder = (await privateFolder())!;
+  const handle = (await folder.getFileHandle(unfinishedName)) as WorkerFileHandle;
+  await replaceOldest(folder, handle);
+  return (await handle.getFile()).slice(undefined, undefined, type);
+}
+
 async function replaceOldest(folder: FileSystemDirectoryHandle, handle: WorkerFileHandle): Promise<void> {
   const writtenAt = await Promise.all(NAMES.map(async (name) => ({ name, at: (await writtenAtIn(folder, name)) ?? 0 })));
   for (const { name } of writtenAt.sort((a, b) => a.at - b.at)) {
