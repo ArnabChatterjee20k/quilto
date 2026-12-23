@@ -1,3 +1,4 @@
+import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
 import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
@@ -5,6 +6,8 @@ export const VERTEX_SHADER = `#version 300 es
 layout(location = 0) in vec4 cell;
 layout(location = 1) in vec4 crop;
 layout(location = 2) in vec2 chunkAndLayer;
+layout(location = 3) in vec4 sharperPart;
+layout(location = 4) in vec4 sharperPixels;
 uniform vec2 elementPx;
 uniform vec3 viewPx;
 uniform vec2 canvasSize;
@@ -12,6 +15,10 @@ uniform float cornerRadius;
 uniform bool softEdges;
 out vec2 fromCenterPx;
 out vec2 atlasPoint;
+out vec2 sharperPoint;
+flat out vec4 sharperArea;
+flat out vec2 sharperFade;
+flat out float sharperMipLevel;
 flat out vec2 halfSizePx;
 flat out float radiusPx;
 flat out vec2 slotOrigin;
@@ -44,7 +51,23 @@ void main() {
   radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
   atlasPoint = crop.xy + cellPoint * crop.zw;
   slotOrigin = floor((crop.xy + crop.zw * 0.5) / ${SLOT_SIZE}.0) * ${SLOT_SIZE}.0;
-  mipLevel = clamp(log2(crop.z / sizePx.x), 0.0, ${MIP_LEVELS - 1}.0);
+  float thumbnailMipLevel = log2(crop.z / sizePx.x);
+  mipLevel = clamp(thumbnailMipLevel, 0.0, ${MIP_LEVELS - 1}.0);
+  // The sharper copy covers sharperPart of the cell (x, y, width, height; the cell is 0 to 1).
+  // Width 0 turns it off: also when the thumbnail itself has enough pixels.
+  sharperArea = thumbnailMipLevel < 0.0 ? sharperPixels : vec4(0);
+  if (sharperArea.z > 0.0) {
+    // The spare pixels are not blurred away: this little shrinking needs no mipmap.
+    vec2 perPx = sharperPixels.zw / (sharperPart.zw * sizePx);
+    sharperPoint = (cellPoint - sharperPart.xy) / sharperPart.zw * sharperPixels.zw;
+    // Where the cell shows more than the copy holds, the copy fades into the thumbnail over a quarter of its length.
+    sharperFade = 0.25 * sharperPixels.zw * vec2(lessThan(sharperPart.zw, vec2(0.999)));
+    sharperMipLevel = clamp(log2(max(perPx.x, perPx.y) / ${SPARE}), 0.0, ${SHARPER_MIP_LEVELS - 1}.0);
+  } else {
+    sharperPoint = vec2(0);
+    sharperFade = vec2(0);
+    sharperMipLevel = 0.0;
+  }
   chunk = int(chunkAndLayer.x);
   layer = chunkAndLayer.y;
 }`;
@@ -53,10 +76,15 @@ export const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
+uniform sampler2D sharperCopies;
 uniform bool softEdges;
 uniform bool fadeAtCanvasEdge;
 in vec2 fromCenterPx;
 in vec2 atlasPoint;
+in vec2 sharperPoint;
+flat in vec4 sharperArea;
+flat in vec2 sharperFade;
+flat in float sharperMipLevel;
 flat in vec2 halfSizePx;
 flat in float radiusPx;
 flat in vec2 slotOrigin;
@@ -78,6 +106,20 @@ ${Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: return textureLod
   return vec4(0.14, 0.14, 0.15, 0.28); // placeholder: premultiplied see-through grey
 }
 
+vec4 photoColor() {
+  if (sharperArea.z == 0.0) return thumbnailColor();
+  vec2 toEdge = min(sharperPoint, sharperArea.zw - sharperPoint);
+  // Without a fade this is 1, also just outside the copy: that is the smoothed edge of the cell.
+  vec2 strength = mix(vec2(1), clamp(toEdge / max(sharperFade, 1e-6), 0.0, 1.0), vec2(greaterThan(sharperFade, vec2(0))));
+  float copyStrength = strength.x * strength.y;
+  if (copyStrength == 0.0) return thumbnailColor();
+  // As in the thumbnail: stay half a texel inside.
+  float edge = 0.5 * exp2(ceil(sharperMipLevel));
+  vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
+  vec4 copyColor = textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
+  return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
+}
+
 void main() {
   // The canvas's last pixel shows what is just inside it, then fades by how much of the pixel the canvas covers.
   vec2 pointPx = min(max(fromCenterPx, canvasStartPx + 0.5), canvasEndPx - 0.5);
@@ -89,5 +131,5 @@ void main() {
     vec2 covered = clamp(min(fromCenterPx - canvasStartPx, canvasEndPx - fromCenterPx) + 0.5, 0.0, 1.0);
     coverage *= covered.x * covered.y;
   }
-  color = thumbnailColor() * coverage;
+  color = photoColor() * coverage;
 }`;
