@@ -73,6 +73,11 @@ export interface Renderer {
   resize(width: number, height: number, pixelRatio: number): void;
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
+  /**
+   * The top left `width` by `height` device pixels of what `draw` just drew. It arrives when the GPU has got that far, so
+   * nothing waits for it. Call it right after `draw`. Undefined when the context is lost or the area doesn't fit the element.
+   */
+  readDrawing(width: number, height: number): Promise<ImageData | undefined>;
   readonly stats: RendererStats;
   dispose(): void;
 }
@@ -500,6 +505,27 @@ export function createRenderer(
       drawMs = performance.now() - startedAt;
     },
 
+    async readDrawing(width, height) {
+      if (disposed || gl.isContextLost() || width > element.width || height > element.height) return undefined;
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, width * height * 4, gl.STREAM_READ);
+      gl.readPixels(0, element.height - height, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+      gl.flush();
+      // Neither object is known any more once the context was lost, even if it has come back.
+      while (gl.isSync(done) && gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 4));
+      if (!gl.isSync(done)) return undefined;
+      const bottomUp = new Uint8Array(width * height * 4);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, bottomUp);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      gl.deleteBuffer(buffer);
+      gl.deleteSync(done);
+      return uprightImage(bottomUp, width, height);
+    },
+
     get stats() {
       return {
         drawCalls,
@@ -535,6 +561,18 @@ export function createRenderer(
 
 function asBackground(background: Collage["background"]): Background {
   return "kind" in background ? background : { kind: "solid", color: background, grain: 0 };
+}
+
+/** From the GPU's order, the bottom row first with premultiplied colors. */
+function uprightImage(bottomUp: Uint8Array, width: number, height: number): ImageData {
+  const image = new ImageData(width, height);
+  for (let row = 0; row < height; row++) image.data.set(bottomUp.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const alpha = image.data[i + 3]!;
+    if (alpha === 0 || alpha === 255) continue;
+    for (let channel = i; channel < i + 3; channel++) image.data[channel] = (image.data[channel]! * 255) / alpha;
+  }
+  return image;
 }
 
 /** The texture all sharper copies share, and what is needed to make its mipmaps. */

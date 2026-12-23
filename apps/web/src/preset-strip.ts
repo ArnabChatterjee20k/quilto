@@ -43,7 +43,7 @@ export function createPresetStrip(
     name.textContent = preset.name;
     item.ariaLabel = preset.name;
     item.append(picture, name);
-    return { preset, item, context: picture.getContext("2d")!, drawnFor: "" };
+    return { preset, item, picture, drawnFor: "" };
   });
   strip.append(...previews.map(({ item }) => item));
 
@@ -56,10 +56,8 @@ export function createPresetStrip(
   let colors: readonly PhotoColor[] = [];
   let colorsOf: ReadonlySet<string> = new Set();
   let isOutdated = false;
-  const setOutdated = (value: boolean) => {
-    isOutdated = value;
-    if (strip.ariaBusy !== `${value}`) strip.ariaBusy = `${value}`;
-  };
+  /** Drawn, but still on their way from the graphics card. */
+  let readsUnderway = 0;
 
   const lookNow = ({ layout, gap, margin, corners, background }: CollageChoices): CollageLook => ({ layout, gap, margin, corners, background });
 
@@ -98,22 +96,27 @@ export function createPresetStrip(
     const current = previews.find(({ preset }) => preset.id === presetOf.get(choices));
     if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
-    setOutdated(true);
+    isOutdated = true;
+    showBusy();
     requestFrame();
   }
 
   function drawNext(): boolean {
     // With Keep layout on, previews follow the sliders, but only once they are let go.
     if (!isOutdated || editing.history.gesture) return false;
+    // Nothing can be drawn now. The frame after that changes comes back here.
+    if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return false;
     const photos = library.photosOf(shown.photoIds);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return false;
     sample = sampleOf(photos, sample);
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return false;
-    if (colorsOf.size !== photos.length || !photos.every(({ id }) => colorsOf.has(id))) {
-      colors = findColors(photos.filter(({ id }) => library.hasThumbnail(id)));
-      // While photos are still arriving, the first ones have to do.
-      colorsOf = new Set(photos.map(({ id }) => id));
+    const loaded = photos.filter(({ id }) => library.hasThumbnail(id));
+    // While photos are still arriving, the first ones have to do.
+    const hasColors = isImporting ? loaded.some(({ id }) => colorsOf.has(id)) : loaded.length === colorsOf.size && loaded.every(({ id }) => colorsOf.has(id));
+    if (!hasColors) {
+      colorsOf = new Set(loaded.map(({ id }) => id));
+      findColors(loaded);
       requestFrame();
       return true;
     }
@@ -123,34 +126,64 @@ export function createPresetStrip(
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const collage = collageFrom(choices, sample.length);
-      drawInto(preview.context, collage, sample, PREVIEW_HEIGHT * (collage.canvas.width / collage.canvas.height), PREVIEW_HEIGHT);
+      const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
+      drawAndRead(collage, sample, Math.round((height * collage.canvas.width) / collage.canvas.height), height, (image) => {
+        if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
+        if (!image) {
+          preview.drawnFor = "";
+          isOutdated = true;
+          return;
+        }
+        preview.picture.width = image.width;
+        preview.picture.height = image.height;
+        preview.picture.getContext("2d")!.putImageData(image, 0, 0);
+      });
       requestFrame();
       return true;
     }
-    setOutdated(false);
+    isOutdated = false;
+    showBusy();
     return false;
   }
 
-  /** Draws in the corner of the collage's own canvas and copies that, so previews cost no memory on the GPU and no decoding. */
-  function drawInto(context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, collage: Collage, photos: readonly Photo[], cssWidth: number, cssHeight: number, pixelRatio = devicePixelRatio): void {
-    const width = (context.canvas.width = Math.round(cssWidth * pixelRatio));
-    const height = (context.canvas.height = Math.round(cssHeight * pixelRatio));
-    // A window can be so small that the preview is larger than the canvas.
+  /**
+   * Draws in the corner of the collage's own canvas and reads that back, so it takes no decoding and no thumbnails of its
+   * own. The picture is smaller than asked when the canvas is.
+   */
+  function drawAndRead(collage: Collage, photos: readonly Photo[], width: number, height: number, onRead: (image: ImageData | undefined) => void): void {
     const fit = Math.min(1, canvas.width / width, canvas.height / height);
     renderer.setCollage(collage, photos.map(({ id }) => id), placePhotos(photos, collage));
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
-    context.drawImage(canvas, 0, 0, width * fit, height * fit, 0, 0, width, height);
+    readsUnderway++;
+    void renderer.readDrawing(Math.max(1, Math.floor(width * fit)), Math.max(1, Math.floor(height * fit))).then((image) => {
+      readsUnderway--;
+      onRead(image);
+      showBusy();
+    });
   }
 
-  function findColors(photos: readonly Photo[]): readonly PhotoColor[] {
+  function findColors(photos: readonly Photo[]): void {
     const count = Math.min(PHOTOS_FOR_COLORS, photos.length);
     const spreadOut = Array.from({ length: count }, (_, i) => photos[Math.floor((i * photos.length) / count)]!);
-    const context = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
     const size: CanvasSize = { width: COLORS_SIZE, height: COLORS_SIZE };
-    drawInto(context, { canvas: size, layout: { kind: "grid", columns: "auto" }, margin: 0, gap: 0, cornerRadius: 0, background: { kind: "transparent" } }, spreadOut, COLORS_SIZE, COLORS_SIZE, 1);
-    const { width, height, data } = context.getImageData(0, 0, COLORS_SIZE, COLORS_SIZE);
-    return photoColors([{ width, height, pixels: data }]);
+    const collage: Collage = { canvas: size, layout: { kind: "grid", columns: "auto" }, margin: 0, gap: 0, cornerRadius: 0, background: { kind: "transparent" } };
+    const from = colorsOf;
+    drawAndRead(collage, spreadOut, COLORS_SIZE, COLORS_SIZE, (image) => {
+      if (colorsOf !== from) return;
+      if (!image) {
+        colorsOf = new Set();
+        isOutdated = true;
+        return;
+      }
+      colors = photoColors([{ width: image.width, height: image.height, pixels: image.data }]);
+      show(editing.choices);
+    });
+  }
+
+  function showBusy(): void {
+    const isBusy = `${isOutdated || readsUnderway > 0}`;
+    if (strip.ariaBusy !== isBusy) strip.ariaBusy = isBusy;
   }
 
   return {

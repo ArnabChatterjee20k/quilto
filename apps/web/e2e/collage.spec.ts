@@ -1279,6 +1279,36 @@ test("previews show the person's own photos, and only change when choosing one w
   expect(await previewColor(page, "Color mix", 0.02, 0.02)).not.toBe(before);
 });
 
+test("the colors from the photos come from all of them once an import is done", async ({ page }) => {
+  await watchPictures(page, { copyTakesMs: 3 }); // So that the first photos are in the previews before the last ones arrive.
+  await page.evaluate(() => window.letFilesDecode());
+  const [grey, red] = (await generatePhotos(page, ["#808080", "#e02020"].map((color) => ({ name: "photo.jpg", width: 200, height: 200, color })))) as [PhotoFile, PhotoFile];
+  await choose(page, [...Array(12).fill(grey), ...Array(60).fill(red)]);
+  await importFinished(page, "72 photos");
+  await previewsDrawn(page);
+  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Matched", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
+  expect(redness - blueness).toBeGreaterThan(25);
+});
+
+test("previews still get drawn after the graphics card was gone for a moment", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await previewsDrawn(page);
+  await openSection(page, "Size");
+  await page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!;
+    (window as unknown as { lost: WEBGL_lose_context }).lost = gl.getExtension("WEBGL_lose_context")!;
+    (window as unknown as { lost: WEBGL_lose_context }).lost.loseContext();
+  });
+  await page.getByRole("radio", { name: "Square" }).click();
+  await nextFrame(page);
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "true");
+  await page.evaluate(() => (window as unknown as { lost: WEBGL_lose_context }).lost.restoreContext());
+  await previewsDrawn(page);
+  expect(await preset(page, "Night forest").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBe(1);
+  expect(await previewColor(page, "Gallery", 0.5, 0.5)).toBe(colors[0]);
+});
+
 test("Keep layout and Keep background hold for presets, their previews and Shuffle", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
@@ -1481,8 +1511,7 @@ function countInPage({ processorCores, copyTakesMs }: { processorCores: number; 
   const read = OffscreenCanvasRenderingContext2D.prototype.getImageData;
   OffscreenCanvasRenderingContext2D.prototype.getImageData = function (...area: Parameters<typeof read>) {
     const { copiedInFrames } = window.pictures;
-    const isThumbnail = this.canvas.width !== 160; // The presets' colors are read from a canvas that small.
-    if (isThumbnail && copiedInFrames.length > 0) copiedInFrames[copiedInFrames.length - 1]!++;
+    if (copiedInFrames.length > 0) copiedInFrames[copiedInFrames.length - 1]!++;
     for (const started = performance.now(); performance.now() - started < copyTakesMs; );
     return read.apply(this, area);
   };
