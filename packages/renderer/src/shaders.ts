@@ -17,6 +17,7 @@ out vec2 fromCenterPx;
 out vec2 atlasPoint;
 out vec2 sharperPoint;
 flat out vec4 sharperArea;
+flat out vec2 sharperFade;
 flat out float sharperMipLevel;
 flat out vec2 halfSizePx;
 flat out float radiusPx;
@@ -59,9 +60,12 @@ void main() {
     // The spare pixels are not blurred away: this little shrinking needs no mipmap.
     vec2 perPx = sharperPixels.zw / (sharperPart.zw * sizePx);
     sharperPoint = (cellPoint - sharperPart.xy) / sharperPart.zw * sharperPixels.zw;
+    // Where the cell shows more than the copy holds, the copy fades into the thumbnail over a quarter of its length.
+    sharperFade = 0.25 * sharperPixels.zw * vec2(lessThan(sharperPart.zw, vec2(0.999)));
     sharperMipLevel = clamp(log2(max(perPx.x, perPx.y) / ${SPARE}), 0.0, ${SHARPER_MIP_LEVELS - 1}.0);
   } else {
     sharperPoint = vec2(0);
+    sharperFade = vec2(0);
     sharperMipLevel = 0.0;
   }
   chunk = int(chunkAndLayer.x);
@@ -79,6 +83,7 @@ in vec2 fromCenterPx;
 in vec2 atlasPoint;
 in vec2 sharperPoint;
 flat in vec4 sharperArea;
+flat in vec2 sharperFade;
 flat in float sharperMipLevel;
 flat in vec2 halfSizePx;
 flat in float radiusPx;
@@ -90,15 +95,7 @@ flat in vec2 canvasStartPx;
 flat in vec2 canvasEndPx;
 out vec4 color;
 
-vec4 photoColor() {
-  // While a layout changes, a cell can show more than its sharper copy holds. The thumbnail fills in the rest.
-  // Points just outside belong to the copy too: they are the smoothed edge of the cell.
-  float slackPx = 3.0 * exp2(sharperMipLevel);
-  if (sharperArea.z > 0.0 && all(greaterThan(sharperPoint, vec2(-slackPx))) && all(lessThan(sharperPoint, sharperArea.zw + slackPx))) {
-    float edge = 0.5 * exp2(ceil(sharperMipLevel));
-    vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
-    return textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
-  }
+vec4 thumbnailColor() {
   // Stay half a texel inside the slot at the coarser mipmap, so filtering never reaches a neighbour.
   float inset = 0.5 * exp2(ceil(mipLevel));
   vec2 inSlot = clamp(atlasPoint, slotOrigin + inset, slotOrigin + ${SLOT_SIZE}.0 - inset);
@@ -107,6 +104,20 @@ vec4 photoColor() {
 ${Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: return textureLod(chunks[${i}], point, mipLevel);`).join("\n")}
   }
   return vec4(0.14, 0.14, 0.15, 0.28); // placeholder: premultiplied see-through grey
+}
+
+vec4 photoColor() {
+  if (sharperArea.z == 0.0) return thumbnailColor();
+  vec2 toEdge = min(sharperPoint, sharperArea.zw - sharperPoint);
+  // Without a fade this is 1, also just outside the copy: that is the smoothed edge of the cell.
+  vec2 strength = mix(vec2(1), clamp(toEdge / max(sharperFade, 1e-6), 0.0, 1.0), vec2(greaterThan(sharperFade, vec2(0))));
+  float copyStrength = strength.x * strength.y;
+  if (copyStrength == 0.0) return thumbnailColor();
+  // As in the thumbnail: stay half a texel inside.
+  float edge = 0.5 * exp2(ceil(sharperMipLevel));
+  vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
+  vec4 copyColor = textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
+  return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
 }
 
 void main() {
