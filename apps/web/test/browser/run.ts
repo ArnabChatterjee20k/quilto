@@ -21,6 +21,19 @@ try {
     const problem = outcome === "saved" ? await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen), [base64, choices] as const) : JSON.stringify(outcome);
     results.push({ name: `saves ${download.suggestedFilename()} at ${choices.scale} with the drawn pixels`, problem });
   }
+  // The browser may still be copying a picture when the next ones are saved.
+  const kept = await page.evaluate(async () => {
+    const written = async () => {
+      const files = [];
+      for await (const handle of (await navigator.storage.getDirectory() as unknown as { values(): AsyncIterable<FileSystemFileHandle> }).values()) files.push(await handle.getFile());
+      return files.sort((a, b) => b.lastModified - a.lastModified);
+    };
+    const [last] = await written();
+    const bytes = last!.size;
+    for (let i = 0; i < 3; i++) await window.save({ format: "jpeg", scale: 0.5 });
+    return { sameBytes: (await last!.arrayBuffer().catch(() => undefined))?.byteLength === bytes, files: (await written()).length };
+  });
+  results.push({ name: "three more pictures don't replace a saved one, and at most four are kept", problem: kept.sameBytes && kept.files === 4 ? "" : JSON.stringify(kept) });
   results.push({ name: "the page has no errors", problem: errors.join("\n") });
   for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
   if (results.some(({ problem }) => problem)) process.exitCode = 1;

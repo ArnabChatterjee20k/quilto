@@ -152,10 +152,15 @@ for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2
       for (const [gap, cornerRadius] of [[13.3, 0], [13.3, 45], [0, 0], [0, 45]] as const) {
         const picture = await pictureOf({ layout, gap, cornerRadius });
         const { width } = pictureSize(picture.collage, scale);
-        const { count, most, at } = compare(await drawn(picture, scale), await preview(picture, scale), 40);
-        // The smoothed edges are rounded in two ways, and a hard edge that ends halfway in a pixel can go to either side.
-        const allowed = gap === 0 ? 2 * width : 60;
-        expect(count <= allowed, `gap ${gap}, corners ${cornerRadius}: ${count} pixels differ, most ${most} at ${at % width},${Math.floor(at / width)}`);
+        const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
+        const problem = (name: string, { count, most, at }: ReturnType<typeof compare>) =>
+          `gap ${gap}, corners ${cornerRadius}: ${count} ${name}, most ${most} at ${at % width},${Math.floor(at / width)}`;
+        // Only smoothed edges may differ in color. A crop that is a few percent off would change whole photos.
+        const colors = compare(saved, shown, 6);
+        expect(colors.count <= saved.length / 4 * 0.015, problem("pixels have another color", colors));
+        // A hard edge that ends halfway in a pixel can go to either side.
+        const edges = compare(saved, shown, 40);
+        expect(edges.count <= (gap === 0 ? 2 * width : 60), problem("pixels are far off", edges));
       }
     };
 
