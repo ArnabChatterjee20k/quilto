@@ -17,7 +17,28 @@ export interface GridLayout {
   readonly columns: number | "auto";
 }
 
-export type Layout = GridLayout;
+/** Photos in a row share a height, and widths follow each photo's shape. */
+export interface JustifiedLayout {
+  readonly kind: "justified";
+  /** "auto" weighs little cropping against equally tall rows. */
+  readonly rows: number | "auto";
+}
+
+/** Columns of equal width, each filled with photos of different heights. */
+export interface MasonryLayout {
+  readonly kind: "masonry";
+  /** "auto" picks the count that crops least. */
+  readonly columns: number | "auto";
+}
+
+/** Large and small cells mixed. */
+export interface MosaicLayout {
+  readonly kind: "mosaic";
+  /** A whole number. Another seed gives another arrangement; the same seed always gives the same one. */
+  readonly seed: number;
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
