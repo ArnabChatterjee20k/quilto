@@ -1,6 +1,7 @@
-import type { Photo } from "@quilto/engine";
+import type { Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import type { SwatchPicture } from "./background-worker.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
@@ -22,8 +23,8 @@ export interface FinishedImport {
 export interface PhotoLibrary {
   /** Returns the new photos' ids. An id is never used again. */
   add(files: readonly File[]): string[];
-  /** Makes sure these photos have thumbnails or are getting them. Others stop loading. */
-  show(photoIds: readonly string[]): void;
+  /** Makes sure these photos have thumbnails or are getting them. Others stop loading. The photo behind the collage keeps its own. */
+  show(photoIds: readonly string[], backgroundPhotoId?: string): void;
   /** Drops every photo that is not in here. */
   keepOnly(photoIds: ReadonlySet<string>): void;
   /**
@@ -32,6 +33,8 @@ export interface PhotoLibrary {
    */
   photosOf(photoIds: readonly string[]): readonly Photo[];
   fileOf(photoId: string): File;
+  /** A very small copy and the original's size, once the photo is decoded. */
+  pictureOf(photoId: string): SwatchPicture | undefined;
   readonly progress: { readonly done: number; readonly total: number };
   readonly isImporting: boolean;
   readonly hasArrivals: boolean;
@@ -45,6 +48,7 @@ interface LibraryPhoto {
   unreadable: boolean;
   /** Its size is known for certain. */
   isDecoded: boolean;
+  sample: Thumbnail | undefined;
 }
 
 /** `onShapes` runs when photos on their way turn out to have another shape than the guess. */
@@ -96,12 +100,12 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false });
+        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false, sample: undefined });
       shapeless.push(...added);
       if (!isReadingShapes) readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
-    show(photoIds) {
+    show(photoIds, backgroundPhotoId) {
       const shown = new Set(photoIds);
       for (const id of loading) if (!shown.has(id)) loading.delete(id);
       importIds = importIds.filter((id) => shown.has(id));
@@ -121,7 +125,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       const refused = new Set(arrivals.map((result) => result.photoId));
       decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
 
-      const spare = [...withThumbnail].filter((id) => !shown.has(id));
+      const spare = [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
       for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);
     },
     keepOnly(photoIds) {
@@ -137,6 +141,10 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       return listed.photos;
     },
     fileOf: (photoId) => library.get(photoId)!.file,
+    pictureOf(photoId) {
+      const { photo, sample } = library.get(photoId)!;
+      return sample && { sample, width: photo.width, height: photo.height };
+    },
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
     },
@@ -169,6 +177,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         withThumbnail.add(result.photoId);
         entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
+        entry.sample = result.sample;
       }
       arrivals.splice(0, taken);
       // Taking the last loading photos out of the collage completes an import too.
