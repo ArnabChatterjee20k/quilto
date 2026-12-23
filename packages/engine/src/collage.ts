@@ -54,7 +54,14 @@ export interface MosaicLayout {
   readonly seed: number;
 }
 
-export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout;
+/** The first photo large, in its own shape, with the others around it. */
+export interface FeatureLayout {
+  readonly kind: "feature";
+  /** Where the large photo is: at the top left, or in the middle with others on opposite sides. */
+  readonly at: "corner" | "center";
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
