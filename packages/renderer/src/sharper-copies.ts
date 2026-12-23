@@ -1,6 +1,6 @@
 import type { Collage, Placements, View } from "@quilto/engine";
 import { turnOf } from "./turn.ts";
-import { coverCrop, SLOT_SIZE } from "./thumbnail-atlas.ts";
+import { coverCrop, SLOT_SIZE, TOP_LOSS } from "./thumbnail-atlas.ts";
 
 /**
  * A larger copy of the middle of one photo, for a photo shown bigger than its thumbnail can cover.
@@ -126,13 +126,15 @@ export function shareTexture(shown: ReadonlyMap<string, ShownPhoto>, textureSize
 /** The copy that fills a square of `side` pixels as well as the photo needs. */
 export function copyToMake(request: number, photoId: string, { photo, scale, shownWidth, shownHeight }: ShownPhoto, side: number): SharperCopy {
   const copyScale = Math.min(1, scale * SPARE, side / Math.max(shownWidth, shownHeight));
-  const centered = (whole: number, shown: number) => {
+  // Cropped like coverCrop, so it contains every smaller crop of the photo.
+  const crop = (whole: number, shown: number, startLoss: number) => {
     const part = Math.min(whole, shown * SPARE, side / copyScale);
-    const start = Math.floor((whole - part) / 2);
-    return [start, whole - start * 2] as const;
+    const loss = whole - part;
+    const start = Math.floor(loss * startLoss);
+    return [start, whole - Math.floor(loss * (1 - startLoss)) - start] as const;
   };
-  const [x, width] = centered(photo.width, shownWidth);
-  const [y, height] = centered(photo.height, shownHeight);
+  const [x, width] = crop(photo.width, shownWidth, 1 / 2);
+  const [y, height] = crop(photo.height, shownHeight, TOP_LOSS);
   const copySide = (part: number) => Math.min(side, Math.ceil(part * copyScale / SIDE_STEP) * SIDE_STEP);
   return { request, photoId, x, y, width, height, copyWidth: copySide(width), copyHeight: copySide(height) };
 }

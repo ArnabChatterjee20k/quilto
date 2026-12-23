@@ -1,4 +1,4 @@
-/** Straight (not premultiplied) sRGB and alpha, each 0 to 1, the same as Collage.background. */
+/** Straight (not premultiplied) sRGB and alpha, each 0 to 1. */
 export type Color = readonly [red: number, green: number, blue: number, alpha: number];
 
 /*

@@ -1,4 +1,6 @@
-import type { Collage, Placements, View } from "@quilto/engine";
+import type { Background, Collage, Placements, View } from "@quilto/engine";
+import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture } from "./background-drawing.ts";
+import { buildProgram } from "./program.ts";
 import { FRAGMENT_SHADER, VERTEX_SHADER } from "./shaders.ts";
 import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
@@ -17,7 +19,7 @@ export interface RendererStats {
   readonly drawCalls: number;
   readonly thumbnailCount: number;
   readonly sharperCopyCount: number;
-  /** Thumbnails and sharper copies. */
+  /** Thumbnails, sharper copies and the background's picture. */
   readonly textureBytes: number;
   /** Main-thread time of the last draw, in ms. Not GPU time. */
   readonly drawMs: number;
@@ -39,6 +41,18 @@ export interface Renderer {
    * `angles[i]` turns it around its center, in clockwise degrees. The placement is where it is before turning.
    */
   setCollage(collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array): void;
+  /**
+   * Changes only the background of the last `setCollage`. The photos are not touched, so it can follow a slider.
+   * Pass it to the next `setCollage` as well.
+   */
+  setBackground(background: Collage["background"]): void;
+  /**
+   * The pixels for the current image or photo background. The caller still owns the bitmap and closes it. Ignored when
+   * the background shows another picture, so a late one does no harm. Until it arrives, the
+   * background's color shows. Undefined frees it. Removing or replacing that photo's thumbnail also frees it, and so
+   * does a lost context: pass it again then.
+   */
+  setBackgroundPicture(picture: BackgroundPicture | undefined): void;
   setView(view: View): void;
   /**
    * The sharper copies missing at the current view, the largest first. Lets go of the ones no longer needed.
@@ -80,12 +94,19 @@ interface PlacedCopy extends Square {
 /** The crop, the sharper copy and the turn of one photo. */
 const FLOATS_PER_CROP = 16;
 const SHARPER_UNIT = MAX_CHUNKS;
+/** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
+const BACKGROUND_UNIT = SHARPER_UNIT + 1;
+/** In CSS pixels. */
+const CHECK_SIZE = 8;
 
 /**
  * Throws when WebGL2 is unavailable. Restores itself after a lost context, calling `onRestored` so the caller can redraw.
  * When GPU memory runs out, further photos stay placeholders and are missing from `thumbnailCount`.
+ * `showsCheckerboard` draws one wherever the background lets something through. Leave it out for an export.
  */
-export function createRenderer(element: HTMLCanvasElement, options: { onRestored(): void }): Renderer {
+export function createRenderer(
+  element: HTMLCanvasElement, options: { onRestored(): void; readonly showsCheckerboard?: boolean },
+): Renderer {
   const gl = element.getContext("webgl2", {
     antialias: false, depth: false, stencil: false, powerPreference: "high-performance",
   });
@@ -99,6 +120,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   let chunkLimit = MAX_CHUNKS;
 
   let collage: Collage | undefined;
+  let background: Background = { kind: "transparent" };
   let photoIds: readonly string[] = [];
   let placements: Placements = new Float32Array();
   let angles: Float32Array | undefined;
@@ -111,6 +133,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   let disposed = false;
 
   let resources = createResources(gl);
+  let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
   let chunkTextures: WebGLTexture[] = [];
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
@@ -265,6 +288,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
 
   function onContextRestored(): void {
     resources = createResources(gl!);
+    backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunkTextures = [];
     chunkLayers.forEach((layers, chunk) => addChunkTexture(chunk, layers));
     thumbnails.forEach(uploadThumbnail);
@@ -290,6 +314,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       pixelReader.clearRect(0, 0, SLOT_SIZE, SLOT_SIZE);
       pixelReader.drawImage(bitmap, 0, 0, width, height);
       const pixels = pixelReader.getImageData(0, 0, width, height).data;
+      if (thumbnails.has(photoId)) backgroundDrawing.releasePictureOf("photo", photoId);
       const slot = thumbnails.get(photoId)?.slot ?? takeSlot();
       if (!slot) return;
       const thumbnail = { slot, width, height, pixels, photoSize };
@@ -301,6 +326,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
     },
 
     removeThumbnail(photoId) {
+      backgroundDrawing.releasePictureOf("photo", photoId);
       const thumbnail = thumbnails.get(photoId);
       if (!thumbnail) return;
       thumbnails.delete(photoId);
@@ -313,10 +339,21 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
     setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles) {
       if (disposed) return;
       collage = nextCollage;
+      background = asBackground(nextCollage.background);
       photoIds = nextPhotoIds;
       placements = nextPlacements;
       angles = nextAngles;
       placementsChanged = cropsChanged = true;
+    },
+
+    setBackground(nextBackground) {
+      background = asBackground(nextBackground);
+    },
+
+    setBackgroundPicture(picture) {
+      if (disposed || gl.isContextLost()) return;
+      if (picture && (picture.kind !== background.kind || picture.id !== pictureIdOf(background))) return;
+      backgroundDrawing.setPicture(picture);
     },
 
     setView(nextView) {
@@ -401,6 +438,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       if (disposed) return;
       const startedAt = performance.now();
       drawCalls = 0;
+      if (collage) backgroundDrawing.prepare(background, collage.canvas);
       gl.viewport(0, 0, element.width, element.height);
       gl.disable(gl.SCISSOR_TEST);
       gl.clearColor(0, 0, 0, 0);
@@ -411,21 +449,30 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
         const offsetY = view.offsetY * pixelRatio;
         const right = offsetX + collage.canvas.width * scale;
         const bottom = offsetY + collage.canvas.height * scale;
-        const [red, green, blue, opacity] = collage.background;
-        // The background is a clear limited to the canvas, fainter in pixels the canvas covers only partly.
+        const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
+        const isSolid = checkerPx > 0 || isOpaque(background);
         gl.enable(gl.SCISSOR_TEST);
-        for (const row of pixelSpans(offsetY, bottom)) {
-          for (const column of pixelSpans(offsetX, right)) {
-            const alpha = opacity * row.covered * column.covered;
-            gl.scissor(column.start, element.height - row.end, column.end - column.start, row.end - row.start);
-            gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
-            gl.clear(gl.COLOR_BUFFER_BIT);
+        // A plain color is a clear limited to the canvas, fainter in pixels the canvas covers only partly.
+        const isPlain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0;
+        if (background.kind === "solid" && isPlain) {
+          const [red, green, blue, opacity] = background.color;
+          for (const row of pixelSpans(offsetY, bottom)) {
+            for (const column of pixelSpans(offsetX, right)) {
+              const alpha = opacity * row.covered * column.covered;
+              gl.scissor(column.start, element.height - row.end, column.end - column.start, row.end - row.start);
+              gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
+              gl.clear(gl.COLOR_BUFFER_BIT);
+            }
           }
         }
-        // Crops photos that reach outside the canvas.
+        // Crops everything else to the canvas.
         const left = Math.floor(offsetX);
         const lowest = Math.ceil(bottom);
         gl.scissor(left, element.height - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
+        if (!isPlain) {
+          backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, element.height, checkerPx);
+          drawCalls++;
+        }
 
         const photoCount = Math.min(photoIds.length, placements.length / 4);
         if (photoCount > 0) {
@@ -443,12 +490,11 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
           gl.enable(gl.BLEND);
           // On a solid background the alpha already drawn is how much of each pixel the canvas covers. Photos take it
           // over, so no background shows beside them. Otherwise they fade themselves.
-          const isSolid = opacity >= 1;
           gl.uniform1i(uniforms.fadeAtCanvasEdge, isSolid ? 0 : 1);
           if (isSolid) gl.blendFuncSeparate(gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
           else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, photoCount);
-          drawCalls = 1;
+          drawCalls++;
         }
       }
       drawMs = performance.now() - startedAt;
@@ -459,7 +505,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
         drawCalls,
         thumbnailCount: thumbnails.size,
         sharperCopyCount: sharperCopies.size,
-        textureBytes: chunkLayers.reduce((total, layers) => total + layers * LAYER_BYTES, 0) + (sharper ? sharperBytes(sharperTextureSize) : 0),
+        textureBytes: chunkLayers.reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0),
         drawMs,
         gpuName,
       };
@@ -472,6 +518,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       element.removeEventListener("webglcontextrestored", onContextRestored);
       chunkTextures.forEach((texture) => gl.deleteTexture(texture));
       releaseSharperTexture();
+      backgroundDrawing.dispose();
       gl.deleteBuffer(resources.placementBuffer);
       gl.deleteBuffer(resources.cropBuffer);
       gl.deleteVertexArray(resources.vertexArray);
@@ -484,6 +531,10 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       angles = undefined;
     },
   };
+}
+
+function asBackground(background: Collage["background"]): Background {
+  return "kind" in background ? background : { kind: "solid", color: background, grain: 0 };
 }
 
 /** The texture all sharper copies share, and what is needed to make its mipmaps. */
@@ -520,19 +571,7 @@ function pixelSpans(from: number, to: number): PixelSpan[] {
 
 /** Everything on the GPU except the thumbnails. */
 function createResources(gl: WebGL2RenderingContext) {
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX_SHADER], [gl.FRAGMENT_SHADER, FRAGMENT_SHADER]] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader); // freed together with the program
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    const shaderLogs = (gl.getAttachedShaders(program) ?? []).map((shader) => gl.getShaderInfoLog(shader));
-    throw new Error(`Shaders failed to build: ${[gl.getProgramInfoLog(program), ...shaderLogs].join("\n")}`);
-  }
+  const program = buildProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
   const uniforms = {
     elementPx: gl.getUniformLocation(program, "elementPx"),
     viewPx: gl.getUniformLocation(program, "viewPx"),
