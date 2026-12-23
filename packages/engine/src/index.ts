@@ -9,3 +9,5 @@ export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms 
 export type { GradientExtent } from "./background-colors.ts";
 export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
+export { photoColors, photoGradient, photoMesh } from "./photo-colors.ts";
+export type { PhotoColor, Thumbnail } from "./photo-colors.ts";
