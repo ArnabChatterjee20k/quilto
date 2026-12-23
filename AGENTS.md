@@ -1,0 +1,48 @@
+# AGENTS.md: how to work in the Quilto repo
+
+Quilto is a collage builder that stays smooth with 1,000 photos. It runs in the browser, with a desktop app planned. Photos never leave the device.
+
+## Hard rules
+
+1. **Never hold the originals decoded.** 1,000 photos at 12 MP are about 49 GB decoded. Keep the `File`, decode it in a worker straight to a small thumbnail, and close every `ImageBitmap` as soon as it is used.
+2. **No DOM element per photo.** The collage is drawn with WebGL2.
+3. **The engine has no DOM.** `packages/engine` is pure functions that also run in workers and Node.
+4. **Pointer, wheel and slider input never waits on photo work.** Decode off the main thread, and cap the thumbnails uploaded to the GPU in one frame.
+5. **Interfaces are `packages/engine/src/collage.ts` and `packages/renderer/src/renderer.ts`.** A change to either is called out in the PR.
+6. **UI controls use `@ui-sdk/web`**, only in `apps/web`. Animate only `transform` and `opacity`, and honor `prefers-reduced-motion`.
+7. **Follow** `.claude/skills/engineering-workflow/SKILL.md`. Visible changes also need `.claude/skills/usage-verifier/SKILL.md`.
+
+## Layout
+
+```
+packages/engine     collage model, layouts, view math (no DOM)
+packages/renderer   WebGL2 drawing and thumbnail atlas
+apps/web            the app: import workers, input, UI, browser tests, benchmarks
+```
+
+## Performance targets
+
+- 60 fps while panning and zooming 1,000 photos on a real GPU
+- Layout change under 50 ms
+- No main-thread task over 50 ms during import
+
+## Commands
+
+```bash
+npm install
+npm run typecheck
+npm test
+npm run dev -w @quilto/web
+npm run e2e -w @quilto/web
+npm run bench -w @quilto/web
+```
+
+Imports use `.ts` extensions. Packages export `src/index.ts`, so there is no build step in development. Never use `git stash`, and stop every server and browser you start.
+
+## Untrusted input
+
+Photos can be broken or hostile. One bad file must not stop the others. Cap how many decodes run at once, and report failures by file name without inserting names as HTML.
+
+## Naming
+
+Name things after what they are to their reader. No `Helper`, `Utils`, `Manager`, `Data` or `Info`. Reuse the terms in `collage.ts`: photo, canvas, layout, placement, view.
