@@ -91,7 +91,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage) };
+  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -129,15 +129,18 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], placements: new Float32Array(), angles: undefined, backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
-async function drawn(picture: Picture, scale: number, bandPixels?: number): Promise<Uint8ClampedArray> {
+/** Most checks have photos that are not turned, on a color. */
+type SimplePicture = Omit<Picture, "angles" | "backgroundPhoto"> & Partial<Pick<Picture, "angles" | "backgroundPhoto">>;
+
+async function drawn(picture: SimplePicture, scale: number, bandPixels?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture(picture, size, (rgba) => {
+  await drawPicture({ angles: undefined, backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -149,7 +152,7 @@ async function drawn(picture: Picture, scale: number, bandPixels?: number): Prom
 }
 
 /** What the app shows, with one screen pixel for each pixel of the file. */
-async function preview({ collage, photos: all, placements, angles, backgroundPhoto }: Picture, scale: number): Promise<Uint8ClampedArray> {
+async function preview({ collage, photos: all, placements, angles, backgroundPhoto }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { width, height } = pictureSize(collage, scale);
   const element = document.createElement("canvas");
   const renderer = createRenderer(element, { onRestored() {} });
