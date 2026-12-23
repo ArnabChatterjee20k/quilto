@@ -1,4 +1,4 @@
-import type { Collage, Placements } from "@quilto/engine";
+import type { CanvasSize, Collage, Placements } from "@quilto/engine";
 
 export interface PhotoToDraw {
   readonly file: File;
@@ -33,7 +33,13 @@ export interface PictureSize {
   readonly height: number;
 }
 
-export const pictureScales = [["Quick share", 0.5], ["Full quality", 1], ["Large print", 2]] as const;
+/** What each choice in the export dialog gives, in pixels of the file per canvas pixel. */
+export const pictureScales = {
+  /** Half, but at least the 1080 pixels that social apps show, and never more than full quality. */
+  "quick-share": ({ width, height }: CanvasSize) => Math.min(1, Math.max(0.5, 1080 / Math.min(width, height))),
+  "full-quality": () => 1,
+  "large-print": () => 2,
+} satisfies Record<string, (canvas: CanvasSize) => number>;
 
 export function pictureSize({ canvas }: Collage, scale: number): PictureSize {
   return { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
