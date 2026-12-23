@@ -22,8 +22,8 @@ mod wasm;
 
 pub use error::ImagingError;
 
-/// The largest width or height a JPEG can have.
-pub const JPEG_MAX_SIDE: u32 = u16::MAX as u32;
+/// JPEG can store 65,535, but libjpeg, and so browsers, cannot open sides over 65,500.
+pub const JPEG_MAX_SIDE: u32 = 65_500;
 /// The largest width or height a PNG can have.
 pub const PNG_MAX_SIDE: u32 = i32::MAX as u32;
 /// JPEG and Exif store the resolution in 16 bits.

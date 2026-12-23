@@ -89,7 +89,7 @@ test("JPEG lays transparent pixels over the background colour", async () => {
 });
 
 test("the pixel limit of PNG does not stop a JPEG", async () => {
-  for (const [width, height] of [[40_000, 30_000], [65_535, 65_535]] as const) {
+  for (const [width, height] of [[40_000, 30_000], [65_500, 65_500]] as const) {
     const encoder = await PictureEncoder.create(module, { width, height, dpi: 300, format: "jpeg", quality: 90, background: 0 });
     assert.ok(encoder.writeStrip(new Uint8Array(width * 4 * 8)).length > 0);
   }
@@ -107,7 +107,7 @@ test("bad settings are refused with a clear message", async () => {
     [{ ...png, width: 40_000, height: 40_000 }, /too many pixels/],
     [{ ...png, width: 2 ** 31 - 1, height: 1 }, /too many pixels/],
     [{ ...png, dpi: 0 }, /0 DPI/],
-    [{ ...jpeg, height: 65_536 }, /at most 65535 pixels/],
+    [{ ...jpeg, height: 65_501 }, /at most 65500 pixels/],
     [{ ...jpeg, quality: 101 }, /quality is 101/],
     [{ ...jpeg, quality: 257 }, /quality is 257/],
     [{ ...jpeg, background: 0x1000000 }, /background is/],

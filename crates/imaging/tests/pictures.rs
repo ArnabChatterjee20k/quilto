@@ -191,6 +191,7 @@ fn jpeg_looks_like_the_original_on_its_background() {
 
 #[test]
 fn jpeg_reaches_its_longest_side() {
+    assert_eq!(JPEG_MAX_SIDE, 65_500); // libjpeg opens nothing longer
     for (width, height) in [(JPEG_MAX_SIDE, 2), (2, JPEG_MAX_SIDE)] {
         for quality in [80, 95] {
             let file = encode(

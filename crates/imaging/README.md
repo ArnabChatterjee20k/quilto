@@ -6,11 +6,12 @@ Writes PNG and JPEG pictures from horizontal strips of RGBA pixels. It never hol
 
 | | PNG | JPEG |
 |---|---|---|
-| Longest side | 2,147,483,647 px | 65,535 px |
+| Longest side | 2,147,483,647 px | 65,500 px |
 | In WebAssembly | also at most 4 GiB of pixels, about 1,073 megapixels | same as native |
 | Transparency | kept | laid over a background colour |
 | Resolution | 1 to 65,535 DPI | 1 to 65,535 DPI |
 
+- JPEG can store sides up to 65,535 px, but libjpeg, which Chromium and many other programs use, opens nothing over 65,500.
 - Strips are straight (not premultiplied) RGBA, 8 bits per channel, whole rows without padding. Any number of rows works.
 - The picture is marked as sRGB: an `sRGB` chunk in PNG, an Exif tag in JPEG. There is no embedded ICC profile.
 - PNG stores pixels per metre, so 300 DPI reads back as 299.9994.
