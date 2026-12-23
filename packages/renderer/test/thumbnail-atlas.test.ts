@@ -7,8 +7,8 @@ describe("coverCrop", () => {
   test("crops the sides of a wide photo in a square cell", () => {
     expect(coverCrop(128, 64, 50, 50)).toEqual([32, 0, 64, 64]);
   });
-  test("crops the top and bottom of a tall photo in a wide cell", () => {
-    expect(coverCrop(64, 128, 200, 100)).toEqual([0, 48, 64, 32]);
+  test("takes a third of a tall photo's lost height off the top", () => {
+    expect(coverCrop(64, 128, 200, 100)).toEqual([0, 32, 64, 32]);
   });
   test("keeps the whole photo when the shapes match", () => {
     expect(coverCrop(120, 80, 30, 20)).toEqual([0, 0, 120, 80]);
@@ -19,7 +19,7 @@ describe("coverCrop", () => {
       expect(cropWidth / cropHeight).toBeCloseTo(cellWidth / cellHeight, 6);
       expect(Math.min(x, y)).toBe(0);
       expect(x * 2 + cropWidth).toBeCloseTo(width, 6);
-      expect(y * 2 + cropHeight).toBeCloseTo(height, 6);
+      expect(y * 3 + cropHeight).toBeCloseTo(height, 6);
     }
   });
 });
