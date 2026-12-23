@@ -34,7 +34,7 @@ export interface MasonryLayout {
 /** Large and small cells mixed. */
 export interface MosaicLayout {
   readonly kind: "mosaic";
-  /** Another seed gives another arrangement; the same seed always gives the same one. */
+  /** A whole number. Another seed gives another arrangement; the same seed always gives the same one. */
   readonly seed: number;
 }
 
