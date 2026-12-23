@@ -609,6 +609,29 @@ test("removing a photo leaves the other small pictures as they are", async ({ pa
   expect(after.filter(([name, color]) => before.get(name) === color).length).toBe(10);
 });
 
+test("removing the last photo by hand takes the photo behind the collage away in the same step", async ({ page }) => {
+  await start(page, ["#d02020", "#d02020"]);
+  await openTab(page, "Photo");
+  await page.locator("#background-choices input").first().check();
+  const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
+  const remove = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("#photo-toolbar [data-photo=remove]").click();
+  };
+  await remove();
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await expectMargin(page, red, 6);
+  await remove();
+  await expect(page.locator("#collage")).toBeHidden();
+  await addPhotos(page, ["#2050d0"], "1 photo");
+  await expect(summary(page)).toHaveText("White");
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await expectMargin(page, red, 6);
+});
+
 test("small photo pictures follow the size of the collage", async ({ page }) => {
   await page.locator("#choose-photos").setInputFiles([await darkTopImage(page)]);
   await expect(page.locator("#status")).toContainText("Added");

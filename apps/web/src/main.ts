@@ -8,7 +8,7 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { collageFrom, startingChoices } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, reachablePhotoIds } from "./editing.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -197,10 +197,7 @@ function startOver(): void {
   skipped.hidden = true;
   viewIsFitted = true;
   backgroundPanel.stopOpening();
-  // The next collage can be for someone else, so no picture of this one stays behind it.
-  const { background } = editing.choices;
-  const hasPicture = background.kind === "photo" || background.kind === "image";
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], ...(hasPicture && { background: startingChoices.background }) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], background: backgroundWithoutPhotos(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
