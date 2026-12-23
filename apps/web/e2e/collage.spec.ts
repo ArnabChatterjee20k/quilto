@@ -424,6 +424,19 @@ test.describe("on a phone", () => {
     await expect(page.locator("#photo-toolbar")).toBeHidden();
     await page.touchscreen.tap(first.x + 60, first.y);
     await expect(page.locator("#photo-toolbar")).toBeVisible();
+
+    // Zoomed in, a finger that rests first still picks up a photo that wasn't picked.
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.keyboard.press("0");
+    const seam = { x: (first.x + second.x) / 2, y: first.y };
+    await zoomInAt(page, seam, 2);
+    await touch("touchStart", { x: seam.x - 60, y: seam.y });
+    await page.waitForTimeout(450);
+    await touch("touchMove", { x: seam.x + 60, y: seam.y });
+    await expect(page.locator("#swap-target-ring")).toBeVisible();
+    await touch("touchEnd");
+    await expect(page.locator("#status")).toHaveText("Swapped");
+    await expectColors(page, [[{ x: seam.x - 60, y: seam.y }, colors[0]!], [{ x: seam.x + 60, y: seam.y }, colors[1]!]]);
   });
 
   test("a second finger puts a carried photo back", async ({ page }) => {
@@ -894,6 +907,37 @@ test("an import in which nothing opens leaves an open slider drag and later step
   await undo.click();
   await expect(undo).toHaveAttribute("title", "Undo: Add 4 photos");
 });
+
+for (const [takeBack, bringBack] of [["Undo", "Redo"], ["Start over", "Undo"]] as const) {
+  const press = (page: Page, button: string) => page.getByRole("button", { name: button, exact: true }).first().click();
+  // Videos are refused at once, and the other files wait for letFilesDecode().
+  const broken = [["a.mp4", "video/mp4"], ["b.mp4", "video/mp4"], ["c.jpg", "image/jpeg"]].map(([name, mimeType]) => ({ name: name!, mimeType: mimeType!, buffer: Buffer.from("no") }));
+
+  test(`${takeBack} and ${bringBack} during an import of only broken files still names them all, and leaves no step`, async ({ page }) => {
+    await watchPictures(page);
+    await choose(page, broken);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    await press(page, takeBack);
+    await press(page, bringBack);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    await page.evaluate(() => window.letFilesDecode());
+    await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4", "c.jpg"]);
+    for (const id of ["undo", "redo"]) await expect(page.locator(`#${id}`)).toBeDisabled();
+  });
+
+  test(`${takeBack} and ${bringBack} during an import still names the files that failed before`, async ({ page }) => {
+    await watchPictures(page);
+    await choose(page, [...broken.slice(0, 2), ...await solidPhotos(page, [[200, 200]])]);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    await press(page, takeBack);
+    await page.evaluate(() => window.letFilesDecode());
+    await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(1);
+    await press(page, bringBack);
+    await importFinished(page, "1 photo");
+    await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
+    await expectPhotoColors(page, [colors[0]!]);
+  });
+}
 
 test("zoomed in, dragging moves the view until a photo is picked", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
