@@ -87,6 +87,14 @@ describe("placePhotos", () => {
       }
   });
 
+  it("puts the chosen number in the first row, up to two thirds of the photos", () => {
+    // The web app's columns control stops there.
+    for (const canvas of canvases.slice(0, 3))
+      for (let count = 4; count <= 100; count++)
+        for (let columns = 1; columns <= Math.floor((count * 2) / 3); columns++)
+          if (rowCounts(count, collage(canvas, columns, 12))[0] !== columns) expect.fail(`${columns} columns of ${count} photos`);
+  });
+
   it("stretches a nearly full last row, and shares a nearly empty one with the row above", () => {
     const canvas = { width: 1000, height: 1000 };
     expect(rowCounts(11, collage(canvas, 4))).toEqual([4, 4, 3]);
@@ -144,6 +152,16 @@ describe("placePhotos", () => {
         collage({ width: bad, height: 500 }, "auto", 5, 5),
         collage({ width: bad, height: bad }, 3, 5, 5),
       ]) expect(placePhotos(photos(10), input).every((value) => value >= 0 && Number.isFinite(value))).toBe(true);
+  });
+
+  it("treats a canvas side that is not finite as a 32-bit float as 0", () => {
+    for (const bad of [Infinity, 1e39])
+      for (const columns of ["auto", 3] as const) {
+        expect(placePhotos(photos(10), collage({ width: bad, height: 500 }, columns, 5, 5)))
+          .toEqual(placePhotos(photos(10), collage({ width: 0, height: 500 }, columns, 5, 5)));
+        const placements = placePhotos(photos(10), collage({ width: bad, height: bad }, columns, 5, 5));
+        expect(placements.every((value) => value >= 0 && Number.isFinite(value))).toBe(true);
+      }
   });
 
   it("places 1,000 photos far inside one frame", () => {

@@ -1,3 +1,4 @@
+import { usableCanvasSide } from "./canvas-side.ts";
 import type { Collage, Photo, Placements } from "./collage.ts";
 
 /** Computes every photo's rectangle. Pure: the same input always gives the same result. */
@@ -6,8 +7,8 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
   const placements = new Float32Array(count * 4);
   if (count === 0) return placements;
 
-  const canvasWidth = lengthOrZero(collage.canvas.width);
-  const canvasHeight = lengthOrZero(collage.canvas.height);
+  const canvasWidth = usableCanvasSide(collage.canvas.width);
+  const canvasHeight = usableCanvasSide(collage.canvas.height);
   // However large the margin, a tenth of the short side stays for photos.
   const margin = Math.min(lengthOrZero(collage.margin), Math.min(canvasWidth, canvasHeight) * 0.45);
   const width = canvasWidth - margin * 2;

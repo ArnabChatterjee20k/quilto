@@ -24,6 +24,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - run: npm run check:pixels -w @quilto/renderer
       - run: npm run e2e -w @quilto/web
       - run: npm run bench -w @quilto/web
   imaging:
