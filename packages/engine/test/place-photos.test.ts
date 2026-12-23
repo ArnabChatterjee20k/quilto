@@ -87,6 +87,14 @@ describe("placePhotos", () => {
       }
   });
 
+  it("puts the chosen number in the first row, up to two thirds of the photos", () => {
+    // The web app's columns control stops there.
+    for (const canvas of canvases.slice(0, 3))
+      for (let count = 4; count <= 100; count++)
+        for (let columns = 1; columns <= Math.floor((count * 2) / 3); columns++)
+          if (rowCounts(count, collage(canvas, columns, 12))[0] !== columns) expect.fail(`${columns} columns of ${count} photos`);
+  });
+
   it("stretches a nearly full last row, and shares a nearly empty one with the row above", () => {
     const canvas = { width: 1000, height: 1000 };
     expect(rowCounts(11, collage(canvas, 4))).toEqual([4, 4, 3]);

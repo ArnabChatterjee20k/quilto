@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Quilto</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main id="stage" aria-label="Canvas">
+      <canvas id="collage" tabindex="0" role="img" aria-label="Collage" hidden></canvas>
+
+      <section id="empty">
+        <h1>Make a collage</h1>
+        <p>Drop photos or a folder anywhere, or paste them.<br />They stay on your device.</p>
+        <div class="choices">
+          <button type="button" class="primary" data-choose="photos">Choose photos</button>
+          <button type="button" data-choose="folder">Choose a folder</button>
+        </div>
+      </section>
+
+      <div id="notices">
+        <ui-progress id="import-progress" aria-label="Importing photos" value="0" max="1" hidden>
+          <span id="import-count"></span>
+          <ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track>
+        </ui-progress>
+        <details id="skipped" hidden>
+          <summary></summary>
+          <ul></ul>
+          <button type="button" id="dismiss-skipped">Dismiss</button>
+        </details>
+      </div>
+
+      <div id="zoom" role="group" aria-label="Zoom" hidden>
+        <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+        <span id="zoom-level"></span>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" data-zoom="fit">Fit</button>
+      </div>
+      <p id="status" role="status" class="visually-hidden"></p>
+    </main>
+
+    <aside aria-label="Collage settings">
+      <header>
+        <strong>Quilto</strong>
+        <span id="photo-count"></span>
+      </header>
+      <div class="choices">
+        <button type="button" data-choose="photos">Add photos</button>
+        <button type="button" id="start-over" disabled>Start over</button>
+      </div>
+
+      <section aria-labelledby="layout-heading">
+        <h2 id="layout-heading">Layout</h2>
+        <label class="row">
+          Automatic columns
+          <ui-switch id="auto-columns" default-checked><ui-switch-thumb></ui-switch-thumb></ui-switch>
+        </label>
+        <ui-slider id="columns" min="1" max="60" default-value="1">
+          <div class="row"><span>Columns</span><ui-slider-value></ui-slider-value></div>
+          <ui-slider-control>
+            <ui-slider-track>
+              <ui-slider-indicator></ui-slider-indicator>
+              <ui-slider-thumb aria-label="Columns"></ui-slider-thumb>
+            </ui-slider-track>
+          </ui-slider-control>
+        </ui-slider>
+        <ui-slider id="gap" min="0" max="160" default-value="12">
+          <div class="row"><span>Gap</span><ui-slider-value></ui-slider-value></div>
+          <ui-slider-control>
+            <ui-slider-track>
+              <ui-slider-indicator></ui-slider-indicator>
+              <ui-slider-thumb aria-label="Gap"></ui-slider-thumb>
+            </ui-slider-track>
+          </ui-slider-control>
+        </ui-slider>
+      </section>
+
+      <section aria-labelledby="canvas-heading">
+        <h2 id="canvas-heading">Canvas</h2>
+        <ui-segmented-control id="canvas-size" aria-label="Canvas size" default-value="1:1">
+          <ui-segmented-control-item value="1:1"><i style="aspect-ratio: 1 / 1"></i>1:1</ui-segmented-control-item>
+          <ui-segmented-control-item value="4:5"><i style="aspect-ratio: 4 / 5"></i>4:5</ui-segmented-control-item>
+          <ui-segmented-control-item value="3:2"><i style="aspect-ratio: 3 / 2"></i>3:2</ui-segmented-control-item>
+          <ui-segmented-control-item value="16:9"><i style="aspect-ratio: 16 / 9"></i>16:9</ui-segmented-control-item>
+          <ui-segmented-control-item value="9:16"><i style="aspect-ratio: 9 / 16"></i>9:16</ui-segmented-control-item>
+        </ui-segmented-control>
+      </section>
+
+      <section aria-labelledby="adjust-heading">
+        <h2 id="adjust-heading">Adjust</h2>
+        <ui-slider id="margin" min="0" max="480" default-value="48">
+          <div class="row"><span>Margin</span><ui-slider-value></ui-slider-value></div>
+          <ui-slider-control>
+            <ui-slider-track>
+              <ui-slider-indicator></ui-slider-indicator>
+              <ui-slider-thumb aria-label="Margin"></ui-slider-thumb>
+            </ui-slider-track>
+          </ui-slider-control>
+        </ui-slider>
+        <ui-slider id="corners" min="0" max="160" default-value="6">
+          <div class="row"><span>Corners</span><ui-slider-value></ui-slider-value></div>
+          <ui-slider-control>
+            <ui-slider-track>
+              <ui-slider-indicator></ui-slider-indicator>
+              <ui-slider-thumb aria-label="Corners"></ui-slider-thumb>
+            </ui-slider-track>
+          </ui-slider-control>
+        </ui-slider>
+      </section>
+
+      <section aria-labelledby="background-heading">
+        <h2 id="background-heading">Background</h2>
+        <ui-color-picker id="background" aria-label="Background color" default-value="#ffffff">
+          <ui-color-picker-swatches aria-label="Suggested colors">
+            <ui-color-picker-swatch-item value="#ffffff"></ui-color-picker-swatch-item>
+            <ui-color-picker-swatch-item value="#f3ece0"></ui-color-picker-swatch-item>
+            <ui-color-picker-swatch-item value="#e8b4a0"></ui-color-picker-swatch-item>
+            <ui-color-picker-swatch-item value="#c8553d"></ui-color-picker-swatch-item>
+            <ui-color-picker-swatch-item value="#5b7f6b"></ui-color-picker-swatch-item>
+            <ui-color-picker-swatch-item value="#3d5a80"></ui-color-picker-swatch-item>
+            <ui-color-picker-swatch-item value="#2b2438"></ui-color-picker-swatch-item>
+            <ui-color-picker-swatch-item value="#000000"></ui-color-picker-swatch-item>
+          </ui-color-picker-swatches>
+          <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+          <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+          <ui-color-picker-input><input aria-label="Color code" spellcheck="false" /></ui-color-picker-input>
+        </ui-color-picker>
+      </section>
+    </aside>
+
+    <div id="drop-hint" aria-hidden="true">Drop to add photos</div>
+    <input type="file" id="choose-photos" accept="image/*" multiple hidden />
+    <input type="file" id="choose-folder" webkitdirectory hidden />
+  </body>
+</html>
