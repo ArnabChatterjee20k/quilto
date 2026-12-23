@@ -57,13 +57,12 @@ export function undo<State>(history: EditHistory<State>): EditHistory<State> {
   return moveTo(settled, step.state, settled.undoSteps.slice(0, -1), redoSteps);
 }
 
-/** During a gesture that already changed something there is nothing to redo. */
+/** Does nothing during a gesture that has changed something, even if there are redo steps. */
 export function redo<State>(history: EditHistory<State>): EditHistory<State> {
-  const settled = settleGesture(history);
-  const step = settled.redoSteps.at(-1);
-  if (!step) return settled;
-  const undoSteps = addStep(settled.undoSteps, { label: step.label, state: settled.current });
-  return moveTo(settled, step.state, undoSteps, settled.redoSteps.slice(0, -1));
+  const { current, gesture, redoSteps } = history;
+  const step = redoSteps.at(-1);
+  if (!step || (gesture && !isSame(gesture.state, current))) return history;
+  return moveTo(history, step.state, addStep(history.undoSteps, { label: step.label, state: current }), redoSteps.slice(0, -1));
 }
 
 /** Turns what the open gesture did so far into a step and leaves the gesture open from here. */

@@ -124,6 +124,23 @@ describe("edit history", () => {
       expect(undo(rest).current).toBe(start);
     });
 
+    it("ignores redo once the drag has changed something", () => {
+      const dragging = drag(startHistory(start), [5, 6]);
+      expect(redo(dragging)).toBe(dragging);
+      const history = endGesture(setGap(redo(dragging), 7));
+      expect(labels(history)).toEqual(["Change gap"]);
+      expect(undo(history).current).toBe(start);
+
+      const returned = endGesture(setGap(redo(drag(undo(setGap(startHistory(start), 50)), [5, 6])), 4));
+      expect(redo(returned).current.collage.gap).toBe(50);
+    });
+
+    it("redoes during a drag that has not changed anything", () => {
+      const history = redo(beginGesture(undo(setGap(startHistory(start), 50)), "Change gap"));
+      expect(history.current.collage.gap).toBe(50);
+      expect(labels(endGesture([51, 52].reduce(setGap, history)))).toEqual(["Change gap", "Change gap"]);
+    });
+
     it("splits around another edit without adding a step per movement", () => {
       const dragging = drag(startHistory(start), [5, 6]);
       const added = recordEdit(dragging, { ...dragging.current, photos: start.photos.slice(1) }, "Remove photo");
@@ -179,9 +196,15 @@ describe("edit history", () => {
           history = endGesture(history);
         } else {
           operations.push(operation === 3 ? "undo" : "redo");
-          if (open !== null) settle(open);
-          position = Math.min(Math.max(position + (operation === 3 ? -1 : 1), 0), timeline.length - 1);
-          shown = timeline[position]!.value;
+          if (operation === 3) {
+            if (open !== null) settle(open);
+            position = Math.max(position - 1, 0);
+            shown = timeline[position]!.value;
+          } else if (shown === timeline[position]!.value) {
+            // Redo leaves a drag that has changed something alone.
+            position = Math.min(position + 1, timeline.length - 1);
+            shown = timeline[position]!.value;
+          }
           history = operation === 3 ? undo(history) : redo(history);
         }
         const trace = `seed ${seed}: ${operations.slice(-12).join(", ")}`;
