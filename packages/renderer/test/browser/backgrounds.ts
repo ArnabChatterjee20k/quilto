@@ -29,10 +29,13 @@ function show(stage: Stage, background: Background, width: number, height: numbe
   return stage.pixels();
 }
 
-async function givePicture(stage: Stage, bitmap: Promise<ImageBitmap>, kind: "image" | "photo" = "image", id = "sky"): Promise<void> {
+async function givePicture(
+  stage: Stage, bitmap: Promise<ImageBitmap>, kind: "image" | "photo" = "image", id = "sky", request = stage.renderer.requestBackgroundPicture(),
+): Promise<boolean> {
   const picture = await bitmap;
-  stage.renderer.setBackgroundPicture({ kind, id, bitmap: picture, width: picture.width, height: picture.height });
+  const taken = stage.renderer.setBackgroundPicture({ request, kind, id, bitmap: picture, width: picture.width, height: picture.height });
   picture.close();
+  return taken;
 }
 
 /** Compares every pixel with premultiplied colors from 0 to 1, given for canvas points. */
@@ -210,6 +213,77 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectEqual(stage.renderer.stats.textureBytes, 0, "texture bytes");
   },
 
+  async "a late background picture never brings back a removed or replaced photo"() {
+    const stage = openStage(40, 40);
+    const { renderer } = stage;
+    const background: Background = { kind: "photo", photoId: "p", blur: 0, color: [0, 0, 1, 1], grain: 0 };
+    const give = (color: Color, request: number) => givePicture(stage, photo(8, 8, () => color), "photo", "p", request);
+    const expectShown = (color: Color) => expectPixel(stage, show(stage, background, 40, 40), 20, 20, color);
+    const setThumbnail = () => stage.set("p", photo(8, 8, () => RED));
+    await setThumbnail();
+    const early = renderer.requestBackgroundPicture();
+    expectEqual(await give(GREEN, early), false, "a picture given before its background was taken");
+    const withoutPicture = renderer.stats.textureBytes;
+    for (const change of [setThumbnail, () => renderer.removeThumbnail("p"), () => renderer.removeThumbnail("p")]) {
+      expectShown(BLUE);
+      const request = renderer.requestBackgroundPicture();
+      expectEqual(await give(WHITE, request), true, "a small picture was taken");
+      expectEqual(await give(GREEN, request), true, "a larger one for the same request was taken");
+      expectShown(GREEN);
+      // Another photo is none of its business.
+      await stage.set("q", photo(8, 8, () => RED));
+      renderer.removeThumbnail("q");
+      expectShown(GREEN);
+      expectEqual(await give(GREEN, request), true, "a picture after another photo went was taken");
+      await change();
+      expectEqual(await give(GREEN, request), false, "a picture from before the change was taken");
+      expectShown(BLUE);
+      expectEqual(renderer.stats.textureBytes, withoutPicture, "texture bytes");
+    }
+    const first = renderer.requestBackgroundPicture();
+    const second = renderer.requestBackgroundPicture();
+    expectEqual(await give(WHITE, first), false, "an earlier request was taken");
+    expectEqual(await give(GREEN, second), true, "the latest request was taken");
+    renderer.setBackgroundPicture(undefined);
+    expectEqual(await give(GREEN, second), false, "a picture given after freeing it was taken");
+    expectShown(BLUE);
+  },
+
+  async "replacing a photo's thumbnail frees its background picture"() {
+    const stage = openStage(40, 40);
+    const background: Background = { kind: "photo", photoId: "p", blur: 0.5, color: [0, 0, 1, 1], grain: 0 };
+    await stage.set("p", photo(8, 8, () => RED));
+    show(stage, background, 40, 40);
+    await givePicture(stage, photo(8, 8, () => GREEN), "photo", "p");
+    expectPixel(stage, show(stage, background, 40, 40), 20, 20, GREEN);
+    await stage.set("p", photo(8, 8, () => RED));
+    expectPixel(stage, show(stage, background, 40, 40), 20, 20, BLUE);
+  },
+
+  async "a new canvas or fit blurs the picture again"() {
+    const stage = openStage(100, 100);
+    const image = () => photo(80, 40, (x, y) => x < 40 ? (y < 20 ? RED : WHITE) : GREEN);
+    const blurred: ImageBackground = { ...IMAGE, blur: 0.3 };
+    const cases = [[blurred, 200, 100], [blurred, 100, 100], [{ ...blurred, fit: "contain" }, 100, 100], [{ ...blurred, fit: "tile" }, 100, 100]] as const;
+    show(stage, blurred, 200, 100);
+    await givePicture(stage, image());
+    const inTurn = cases.map(([background, width, height]) => show(stage, background, width, height));
+    for (const [i, [background, width, height]] of cases.entries()) {
+      show(stage, background, width, height);
+      await givePicture(stage, image());
+      expectSame(inTurn[i]!, show(stage, background, width, height));
+    }
+  },
+
+  async "a shrunk picture averages its pixels"() {
+    const stage = openStage(64, 64);
+    show(stage, IMAGE, 512, 512, 0.125);
+    await givePicture(stage, photo(512, 512, (x, y) => Math.sin(x * 12.9898 + y * 78.233) * 43758.5453 % 1 > 0 ? WHITE : [0, 0, 0, 255]));
+    const { mean, deviation } = spread(show(stage, IMAGE, 512, 512, 0.125));
+    expectNear(mean, 127.5, 6, "mean");
+    expectNear(deviation, 0, 16, "unevenness");
+  },
+
   async "a picture's clear parts show its color"() {
     const stage = openStage(40, 40);
     for (const blur of [0, 0.3]) {
@@ -279,6 +353,8 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectPixel(screen, mixed, 14, 6, [240, 112, 112, 255]);
     expectEqual(checks(screen, red).join(" "), "255,0,0,255 255,0,0,255", "opaque on screen");
     expectPixel(screen, show(screen, clear, 32, 32, 1, 4, 4), 1, 1, CLEAR);
+    const clearMesh: Background = { kind: "mesh", grain: 0, points: [{ x: 0, y: 0, color: [1, 0, 0, 0] }, { x: 1, y: 1, color: [1, 0, 0, 0] }] };
+    expectEqual(checks(screen, clearMesh).join(" "), "255,255,255,255 224,224,224,255", "clear mesh on a checkerboard");
   },
 
   async "a new angle, color or grain uploads nothing and leaves the photos alone"() {
@@ -384,7 +460,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     await givePicture(stage, image());
     const before = show(stage, blurred, 60, 60);
     const gradient = show(stage, presetNamed("sundown"), 60, 60);
-    await loseAndRestore(stage, () => givePicture(stage, image()));
+    await loseAndRestore(stage, async () => { await givePicture(stage, image()); });
     expectSame(show(stage, presetNamed("sundown"), 60, 60), gradient);
     expectPixel(stage, show(stage, blurred, 60, 60), 30, 30, BLUE);
     await givePicture(stage, image());

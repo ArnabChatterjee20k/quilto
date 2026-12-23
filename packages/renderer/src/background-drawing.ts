@@ -13,6 +13,8 @@ export const BACKGROUND_PICTURE_SIZE = 2048;
 
 /** The pixels of an image background, or of a photo used as the background. */
 export interface BackgroundPicture {
+  /** From `requestBackgroundPicture`, called before the picture was read. */
+  readonly request: number;
   readonly kind: "image" | "photo";
   /** The background's `imageId` or `photoId`. */
   readonly id: string;
@@ -32,7 +34,10 @@ export interface CanvasPlace {
 
 type PictureBackground = ImageBackground | PhotoBackground;
 
-/** Mesh colors change so slowly that a coarse grid of them, filtered, is within a third of an 8-bit step. */
+/**
+ * A grid of mesh colors, filtered. It is within half an 8-bit step for the built-in meshes and those made from photos.
+ * Between points of opposite, strong hues it can be up to about 11 steps off in a narrow line, which is hard to see.
+ */
 const MESH_TEXELS = 65;
 /** Deviation of the blur in the small copy it is worked out on. Less would show the texels. */
 const BLUR_TEXELS = 2.5;
@@ -54,7 +59,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   let colorsTexture: WebGLTexture | undefined;
   /** The stops or points in colorsTexture. */
   let colorsOf: GradientBackground["stops"] | MeshBackground["points"] | undefined;
-  let picture: (Omit<BackgroundPicture, "bitmap"> & { readonly texture: WebGLTexture; readonly bytes: number }) | undefined;
+  let picture: (Omit<BackgroundPicture, "bitmap" | "request"> & { readonly texture: WebGLTexture; readonly bytes: number }) | undefined;
   let blurred: { readonly texture: WebGLTexture; readonly key: string; readonly bytes: number } | undefined;
 
   function createTexture(unit: number, filter: number): WebGLTexture {
