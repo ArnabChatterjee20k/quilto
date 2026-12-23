@@ -3,16 +3,19 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
+import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 
 /** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
 const UPLOAD_BUDGET_MS = 4;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
+/** Handing over 1,000 files at once would hold up the page for about 40 ms. */
+const FILES_PER_MESSAGE = 100;
 
 export interface FinishedImport {
   readonly openedCount: number;
-  /** Names of the files that could not be opened, in collage order. */
-  readonly unreadable: readonly string[];
+  /** Photos whose file could not be opened, in collage order. */
+  readonly unreadableIds: readonly string[];
 }
 
 /** Every photo the person added, also while removed from the collage, until undo can no longer reach it. */
@@ -23,7 +26,7 @@ export interface PhotoLibrary {
   show(photoIds: readonly string[]): void;
   /** Drops every photo that is not in here. */
   keepOnly(photoIds: ReadonlySet<string>): void;
-  /** The photos that can be shown: all but the ones that could not be opened. Until one is decoded its size is a guess. */
+  /** The photos that can be shown: all but the ones that could not be opened. Until its shape is known, a photo is square. */
   photosOf(photoIds: readonly string[]): Photo[];
   fileOf(photoId: string): File;
   readonly progress: { readonly done: number; readonly total: number };
@@ -37,9 +40,12 @@ interface LibraryPhoto {
   readonly file: File;
   photo: Photo;
   unreadable: boolean;
+  /** Its size is known for certain. */
+  isDecoded: boolean;
 }
 
-export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void): PhotoLibrary {
+/** `onShapes` runs when photos on their way turn out to have another shape than the guess. */
+export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
   /** Shown photos that are still on their way. `importIds` has them and the ones that arrived with them. */
@@ -54,6 +60,27 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     onArrival();
   }
 
+  /** Photos whose shape is still to be read. The layout changes once, when all are. */
+  const shapeless: ShapeRequest[] = [];
+  let isReadingShapes = false;
+  const shapeWorker = new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" });
+  shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
+    for (const { photoId, width, height } of data) {
+      const entry = library.get(photoId);
+      if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
+    }
+    if (shapeless.length > 0) readNextShapes();
+    else {
+      isReadingShapes = false;
+      onShapes();
+    }
+  };
+
+  function readNextShapes(): void {
+    isReadingShapes = true;
+    shapeWorker.postMessage(shapeless.splice(0, FILES_PER_MESSAGE));
+  }
+
   function freeThumbnail(photoId: string): void {
     renderer.removeThumbnail(photoId);
     withThumbnail.delete(photoId);
@@ -61,11 +88,12 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
 
   return {
     add(files) {
-      return files.map((file) => {
-        const id = `photo-${everAdded++}`;
-        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false });
-        return id;
-      });
+      const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
+      for (const { photoId: id, file } of added)
+        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false });
+      shapeless.push(...added);
+      if (!isReadingShapes) readNextShapes();
+      return added.map(({ photoId }) => photoId);
     },
     show(photoIds) {
       const shown = new Set(photoIds);
@@ -126,15 +154,16 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         result.bitmap.close();
         withThumbnail.add(result.photoId);
         entry.photo = { id: result.photoId, width, height };
+        entry.isDecoded = true;
       }
       arrivals.splice(0, taken);
       // Taking the last loading photos out of the collage completes an import too.
       if (importIds.length === 0 || loading.size > 0) return undefined;
       performance.mark("import-finished");
-      const unreadable = importIds.filter((id) => library.get(id)!.unreadable).map((id) => library.get(id)!.file.name);
-      const openedCount = importIds.length - unreadable.length;
+      const unreadableIds = importIds.filter((id) => library.get(id)!.unreadable);
+      const openedCount = importIds.length - unreadableIds.length;
       importIds = [];
-      return { openedCount, unreadable };
+      return { openedCount, unreadableIds };
     },
   };
 }

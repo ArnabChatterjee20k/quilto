@@ -1,5 +1,6 @@
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { EditHistory } from "@quilto/engine";
+import type { EditHistory, EditStep } from "@quilto/engine";
+import { withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
@@ -15,8 +16,8 @@ export interface Editing {
   cancelDrag(): boolean;
   undo(): void;
   redo(): void;
-  /** Takes back the last step as if it never happened. */
-  forgetLastStep(): void;
+  /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
+  forgetPhotos(photoIds: readonly string[]): void;
 }
 
 /** `onChange` runs after every change to the choices or the undo steps, and when a change is ignored. */
@@ -59,8 +60,39 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     },
     undo: () => moveTo(undo(history)),
     redo: () => moveTo(redo(history)),
-    forgetLastStep: () => moveTo({ ...undo(history), redoSteps: [] }),
+    forgetPhotos(photoIds) {
+      if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));
+    },
   };
+}
+
+function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHistory<CollageChoices>, goneIds: ReadonlySet<string>): EditHistory<CollageChoices> {
+  // Steps share their choices, and an open drag compares them by identity.
+  const known = new Map<CollageChoices, CollageChoices>();
+  const without = (choices: CollageChoices) => {
+    if (!choices.photoIds.some((id) => goneIds.has(id))) return choices;
+    if (!known.has(choices)) known.set(choices, withoutPhotos(choices, goneIds));
+    return known.get(choices)!;
+  };
+  /** `nextTo` is what is current just before undoing or redoing the last step. */
+  const thatStillDoSomething = (steps: readonly EditStep<CollageChoices>[], nextTo: CollageChoices) => {
+    const cleaned = steps.map((step) => ({ ...step, state: without(step.state) }));
+    return cleaned.filter((step, i) => !isSameChoices(step.state, cleaned[i + 1]?.state ?? nextTo));
+  };
+  const beforeDrag = without(gesture?.state ?? current);
+  return {
+    current: without(current),
+    undoSteps: thatStillDoSomething(undoSteps, beforeDrag),
+    redoSteps: thatStillDoSomething(redoSteps, beforeDrag),
+    gesture: gesture && { ...gesture, state: beforeDrag },
+  };
+}
+
+function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
+  const isSameList = (one: readonly string[], other: readonly string[]) => one === other || (one.length === other.length && one.every((id, i) => id === other[i]));
+  return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
+    && first.layout === second.layout && first.size === second.size && first.gap === second.gap
+    && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
 }
 
 /** Every photo that undo or redo can still bring back, and the current ones. */

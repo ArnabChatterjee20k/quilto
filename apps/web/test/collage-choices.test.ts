@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Layout } from "@quilto/engine";
-import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -70,5 +70,39 @@ describe("photosSwapped", () => {
     const locked = { ...choices, lockedPhotoIds: ["c"] };
     expect(photosSwapped(locked, "a", "c")).toBe(locked.photoIds);
     expect(photosSwapped(locked, "c", "a")).toBe(locked.photoIds);
+  });
+});
+
+describe("withoutPhotos", () => {
+  const without = (photoIds: string, lockedPhotoIds: string, gone: string) =>
+    withoutPhotos({ ...startingChoices, photoIds: [...photoIds], lockedPhotoIds: [...lockedPhotoIds] }, new Set(gone)).photoIds.join("");
+
+  it("closes the holes around locked photos", () => {
+    expect(without("abcdef", "", "b")).toBe("acdef");
+    expect(without("abcdef", "d", "b")).toBe("acedf");
+    expect(without("abcdef", "ad", "bc")).toBe("aefd");
+  });
+
+  it("moves a locked photo only when its place no longer exists, to the nearest one", () => {
+    expect(without("abcdef", "f", "b")).toBe("acdef");
+    expect(without("abcdef", "ef", "ab")).toBe("cdef");
+    expect(without("abcdef", "abcdef", "c")).toBe("abdef");
+  });
+
+  it("keeps every place that still exists, whatever is locked and removed", () => {
+    const photoIds = Array.from({ length: 12 }, (_, i) => `${i}`);
+    for (let round = 0; round < 500; round++) {
+      const some = (part: number) => photoIds.filter((_, i) => Math.abs(Math.sin(round * 7919 + i * 104729 + part * 1000)) < part);
+      const [lockedPhotoIds, gone] = [some(0.3), new Set(some(0.5))];
+      const left = withoutPhotos({ ...startingChoices, photoIds, lockedPhotoIds }, gone);
+      expect(left.photoIds.toSorted()).toEqual(photoIds.filter((id) => !gone.has(id)).toSorted());
+      expect(left.lockedPhotoIds).toEqual(lockedPhotoIds.filter((id) => !gone.has(id)));
+      const locked = left.lockedPhotoIds;
+      const unlocked = (ids: readonly string[]) => ids.filter((id) => !gone.has(id) && !locked.includes(id));
+      expect(unlocked(left.photoIds)).toEqual(unlocked(photoIds));
+      // Those that fit keep their place. The rest are packed at the end.
+      const packed = locked.map((id, i) => Math.min(Number(id), left.photoIds.length - (locked.length - i)));
+      expect(locked.map((id) => left.photoIds.indexOf(id))).toEqual(packed);
+    }
   });
 });
