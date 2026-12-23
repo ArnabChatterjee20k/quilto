@@ -1,18 +1,18 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, placePhotos, zoomViewAt } from "@quilto/engine";
-import type { Photo, Placements, Point, View } from "@quilto/engine";
-import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
+import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, zoomViewAt } from "@quilto/engine";
+import type { Placements, Point, View } from "@quilto/engine";
+import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { listenForFiles } from "./chosen-files.ts";
-import { createPhotoImport } from "./photo-import.ts";
+import { collageFrom, startingChoices } from "./collage-choices.ts";
+import { canRedo, canUndo, createEditing, reachablePhotoIds } from "./editing.ts";
+import { createPhotoLibrary } from "./photo-library.ts";
+import type { FinishedImport } from "./photo-library.ts";
+import { createPhotoPicking } from "./photo-picking.ts";
+import type { ScreenBox } from "./photo-picking.ts";
 import { createSettings } from "./settings.ts";
-import type { ThumbnailResult } from "./thumbnail-worker.ts";
 import { listenForViewInput } from "./view-input.ts";
 
-/** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
-const UPLOAD_BUDGET_MS = 4;
-/** Space around the whole canvas, in CSS pixels. */
-const FIT_PADDING = 32;
 const CLOSEST_SCALE = 8;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
 const SMALLEST_VISIBLE_PART = 1 / 4;
@@ -21,19 +21,11 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
 const progress = document.querySelector("ui-progress")!;
-const skipped = element<HTMLDetailsElement>("skipped");
+const skipped = element("skipped");
+const removed = element("removed");
+const undoButton = element<HTMLButtonElement>("undo");
+const redoButton = element<HTMLButtonElement>("redo");
 const numbers = new Intl.NumberFormat("en");
-
-/** In the order they were chosen. A photo keeps its place while it waits to be decoded; until then its size is a guess. */
-const photos = new Map<string, Photo>();
-/** Photos of the current import, by id. */
-const fileNames = new Map<string, string>();
-/** Decoded, waiting to be copied to the GPU. */
-const decoded: ThumbnailResult[] = [];
-const failedPhotoIds = new Set<string>();
-let importing = { done: 0, total: 0 };
-let photosEverChosen = 0;
-let timesCleared = 0;
 
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
 let viewIsFitted = true;
@@ -41,26 +33,58 @@ let layoutChanged = true;
 let stageResized = true;
 let frameRequested = false;
 
+/** What is drawn: `ids[i]` at `placements` index i. */
+let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; cornerRadius: number } = {
+  ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0,
+};
+
 const renderer = startRenderer();
-const settings = createSettings(() => {
+const library = createPhotoLibrary(renderer, requestFrame);
+const editing = createEditing(startingChoices, (before) => {
+  const { choices } = editing;
+  if (choices.photoIds !== before.photoIds) {
+    library.show(choices.photoIds);
+    if (library.size > choices.photoIds.length) library.keepOnly(reachablePhotoIds(editing.history));
+    if (choices.photoIds.length > 0) removed.hidden = true;
+  }
+  if (choices.size !== before.size) viewIsFitted = true;
   layoutChanged = true;
   requestFrame();
 });
-let shownCanvasSize = settings.collage.canvas;
-const photoImport = createPhotoImport((result) => {
-  decoded.push(result);
-  requestFrame();
-});
+const settings = createSettings(editing);
+const picking = createPhotoPicking(canvas, editing, {
+  get ids() {
+    return drawn.ids;
+  },
+  idAt: (point) => drawn.ids[photoIndexAt(drawn.placements, view, point)],
+  boxOf,
+  reveal,
+  describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileName(id)}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+}, announce, requestFrame);
 
 listenForFiles(async (files) => {
-  const timesClearedBefore = timesCleared;
   const chosen = await files;
-  if (timesCleared === timesClearedBefore) addPhotos(chosen);
+  if (chosen.length > 0) addPhotos(chosen);
 });
-listenForViewInput(canvas, { pan, zoom, fit });
+listenForViewInput(canvas, { pan, zoom, fit }, picking);
 element("start-over").addEventListener("click", startOver);
+undoButton.addEventListener("click", stepBack);
+redoButton.addEventListener("click", stepForward);
+element("undo-removal").addEventListener("click", stepBack);
 element("dismiss-skipped").addEventListener("click", () => {
   skipped.hidden = true;
+});
+addEventListener("keydown", (event) => {
+  if (event.defaultPrevented) return;
+  const key = event.key.toLowerCase();
+  if (key === "escape") {
+    if (!editing.cancelDrag() && !picking.stepBack()) return;
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
+    if ((event.target as HTMLElement).closest("input:not([type=range])")) return; // Undoes typing.
+    if (key === "y" || event.shiftKey) stepForward();
+    else stepBack();
+  } else return;
+  event.preventDefault();
 });
 const noteResize = () => {
   stageResized = true;
@@ -82,48 +106,49 @@ function startRenderer(): Renderer {
 }
 
 function addPhotos(files: readonly File[]): void {
-  if (files.length === 0) return;
-  if (importing.total === 0) {
-    performance.mark("import-started");
-    skipped.hidden = true;
-  }
-  const requests = files.map((file) => ({ photoId: `photo-${photosEverChosen++}`, file }));
-  for (const { photoId, file } of requests) {
-    photos.set(photoId, { id: photoId, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE });
-    fileNames.set(photoId, file.name);
-  }
-  importing.total += files.length;
-  layoutChanged = true;
-  const focusWasOnEmptyState = element("empty").contains(document.activeElement);
-  showPhotoCount();
-  if (focusWasOnEmptyState) canvas.focus({ preventScroll: true });
-  announce(`Importing ${photoCountText(files.length)}`);
-
-  // Decoding a video as a photo would read all of it into memory first.
-  const mayBePhoto = ({ file }: { file: File }) => file.type === "" || file.type.startsWith("image/");
-  for (const request of requests) if (!mayBePhoto(request)) decoded.push({ photoId: request.photoId, thumbnail: null });
-  photoImport.add(requests.filter(mayBePhoto));
-  requestFrame();
+  skipped.hidden = true;
+  const focusWasOnStartScreen = element("empty").contains(document.activeElement);
+  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
+  announce(`Adding ${photoCountText(files.length)}`);
+  showScreen();
+  if (focusWasOnStartScreen) canvas.focus({ preventScroll: true });
 }
 
 function startOver(): void {
-  timesCleared++;
-  photoImport.cancel();
-  for (const { thumbnail } of decoded) thumbnail?.close();
-  decoded.length = 0;
-  for (const id of photos.keys()) renderer.removeThumbnail(id);
-  photos.clear();
-  fileNames.clear();
-  failedPhotoIds.clear();
-  importing = { done: 0, total: 0 };
-  progress.hidden = true;
+  picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  layoutChanged = true;
-  showPhotoCount();
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [] });
+  removed.hidden = false;
   announce("All photos removed");
-  document.querySelector<HTMLElement>("#empty button")!.focus();
-  requestFrame();
+  showScreen();
+  document.querySelector<HTMLElement>("#undo-removal")!.focus();
+}
+
+function stepBack(): void {
+  const { undoSteps, gesture } = editing.history;
+  if (!canUndo(editing.history)) return;
+  const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
+  picking.unpick();
+  editing.undo();
+  afterStep(`Undone: ${label}`);
+}
+
+function stepForward(): void {
+  if (!canRedo(editing.history)) return;
+  const { label } = editing.history.redoSteps.at(-1)!;
+  picking.unpick();
+  editing.redo();
+  afterStep(`Redone: ${label}`);
+}
+
+function afterStep(text: string): void {
+  const focused = document.activeElement;
+  showScreen();
+  announce(text);
+  // Focus would be lost with a button that went away or was turned off.
+  if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
@@ -144,8 +169,31 @@ function fit(): void {
   requestFrame();
 }
 
+/** Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage. */
 function fittedView(): View {
-  return fitView(settings.collage.canvas, { width: stage.clientWidth, height: stage.clientHeight }, FIT_PADDING);
+  const { clientWidth: width, clientHeight: height } = stage;
+  const side = width < 600 ? 16 : 28;
+  const bottom = width < 600 ? 72 : 88;
+  const fitted = fitView(collageNow().canvas, { width: width - side * 2, height: height - side - bottom }, 0);
+  return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
+}
+
+function collageNow() {
+  return collageFrom(editing.choices, drawn.ids.length);
+}
+
+function boxOf(photoId: string): ScreenBox | undefined {
+  const index = drawn.indexes.get(photoId);
+  if (index === undefined) return undefined;
+  const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+  return { x: x * view.scale + view.offsetX, y: y * view.scale + view.offsetY, width: width * view.scale, height: height * view.scale };
+}
+
+function reveal(photoId: string): void {
+  const box = boxOf(photoId)!;
+  const outside = (start: number, size: number, area: number) =>
+    start < 0 || size > area ? -start : Math.min(0, area - start - size);
+  pan(outside(box.x, box.width, stage.clientWidth), outside(box.y, box.height, stage.clientHeight));
 }
 
 function requestFrame(): void {
@@ -161,100 +209,103 @@ function drawFrame(): void {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
     stageResized = false;
   }
-  if (decoded.length > 0) copyDecodedToGpu();
+  const finished = library.takeArrivals();
+  if (finished) finishImport(finished);
+  showProgress();
   if (layoutChanged) placeAll();
   view = viewIsFitted
     ? fittedView()
-    : keepCanvasInView(view, settings.collage.canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
+    : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   renderer.setView(view);
   renderer.draw();
+  picking.showRings(drawn.cornerRadius * view.scale);
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
-  if (decoded.length > 0) requestFrame();
+  if (library.hasArrivals) requestFrame();
 }
 
-function copyDecodedToGpu(): void {
-  const started = performance.now();
-  let copied = 0;
-  while (copied < decoded.length && (copied === 0 || performance.now() - started < UPLOAD_BUDGET_MS)) {
-    const result = decoded[copied++]!;
-    if (result.thumbnail === null) {
-      failedPhotoIds.add(result.photoId);
-      continue;
-    }
-    renderer.setThumbnail(result.photoId, result.thumbnail);
-    result.thumbnail.close();
-    photos.set(result.photoId, { id: result.photoId, width: result.width, height: result.height });
-  }
-  decoded.splice(0, copied);
-  if (importing.done === 0) performance.mark("first-thumbnail");
-  importing.done += copied;
-  if (importing.done === importing.total) finishImport();
-  else showProgress();
-}
-
-/** Real sizes and removed files change the layout once, here, instead of once per photo. */
-function finishImport(): void {
-  const skippedNames = [...fileNames].filter(([id]) => failedPhotoIds.has(id)).map(([, name]) => name);
-  for (const id of failedPhotoIds) photos.delete(id);
-  fileNames.clear();
-  failedPhotoIds.clear();
-  const addedCount = importing.total - skippedNames.length;
-  const news = addedCount > 0 ? [`Added ${photoCountText(addedCount)}`] : [];
-  importing = { done: 0, total: 0 };
+/** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
+function finishImport({ openedCount, unreadable }: FinishedImport): void {
   layoutChanged = true;
-  progress.hidden = true;
-  showPhotoCount();
-  if (skippedNames.length > 0) news.push(showSkipped(skippedNames));
+  const news = openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
+  if (unreadable.length > 0) news.push(showSkipped(unreadable));
+  if (openedCount === 0 && lastStepOnlyAddedUnreadable()) editing.forgetLastStep();
   announce(news.join(". "));
-  performance.mark("import-finished");
+  showScreen();
+}
+
+/** Undoing such a step would change nothing the person can see. */
+function lastStepOnlyAddedUnreadable(): boolean {
+  const before = editing.history.undoSteps.at(-1)?.state;
+  const { photoIds } = editing.choices;
+  if (!before || !before.photoIds.every((id, i) => id === photoIds[i])) return false;
+  return photoIds.length > before.photoIds.length && library.photosOf(photoIds.slice(before.photoIds.length)).length === 0;
 }
 
 function placeAll(): void {
   layoutChanged = false;
-  const placed = [...photos.values()];
-  const { collage } = settings;
-  const placements = placePhotos(placed, collage);
-  renderer.setCollage(collage, placed.map((photo) => photo.id), placements);
-  settings.showPlaced(placed.length, photosInFirstRow(placements));
-  if (collage.canvas !== shownCanvasSize) viewIsFitted = true;
-  shownCanvasSize = collage.canvas;
+  const photos = library.photosOf(editing.choices.photoIds);
+  const collage = collageFrom(editing.choices, photos.length);
+  const placements = placePhotos(photos, collage);
+  const ids = photos.map((photo) => photo.id);
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius };
+  renderer.setCollage(collage, ids, placements);
+  const rowsCount = collage.layout.kind === "justified";
+  settings.show(editing.choices, photos.length, differentStarts(placements, rowsCount ? 1 : 0, collage.layout.kind === "grid"));
+  showScreen();
 }
 
-function photosInFirstRow(placements: Placements): number {
-  let count = 1; // Also with no photos: a slider starts at 1.
-  while (count * 4 < placements.length && placements[count * 4 + 1] === placements[1]) count++;
-  return count;
+/** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */
+function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: boolean): number {
+  const starts = new Set<number>();
+  for (let i = 0; i < placements.length; i += 4) {
+    if (firstRowOnly && placements[i + 1] !== placements[1]) break;
+    starts.add(placements[i + axis]!);
+  }
+  return Math.max(1, starts.size);
 }
 
-function showPhotoCount(): void {
-  const isEmpty = photos.size === 0;
-  element("empty").hidden = !isEmpty;
-  canvas.hidden = isEmpty;
-  element("zoom").hidden = isEmpty;
-  element<HTMLButtonElement>("start-over").disabled = isEmpty;
-  element("photo-count").textContent = isEmpty ? "" : photoCountText(photos.size);
-  canvas.ariaLabel = `Collage of ${photoCountText(photos.size)}`;
+/** Switches between the start screen and the editor, and shows what undo and redo would do. */
+function showScreen(): void {
+  const count = library.photosOf(editing.choices.photoIds).length;
+  document.body.toggleAttribute("data-empty", count === 0);
+  element("empty").hidden = count > 0;
+  canvas.hidden = count === 0;
+  element("photo-count").hidden = count === 0;
+  const [number, word] = photoCountText(count).split(" ") as [string, string];
+  element("photo-count").firstElementChild!.textContent = number;
+  element("photo-count").lastElementChild!.textContent = ` ${word}`;
+  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.`;
+  const { undoSteps, redoSteps, gesture } = editing.history;
+  showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
+  showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
+}
+
+function showStep(button: HTMLButtonElement, name: string, isPossible: boolean, label: string | undefined): void {
+  button.disabled = !isPossible;
+  button.title = isPossible ? `${name}: ${label}` : name;
 }
 
 function showProgress(): void {
-  progress.hidden = false;
-  progress.max = importing.total;
-  progress.value = importing.done;
-  element("import-count").textContent = `${numbers.format(importing.done)} of ${numbers.format(importing.total)}`;
+  const { done, total } = library.progress;
+  progress.hidden = total === 0;
+  if (total === 0) return;
+  progress.max = total;
+  progress.value = done;
+  element("import-count").textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
 }
 
-/** Lists the files that could not be opened, and returns the summary. */
+/** Names the files that could not be opened, and returns the summary. */
 function showSkipped(names: readonly string[]): string {
-  const summary = `Couldn’t open ${names.length === 1 ? "1 file" : `${numbers.format(names.length)} files`}`;
-  skipped.querySelector("summary")!.textContent = summary;
-  skipped.querySelector("ul")!.replaceChildren(
+  const summary = names.length === 1 ? "1 photo couldn’t be opened" : `${numbers.format(names.length)} photos couldn’t be opened`;
+  element("skipped-summary").textContent = names.length === 1 ? `${summary}: ${names[0]}` : summary;
+  element("skipped-list").hidden = names.length === 1;
+  element("skipped-list").querySelector("ul")!.replaceChildren(
     ...names.map((name) => {
       const item = document.createElement("li");
       item.textContent = name;
       return item;
     }),
   );
-  skipped.open = true;
   skipped.hidden = false;
   return summary;
 }
