@@ -1,16 +1,28 @@
 import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
-import type { Collage, Layout, Photo, Placements } from "./collage.ts";
+import type { Collage, Layout, Photo, Placements, TilePlacements } from "./collage.ts";
+import { featureSlices } from "./feature.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicBlocks } from "./mosaic.ts";
+import { scatterPhotos } from "./scatter.ts";
 import { cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
-/** Computes every photo's rectangle. Pure: the same input always gives the same result. */
+/** Computes every photo's rectangle and angle, in photo order. Only the scatter layout turns photos. */
+export function placeLayout(photos: readonly Photo[], collage: Collage): TilePlacements {
+  const { placements, angles = new Float32Array(photos.length) } = place(photos, collage);
+  return { photoIds: photos.map((photo) => photo.id), placements, angles };
+}
+
+/** Computes every photo's rectangle, before it is turned. Pure: the same input always gives the same result. */
 export function placePhotos(photos: readonly Photo[], collage: Collage): Placements {
+  return place(photos, collage).placements;
+}
+
+function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {
   const count = photos.length;
   const placements = new Float32Array(count * 4);
-  if (count === 0) return placements;
+  if (count === 0) return { placements };
 
   const canvasWidth = usableCanvasSide(collage.canvas.width);
   const canvasHeight = usableCanvasSide(collage.canvas.height);
@@ -21,7 +33,8 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
 
   if (collage.layout.kind !== "grid") {
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
-    return placeSlices(arrange(photos, collage.layout, shape), count, margin, margin, width, height, requestedGap);
+    if (collage.layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
+    return { placements: placeSlices(arrange(photos, collage.layout, shape), count, margin, margin, width, height, requestedGap) };
   }
 
   const requested = collage.layout.columns;
@@ -47,13 +60,14 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
       placements[index * 4 + 3] = cellHeight;
     }
   }
-  return placements;
+  return { placements };
 }
 
-function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" }>, shape: number): Slice {
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "scatter" }>, shape: number): Slice {
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);
+    case "feature": return featureSlices(photos, layout, shape);
     case "mosaic": return mosaicBlocks(photos, layout, shape);
   }
 }
