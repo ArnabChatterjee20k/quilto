@@ -1,8 +1,8 @@
 import type { Photo } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
-import { createPhotoImport } from "./photo-import.ts";
-import type { ThumbnailResult } from "./thumbnail-worker.ts";
+import type { PhotoDecoder } from "./photo-decoder.ts";
+import type { DecodedPhoto } from "./photo-worker.ts";
 
 /** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
 const UPLOAD_BUDGET_MS = 4;
@@ -25,8 +25,9 @@ export interface PhotoLibrary {
   keepOnly(photoIds: ReadonlySet<string>): void;
   /** The photos that can be shown: all but the ones that could not be opened. Until one is decoded its size is a guess. */
   photosOf(photoIds: readonly string[]): Photo[];
-  fileName(photoId: string): string;
+  fileOf(photoId: string): File;
   readonly progress: { readonly done: number; readonly total: number };
+  readonly isImporting: boolean;
   readonly hasArrivals: boolean;
   /** Copies decoded thumbnails to the GPU, for a few milliseconds. Returns what an import brought when it is complete. */
   takeArrivals(): FinishedImport | undefined;
@@ -38,20 +39,20 @@ interface LibraryPhoto {
   unreadable: boolean;
 }
 
-export function createPhotoLibrary(renderer: Renderer, onArrival: () => void): PhotoLibrary {
+export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
   /** Shown photos that are still on their way. `importIds` has them and the ones that arrived with them. */
   const loading = new Set<string>();
   /** Decoded, waiting to be copied to the GPU. */
-  const arrivals: ThumbnailResult[] = [];
+  const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
   let everAdded = 0;
 
-  const photoImport = createPhotoImport((result) => {
-    arrivals.push(result);
+  function receive(decoded: DecodedPhoto): void {
+    arrivals.push(decoded);
     onArrival();
-  });
+  }
 
   function freeThumbnail(photoId: string): void {
     renderer.removeThumbnail(photoId);
@@ -78,10 +79,10 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void): P
         importIds.push(id);
         // Decoding a video as a photo would read all of it into memory first.
         const { type } = library.get(id)!.file;
-        if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, thumbnail: null });
+        if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
       const refused = new Set(arrivals.map((result) => result.photoId));
-      photoImport.decode(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })));
+      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
 
       const spare = [...withThumbnail].filter((id) => !shown.has(id));
       for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);
@@ -94,9 +95,12 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void): P
       }
     },
     photosOf: (photoIds) => photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo),
-    fileName: (photoId) => library.get(photoId)!.file.name,
+    fileOf: (photoId) => library.get(photoId)!.file,
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
+    },
+    get isImporting() {
+      return loading.size > 0;
     },
     get hasArrivals() {
       return arrivals.length > 0;
@@ -109,18 +113,19 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void): P
         const entry = library.get(result.photoId);
         // Removed while it was being decoded. If undo brings it back, it is decoded again.
         if (!entry || !loading.delete(result.photoId)) {
-          result.thumbnail?.close();
+          result.bitmap?.close();
           continue;
         }
-        if (result.thumbnail === null) {
+        if (result.bitmap === null) {
           entry.unreadable = true;
           continue;
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
-        renderer.setThumbnail(result.photoId, result.thumbnail);
-        result.thumbnail.close();
+        const { width, height } = result;
+        renderer.setThumbnail(result.photoId, result.bitmap, { width, height });
+        result.bitmap.close();
         withThumbnail.add(result.photoId);
-        entry.photo = { id: result.photoId, width: result.width, height: result.height };
+        entry.photo = { id: result.photoId, width, height };
       }
       arrivals.splice(0, taken);
       // Taking the last loading photos out of the collage completes an import too.

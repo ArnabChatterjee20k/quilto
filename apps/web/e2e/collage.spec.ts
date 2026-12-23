@@ -413,7 +413,7 @@ test("settings change the picture without decoding again", async ({ page }) => {
   const middle = (await photoMiddles(page, 4, wide))[0]!;
   const placements = placePhotos(Array.from({ length: 4 }, (_, i) => ({ id: `${i}`, width: 1, height: 1 })), collageFrom({ ...startingChoices, ...wide }, 4));
   await expectColors(page, [[{ x: corner.x + placements[0]! * corner.scale + 4, y: corner.y + placements[1]! * corner.scale + 4 }, "#b9472f"], [middle, colors[0]!]]);
-  expect(await page.evaluate(() => performance.getEntriesByType("mark").length)).toBe(0);
+  expect(await page.evaluate(() => performance.getEntriesByName("import-started").length)).toBe(0);
 });
 
 test("one settings section is open at a time", async ({ page }) => {
