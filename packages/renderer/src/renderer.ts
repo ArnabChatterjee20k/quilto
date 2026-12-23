@@ -217,16 +217,23 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
         const scale = view.scale * pixelRatio;
         const offsetX = view.offsetX * pixelRatio;
         const offsetY = view.offsetY * pixelRatio;
-        const left = Math.round(offsetX);
-        const top = Math.round(offsetY);
-        const right = Math.round(offsetX + collage.canvas.width * scale);
-        const bottom = Math.round(offsetY + collage.canvas.height * scale);
-        // The background is a clear limited to the canvas. The same limit crops photos that reach outside it.
+        const right = offsetX + collage.canvas.width * scale;
+        const bottom = offsetY + collage.canvas.height * scale;
+        const [red, green, blue, opacity] = collage.background;
+        // The background is a clear limited to the canvas, fainter in pixels the canvas covers only partly.
         gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(left, element.height - bottom, right - left, bottom - top);
-        const [red, green, blue, alpha] = collage.background;
-        gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
-        gl.clear(gl.COLOR_BUFFER_BIT);
+        for (const row of pixelSpans(offsetY, bottom)) {
+          for (const column of pixelSpans(offsetX, right)) {
+            const alpha = opacity * row.covered * column.covered;
+            gl.scissor(column.start, element.height - row.end, column.end - column.start, row.end - row.start);
+            gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+          }
+        }
+        // Crops photos that reach outside the canvas.
+        const left = Math.floor(offsetX);
+        const lowest = Math.ceil(bottom);
+        gl.scissor(left, element.height - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
 
         const photoCount = Math.min(photoIds.length, placements.length / 4);
         if (photoCount > 0) {
@@ -237,11 +244,17 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
           gl.bindVertexArray(vertexArray);
           gl.uniform2f(uniforms.elementPx, element.width, element.height);
           gl.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
+          gl.uniform2f(uniforms.canvasSize, collage.canvas.width, collage.canvas.height);
           gl.uniform1f(uniforms.cornerRadius, collage.cornerRadius);
           // Two antialiased edges that touch would let the background through as a thin line.
           gl.uniform1i(uniforms.softEdges, collage.gap > 0 ? 1 : 0);
           gl.enable(gl.BLEND);
-          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          // On a solid background the alpha already drawn is how much of each pixel the canvas covers. Photos take it
+          // over, so no background shows beside them. Otherwise they fade themselves.
+          const isSolid = opacity >= 1;
+          gl.uniform1i(uniforms.fadeAtCanvasEdge, isSolid ? 0 : 1);
+          if (isSolid) gl.blendFuncSeparate(gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+          else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, photoCount);
           drawCalls = 1;
         }
@@ -278,6 +291,25 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   };
 }
 
+interface PixelSpan {
+  readonly start: number;
+  readonly end: number;
+  /** How much of each pixel is covered, 0 to 1. */
+  readonly covered: number;
+}
+
+/** The whole pixels between two positions, and the partly covered ones at both ends. */
+function pixelSpans(from: number, to: number): PixelSpan[] {
+  const first = Math.floor(from);
+  const last = Math.ceil(to) - 1;
+  if (last <= first) return [{ start: first, end: first + 1, covered: Math.max(0, to - from) }];
+  return [
+    { start: first, end: first + 1, covered: first + 1 - from },
+    { start: first + 1, end: last, covered: 1 },
+    { start: last, end: last + 1, covered: to - last },
+  ];
+}
+
 /** Everything on the GPU except the thumbnails. */
 function createResources(gl: WebGL2RenderingContext) {
   const program = gl.createProgram();
@@ -296,8 +328,10 @@ function createResources(gl: WebGL2RenderingContext) {
   const uniforms = {
     elementPx: gl.getUniformLocation(program, "elementPx"),
     viewPx: gl.getUniformLocation(program, "viewPx"),
+    canvasSize: gl.getUniformLocation(program, "canvasSize"),
     cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
     softEdges: gl.getUniformLocation(program, "softEdges"),
+    fadeAtCanvasEdge: gl.getUniformLocation(program, "fadeAtCanvasEdge"),
   };
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));
