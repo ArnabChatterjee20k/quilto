@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { fitView, placePhotos } from "@quilto/engine";
 import type { Collage, Point } from "@quilto/engine";
+import type { RendererStats } from "@quilto/renderer";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 
@@ -20,6 +21,28 @@ const startingCollage: Collage = {
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
 let pageErrors: Error[];
+
+/** What the page and its workers do with pictures, counted by `watchPictures`. */
+interface PictureCounts {
+  /** Files being decoded, or held back until `letFilesDecode()`. */
+  decoding: number;
+  opened: number;
+  closed: number;
+  /** Results that reached the page. */
+  received: number;
+  /** Thumbnails read for the GPU in each frame. */
+  copiedInFrames: number[];
+}
+declare global {
+  interface Window {
+    pictures: PictureCounts;
+    letFilesDecode(): void;
+    holdFrames(): void;
+    drawHeldFrames(): void;
+    rendererStats(): RendererStats;
+    finishReadingFolder(): void;
+  }
+}
 
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
@@ -74,6 +97,97 @@ test("only broken files leads back to the start", async ({ page }) => {
   await expect(page.locator("#skipped summary")).toHaveText("Couldn’t open 1 file");
   await expect(page.getByRole("heading", { name: "Make a collage" })).toBeVisible();
   await expect(page.locator("#status")).toHaveText("Couldn’t open 1 file");
+});
+
+test("focus stays on something visible when the control that had it goes away", async ({ page }) => {
+  const broken = { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") };
+  const choosePhotos = page.getByRole("button", { name: "Choose photos" });
+  const dismiss = page.getByRole("button", { name: "Dismiss" });
+  page.on("filechooser", () => {}); // Playwright only catches the window while something listens, and a key press is quick.
+  const chooseWithKeyboard = async (files: PhotoFile[]) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Enter");
+    await (await chooser).setFiles(files);
+  };
+
+  await choosePhotos.focus();
+  await chooseWithKeyboard([broken]);
+  await expect(dismiss).toBeVisible();
+  await expect(choosePhotos).toBeFocused();
+  await dismiss.press("Enter");
+  await expect(dismiss).toBeHidden();
+  await expect(choosePhotos).toBeFocused();
+
+  await chooseWithKeyboard([broken, ...(await solidPhotos(page, [[200, 200]]))]);
+  await importFinished(page, "1 photo");
+  await expect(page.locator("#collage")).toBeFocused();
+  await dismiss.press("Enter");
+  await expect(dismiss).toBeHidden();
+  await expect(page.locator("#collage")).toBeFocused();
+
+  // A new import also takes the message away.
+  await choose(page, [broken]);
+  await expect(dismiss).toBeVisible();
+  await dismiss.focus();
+  await page.locator("#choose-photos").setInputFiles(await solidPhotos(page, [[200, 200]]));
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("zoom and arrow keys before there are photos don't change how the first ones open", async ({ page }) => {
+  const photos = await solidPhotos(page, [[400, 400]]);
+  const spoilView = async () => {
+    for (const key of ["-", "-", "-", "ArrowRight", "ArrowDown"]) await page.keyboard.press(key);
+    await nextFrame(page);
+  };
+  await spoilView();
+  await choose(page, photos);
+  await importFinished(page, "1 photo");
+  await expectFitted(page);
+
+  await page.getByRole("button", { name: "Start over" }).click();
+  await spoilView();
+  await choose(page, photos);
+  await importFinished(page, "1 photo");
+  await expectFitted(page);
+
+  // Also when the keys come during an import in which nothing can be opened.
+  await page.getByRole("button", { name: "Start over" }).click();
+  await watchPictures(page);
+  await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
+  await spoilView();
+  await page.evaluate(() => window.letFilesDecode());
+  await expect(page.locator("#skipped")).toBeVisible();
+  await choose(page, photos);
+  await importFinished(page, "1 photo");
+  await expectFitted(page);
+});
+
+test("arrow keys move over the collage, but typing a color doesn't", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
+  await importFinished(page, "4 photos");
+  const { x, y, width } = await wholeCanvas(page);
+  const meeting = { x: x + width / 2, y: y + width / 2 };
+  const expectMeetingAt = (dx: number, dy: number) =>
+    expectColors(page, [[-20, -20], [20, -20], [-20, 20], [20, 20]].map(([left, down], i) => [
+      { x: meeting.x + dx + left!, y: meeting.y + dy + down! }, colors[i]!,
+    ]));
+  await page.locator("#collage").focus();
+  for (const [key, dx, dy] of [["ArrowLeft", 80, 0], ["ArrowUp", 80, 80], ["ArrowRight", 0, 80], ["ArrowDown", 0, 0]] as const) {
+    await page.keyboard.press(key);
+    await expectMeetingAt(dx, dy);
+  }
+
+  const fitted = await zoomLevel(page);
+  await page.keyboard.press("+");
+  await expect.poll(() => zoomLevel(page)).toBeGreaterThan(fitted);
+  const closer = await zoomLevel(page);
+  await page.getByRole("textbox", { name: "Color code" }).focus();
+  for (const key of ["-", "+", "0"]) {
+    await page.keyboard.press(key);
+    await nextFrame(page);
+    expect(await zoomLevel(page), `after typing ${key}`).toBe(closer);
+  }
 });
 
 test("zooming keeps what is under the cursor in place, and 0 fits the canvas again", async ({ page }) => {
@@ -227,6 +341,91 @@ test("starting over during an import cancels it", async ({ page }) => {
   await expectPhotoColors(page, [colors[2]!]);
 });
 
+test("starting over while a dropped folder is being read leaves its photos out", async ({ page }) => {
+  const [first, late] = await solidPhotos(page, [[200, 200], [200, 200]]);
+  await choose(page, [first!]);
+  await importFinished(page, "1 photo");
+  await page.evaluate((base64) => {
+    const file = new File([Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))], "late.jpg", { type: "image/jpeg" });
+    const entry = { name: "late.jpg", isFile: true, file: (resolve: (file: File) => void) => (window.finishReadingFolder = () => resolve(file)) };
+    const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => entry }] } });
+    document.body.dispatchEvent(drop);
+  }, late!.buffer.toString("base64"));
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.evaluate(() => window.finishReadingFolder());
+  await nextFrame(page);
+  await expect(page.locator("#photo-count")).toBeEmpty();
+  await expect(page.getByRole("heading", { name: "Make a collage" })).toBeVisible();
+});
+
+test("at most six photos are decoded at once, and every picture is closed", async ({ page }) => {
+  await watchPictures(page, { processorCores: 16 });
+  await choose(page, await solidPhotos(page, colors.map(() => [300, 200])));
+  await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(6);
+  await page.waitForTimeout(300); // Long enough for one more to start.
+  expect((await pictures(page)).decoding).toBe(6);
+
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "12 photos");
+  // Each photo is opened as an original and as a thumbnail.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 24, closed: 24 });
+});
+
+test("starting over closes the pictures waiting to be drawn and frees the space of the shown ones", async ({ page }) => {
+  await watchPictures(page);
+  const photos = await solidPhotos(page, colors.map(() => [300, 200]));
+  await page.evaluate(() => window.letFilesDecode());
+  await choose(page, photos.slice(0, 3));
+  await importFinished(page, "3 photos");
+  expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(3);
+
+  // Four decoded and waiting for the next frame.
+  await page.evaluate(() => window.holdFrames());
+  await choose(page, photos.slice(0, 4));
+  await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(7);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect.poll(() => pictures(page)).toMatchObject({ opened: 14, closed: 14 });
+  expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(0);
+  await page.evaluate(() => window.drawHeldFrames());
+});
+
+test("starting over closes pictures that are still being decoded once they are ready", async ({ page }) => {
+  await watchPictures(page, { processorCores: 7 });
+  await choose(page, await solidPhotos(page, colors.map(() => [300, 200])));
+  await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(6);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.evaluate(() => window.letFilesDecode());
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, received: 6, opened: 12, closed: 12 });
+});
+
+test("one frame copies only a few thumbnails, however many are waiting", async ({ page }) => {
+  await watchPictures(page, { copyTakesMs: 3 });
+  await page.evaluate(() => {
+    window.letFilesDecode();
+    window.holdFrames();
+  });
+  await choose(page, await solidPhotos(page, colors.map(() => [300, 200])));
+  await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(12);
+  await page.evaluate(() => window.drawHeldFrames());
+  await importFinished(page, "12 photos");
+  const { copiedInFrames } = await pictures(page);
+  expect(copiedInFrames.reduce((sum, count) => sum + count, 0)).toBe(12);
+  // The budget is 4 ms, so a second copy may start but never a third.
+  expect(Math.max(...copiedInFrames)).toBeLessThanOrEqual(2);
+});
+
+test("a photo that crashes its worker is listed, and the rest still import", async ({ page }) => {
+  await watchPictures(page, { processorCores: 2 }); // One worker, so a crash that isn't noticed stops everything.
+  await page.evaluate(() => window.letFilesDecode());
+  const files = await solidPhotos(page, [[200, 200], [200, 200], [200, 200]]);
+  files.splice(1, 0, { ...files[0]!, name: "crash.jpg" });
+  await choose(page, files);
+  await importFinished(page, "3 photos");
+  await expect(page.locator("#skipped li")).toHaveText(["crash.jpg"]);
+  await expectPhotoColors(page, colors.slice(0, 3));
+});
+
 test("photos added during an import go after the earlier ones", async ({ page }) => {
   const files = await solidPhotos(page, colors.map((_, i) => (i < 6 ? [4000, 3000] : [200, 200])));
   await choose(page, files.slice(0, 6));
@@ -244,14 +443,63 @@ test("a dropped folder is read in name order", async ({ page }) => {
     await writeFile(join(folder, "trip", "2.jpg"), files[0]!.buffer);
     await writeFile(join(folder, "trip", "9.jpg"), files[1]!.buffer);
     await writeFile(join(folder, "trip", "10-end", "1.jpg"), files[2]!.buffer);
-    const session = await page.context().newCDPSession(page);
-    const data = { items: [], files: [join(folder, "trip")], dragOperationsMask: 1 };
-    // Over the settings panel: the whole window accepts files.
-    for (const type of ["dragEnter", "dragOver", "drop"] as const)
-      await session.send("Input.dispatchDragEvent", { type, x: 1100, y: 300, data });
+    await drop(page, [join(folder, "trip")]);
     await importFinished(page, "3 photos");
     await expectPhotoColors(page, colors.slice(0, 3));
     await expect(page.locator("#skipped")).toBeHidden();
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("choosing a folder skips hidden files and folders, and reads the rest in name order", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [first, second, hidden] = await solidPhotos(page, Array(3).fill([200, 200]));
+    await mkdir(join(folder, "trip", ".thumbnails", "small"), { recursive: true });
+    await writeFile(join(folder, "trip", ".DS_Store"), "x");
+    await writeFile(join(folder, "trip", ".thumbnails", "2.jpg"), hidden!.buffer);
+    await writeFile(join(folder, "trip", ".thumbnails", "small", "2.jpg"), hidden!.buffer);
+    await writeFile(join(folder, "trip", "2.jpg"), first!.buffer);
+    await writeFile(join(folder, "trip", "10.jpg"), second!.buffer);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Choose a folder" }).click();
+    await (await chooser).setFiles(join(folder, "trip"));
+    await importFinished(page, "2 photos");
+    await expectPhotoColors(page, colors.slice(0, 2));
+    await expect(page.locator("#skipped")).toBeHidden();
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("a big drop keeps photos and folders in order and doesn't ask about every photo", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const files = await solidPhotos(page, colors.map(() => [60, 60]));
+    await mkdir(join(folder, "trip"));
+    await writeFile(join(folder, "trip", "a.jpg"), files[1]!.buffer);
+    await writeFile(join(folder, "broken.jpg"), "no");
+    await writeFile(join(folder, ".hidden.jpg"), files[0]!.buffer);
+    const paths = await Promise.all(Array.from({ length: 118 }, async (_, i) => {
+      const path = join(folder, `${i}.jpg`);
+      await writeFile(path, files[(i === 0 ? 0 : i + 1) % colors.length]!.buffer);
+      return path;
+    }));
+    paths.splice(1, 0, join(folder, "trip"), join(folder, "broken.jpg"), join(folder, ".hidden.jpg"));
+    await page.evaluate(() => {
+      const ask = DataTransferItem.prototype.webkitGetAsEntry;
+      DataTransferItem.prototype.webkitGetAsEntry = function () {
+        performance.mark("asked");
+        return ask.call(this);
+      };
+    });
+    await drop(page, paths);
+    await importFinished(page, "119 photos");
+    await expect(page.locator("#skipped li")).toHaveText(["broken.jpg"]);
+    await page.getByRole("button", { name: "Dismiss" }).click(); // The message covers a photo.
+    await expectPhotoColors(page, Array.from({ length: 119 }, (_, i) => colors[i % colors.length]!));
+    expect(await page.evaluate(() => performance.getEntriesByName("asked").length)).toBe(1);
   } finally {
     await rm(folder, { recursive: true });
   }
@@ -272,7 +520,6 @@ test("pasting adds photos", async ({ page }) => {
 });
 
 test("settings change the picture without decoding again", async ({ page }) => {
-  await page.evaluate(() => performance.clearResourceTimings());
   await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
   await importFinished(page, "4 photos");
   await page.evaluate(() => performance.clearMarks());
@@ -282,10 +529,21 @@ test("settings change the picture without decoding again", async ({ page }) => {
   await expectPhotoColors(page, colors.slice(0, 4), { ...startingCollage, layout: { kind: "grid", columns: 1 } });
 
   await page.getByRole("switch", { name: "Automatic columns" }).click();
+  // Beside the line between the first two photos, and just inside the first one's corner.
+  const { x, y, scale } = await wholeCanvas(page);
+  const placeInCollage = (left: number, top: number): Point => ({ x: x + left * scale, y: y + top * scale });
+  const besideGap = placeInCollage(1080 - 50, 600);
+  const inCorner = placeInCollage(48 + 20, 48 + 20);
+  await expectColors(page, [[besideGap, colors[0]!], [inCorner, colors[0]!]]);
+  await page.getByRole("slider", { name: "Gap" }).press("End");
+  await expectColors(page, [[besideGap, "#ffffff"], [inCorner, colors[0]!]]);
+  await page.getByRole("slider", { name: "Corners" }).press("End");
+  await expectColors(page, [[inCorner, "#ffffff"], [placeInCollage(400, 400), colors[0]!]]);
+
   await page.getByRole("radio", { name: "16:9" }).click();
   await page.getByRole("slider", { name: "Margin" }).press("End");
   await page.getByRole("option", { name: /./ }).last().click();
-  const wide = { ...startingCollage, canvas: { width: 3840, height: 2160 }, margin: 480 };
+  const wide = { ...startingCollage, canvas: { width: 3840, height: 2160 }, margin: 480, gap: 160 };
   await expectPhotoColors(page, colors.slice(0, 4), wide);
   const corner = await wholeCanvas(page, wide);
   await expectColors(page, [[{ x: corner.x + 10, y: corner.y + 10 }, "#000000"]]);
@@ -348,6 +606,126 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /^(Choose|Add) photos$/ }).first().click();
   await (await chooser).setFiles(files);
+}
+
+/** Over the settings panel, because the whole window accepts files. */
+async function drop(page: Page, paths: string[]): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  const data = { items: [], files: paths, dragOperationsMask: 1 };
+  for (const type of ["dragEnter", "dragOver", "drop"] as const)
+    await session.send("Input.dispatchDragEvent", { type, x: 1100, y: 300, data });
+}
+
+/** Opens the app again, counting pictures. Files aren't decoded until `letFilesDecode()`; "crash.jpg" crashes its worker. */
+async function watchPictures(page: Page, { processorCores = 4, copyTakesMs = 0 } = {}): Promise<void> {
+  await page.unrouteAll();
+  await page.route(/thumbnail-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `(${countInWorker})();\n${await response.text()}` });
+  });
+  await page.addInitScript(countInPage, { processorCores, copyTakesMs });
+  await page.goto("/?stats");
+}
+
+function countInWorker(): void {
+  const channel = new BroadcastChannel("pictures");
+  const count = (name: string, by: number) => channel.postMessage({ name, by });
+  const mayDecode = new Promise<void>((resolve) => {
+    channel.addEventListener("message", ({ data }) => {
+      if (data === "decode") resolve();
+    });
+  });
+  channel.postMessage("may I decode?");
+  const create = createImageBitmap;
+  globalThis.createImageBitmap = (async (source: ImageBitmapSource, options?: ImageBitmapOptions) => {
+    const isFile = source instanceof File;
+    if (isFile) {
+      count("decoding", 1);
+      await mayDecode;
+      if (source.name === "crash.jpg") {
+        setTimeout(() => {
+          throw new Error("Crashed on purpose");
+        });
+        await new Promise(() => {});
+      }
+    }
+    try {
+      const picture = await create(source, options);
+      count("opened", 1);
+      return picture;
+    } finally {
+      if (isFile) count("decoding", -1);
+    }
+  }) as typeof createImageBitmap;
+  const close = ImageBitmap.prototype.close;
+  ImageBitmap.prototype.close = function () {
+    if (this.width > 0) count("closed", 1);
+    close.call(this);
+  };
+}
+
+function countInPage({ processorCores, copyTakesMs }: { processorCores: number; copyTakesMs: number }): void {
+  Object.defineProperty(navigator, "hardwareConcurrency", { value: processorCores });
+  window.pictures = { decoding: 0, opened: 0, closed: 0, received: 0, copiedInFrames: [] };
+  const channel = new BroadcastChannel("pictures");
+  let mayDecode = false;
+  channel.addEventListener("message", ({ data }) => {
+    if (data === "may I decode?") {
+      if (mayDecode) channel.postMessage("decode");
+    } else window.pictures[data.name as "opened"] += data.by;
+  });
+  window.letFilesDecode = () => {
+    mayDecode = true;
+    channel.postMessage("decode");
+  };
+
+  const close = ImageBitmap.prototype.close;
+  ImageBitmap.prototype.close = function () {
+    if (this.width > 0) window.pictures.closed++;
+    close.call(this);
+  };
+  window.Worker = class extends Worker {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      this.addEventListener("message", () => window.pictures.received++);
+    }
+  };
+
+  let heldFrames: FrameRequestCallback[] | undefined;
+  const request = window.requestAnimationFrame.bind(window);
+  const draw = (callback: FrameRequestCallback) =>
+    request((time) => {
+      window.pictures.copiedInFrames.push(0);
+      callback(time);
+    });
+  window.requestAnimationFrame = (callback) => (heldFrames ? heldFrames.push(callback) : draw(callback));
+  window.holdFrames = () => (heldFrames = []);
+  window.drawHeldFrames = () => {
+    const held = heldFrames ?? [];
+    heldFrames = undefined;
+    held.forEach(draw);
+  };
+  const read = OffscreenCanvasRenderingContext2D.prototype.getImageData;
+  OffscreenCanvasRenderingContext2D.prototype.getImageData = function (...area: Parameters<typeof read>) {
+    const { copiedInFrames } = window.pictures;
+    if (copiedInFrames.length > 0) copiedInFrames[copiedInFrames.length - 1]!++;
+    for (const started = performance.now(); performance.now() - started < copyTakesMs; );
+    return read.apply(this, area);
+  };
+}
+
+function pictures(page: Page): Promise<PictureCounts> {
+  return page.evaluate(() => window.pictures);
+}
+
+async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function expectFitted(page: Page): Promise<void> {
+  const { scale } = await wholeCanvas(page);
+  await expect.poll(() => zoomLevel(page)).toBe(Math.round(scale * 100));
+  await expectPhotoColors(page, [colors[0]!]);
 }
 
 async function importFinished(page: Page, count: string): Promise<void> {
