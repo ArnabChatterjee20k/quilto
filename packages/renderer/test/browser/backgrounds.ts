@@ -464,11 +464,11 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     show(stage, blurred, 400, 400);
     await givePicture(stage, photo(64, 64, (x) => x < 32 ? RED : WHITE));
     show(stage, blurred, 400, 400);
-    const calls = countCalls(stage.gl, ["drawArrays"]);
+    const calls = countCalls(stage.gl, ["texStorage2D"]);
     for (let i = 0; i < 5; i++) show(stage, blurred, 400, 400, 0.25 + i / 10, i, -i);
-    expectEqual(calls.drawArrays, 5, "draws in five frames");
+    expectEqual(calls.texStorage2D, 0, "blur steps in five frames");
     show(stage, { ...blurred, blur: 0.5 }, 400, 400);
-    if (calls.drawArrays! < 8) throw new Error("a new strength did not blur again");
+    if (!calls.texStorage2D) throw new Error("a new strength did not blur again");
   },
 
   async "a background drawn in tiles is the same as in one piece"() {

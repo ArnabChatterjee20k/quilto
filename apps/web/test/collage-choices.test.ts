@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Layout } from "@quilto/engine";
-import { canvasSizes, collageFrom, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -41,6 +41,22 @@ describe("collageFrom", () => {
 it("mostSpacing allows the whole range with few photos", () => {
   expect(mostSpacing(startingChoices, 12)).toEqual({ gap: 50, corners: 80 });
   expect(mostSpacing(startingChoices, 1000).gap).toBeLessThan(10);
+});
+
+describe("gapFor", () => {
+  it("starts smaller with many photos, with room to go both ways", () => {
+    expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 11, 4, 2]);
+    for (const count of [24, 40, 300, 1000]) {
+      expect(gapFor(startingChoices, count)).toBeGreaterThan(1);
+      expect(gapFor(startingChoices, count)).toBeLessThan(mostSpacing(startingChoices, count).gap / 2);
+    }
+  });
+
+  it("keeps a chosen space when photos are added, within the limit", () => {
+    const chosen = { ...startingChoices, gap: 6 };
+    expect([1, 24, 1000].map((count) => gapFor(chosen, count))).toEqual([6, 6, 6]);
+    expect(gapFor({ ...startingChoices, gap: 40 }, 1000)).toBe(mostSpacing(startingChoices, 1000).gap);
+  });
 });
 
 describe("photosSwapped", () => {
