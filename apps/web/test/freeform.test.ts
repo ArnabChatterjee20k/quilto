@@ -228,6 +228,7 @@ describe("freeform", () => {
     freeform.drop();
     editing.change("Start over", { photoIds: [], arrangement: freeform.kept });
     editing.change("Add", { photoIds: ["c", "d"], arrangement: freeform.kept });
+    expect(freeform.kept).toBeNull();
     const tidy = placePhotos(now.photos, now.collage);
     placed().placements.forEach((value, i) => expect(value).toBeCloseTo(tidy[i]!, 1));
   });

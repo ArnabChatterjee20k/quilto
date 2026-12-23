@@ -124,13 +124,12 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     isCarrying = false;
     stopPressing();
   });
-  const interrupt = () => {
+  // Another window or a dialog came up, and the button may be let go there.
+  addEventListener("blur", () => {
     stopPressing();
     putBack();
     showCursor();
-  };
-  element.addEventListener("pointercancel", interrupt);
-  addEventListener("blur", interrupt); // Another window or a dialog came up, and the button may be let go there.
+  });
   element.addEventListener("lostpointercapture", (event) => {
     pointers.delete(event.pointerId);
     if (pointers.size > 0) return;

@@ -60,6 +60,13 @@ describe("forgetPhotos", () => {
     expect(editing.history.undoSteps.map((step) => step.label)).toEqual(["Move photo", "Add c", "Move c"]);
     expect(editing.history.redoSteps.map((step) => step.label)).toEqual(["Send back"]);
     expect(editing.choices.arrangement!.tiles).toContain(movedC);
+
+    const other = startEditing();
+    other.change("Add c", { photoIds: ["a", "b", "c"], isFreeform: true, ...arranged(a, b) });
+    other.change("Move c", arranged(a, b, movedC));
+    other.change("Add bad", { photoIds: ["a", "b", "c", "bad"] });
+    other.forgetPhotos(["bad"]);
+    expect(other.history.undoSteps.map((step) => step.label)).toEqual(["Add c", "Move c"]);
   });
 
   test("takes out the step that added them, also under later steps", () => {

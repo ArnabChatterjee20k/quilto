@@ -1558,7 +1558,11 @@ test("an interrupted drag is put back, and what the pointer does after it is ign
   await page.keyboard.down("ArrowRight");
   await page.keyboard.down("ArrowRight");
   await loseWindow();
+  await page.keyboard.down("ArrowRight"); // Still down when the window is back.
   await page.keyboard.up("ArrowRight");
+  await expect(undo).toHaveAttribute("title", "Undo: Move photo");
+  await undo.click();
+  await expect(undo).toHaveAttribute("title", "Undo: Move photo");
   await undo.click();
   await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
 });
