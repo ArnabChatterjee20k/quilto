@@ -14,6 +14,8 @@ import { createSettings } from "./settings.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
+/** CSS pixels that a press may miss a photo by. */
+const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
 const SMALLEST_VISIBLE_PART = 1 / 4;
 
@@ -50,7 +52,6 @@ const editing = createEditing(startingChoices, (before) => {
   }
   if (choices.photoIds !== before.photoIds) {
     library.show(choices.photoIds);
-    if (library.size > choices.photoIds.length) library.keepOnly(reachablePhotoIds(editing.history));
     if (choices.photoIds.length > 0) removed.hidden = true;
   }
   if (choices.size !== before.size) viewIsFitted = true;
@@ -62,7 +63,7 @@ const picking = createPhotoPicking(canvas, editing, {
   get ids() {
     return drawn.ids;
   },
-  idAt: (point) => drawn.ids[photoIndexAt(drawn.placements, view, point)],
+  idAt,
   boxOf,
   reveal,
   describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileName(id)}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
@@ -115,6 +116,8 @@ function addPhotos(files: readonly File[]): void {
   skipped.hidden = true;
   const focusWasOnStartScreen = element("empty").contains(document.activeElement);
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
+  // Only here, because it goes through up to 200 steps and memory only grows by adding.
+  library.keepOnly(reachablePhotoIds(editing.history));
   announce(`Adding ${photoCountText(files.length)}`);
   showScreen();
   if (focusWasOnStartScreen) canvas.focus({ preventScroll: true });
@@ -186,6 +189,16 @@ function fittedView(): View {
 
 function collageNow() {
   return collageFrom(editing.choices, drawn.ids.length);
+}
+
+/** Small photos have small targets, so a point between photos counts for the one next to it. */
+function idAt({ x, y }: Point): string | undefined {
+  const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
+  for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
+    const index = photoIndexAt(drawn.placements, view, { x: x + dx, y: y + dy });
+    if (index >= 0) return drawn.ids[index];
+  }
+  return undefined;
 }
 
 function boxOf(photoId: string): ScreenBox | undefined {

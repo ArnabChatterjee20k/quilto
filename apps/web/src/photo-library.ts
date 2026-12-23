@@ -17,7 +17,6 @@ export interface FinishedImport {
 
 /** Every photo the person added, also while removed from the collage, until undo can no longer reach it. */
 export interface PhotoLibrary {
-  readonly size: number;
   /** Returns the new photos' ids. An id is never used again. */
   add(files: readonly File[]): string[];
   /** Makes sure these photos have thumbnails or are getting them. Others stop loading. */
@@ -60,9 +59,6 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void): P
   }
 
   return {
-    get size() {
-      return library.size;
-    },
     add(files) {
       return files.map((file) => {
         const id = `photo-${everAdded++}`;

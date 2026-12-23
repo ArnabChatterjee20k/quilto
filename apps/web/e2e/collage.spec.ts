@@ -478,7 +478,10 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   const [red, green, blue, yellow] = colors as [string, string, string, string];
   const [first, second, third] = (await photoMiddles(page, 4)) as [Point, Point, Point];
 
-  await drag(page, first, third);
+  // From just beside the photo, where a press still counts.
+  const { x, y, scale } = await wholeCanvas(page);
+  const edge = { x: x + (startingChoices.margin * 2400 * scale) / 1000 - 1, y: y + (startingChoices.margin * 2400 * scale) / 1000 + 20 };
+  await drag(page, edge, third);
   await expectPhotoColors(page, [blue, green, red, yellow]);
   await expect(page.locator("#status")).toHaveText("Swapped");
 
