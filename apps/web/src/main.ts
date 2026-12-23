@@ -387,7 +387,6 @@ function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: bool
   return Math.max(1, starts.size);
 }
 
-/** Switches between the start screen and the editor, and shows what undo and redo would do. */
 function showEdge(): void {
   const { style } = element("collage-edge");
   const { width, height } = collageNow().canvas;
@@ -396,6 +395,7 @@ function showEdge(): void {
   style.transform = `translate(${view.offsetX}px, ${view.offsetY}px)`;
 }
 
+/** Switches between the start screen and the editor, and shows what undo and redo would do. */
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   document.body.toggleAttribute("data-empty", count === 0);

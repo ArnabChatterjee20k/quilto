@@ -132,6 +132,17 @@ test("the arrow keys pass the None tab without choosing it, and Enter, Space, a 
   }
 });
 
+test("a held key in the suggested backgrounds is one undo step", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await page.locator("#suggested-backgrounds input").first().focus();
+  await page.keyboard.press("Space");
+  for (let i = 0; i < 3; i++) await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  await expect(summary(page)).toHaveText(suggestedChoices[3]!.name);
+  await page.keyboard.press("Control+z");
+  await expect(summary(page)).toHaveText(suggestedChoices[0]!.name);
+});
+
 test("a color that the picker already has replaces another kind of background", async ({ page }) => {
   await start(page, ["#d02020"]);
   await choose(page, "Charcoal");
@@ -329,15 +340,16 @@ test("going through photos with a held key reads one file at a time, skips those
   await expect(choices.nth(1)).toBeChecked();
 });
 
-for (const step of ["Undo", "Start over"]) {
+for (const step of ["Undo", "Redo", "Start over"]) {
   test(`${step} while an image opens is not overruled when it arrives`, async ({ page }) => {
     await watchPictures(page);
     await start(page, ["#d02020"]);
     await choose(page, "Linen");
+    if (step === "Redo") await page.locator("#undo").click();
     await openTab(page, "Image");
     await page.locator("#background-file").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
     await expect(page.locator("#background-problem")).toHaveText("Opening “late.jpg”…");
-    await page.locator(step === "Undo" ? "#undo" : "#start-over").click();
+    await page.locator(`#${step.toLowerCase().replace(" ", "-")}`).click();
     await expect(page.locator("#background-problem")).toBeHidden();
     await allowDecoding(page);
     if (step === "Undo") {
@@ -347,7 +359,7 @@ for (const step of ["Undo", "Start over"]) {
       await page.getByRole("button", { name: "Redo" }).click();
     } else {
       await expect.poll(async () => (await pictureCounts(page)).reading).toBe(0);
-      await addPhotos(page, ["#2050d0"], "1 photo");
+      if (step === "Start over") await addPhotos(page, ["#2050d0"], "1 photo");
       await openTab(page, "Image");
       await expect(page.getByRole("radio", { name: "late.jpg" })).not.toBeChecked();
     }
@@ -643,6 +655,36 @@ test("a line shows where a dark collage ends", async ({ page }) => {
   await page.getByRole("option", { name: "Ink" }).click();
   await page.getByRole("button", { name: "Start over" }).click();
   await expect(edge).toBeHidden();
+
+  // The photo behind the collage goes in the same step as the photos in it.
+  await addPhotos(page, ["#101010"], "1 photo");
+  await openTab(page, "Photo");
+  await page.locator("#background-choices input").first().check();
+  await expect(edge).toBeVisible();
+  await page.getByRole("button", { name: "Start over" }).click();
+  await addPhotos(page, ["#d02020"], "1 photo");
+  await expect(summary(page)).toHaveText("White");
+  await expect(edge).toBeHidden();
+});
+
+test("the small picture of a background shows its blur after its photo is removed", async ({ page }) => {
+  await page.locator("#choose-photos").setInputFiles([await darkTopImage(page), ...await generatePhotos(page, [{ name: "other.jpg", width: 300, height: 200, color: "#2050d0" }])]);
+  await expect(page.locator("#status")).toContainText("Added");
+  await openBackground(page);
+  await openTab(page, "Photo");
+  const first = page.locator("#background-choices label").first();
+  /** Just above and below the line in the photo. A blurred picture mixes them. */
+  const atLine = () => first.locator("canvas").evaluate((canvas: HTMLCanvasElement) => [18, 30].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
+  await expect.poll(async () => (await atLine())[1]).toBeGreaterThan(0);
+  const [above, below] = await atLine();
+  expect(below! - above!).toBeLessThan(150);
+  await first.getByRole("radio").check();
+  await page.getByRole("slider", { name: "Blur" }).press("Home");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#photo-toolbar [data-photo=remove]").click();
+  await expect(first.getByRole("radio")).toHaveAccessibleName("Chosen earlier, no longer in the collage");
+  await expect.poll(async () => { const [above, below] = await atLine(); return below! - above!; }).toBeGreaterThan(200);
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
