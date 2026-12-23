@@ -40,7 +40,7 @@ npm run bench -w @quilto/web
 npm run bench:gpu -w @quilto/web   # in a visible window, with the real graphics card
 ```
 
-Imports use `.ts` extensions. Packages export `src/index.ts`, so there is no build step in development, except that starting or building the app compiles `crates/imaging` to wasm: that needs Rust and `rustup target add wasm32-unknown-unknown`. Never use `git stash`, and stop every server and browser you start.
+Imports use `.ts` extensions. Packages export `src/index.ts`, so there is no build step in development. The encoder in `crates/imaging` is kept in the repo as compiled wasm, so only changing it needs Rust: run `npm run build:imaging` and commit the new `quilto_imaging.wasm`. CI fails when it doesn't match the source. Never use `git stash`, and stop every server and browser you start.
 
 ## Untrusted input
 
