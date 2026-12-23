@@ -813,6 +813,28 @@ const checks: Record<string, () => Promise<void>> = {
     for (const [x, y] of [[42, 84], [157, 116], [100, 78], [100, 122], [37, 100]] as const) expectPixel(stage, pixels, x, y, [0, 0, 0, 255]);
   },
 
+  async "covered tiles and the background never show through at the canvas edge"() {
+    const stage = openStage(120, 120);
+    await stage.set("red", photo(16, 16, () => RED));
+    await stage.set("blue", photo(16, 16, () => BLUE));
+    for (const gap of [0, 4]) {
+      for (const angle of [0, 30]) {
+        for (const opacity of [0, 0.5, 1]) {
+          for (const below of [0, 1, 4]) {
+            const photoIds = [...Array(below).fill("blue"), "red"];
+            const placements = Float32Array.from({ length: photoIds.length * 4 }, (_, i) => i % 4 < 2 ? -50 : 200);
+            stage.renderer.setCollage(collageOf(100, 100, { gap, background: [0, 1, 0, opacity] }), photoIds, placements, new Float32Array(photoIds.length).fill(angle));
+            stage.renderer.setView({ scale: 1, offsetX: 9.5, offsetY: 9.75 });
+            const pixels = stage.pixels();
+            for (const [x, y, covered] of [[9, 60, 0.5], [109, 60, 0.5], [60, 9, 0.25], [60, 109, 0.75], [9, 9, 0.125], [109, 109, 0.375], [60, 60, 1], [8, 60, 0], [60, 110, 0]] as const) {
+              expectPixel(stage, pixels, x, y, [255 * covered, 0, 0, 255 * covered]);
+            }
+          }
+        }
+      }
+    }
+  },
+
   async "a turned tile cut off at the canvas edge shows no background there"() {
     const stage = openStage(120, 120);
     await stage.set("a", photo(64, 64, () => RED));
@@ -952,7 +974,7 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(stage, stage.pixels(), 50, 50, GREEN);
   },
 
-  async "panning and zooming upload nothing and take one draw call"() {
+  async "panning and zooming upload nothing and draw all photos at once"() {
     const stage = openStage(300, 300);
     stage.renderer.setCollage(collageOf(1000, 1000), ids(1000), grid(1000, 32, 30, 30), Float32Array.from({ length: 1000 }, (_, i) => i % 3 * 20));
     await stage.set("photo-3", photo(8, 8, () => RED));
@@ -961,9 +983,12 @@ const checks: Record<string, () => Promise<void>> = {
     for (let i = 0; i < 20; i++) {
       stage.renderer.setView({ scale: 0.3 + i / 10, offsetX: i, offsetY: -i });
       stage.renderer.draw();
-      expectEqual(stage.renderer.stats.drawCalls, 1, "draw calls");
+      if (stage.renderer.stats.drawCalls > 5) throw new Error(`${stage.renderer.stats.drawCalls} draw calls, more than the photos and four edges`);
     }
-    expectEqual(calls.drawArraysInstanced, 20, "counted draw calls");
+    expectEqual(calls.drawArraysInstanced, 20, "photo draws");
+    stage.renderer.setView({ scale: 0.25, offsetX: 5, offsetY: 5 });
+    stage.renderer.draw();
+    expectEqual(stage.renderer.stats.drawCalls, 1, "draw calls when the canvas ends on whole pixels");
     expectEqual(calls.bufferData! + calls.bufferSubData! + calls.texSubImage3D! + calls.texStorage3D!, 0, "uploads");
   },
 
