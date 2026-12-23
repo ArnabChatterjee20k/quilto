@@ -4,7 +4,7 @@ import type { CanvasSize, Collage, Layout } from "@quilto/engine";
 export interface CollageChoices {
   /** In collage order. A photo that turns out to be unreadable stays listed here and is left out of the picture. */
   readonly photoIds: readonly string[];
-  /** Photos that keep their place: they can't be swapped. */
+  /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
   readonly layout: Layout;
   /** A name in `canvasSizes`. */
@@ -68,6 +68,25 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     cornerRadius: pixels(Math.min(choices.corners, most.corners)),
     background: [channel(1), channel(3), channel(5), 1],
   };
+}
+
+/** The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. */
+export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>): CollageChoices {
+  const { photoIds } = choices;
+  const lockedPhotoIds = choices.lockedPhotoIds.filter((id) => !goneIds.has(id));
+  const locked = new Set(lockedPhotoIds);
+  const others = photoIds.filter((id) => !goneIds.has(id) && !locked.has(id));
+  const left: string[] = [];
+  // From the end, so a locked photo whose place no longer exists moves to the last free one.
+  const count = others.length + locked.size;
+  let place = count;
+  photoIds.toReversed().forEach((id, fromEnd) => {
+    if (!locked.has(id)) return;
+    place = Math.min(place - 1, photoIds.length - 1 - fromEnd);
+    left[place] = id;
+  });
+  for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
+  return { ...choices, photoIds: left, lockedPhotoIds };
 }
 
 export function photosSwapped({ photoIds, lockedPhotoIds }: CollageChoices, first: string, second: string): readonly string[] {

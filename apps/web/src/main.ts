@@ -43,7 +43,10 @@ let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; place
 };
 
 const renderer = startRenderer();
-const library = createPhotoLibrary(renderer, requestFrame);
+const library = createPhotoLibrary(renderer, requestFrame, () => {
+  layoutChanged = true;
+  requestFrame();
+});
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
   if (choices === before) {
@@ -67,6 +70,9 @@ const picking = createPhotoPicking(canvas, editing, {
   },
   idAt,
   boxOf,
+  get isZoomedIn() {
+    return view.scale > fittedView().scale * 1.001;
+  },
   reveal,
   describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileName(id)}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
@@ -88,7 +94,9 @@ addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!editing.cancelDrag() && !picking.stepBack()) return;
+    let hasLetGo = editing.cancelDrag();
+    if (!hasLetGo) keepFocus(() => (hasLetGo = picking.stepBack()));
+    if (!hasLetGo) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
     if ((event.target as HTMLElement).closest("input:not([type=range])")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
@@ -245,27 +253,19 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   renderer.setView(view);
   renderer.draw();
-  picking.showRings(drawn.cornerRadius * view.scale);
+  keepFocus(() => picking.showMarks(drawn.cornerRadius * view.scale));
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals) requestFrame();
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedCount, unreadable }: FinishedImport): void {
+function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
   layoutChanged = true;
   const news = openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
-  if (unreadable.length > 0) news.push(showSkipped(unreadable));
+  if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map(library.fileName)));
+  editing.forgetPhotos(unreadableIds);
   keepFocus(showScreen);
-  if (openedCount === 0 && lastStepOnlyAddedUnreadable()) editing.forgetLastStep();
   announce(news.join(". "));
-}
-
-/** Undoing such a step would change nothing the person can see. */
-function lastStepOnlyAddedUnreadable(): boolean {
-  const before = editing.history.undoSteps.at(-1)?.state;
-  const { photoIds } = editing.choices;
-  if (!before || !before.photoIds.every((id, i) => id === photoIds[i])) return false;
-  return photoIds.length > before.photoIds.length && library.photosOf(photoIds.slice(before.photoIds.length)).length === 0;
 }
 
 function placeAll(): void {
@@ -279,7 +279,7 @@ function placeAll(): void {
   drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius, rowsOrColumns };
   renderer.setCollage(collage, ids, placements);
   settings.show(editing.choices, photos.length, rowsOrColumns);
-  showScreen();
+  keepFocus(showScreen);
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */
