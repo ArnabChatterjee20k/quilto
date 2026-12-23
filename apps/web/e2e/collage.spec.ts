@@ -97,7 +97,7 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
 test("only broken files leads back to the start", async ({ page }) => {
   await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
   await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: broken.png");
-  await expect(page.getByRole("heading", { name: "Drop your photos here" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add your photos" })).toBeVisible();
   await expect(page.locator("#status")).toHaveText("1 photo couldn’t be opened");
   await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
   const choosePhotos = page.getByRole("button", { name: "Choose photos" });
@@ -360,16 +360,22 @@ test("the import count stays on one line at every width", async ({ page }) => {
   await importFinished(page, "1 photo");
   for (const width of [1440, 1280, 1201, 1100, 960, 922, 900, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    const [line, row] = await page.evaluate(() => {
+    const [line, row, hintIsWholeOrGone] = await page.evaluate(() => {
       const progress = document.getElementById("import-progress")!;
       progress.hidden = false;
       const count = document.getElementById("import-count")!;
       count.textContent = "1";
       const line = count.offsetHeight;
       count.textContent = "1,000 of 1,000";
-      return [line, count.parentElement!.offsetHeight];
+      const row = count.parentElement!;
+      const area = row.getBoundingClientRect();
+      const hint = [...row.querySelector(".hint")!.getClientRects()];
+      const isWhole = hint.length === 1 && hint[0]!.top < area.bottom && hint[0]!.right <= count.getBoundingClientRect().left;
+      const isOutOfSight = hint.every(({ top }) => top >= area.bottom);
+      return [line, row.offsetHeight, isWhole || isOutOfSight] as const;
     });
     expect(row, `${width} wide`).toBe(line);
+    expect(hintIsWholeOrGone, `${width} wide`).toBe(true);
   }
 });
 
@@ -394,13 +400,45 @@ test.describe("on a phone", () => {
         expect(box.x + box.width).toBeLessThanOrEqual(width);
       }
     }
+    // Above that it is in the header again, which has to hold a longer number too.
+    for (const width of [600, 607, 640, 679, 680, 760]) {
+      await page.setViewportSize({ width, height: 960 });
+      const right = await page.evaluate(() => {
+        document.getElementById("photo-count")!.firstElementChild!.textContent = "1,000";
+        return document.getElementById("export")!.getBoundingClientRect().right;
+      });
+      expect(right, `${width} wide`).toBeLessThanOrEqual(width - 12);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("button", { name: "Add photos" })).toHaveText("Add photos");
     const [{ x, y }] = (await photoMiddles(page, 24)) as [Point];
     await page.touchscreen.tap(x, y);
     await expect(page.locator("#photo-toolbar")).toBeVisible();
     await expect(count).toBeHidden(); // The toolbar takes its place.
     await page.getByRole("button", { name: "Done" }).click();
     await expect(count).toBeVisible();
+  });
+
+  test("a long message about saving stays above the two rows of buttons in Freeform, and off the collage", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
+    await importFinished(page, "4 photos");
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await page.evaluate(() => {
+      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed. Put it back or remove the photo, then export again.`;
+      document.getElementById("saving-result")!.hidden = false;
+    });
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    const toolbar = page.locator("#photo-toolbar");
+    await expect(toolbar).toBeVisible();
+    await nextFrame(page);
+    const [message, buttons, stage, ring] = await Promise.all(["#saving-result", "#photo-toolbar", "#stage", "#picked-ring"].map(async (id) => (await page.locator(id).boundingBox())!));
+    expect(message!.height).toBeLessThan(130);
+    expect(message!.y + message!.height).toBeLessThanOrEqual(buttons!.y);
+    // The picked photo is at the top of the collage and as high as half of it, less the space around.
+    expect(ring!.y).toBeGreaterThanOrEqual(stage!.y);
+    expect(ring!.y + ring!.height).toBeLessThan(message!.y);
   });
 
   test("photos get sharper after a tap on a slider and after a touch that is cut off", async ({ page }) => {
@@ -543,7 +581,7 @@ test("starting over during an import cancels it", async ({ page }) => {
   const progress = page.getByText(/^\d+ of 150$/);
   await expect(progress).toBeVisible();
   await page.getByRole("button", { name: "Start over" }).click();
-  await expect(page.getByRole("heading", { name: "Drop your photos here" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add your photos" })).toBeVisible();
   await expect(page.locator("#import-progress")).toBeHidden();
 
   await choose(page, await generatePhotos(page, [{ name: "after.jpg", width: 300, height: 300, color: colors[2]! }]));

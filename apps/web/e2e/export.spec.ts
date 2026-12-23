@@ -209,6 +209,76 @@ test("the collage can be edited while it is saved, and the file has what was the
   expect(await saved.wrongColors([[2, 2, "#ffffff"]])).toEqual([]);
 });
 
+test("during a save, a photo can still be dragged after the view was moved a little", async ({ page }) => {
+  await holdSaving(page);
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "A4 print" }).click();
+  const canvas = page.locator("#collage");
+  await canvas.hover();
+  await page.mouse.wheel(0, 6);
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving")).toBeVisible();
+
+  // Picks the first photo and the one after it, to know where they are.
+  const ring = page.locator("#picked-ring");
+  await canvas.focus();
+  const middles: { x: number; y: number }[] = [];
+  for (const key of ["Enter", "ArrowRight"]) {
+    await page.keyboard.press(key);
+    await expect(ring).toBeVisible();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const { x, y, width, height } = (await ring.boundingBox())!;
+    middles.push({ x: x + width / 2, y: y + height / 2 });
+  }
+  const [from, to] = middles as [{ x: number; y: number }, { x: number; y: number }];
+  expect(from).not.toEqual(to);
+  await page.keyboard.press("Escape");
+  await expect(ring).toBeHidden(); // A picked photo is carried in any case.
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Swap photos");
+});
+
+test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "A4 print" }).click();
+  const zoom = page.locator("#zoom-level");
+  const fitted = await zoom.textContent();
+  await exportPicture(page, "PNG", "Quick share");
+  const message = page.locator("#saving-result");
+  await expect(message).toHaveText(/Your collage is now in Downloads/);
+  await message.hover();
+  await page.waitForTimeout(7000);
+  await expect(message).toBeVisible();
+  const smaller = await zoom.textContent();
+  expect(smaller).not.toBe(fitted);
+
+  const { x, y } = (await page.locator("#stage").boundingBox())!;
+  await page.mouse.move(x + 20, y + 20);
+  await page.mouse.down();
+  await expect(message).toBeHidden({ timeout: 3000 });
+  await page.waitForTimeout(200);
+  await expect(zoom).toHaveText(smaller!);
+  await page.mouse.up();
+  await expect(zoom).toHaveText(fitted!);
+});
+
+test("a message that nothing was saved stays until Start over", async ({ page }) => {
+  await beforePictureWorker(page, "throw new Error('no worker');");
+  await choose(page, await generatePhotos(page, photos));
+  await startExport(page, "PNG", "Quick share");
+  const message = page.locator("#saving-result");
+  await expect(message).toContainText("Nothing was saved.");
+  await page.waitForTimeout(8000);
+  await expect(message).toBeVisible();
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(message).toBeHidden();
+});
+
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
   await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));

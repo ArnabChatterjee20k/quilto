@@ -18,7 +18,12 @@ export interface ExportedCollage {
 export interface Exporting {
   /** Whether there is something to export. */
   allow(isPossible: boolean): void;
+  /** Takes away the message about the last save. */
+  dismissResult(): void;
 }
+
+/** How long the message that a picture was saved stays. */
+const SAVED_MESSAGE_MS = 6000;
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
@@ -39,6 +44,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const names = element<HTMLDetailsElement>("unreadable-names");
   let isPossible = false;
   let current: PictureSaving | undefined;
+  let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showButton = () => (button.disabled = !isPossible || current !== undefined);
   const showCredit = () => (element("jpeg-credit").hidden = format.value !== "jpeg");
@@ -67,7 +73,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     announce("Export canceled");
   });
   element("dismiss-saving-result").addEventListener("click", () => {
-    result.hidden = true;
+    dismissResult();
     button.focus();
   });
   void removeSavedPictures();
@@ -86,7 +92,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     current = thisSaving;
     progress.value = 0;
     element("saving-percent").textContent = "0%";
-    result.hidden = true;
+    dismissResult();
     saving.hidden = false;
     content.setAttribute("final-focus", "#cancel-saving"); // The Export button is about to be off.
     dialog.open = false;
@@ -118,6 +124,17 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }));
     result.hidden = false;
     announce(text);
+    if (outcome === "saved") resultTimer = setTimeout(dismissWhenLeftAlone, SAVED_MESSAGE_MS);
+  }
+
+  function dismissWhenLeftAlone(): void {
+    if (result.matches(":hover, :focus-within")) resultTimer = setTimeout(dismissWhenLeftAlone, 1000);
+    else dismissResult();
+  }
+
+  function dismissResult(): void {
+    clearTimeout(resultTimer);
+    result.hidden = true;
   }
 
   return {
@@ -125,6 +142,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       isPossible = nowPossible;
       showButton();
     },
+    dismissResult,
   };
 }
 

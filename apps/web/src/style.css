@@ -642,7 +642,7 @@ ui-progress-indicator {
 
 /* Above any other message, so it can always be canceled and read. */
 #stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
-  bottom: 84px;
+  bottom: var(--room-for-messages);
 }
 
 #saving {
@@ -1178,12 +1178,18 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
-@media (width < 600px) {
+@media (width < 680px) {
   header {
     gap: 4px;
     padding: 8px 12px;
   }
 
+  header button:not(.icon) {
+    padding: 0 12px;
+  }
+}
+
+@media (width < 600px) {
   body:not([data-empty]) header > strong {
     display: none;
   }
@@ -1206,10 +1212,6 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 
   h1 {
     font-size: 34px;
-  }
-
-  header button:not(.icon) {
-    padding: 0 12px;
   }
 }
 
@@ -1261,10 +1263,6 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
-  }
-
-  #stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
-    bottom: 72px;
   }
 
   .hint,
