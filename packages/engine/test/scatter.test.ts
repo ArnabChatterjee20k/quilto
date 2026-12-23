@@ -25,7 +25,7 @@ function photos(count: number, seed = 1, shapes = usualShapes): Photo[] {
 function seen(input: readonly Photo[], collage: Collage): { shares: number[]; empty: number } {
   const { placements, angles } = placeLayout(input, collage);
   const { canvas: { width, height }, margin } = collage;
-  const step = Math.sqrt((width * height) / 40_000);
+  const step = Math.sqrt((width * height) / 10_000);
   const shares = input.map(() => 0);
   let empty = 0;
   for (let x = margin + step / 2; x < width - margin; x += step)
