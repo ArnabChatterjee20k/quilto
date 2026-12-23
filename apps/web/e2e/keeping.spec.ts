@@ -178,6 +178,21 @@ test("photos whose originals were not copied in time are shown and named", async
   await expect(page.locator("#saving-result-text")).toContainText("photo-0.jpg");
 });
 
+test("a damaged small copy is made again from the original", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await change(page, `
+    const keys = await ask(stores("pictures").getAllKeys());
+    const first = await ask(stores("pictures").get(keys[0]));
+    stores("pictures").put({ ...first, small: new Uint8Array(40) }, keys[0]);
+    stores("pictures").put({ ...first, width: -4 }, keys[1]);`);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+  await exportPicture(page);
+});
+
 test("a damaged collage opens with what can be read", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await page.getByRole("radio", { name: "Mosaic" }).click();
@@ -238,7 +253,7 @@ for (const [name, script] of [
     await exportPicture(page);
   });
 
-test("nothing is written while a slider moves", async ({ page }) => {
+test("nothing is written while a slider is held", async ({ page }) => {
   await choose(page, await photos(page, 2));
   await kept(page);
   const changedAt = () => read(page, `(await ask(stores("collages").getAll()))[0].changedAt`);
@@ -246,9 +261,9 @@ test("nothing is written while a slider moves", async ({ page }) => {
   const thumb = (await page.locator("#gap ui-slider-thumb").boundingBox())!;
   await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
   await page.mouse.down();
-  for (let i = 1; i <= 8; i++) {
-    await page.mouse.move(thumb.x + i * 5, thumb.y + 5);
-    await page.waitForTimeout(150);
+  for (let i = 1; i <= 2; i++) {
+    await page.mouse.move(thumb.x + i * 20, thumb.y + 5, { steps: 4 });
+    await page.waitForTimeout(900); // Longer than a change takes to settle.
   }
   expect(await changedAt()).toBe(before);
   await page.mouse.up();
