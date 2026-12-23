@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { photoArea, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels } from "../src/index.ts";
+import type { PhotoFrame, PhotoStyle } from "../src/index.ts";
+import { partOfAllowedTime } from "./timing.ts";
+
+const border: PhotoFrame = { kind: "border", width: 10, color: [1, 0, 0, 0.5] };
+const shadow = { strength: 0.3, softness: 24, distance: 8 };
+
+describe("parsePhotoStyle", () => {
+  const styles: PhotoStyle[] = [{}, { shadow }, { frame: border }, { shadow, frame: { kind: "print", width: 0 } }, { frame: { kind: "paper", width: 1000 } }];
+
+  it("keeps every valid style and drops unknown fields", () => {
+    for (const style of styles) {
+      const saved = JSON.parse(JSON.stringify(style));
+      expect(parsePhotoStyle(saved)).toEqual({ ok: true, photoStyle: style });
+      expect(parsePhotoStyle({ ...saved, extra: 1, ...(saved.frame ? { frame: { ...saved.frame, extra: 1 } } : {}) })).toEqual({ ok: true, photoStyle: style });
+    }
+    expect(parsePhotoStyle({ shadow: null, frame: null })).toEqual({ ok: true, photoStyle: {} });
+  });
+
+  it("refuses anything outside the limits with a sentence", () => {
+    const { maxShadowSoftness, maxShadowDistance, maxFrameWidth } = photoStyleLimits;
+    const wrong: unknown[] = [
+      null, undefined, 1, "x", [], { shadow: [] }, { shadow: "soft" }, { shadow: {} }, { frame: 5 }, { frame: { kind: "gold", width: 1 } },
+      { frame: { kind: "border", width: 1 } }, { frame: { ...border, color: [1, 1, 1] } }, { frame: { ...border, color: [1, 1, 1, 2] } },
+      ...[-0.1, 1.1, NaN, "0.5", null].map((strength) => ({ shadow: { ...shadow, strength } })),
+      ...[-1, maxShadowSoftness + 1, Infinity].map((softness) => ({ shadow: { ...shadow, softness } })),
+      ...[-1, maxShadowDistance + 1, NaN].map((distance) => ({ shadow: { ...shadow, distance } })),
+      ...[-1, maxFrameWidth + 1, NaN, undefined].map((width) => ({ frame: { kind: "paper", width } })),
+      { get shadow() { throw new Error("secret"); } },
+    ];
+    for (const value of wrong) {
+      const parsed = parsePhotoStyle(value);
+      if (parsed.ok) expect.fail(`accepted ${JSON.stringify(value)}`);
+      expect(parsed.error).toMatch(/^[\w\s[\].,:-]+\.$/);
+      expect(parsed.error).not.toContain("secret");
+    }
+  });
+});
+
+describe("photoArea", () => {
+  it("is the whole tile without a frame", () => {
+    for (const frame of [undefined, { ...border, width: 0 }, { ...border, width: NaN }, { ...border, width: -5 }]) {
+      expect(photoArea(300, 200, 20, frame)).toEqual({ x: 0, y: 0, width: 300, height: 200, cornerRadius: 20 });
+    }
+  });
+
+  it("takes an even edge off for a border and a print, and more at the bottom for paper", () => {
+    for (const frame of [border, { kind: "print", width: 10 }] as const) {
+      expect(photoArea(300, 200, 25, frame)).toEqual({ x: 10, y: 10, width: 280, height: 180, cornerRadius: 15 });
+    }
+    expect(photoArea(300, 200, 5, { kind: "paper", width: 10 })).toEqual({ x: 10, y: 10, width: 280, height: 155, cornerRadius: 0 });
+  });
+
+  it("always leaves most of the tile, however small, thin or wide it is", () => {
+    for (const kind of ["border", "print", "paper"] as const) {
+      for (const [width, height] of [[1, 1], [40, 30], [30, 40], [3000, 10], [10, 3000], [0.01, 500]] as const) {
+        const area = photoArea(width, height, 1000, { kind, width: 1000, color: [0, 0, 0, 1] });
+        expect(Math.min(area.width / width, area.height / height)).toBeGreaterThan(0.6);
+        expect(area.x + area.width).toBeLessThan(width);
+        expect(area.y + area.height).toBeLessThan(height);
+        expect(area.cornerRadius).toBeLessThanOrEqual(Math.min(area.width, area.height) / 2);
+      }
+      const empty = photoArea(0, 0, 10, { kind, width: 10, color: [0, 0, 0, 1] });
+      expect([empty.width, empty.height, empty.cornerRadius]).toEqual([0, 0, 0]);
+    }
+  });
+});
+
+it("a shadow keeps its lengths on large photos and shrinks on small ones", () => {
+  expect(photoShadow(600, 400, shadow)).toEqual({ deviation: 12, distance: 8 });
+  const small = photoShadow(40, 20, shadow);
+  expect(small.deviation).toBeCloseTo(4);
+  expect(small.distance).toBeCloseTo(4);
+  expect(photoShadow(600, 400, { strength: 1, softness: NaN, distance: -1 })).toEqual({ deviation: 0, distance: 0 });
+});
+
+describe("stackLevels", () => {
+  const levels = (tiles: number[][], angles?: number[]) => [...stackLevels(Float32Array.from(tiles.flat()), angles && Float32Array.from(angles))];
+
+  it("puts tiles that only touch on the same level", () => {
+    const grid = Array.from({ length: 12 }, (_, i) => [(i % 4) * 33.3, Math.floor(i / 4) * 33.3, 33.3, 33.3]);
+    expect(levels(grid)).toEqual(grid.map(() => 0));
+    expect(levels(grid, grid.map(() => 90))).toEqual(grid.map(() => 0));
+  });
+
+  it("puts a tile above everything it covers a part of", () => {
+    expect(levels([[0, 0, 100, 100], [50, 50, 100, 100], [120, 0, 40, 40], [140, 20, 40, 40]])).toEqual([0, 1, 0, 2]);
+    expect(levels([[0, 0, 0, 0], [0, 0, 100, 100], [NaN, 0, 100, 100], [10, 10, 10, 10]])).toEqual([0, 0, 0, 1]);
+    expect(levels([])).toEqual([]);
+  });
+
+  it("looks at turned tiles as they lie", () => {
+    // Side by side when straight. A turned square reaches over, but two turned the same way pass each other corner to corner.
+    expect(levels([[0, 0, 100, 100], [105, 0, 100, 100]], [0, 45])).toEqual([0, 1]);
+    expect(levels([[0, 0, 100, 100], [90, 90, 100, 100]], [45, 45])).toEqual([0, 0]);
+  });
+
+  it("is quick for thousands of tiles, also when they lie in one pile", () => {
+    const grid = Float32Array.from({ length: 5000 * 4 }, (_, i) => [((i >> 2) % 100) * 10, Math.floor((i >> 2) / 100) * 10, 10, 10][i % 4]!);
+    const pile = Float32Array.from({ length: 1000 * 4 }, (_, i) => [(i >> 2) % 7, (i >> 2) % 11, 900, 700][i % 4]!);
+    const angles = Float32Array.from({ length: 5000 }, (_, i) => i % 5);
+    expect(partOfAllowedTime(20, 8, () => { stackLevels(grid, angles); })).toBeLessThan(1);
+    expect(partOfAllowedTime(20, 8, () => { stackLevels(pile, angles); })).toBeLessThan(1);
+  });
+
+  it("agrees with comparing every pair, and never puts two overlapping tiles on one level", () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (const size of [30, 120, 500]) {
+      const tiles = Array.from({ length: 150 }, () => [random() * 1000, random() * 800, size * (0.5 + random()), size * (0.5 + random())]);
+      const angles = tiles.map(() => random() * 360 - 180);
+      const all = levels(tiles, angles);
+      const expected: number[] = [];
+      for (const [i, tile] of tiles.entries()) {
+        const below = tiles.slice(0, i).flatMap((other, j) => (levels([other, tile], [angles[j]!, angles[i]!])[1] === 1 ? [expected[j]!] : []));
+        expected.push(below.length ? Math.max(...below) + 1 : 0);
+      }
+      expect(all).toEqual(expected);
+      expect(Math.max(...all)).toBeGreaterThan(0);
+    }
+  });
+});
