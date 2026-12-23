@@ -113,11 +113,11 @@ test("photos whose files are gone or changed are named, and nothing is saved", a
     await rm(paths[0]!);
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file a.jpg was moved, deleted or changed. Put it back or remove the photo, then export again.");
-    await expect(page.locator("#saving-result").getByText("Show names")).toBeHidden();
+    await expect(page.getByText("Show file names")).toBeHidden();
     await writeFile(paths[1]!, files[3]!.buffer);
     await startExport(page, "PNG", "Quick share");
     await expect(page.locator("#saving-result-text")).toContainText("The files of 2 photos");
-    await page.locator("#saving-result").getByText("Show names").click();
+    await page.getByText("Show file names").click();
     await expect(page.locator("#unreadable-names li")).toHaveText(["a.jpg", "<b>b.jpg"]);
     expect(await storedPictures(page)).toBe(0);
     expect(downloads).toBe(0);
@@ -161,10 +161,10 @@ test("a browser without private storage still saves", async ({ page }) => {
   expect(await storedPictures(page)).toBe(0);
 });
 
-test("several exports keep one file and no worker", async ({ page }) => {
+test("several exports keep at most four files and no worker", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  for (let i = 0; i < 3; i++) await exportPicture(page, "PNG", "Quick share");
-  expect(await storedPictures(page)).toBe(1);
+  for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
+  expect(await storedPictures(page)).toBe(4);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
 });
 
