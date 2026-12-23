@@ -170,11 +170,12 @@ test("a worker that fails says so", async ({ page }) => {
 });
 
 test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
+  // While it decodes the photos.
   await beforePictureWorker(page, `{
-    const write = FileSystemSyncAccessHandle.prototype.write;
-    FileSystemSyncAccessHandle.prototype.write = function (bytes) {
-      setTimeout(() => { throw new Error("crash"); });
-      return write.call(this, bytes);
+    const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
+    FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
+      setTimeout(() => { throw new Error("crash"); }, 20);
+      return open.call(this);
     };
   }`);
   await choose(page, await generatePhotos(page, photos));

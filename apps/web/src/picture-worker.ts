@@ -15,7 +15,8 @@ export interface PictureRequest extends PictureChoices {
 export type PictureNews =
   /** 0 to 1. */
   | { readonly progress: number }
-  | { readonly file: Blob }
+  /** Complete. Without a `file`, it is on disk under its unfinished name. */
+  | { readonly file: Blob | undefined }
   | { readonly problem: PictureProblem };
 
 export type PictureProblem =
@@ -35,7 +36,7 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
-async function writePicture({ picture, format, scale, dpi, unfinishedName }: PictureRequest): Promise<Blob> {
+async function writePicture({ picture, format, scale, dpi, unfinishedName }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(imagingUrl)).arrayBuffer());
   // JPEG can't be see-through: a clear background comes out white.
