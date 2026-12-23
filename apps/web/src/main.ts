@@ -44,6 +44,8 @@ let viewIsFitted = true;
 let layoutChanged = true;
 let stageResized = true;
 let frameRequested = false;
+/** The background colors that the edge line was last shown or hidden for. */
+let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
 let timesStartedOver = 0;
 
@@ -274,6 +276,10 @@ function showBackground(): void {
 
 function findEdge(): void {
   const { background } = editing.choices;
+  // What the sliders set doesn't matter, and going through a photo's pixels at every step takes time.
+  const colors = JSON.stringify({ ...background, angle: 0, radius: 0, spacing: 0, size: 0, blur: 0, grain: 0 });
+  if (colors === edgeFoundFor) return;
+  edgeFoundFor = colors;
   element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
 }
 
