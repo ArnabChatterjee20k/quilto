@@ -284,6 +284,148 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     expectNear(deviation, 0, 16, "unevenness");
   },
 
+  async "changing the blur stays little work, at every strength"() {
+    const stage = openStage(100, 100);
+    const { gl } = stage;
+    const blurred = (blur: number): Background => ({ ...IMAGE, blur });
+    show(stage, blurred(0.5), 4000, 3000, 0.025);
+    await givePicture(stage, photo(2048, 1536, (x, y) => (x >> 6) + (y >> 6) & 1 ? RED : WHITE));
+    show(stage, blurred(0.01), 4000, 3000, 0.025);
+    // Everything drawn into textures: pixels, and how often each reads another texture.
+    let pixels = 0;
+    let reads = 0;
+    const draw = gl.drawArrays.bind(gl);
+    gl.drawArrays = (...args) => {
+      draw(...args);
+      if (!gl.getParameter(gl.FRAMEBUFFER_BINDING)) return;
+      const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram;
+      const pairCount = gl.getUniformLocation(program, "pairCount");
+      const [, , width, height] = gl.getParameter(gl.VIEWPORT) as Int32Array;
+      pixels += width! * height!;
+      reads += width! * height! * (pairCount ? 1 + 2 * Number(gl.getUniform(program, pairCount)) : 4);
+    };
+    const calls = countCalls(gl, ["generateMipmap", "texImage2D"]);
+    for (const [blur, mostPixels, mostReads] of [[0.0101, 3.1, 9.2], [0.015, 3.1, 15.2], [0.02, 1.7, 5.6], [0.05, 0.8, 3], [0.1, 0.3, 1], [0.35, 0.1, 0.4], [1, 0.1, 0.4]] as const) {
+      pixels = reads = 0;
+      show(stage, blurred(blur), 4000, 3000, 0.025);
+      if (pixels === 0) throw new Error(`blur ${blur} was not worked out`);
+      if (pixels > mostPixels * 1e6 || reads > mostReads * 1e6) {
+        throw new Error(`blur ${blur} draws ${pixels / 1e6} million pixels with ${reads / 1e6} million reads, more than ${mostPixels} and ${mostReads}`);
+      }
+    }
+    expectEqual(calls.generateMipmap! + calls.texImage2D!, 0, "times the picture was prepared again");
+  },
+
+  async "blurred pictures match the definition, thin bright lines included"() {
+    const stage = openStage(300, 200);
+    // The hardest case for a small copy: such lines are up to 10 steps off, and were up to 50 off when sRGB was averaged.
+    const isWhite = (x: number, y: number) => x % 60 < 2 || (x > 900 && x < 960) || (y > 660 && y < 700);
+    const picture = await photo(1500, 1000, (x, y) => isWhite(x, y) ? WHITE : [0, 0, 0, 255]);
+    const linear = (x: number, y: number) => isWhite(x, y) ? 1 : 0;
+    for (const blur of [0.02, 0.03, 0.05, 0.11, 0.3]) {
+      const deviation = 100 * blur;
+      show(stage, { ...IMAGE, blur }, 1500, 1000);
+      stage.renderer.setBackgroundPicture({ request: stage.renderer.requestBackgroundPicture(), kind: "image", id: "sky", bitmap: picture, width: 1500, height: 1000 });
+      const pixels = show(stage, { ...IMAGE, blur }, 1500, 1000, 1, -900, -600);
+      const reach = Math.ceil(deviation * 4);
+      const weights = Array.from({ length: reach * 2 + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / (2 * deviation ** 2)));
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      // White rows or columns: what is left dark is dark both ways.
+      const darkAcross = (x: number) => 1 - weights.reduce((sum, weight, i) => sum + weight * linear(x + i - reach, 0), 0) / total;
+      const darkDown = (y: number) => 1 - weights.reduce((sum, weight, i) => sum + weight * linear(20, y + i - reach), 0) / total;
+      const columns = Array.from({ length: 60 }, (_, i) => darkAcross(900 + i * 5));
+      const rows = Array.from({ length: 20 }, (_, i) => darkDown(600 + i * 10));
+      for (const [row, down] of rows.entries()) {
+        for (const [column, across] of columns.entries()) {
+          expectNear(pixels[(row * 10 * 300 + column * 5) * 4]!, srgbFromLinear(1 - across * down) * 255, 12, `blur ${blur} at ${column * 5},${row * 10}`);
+        }
+      }
+    }
+    picture.close();
+  },
+
+  async "a blur looks the same whatever strength came before"() {
+    const stage = openStage(200, 150);
+    // One is shrunk into the prepared picture. The other is shrunk into the small one and enlarged into the large one.
+    const pictures = [
+      () => photo(1600, 1200, (x, y) => (x >> 5) % 3 === 0 || (y >> 6) % 3 === 0 ? WHITE : [120, 0, 40, 255]),
+      () => photo(1000, 750, (x, y) => x % 16 < 4 || y % 64 < 4 ? WHITE : [20, 0, 40, 255]),
+    ];
+    const draw = (blur: number) => show(stage, { ...IMAGE, blur }, 2400, 1800, 1, -1000, -1000);
+    draw(0.5);
+    for (const picture of pictures) {
+      const alone = new Map<number, Uint8Array>();
+      for (const blur of [0.01, 0.03, 0.1, 0.5]) {
+        await givePicture(stage, picture());
+        alone.set(blur, draw(blur));
+      }
+      // From the small prepared picture to the large one and back.
+      await givePicture(stage, picture());
+      for (const blur of [0.5, 0.03, 0.01, 0.03, 0.1, 0.5, 0.01]) {
+        for (const [i, value] of draw(blur).entries()) expectNear(value, alone.get(blur)![i]!, 6, `blur ${blur}, byte ${i}`);
+      }
+    }
+  },
+
+  async "a new color doesn't prepare an opaque blurred picture again"() {
+    const stage = openStage(120, 90);
+    const [white, green]: Color[] = [[1, 1, 1, 1], [0, 0.5, 0, 0.5]];
+    const opaque = () => photo(320, 160, (x) => x < 160 ? RED : WHITE);
+    const partlyClear = () => photo(320, 160, (x) => x < 160 ? [255, 0, 0, 128] : WHITE);
+    for (const [name, picture, fit, isPrepared, isBlurred] of [
+      ["opaque", opaque, "contain", false, true], ["opaque", opaque, "cover", false, false], ["opaque", opaque, "tile", false, false],
+      ["partly clear", partlyClear, "contain", true, true], ["partly clear", partlyClear, "cover", true, true],
+    ] as const) {
+      for (const blur of [0.02, 0.35]) {
+        const draw = (color: Color) => show(stage, { ...IMAGE, fit, blur, color }, 1200, 900, 0.1);
+        draw(green!);
+        await givePicture(stage, picture());
+        const expected = draw(green!);
+        await givePicture(stage, picture());
+        draw(white!);
+        await new Promise((resolve) => setTimeout(resolve, 50)); // the GPU tells later whether the picture is opaque
+        draw([0, 0, 1, 1]);
+        const calls = countCalls(stage.gl, ["generateMipmap", "texStorage2D"]);
+        const pixels = draw(green!);
+        for (const [i, value] of pixels.entries()) expectNear(value, expected[i]!, 1, `${name}, ${fit}, blur ${blur}, byte ${i}`);
+        expectEqual(calls.generateMipmap! > 0, isPrepared, `${name}, ${fit}, blur ${blur}: prepared again`);
+        expectEqual(calls.texStorage2D! > 0, isBlurred, `${name}, ${fit}, blur ${blur}: blurred again`);
+      }
+    }
+  },
+
+  async "blurring keeps no more than it counts"() {
+    const stage = openStage(60, 60);
+    const { gl } = stage;
+    let bound: WebGLTexture | null = null;
+    const textures = new Map<WebGLTexture, number>();
+    const [bind, store, remove] = [gl.bindTexture.bind(gl), gl.texStorage2D.bind(gl), gl.deleteTexture.bind(gl)];
+    gl.bindTexture = (target, texture) => { bind(target, bound = texture); };
+    gl.texStorage2D = (target, levels, format, width, height) => {
+      store(target, levels, format, width, height);
+      textures.set(bound!, width * height * (format === gl.RGBA16F ? 8 : 4) * (levels > 1 ? 4 / 3 : 1));
+    };
+    gl.deleteTexture = (texture) => { remove(texture); textures.delete(texture!); };
+    const calls = countCalls(gl, ["createFramebuffer", "deleteFramebuffer", "createQuery", "deleteQuery"]);
+    const draw = (blur: number) => show(stage, { ...IMAGE, fit: "contain", blur }, 2000, 1500, 0.03);
+    draw(0);
+    await givePicture(stage, photo(64, 64, () => RED));
+    draw(0);
+    const { textureBytes } = stage.renderer.stats;
+    for (let i = 0; i < 20; i++) {
+      draw([0.35, 0.01, 0.05, 1][i % 4]! + i / 1000);
+      // The prepared picture and the blurred one.
+      expectEqual(textures.size, 2, `textures after ${i + 1} strengths`);
+      const kept = [...textures.values()].reduce((sum, bytes) => sum + bytes, 0);
+      expectNear(stage.renderer.stats.textureBytes - textureBytes, kept, 2, "texture bytes");
+    }
+    draw(0);
+    expectEqual(textures.size, 0, "textures without a blur");
+    expectEqual(stage.renderer.stats.textureBytes, textureBytes, "texture bytes without a blur");
+    expectEqual(calls.deleteFramebuffer, calls.createFramebuffer, "deleted framebuffer count");
+    expectEqual(calls.deleteQuery, calls.createQuery, "deleted query count");
+  },
+
   async "a picture's clear parts show its color"() {
     const stage = openStage(40, 40);
     for (const blur of [0, 0.3]) {
@@ -460,6 +602,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     await givePicture(stage, image());
     const before = show(stage, blurred, 60, 60);
     const gradient = show(stage, presetNamed("sundown"), 60, 60);
+    show(stage, blurred, 60, 60);
     await loseAndRestore(stage, async () => { await givePicture(stage, image()); });
     expectSame(show(stage, presetNamed("sundown"), 60, 60), gradient);
     expectPixel(stage, show(stage, blurred, 60, 60), 30, 30, BLUE);
