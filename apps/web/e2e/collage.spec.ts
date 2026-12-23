@@ -1271,9 +1271,9 @@ test("photos get sharper after zooming, panning, enlarging the window and losing
   });
   expect(await sharperCopyCount(page)).toBe(0); // Small enough for the thumbnails.
 
-  const zoomIn = page.getByRole("button", { name: "Zoom in" });
   await sharpAfter(page, async () => {
-    for (let i = 0; i < 6; i++) await zoomIn.click();
+    // With the keyboard, because letting go of a button makes photos sharper too.
+    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
   });
   expect(await sharperCopyCount(page)).toBeGreaterThan(0);
 
