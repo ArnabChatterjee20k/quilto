@@ -169,6 +169,7 @@ export function createPhotoPicking(
       show(undefined);
     },
     showRings(cornerRadius) {
+      if (picked && !shown.boxOf(picked)) show(undefined); // It turned out to be unreadable.
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined;

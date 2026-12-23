@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { fitView, placePhotos } from "@quilto/engine";
 import type { Point } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
@@ -163,7 +163,7 @@ test("the collage can't be moved out of sight", async ({ page }) => {
   await expectColors(page, [[{ x: 900 - 321 - 20, y: 500 - 90 }, colors[0]!]]);
 });
 
-for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, { width: 900, height: 600 }, { width: 390, height: 844 }])
+for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, { width: 900, height: 600 }, { width: 390, height: 844 }, { width: 844, height: 390 }])
   test(`nothing covers the fitted collage at ${size.width} by ${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     const [photo] = await solidPhotos(page, [[60, 60]]);
@@ -213,13 +213,25 @@ test.describe("on a phone", () => {
         await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + (dx * i) / 8, y: from.y + (dy * i) / 8 }] });
       await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     };
+    // A swipe keeps the settings rolling for a moment, and a touch in that time only stops them.
+    const scrollTo = async (control: Locator) => {
+      let last = -1;
+      await expect(async () => {
+        await control.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        await page.waitForTimeout(150);
+        const now = await settings.evaluate((element) => element.scrollTop);
+        const isStill = now === last;
+        last = now;
+        expect(isStill).toBe(true);
+      }).toPass();
+    };
     let checked = 0;
     for (const section of ["Background", "Layout"]) {
       await openSection(section);
       if (section === "Background") await openSection("Your own color");
       for (const control of await settings.locator("ui-slider-control, ui-color-picker-slider, ui-color-picker-area").all()) {
         if (!(await control.isVisible())) continue;
-        await control.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        await scrollTo(control);
         const box = (await control.boundingBox())!;
         const scrolled = () => settings.evaluate((element) => element.scrollTop);
         const start = await scrolled();
@@ -235,7 +247,7 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 12 photos");
 
     const gap = page.locator("#gap ui-slider-control");
-    await gap.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await scrollTo(gap);
     const { x, y, width, height } = (await gap.boundingBox())!;
     const gapText = page.locator("#gap ui-slider-value");
     await page.touchscreen.tap(x + width / 2, y + height / 2);
@@ -289,7 +301,7 @@ test("starting over during an import cancels it", async ({ page }) => {
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
   await expect(page.locator("#photo-count")).toHaveText("150 photos");
-  await expect(progress).toBeVisible();
+  await expect(page.locator("#import-count")).toHaveText(/^\d+ of \d+$/); // Fewer than 150: the first ones were done.
 });
 
 test("photos added during an import go after the earlier ones", async ({ page }) => {

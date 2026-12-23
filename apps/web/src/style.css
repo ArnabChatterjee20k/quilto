@@ -143,6 +143,7 @@ header {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 61px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
 }
@@ -705,8 +706,8 @@ ui-color-picker-input input {
   font-size: 16px;
 }
 
-/* The settings go under the canvas */
-@media (width < 880px) {
+/* The settings go under the canvas, except on a phone held sideways */
+@media (width < 600px), (width < 880px) and (height > 520px) {
   body {
     grid-template: auto minmax(0, 1fr) minmax(0, 44dvh) / minmax(0, 1fr);
   }
@@ -758,6 +759,7 @@ ui-color-picker-input input {
   }
 
   .hint,
+  [aria-pressed="true"] ~ [data-photo="lock"],
   .message:not([hidden]) ~ #zoom {
     display: none;
   }

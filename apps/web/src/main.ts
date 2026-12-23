@@ -34,14 +34,20 @@ let stageResized = true;
 let frameRequested = false;
 
 /** What is drawn: `ids[i]` at `placements` index i. */
-let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; cornerRadius: number } = {
-  ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0,
+let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; cornerRadius: number; rowsOrColumns: number } = {
+  ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1,
 };
 
 const renderer = startRenderer();
 const library = createPhotoLibrary(renderer, requestFrame);
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
+  if (choices === before) {
+    // A drag began or ended, or a change was refused and its control has to go back.
+    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    showScreen();
+    return;
+  }
   if (choices.photoIds !== before.photoIds) {
     library.show(choices.photoIds);
     if (library.size > choices.photoIds.length) library.keepOnly(reachablePhotoIds(editing.history));
@@ -247,10 +253,11 @@ function placeAll(): void {
   const collage = collageFrom(editing.choices, photos.length);
   const placements = placePhotos(photos, collage);
   const ids = photos.map((photo) => photo.id);
-  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius };
+  const { kind } = collage.layout;
+  const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius, rowsOrColumns };
   renderer.setCollage(collage, ids, placements);
-  const rowsCount = collage.layout.kind === "justified";
-  settings.show(editing.choices, photos.length, differentStarts(placements, rowsCount ? 1 : 0, collage.layout.kind === "grid"));
+  settings.show(editing.choices, photos.length, rowsOrColumns);
   showScreen();
 }
 
