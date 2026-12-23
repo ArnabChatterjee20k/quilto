@@ -330,6 +330,19 @@ h1 {
   outline-offset: -2px;
 }
 
+[data-empty] #collage-edge {
+  display: none;
+}
+
+/* Only on screen, and only when the background is nearly as dark as the page. */
+#collage-edge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-shadow: 0 0 0 1px #58585c;
+  pointer-events: none;
+}
+
 .ring {
   position: absolute;
   top: 0;
@@ -662,6 +675,8 @@ aside > details > summary:focus-visible {
   height: 20px;
   border-radius: 5px;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  outline: 1px solid rgb(255 255 255 / 14%);
+  outline-offset: -1px;
 }
 
 .controls {

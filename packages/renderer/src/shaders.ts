@@ -96,7 +96,6 @@ precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
 uniform sampler2D sharperCopies;
-uniform bool fadeAtCanvasEdge;
 in vec2 fromCenterPx;
 in vec2 atlasPoint;
 in vec2 sharperPoint;
@@ -141,16 +140,12 @@ vec4 photoColor() {
 }
 
 void main() {
-  // The canvas's last pixel shows what is just inside it, then fades by how much of the pixel the canvas covers.
+  // The canvas's last pixel shows what is just inside it.
   vec2 pointPx = min(max(fromCenterPx, canvasStartPx + 0.5), canvasEndPx - 0.5);
   vec2 tilePointPx = pointPx * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x);
   vec2 pastCornerCenter = abs(tilePointPx) - halfSizePx + radiusPx;
   float outsidePx = length(max(pastCornerCenter, 0.0)) + min(max(pastCornerCenter.x, pastCornerCenter.y), 0.0) - radiusPx;
   bool inCorner = radiusPx > 0.0 && min(pastCornerCenter.x, pastCornerCenter.y) > 0.0;
   float coverage = hasSoftEdges == 1 || inCorner ? clamp(0.5 - outsidePx, 0.0, 1.0) : 1.0;
-  if (fadeAtCanvasEdge) {
-    vec2 covered = clamp(min(fromCenterPx - canvasStartPx, canvasEndPx - fromCenterPx) + 0.5, 0.0, 1.0);
-    coverage *= covered.x * covered.y;
-  }
   color = photoColor() * coverage;
 }`;

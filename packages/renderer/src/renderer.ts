@@ -480,26 +480,16 @@ export function createRenderer(
         const right = offsetX + collage.canvas.width * scale;
         const bottom = offsetY + collage.canvas.height * scale;
         const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
-        const isSolid = checkerPx > 0 || isOpaque(background);
         gl.enable(gl.SCISSOR_TEST);
-        // A plain color is a clear limited to the canvas, fainter in pixels the canvas covers only partly.
-        const isPlain = background.kind === "solid" && background.grain <= 0 && checkerPx === 0;
-        if (background.kind === "solid" && isPlain) {
-          const [red, green, blue, opacity] = background.color;
-          for (const row of pixelSpans(offsetY, bottom)) {
-            for (const column of pixelSpans(offsetX, right)) {
-              const alpha = opacity * row.covered * column.covered;
-              gl.scissor(column.start, element.height - row.end, column.end - column.start, row.end - row.start);
-              gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
-              gl.clear(gl.COLOR_BUFFER_BIT);
-            }
-          }
-        }
-        // Crops everything else to the canvas.
+        // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
         const left = Math.floor(offsetX);
         const lowest = Math.ceil(bottom);
         gl.scissor(left, element.height - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
-        if (!isPlain) {
+        if (background.kind === "solid" && background.grain <= 0 && checkerPx === 0) {
+          const [red, green, blue, opacity] = background.color;
+          gl.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        } else {
           backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, element.height, checkerPx);
           drawCalls++;
         }
@@ -518,12 +508,20 @@ export function createRenderer(
           // Two antialiased edges that touch would let the background through as a thin line.
           gl.uniform1i(uniforms.softEdges, collage.gap > 0 ? 1 : 0);
           gl.enable(gl.BLEND);
-          // On a solid background the alpha already drawn is how much of each pixel the canvas covers. Photos take it
-          // over, so no background shows beside them. Otherwise they fade themselves.
-          gl.uniform1i(uniforms.fadeAtCanvasEdge, isSolid ? 0 : 1);
-          if (isSolid) gl.blendFuncSeparate(gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-          else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, photoCount);
+          drawCalls++;
+        }
+
+        // Fading the finished picture once, not each photo, keeps what is covered from showing through.
+        for (const { at, covered } of partlyCovered(offsetX, right)) {
+          gl.scissor(at, 0, 1, element.height);
+          backgroundDrawing.fade(covered);
+          drawCalls++;
+        }
+        for (const { at, covered } of partlyCovered(offsetY, bottom)) {
+          gl.scissor(0, element.height - at - 1, element.width, 1);
+          backgroundDrawing.fade(covered);
           drawCalls++;
         }
       }
@@ -613,23 +611,15 @@ function sharperBytes(textureSize: number): number {
   return bytes;
 }
 
-interface PixelSpan {
-  readonly start: number;
-  readonly end: number;
-  /** How much of each pixel is covered, 0 to 1. */
-  readonly covered: number;
-}
-
-/** The whole pixels between two positions, and the partly covered ones at both ends. */
-function pixelSpans(from: number, to: number): PixelSpan[] {
+/** The first and last pixel between two positions, where they cover only a part of it, and how much: 0 to 1. */
+function partlyCovered(from: number, to: number): { at: number; covered: number }[] {
   const first = Math.floor(from);
   const last = Math.ceil(to) - 1;
-  if (last <= first) return [{ start: first, end: first + 1, covered: Math.max(0, to - from) }];
-  return [
-    { start: first, end: first + 1, covered: first + 1 - from },
-    { start: first + 1, end: last, covered: 1 },
-    { start: last, end: last + 1, covered: to - last },
-  ];
+  const pixels = last <= first
+    ? [{ at: first, covered: Math.max(0, to - from) }]
+    : [{ at: first, covered: first + 1 - from }, { at: last, covered: to - last }];
+  // A thousandth is less than a color step, and comes from rounding.
+  return pixels.filter(({ covered }) => covered < 0.999);
 }
 
 /** Everything on the GPU except the thumbnails. */
@@ -641,7 +631,6 @@ function createResources(gl: WebGL2RenderingContext) {
     canvasSize: gl.getUniformLocation(program, "canvasSize"),
     cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
     softEdges: gl.getUniformLocation(program, "softEdges"),
-    fadeAtCanvasEdge: gl.getUniformLocation(program, "fadeAtCanvasEdge"),
   };
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));

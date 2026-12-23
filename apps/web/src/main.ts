@@ -3,6 +3,7 @@ import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, zoomView
 import type { Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
@@ -33,6 +34,7 @@ const skipped = element("skipped");
 const removed = element("removed");
 const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
+const pageColor = colorOf(getComputedStyle(document.documentElement).getPropertyValue("--stage").trim());
 const numbers = new Intl.NumberFormat("en");
 
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
@@ -101,7 +103,7 @@ const settings = createSettings(editing, (joinDrags) => (backgroundPanel = creat
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const presetStrip = createPresetStrip(canvas, renderer, editing, library, backgroundPictures, announce, requestFrame);
+const presetStrip = createPresetStrip(canvas, renderer, editing, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
 const picking = createPhotoPicking(canvas, editing, {
   get ids() {
     return drawn.ids;
@@ -181,7 +183,11 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [] });
+  backgroundPanel.stopOpening();
+  // The next collage can be for someone else, so no picture of this one stays behind it.
+  const { background } = editing.choices;
+  const hasPicture = background.kind === "photo" || background.kind === "image";
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], ...(hasPicture && { background: startingChoices.background }) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -194,6 +200,7 @@ function stepBack(): void {
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
   picking.unpick();
   editing.undo();
+  backgroundPanel.stopOpening();
   afterStep(`Undone: ${label}`);
 }
 
@@ -202,6 +209,7 @@ function stepForward(): void {
   const { label } = editing.history.redoSteps.at(-1)!;
   picking.unpick();
   editing.redo();
+  backgroundPanel.stopOpening();
   afterStep(`Redone: ${label}`);
 }
 
@@ -252,6 +260,12 @@ function fittedView(): View {
 function showBackground(): void {
   renderer.setBackground(collageNow().background);
   backgroundPictures.show(editing.choices.background);
+  findEdge();
+}
+
+function findEdge(): void {
+  const { background } = editing.choices;
+  element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
 }
 
 function collageNow() {
@@ -317,6 +331,7 @@ function drawFrame(): void {
   // The photo toolbar can have gone since the last frame.
   keepFocus(() => picking.showMarks(drawn.cornerRadius * view.scale));
   backgroundPanel.showPicked(picking.pickedId);
+  showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrame();
 }
@@ -342,6 +357,7 @@ function placeAll(): void {
   drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius, rowsOrColumns };
   renderer.setCollage(collage, ids, placements);
   backgroundPictures.show(editing.choices.background);
+  findEdge();
   settings.show(editing.choices, photos.length, rowsOrColumns);
   presetStrip.show(editing.choices);
   keepFocus(showScreen);
@@ -358,6 +374,14 @@ function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: bool
 }
 
 /** Switches between the start screen and the editor, and shows what undo and redo would do. */
+function showEdge(): void {
+  const { style } = element("collage-edge");
+  const { width, height } = collageNow().canvas;
+  style.width = `${width * view.scale}px`;
+  style.height = `${height * view.scale}px`;
+  style.transform = `translate(${view.offsetX}px, ${view.offsetY}px)`;
+}
+
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   document.body.toggleAttribute("data-empty", count === 0);

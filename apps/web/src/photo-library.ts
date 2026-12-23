@@ -30,7 +30,7 @@ export interface PhotoLibrary {
   /** The photos that can be shown: all but the ones that could not be opened. Until its shape is known, a photo is square. */
   photosOf(photoIds: readonly string[]): Photo[];
   fileOf(photoId: string): File;
-  /** A very small copy and the original's size, once the photo is decoded. */
+  /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
   hasThumbnail(photoId: string): boolean;
   readonly progress: { readonly done: number; readonly total: number };
@@ -133,8 +133,8 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     photosOf: (photoIds) => photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo),
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
-      const { photo, sample } = library.get(photoId)!;
-      return sample && { sample, width: photo.width, height: photo.height };
+      const entry = library.get(photoId);
+      return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
     },
     hasThumbnail: (photoId) => withThumbnail.has(photoId),
     get progress() {

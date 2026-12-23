@@ -28,10 +28,10 @@ export interface PresetStrip {
   readonly isOutdated: boolean;
 }
 
-/** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. */
+/** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
-  requestFrame: () => void,
+  requestFrame: () => void, onBackground: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -70,6 +70,7 @@ export function createPresetStrip(
     const count = library.photosOf(editing.choices.photoIds).length;
     editing.change(`${preset.name} preset`, chosenPart(lookOf(preset, count, colors)));
     presetOf.set(editing.choices, preset.id);
+    if (!keepBackground.checked) onBackground();
     show(editing.choices);
   });
   element("shuffle").addEventListener("click", () => {
@@ -80,6 +81,7 @@ export function createPresetStrip(
       ...chosenPart(shuffledLook({ ...choices, gap: gapFor(choices, count) }, count, colors, keep, Math.random)),
       photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random),
     });
+    if (!keep.background) onBackground();
     announce("Shuffled");
   });
   for (const keep of [keepLayout, keepBackground]) keep.addEventListener("checkedchange", () => queueMicrotask(() => show(editing.choices)));

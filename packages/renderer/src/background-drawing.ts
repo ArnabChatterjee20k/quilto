@@ -262,6 +262,19 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
 
+    /** Leaves this share of what the scissored part of the element shows. */
+    fade(share: number): void {
+      gl.useProgram(main.program);
+      gl.bindVertexArray(vertexArray);
+      gl.uniform1i(main.uniform("kind"), SHAPE_KINDS.solid);
+      gl.uniform1f(main.uniform("grain"), 0);
+      gl.uniform1f(main.uniform("checkerPx"), 0);
+      gl.enable(gl.BLEND);
+      gl.blendColor(0, 0, 0, share);
+      gl.blendFunc(gl.ZERO, gl.CONSTANT_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+
     dispose(): void {
       releasePicture();
       if (colorsTexture) gl.deleteTexture(colorsTexture);
