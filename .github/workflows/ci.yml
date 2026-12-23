@@ -23,8 +23,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      - run: rustup target add wasm32-unknown-unknown # The app writes pictures with crates/imaging.
       - run: npx playwright install --with-deps chromium
       - run: npm run check:pixels -w @quilto/renderer
+      - run: npm run check:pictures -w @quilto/web
       - run: npm run e2e -w @quilto/web
       - run: npm run bench -w @quilto/web
   imaging:
