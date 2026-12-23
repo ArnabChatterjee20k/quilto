@@ -15,6 +15,9 @@ export interface Measurement extends RendererStats {
   readonly slowestImportFrameMs: number;
   readonly medianPanDrawMs: number;
   readonly slowestPanDrawMs: number;
+  /** One turned tile moves: a new `setCollage` with angles, and a draw. */
+  readonly medianDragFrameMs: number;
+  readonly slowestDragFrameMs: number;
   readonly restoreMs: number;
   /** `updateSharperCopies` with every photo needing more pixels than its thumbnail has. */
   readonly slowestSharperUpdateMs: number;
@@ -794,6 +797,227 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(stage, stage.pixels(), 550, 400, GREEN);
   },
 
+  async "turned tiles show the right part of the right photo everywhere, and later tiles cover earlier ones"() {
+    // Red grows along the photo and blue down it, so every point of every photo has its own colour.
+    const originals = [smoothOriginal(1600, 1200), smoothOriginal(1200, 1600), smoothOriginal(1500, 1500)];
+    for (const [pixelRatio, gap] of [[1, 0], [2, 3]] as const) {
+      const stage = openStage(400, 300, pixelRatio);
+      const photoIds = ids(6);
+      const originalOf = (photoId: string) => originals[Number(photoId.split("-")[1]) % 3]!;
+      for (const id of photoIds) await setOriginal(stage, id, originalOf(id));
+      // Overlapping, hanging over every side of the canvas, one nearly straight and two quarter turns.
+      const placements = Float32Array.of(
+        20, 20, 150, 90, 100, 60, 90, 140, -40, 150, 120, 80, 250, -30, 100, 110, 200, 120, 160, 70, 290, 200, 130, 90);
+      const angles = Float32Array.of(30, -75, 160, 90, 0.2, -90);
+      stage.renderer.setCollage(collageOf(360, 260, { gap }), photoIds, placements, angles);
+      const view = { scale: 1.07, offsetX: 7.3, offsetY: 11.6 };
+      stage.renderer.setView(view);
+      const compare = () => {
+        const pixels = stage.pixels();
+        let compared = 0;
+        for (let pixelY = 0; pixelY < stage.element.height; pixelY++) {
+          for (let pixelX = 0; pixelX < stage.element.width; pixelX++) {
+            const x = ((pixelX + 0.5) / pixelRatio - view.offsetX) / view.scale;
+            const y = ((pixelY + 0.5) / pixelRatio - view.offsetY) / view.scale;
+            if (Math.min(Math.abs(x), Math.abs(y), Math.abs(x - 360), Math.abs(y - 260)) < 1) continue;
+            let color: Color | undefined = x < 0 || y < 0 || x > 360 || y > 260 ? CLEAR : [0, 0, 0, 255];
+            for (let i = 0; i < 6 && color[3] > 0; i++) {
+              const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+              const angle = angles[i]! * Math.PI / 180;
+              const fromCenterX = x - left - width / 2, fromCenterY = y - top - height / 2;
+              const across = fromCenterX * Math.cos(angle) + fromCenterY * Math.sin(angle);
+              const down = fromCenterY * Math.cos(angle) - fromCenterX * Math.sin(angle);
+              const outside = Math.max(Math.abs(across) - width / 2, Math.abs(down) - height / 2);
+              if (Math.abs(outside) < 1) {
+                color = undefined; // on a smoothed edge, unless a later tile covers it
+                break;
+              }
+              if (outside > 0) continue;
+              const { width: photoWidth, height: photoHeight } = originalOf(photoIds[i]!);
+              const scale = Math.max(width / photoWidth, height / photoHeight);
+              // Each colour reaches 255 across the whole photo.
+              color = [255 * (0.5 + across / scale / photoWidth), 0, 255 * (0.5 + down / scale / photoHeight), 255];
+            }
+            if (!color) continue;
+            expectPixel(stage, pixels, pixelX, pixelY, color, 4);
+            compared++;
+          }
+        }
+        if (compared < stage.element.width * stage.element.height * 0.85) throw new Error(`only ${compared} pixels compared`);
+      };
+      compare();
+      if (await sharpen(stage, originalOf) < (pixelRatio === 2 ? 6 : 1)) throw new Error("turned tiles need sharper copies too");
+      compare();
+    }
+  },
+
+  async "turned tiles have smooth edges and keep their size, also without a gap"() {
+    const stage = openStage(200, 200);
+    await stage.set("a", photo(64, 64, () => WHITE));
+    for (const [cornerRadius, angle] of [[0, 1], [0, 30], [0, 45], [0, -100], [15, 30], [15, 200], [500, 77]] as const) {
+      for (const shift of [0, 0.25, 0.5]) {
+        stage.renderer.setCollage(collageOf(200, 200, { cornerRadius }), ["a"], Float32Array.of(50 + shift, 60 + shift, 100, 70), Float32Array.of(angle));
+        const pixels = stage.pixels();
+        let area = 0, centerX = 0, centerY = 0, partlyCovered = 0;
+        for (let i = 0; i < 200 * 200; i++) {
+          const covered = pixels[i * 4]! / 255;
+          area += covered;
+          centerX += covered * (i % 200 + 0.5);
+          centerY += covered * (Math.floor(i / 200) + 0.5);
+          if (covered > 0.02 && covered < 0.98) partlyCovered++;
+        }
+        const radius = Math.min(cornerRadius, 35);
+        const expected = 100 * 70 - (4 - Math.PI) * radius ** 2;
+        const what = `radius ${cornerRadius}, angle ${angle}, shift ${shift}`;
+        if (Math.abs(area - expected) > expected * 0.003) throw new Error(`${what}: covers ${area} px, expected ${expected}`);
+        if (Math.hypot(centerX / area - 100 - shift, centerY / area - 95 - shift) > 0.03) throw new Error(`${what}: center at ${centerX / area}, ${centerY / area}`);
+        if (partlyCovered < 150) throw new Error(`${what}: only ${partlyCovered} smooth edge pixels`);
+      }
+    }
+  },
+
+  async "a tile that only its turn brings on screen gets a sharper copy"() {
+    const stage = openStage(300, 300);
+    const large = smoothOriginal(1600, 1200);
+    await setOriginal(stage, "a", large);
+    const copiesAt = (angle: number) => {
+      stage.renderer.setCollage(collageOf(1000, 1000), ["a"], Float32Array.of(-50, 350, 400, 60), Float32Array.of(angle));
+      return stage.renderer.updateSharperCopies().length;
+    };
+    expectEqual(copiesAt(0), 0, "copies asked for while it is below the screen");
+    expectEqual(copiesAt(80), 1, "copies asked for once it reaches in");
+  },
+
+  async "corners turn with their tile"() {
+    const stage = openStage(200, 200);
+    await stage.set("a", photo(64, 64, () => WHITE));
+    // 40 x 120 with round ends, turned to lie flat: the ends are round at the left and right.
+    stage.renderer.setCollage(collageOf(200, 200, { cornerRadius: 20 }), ["a"], Float32Array.of(80, 40, 40, 120), Float32Array.of(90));
+    const pixels = stage.pixels();
+    for (const [x, y] of [[42, 100], [157, 100], [100, 81], [100, 118], [62, 82]] as const) expectPixel(stage, pixels, x, y, WHITE);
+    for (const [x, y] of [[42, 84], [157, 116], [100, 78], [100, 122], [37, 100]] as const) expectPixel(stage, pixels, x, y, [0, 0, 0, 255]);
+  },
+
+  async "a turned tile cut off at the canvas edge shows no background there"() {
+    const stage = openStage(120, 120);
+    await stage.set("a", photo(64, 64, () => RED));
+    // A nearly straight side ends 0.4 px inside the canvas. Its first pixel is 25% canvas and shows what is just inside:
+    // 60% tile, though the middle of the pixel is outside the tile.
+    stage.renderer.setCollage(collageOf(100.25, 100.25, { background: [0, 1, 0, 1] }), ["a"], Float32Array.of(0.4, 20, 60, 60), Float32Array.of(0.5));
+    stage.renderer.setView({ scale: 1, offsetX: 9.75, offsetY: 9.75 });
+    expectPixel(stage, stage.pixels(), 9, 59, [38, 26, 0, 64], 6);
+    for (const angle of [20, 45, 90, -160]) {
+      for (const gap of [0, 4]) {
+        for (const opacity of [0, 1]) {
+          // The canvas covers 25% of its first pixel and 50% of its last. The tile covers all of the canvas but its corners.
+          stage.renderer.setCollage(collageOf(100.25, 100.25, { gap, background: [0, 1, 0, opacity] }), ["a"], Float32Array.of(-10, -10, 120, 120), Float32Array.of(angle));
+          stage.renderer.setView({ scale: 1, offsetX: 9.75, offsetY: 9.75 });
+          const pixels = stage.pixels();
+          for (const [at, covered] of [[8, 0], [9, 0.25], [10, 1], [109, 1], [110, 0], [111, 0]] as const) {
+            for (const along of [50, 60, 70]) {
+              expectPixel(stage, pixels, at, along, [255 * covered, 0, 0, 255 * covered], 4);
+              expectPixel(stage, pixels, along, at, [255 * covered, 0, 0, 255 * covered], 4);
+            }
+          }
+        }
+      }
+    }
+  },
+
+  async "tiles that are not turned look exactly the same with angles, and quarter turns show no lines between them"() {
+    for (const gap of [0, 5]) {
+      const { stage, originalOf, photoIds, view } = await openFitted([detailedOriginal(1600, 1200, 60), detailedOriginal(2400, 500, 200)], 12, 1.25);
+      const collage = { ...roomyCollage, gap, cornerRadius: gap * 4 };
+      const placements = placePhotos(photoIds.map((id) => ({ id, width: 4, height: 3 })), collage);
+      const draw = (angles?: Float32Array) => {
+        stage.renderer.setCollage(collage, photoIds, placements, angles);
+        stage.renderer.setView(view);
+        return stage.pixels();
+      };
+      for (const isSharp of [false, true]) {
+        const withoutAngles = draw();
+        for (const angle of [0, 360, -720, NaN]) expectSame(draw(new Float32Array(12).fill(angle)), withoutAngles);
+        if (!isSharp) await sharpen(stage, originalOf);
+      }
+    }
+    const stage = openStage(300, 300);
+    await stage.set("a", photo(64, 48, () => WHITE));
+    const turns = Float32Array.from({ length: 400 }, (_, i) => (i * 7 % 4 - 1) * 90);
+    stage.renderer.setCollage(collageOf(1000, 1000), Array(400).fill("a"), grid(400, 20, 50, 50), turns);
+    for (const [scale, offset] of [[0.271, 3.3], [0.293, 4.77], [2.13, -500.4]] as const) {
+      stage.renderer.setView({ scale, offsetX: offset, offsetY: offset });
+      const pixels = stage.pixels();
+      const end = Math.min(300, Math.floor(offset + 1000 * scale));
+      for (let y = Math.max(0, Math.ceil(offset)); y < end; y++) for (let x = Math.max(0, Math.ceil(offset)); x < end; x++) expectPixel(stage, pixels, x, y, WHITE);
+    }
+  },
+
+  async "a collage without angles is not turned, also right after one with angles"() {
+    const placements = Float32Array.of(20, 30, 90, 40, 80, 60, 50, 80);
+    const setUp = async () => {
+      const stage = openStage(160, 160);
+      await stage.set("a", quadrants(90, 40));
+      await stage.set("b", quadrants(50, 80));
+      return stage;
+    };
+    const setCollage = (stage: Stage, angles?: Float32Array) =>
+      stage.renderer.setCollage(collageOf(160, 160), ["a", "b"], placements, angles);
+    const straight = await setUp();
+    setCollage(straight);
+    const expected = straight.pixels();
+    const stage = await setUp();
+    setCollage(stage, Float32Array.of(25, 90));
+    if (stage.pixels().every((value, i) => value === expected[i])) throw new Error("the angles should turn the tiles");
+    setCollage(stage);
+    expectSame(stage.pixels(), expected);
+  },
+
+  async "a placeholder is turned like the photo that replaces it"() {
+    const stage = openStage(200, 200);
+    for (const [cornerRadius, angle] of [[0, 30], [0, 90], [12, -70], [12, 180]] as const) {
+      stage.renderer.setCollage(
+        collageOf(200, 200, { cornerRadius, background: CLEAR }), ["a"], Float32Array.of(30, 70, 140, 50), Float32Array.of(angle));
+      const placeholder = stage.pixels();
+      await stage.set("a", photo(28, 10, () => WHITE));
+      const thumbnail = stage.pixels();
+      for (let i = 0; i < thumbnail.length; i += 4) {
+        const covered = thumbnail[i + 3]!;
+        expectPixel(stage, placeholder, i / 4 % 200, Math.floor(i / 800), [0.14 * covered, 0.14 * covered, 0.15 * covered, 0.28 * covered], 1.5);
+      }
+      stage.renderer.removeThumbnail("a");
+    }
+  },
+
+  async "a quarter turn covers the last pixel of the canvas like a tile that is not turned"() {
+    const stage = openStage(140, 140);
+    await stage.set("a", photo(64, 64, () => RED));
+    for (const [gap, opacity] of [[0, 1], [0, 0], [4, 1]] as const) {
+      const collage = collageOf(100, 80, { gap, background: [0, 1, 0, opacity] });
+      for (const scale of [1, 1.137]) {
+        // The canvas ends inside a pixel at every side, by a different part each time.
+        for (let offset = 9.05; offset < 10; offset += 0.1) {
+          const pixelsAt = (angle: number) => {
+            // Each covers exactly the canvas once it is turned.
+            const placement = angle % 180 === 0 ? [0, 0, 100, 80] : [10, -10, 80, 100];
+            stage.renderer.setCollage(collage, ["a"], Float32Array.from(placement), Float32Array.of(angle));
+            stage.renderer.setView({ scale, offsetX: offset, offsetY: offset + 0.35 });
+            return stage.pixels();
+          };
+          const straight = pixelsAt(0);
+          for (const angle of [90, 180, 270]) {
+            const turned = pixelsAt(angle);
+            const different = turned.findIndex((value, i) => Math.abs(value - straight[i]!) > 1);
+            if (different >= 0) {
+              const at = Math.floor(different / 4);
+              throw new Error(`gap ${gap}, opacity ${opacity}, scale ${scale}, offset ${offset}, angle ${angle}: pixel ${at % 140},${Math.floor(at / 140)} `
+                + `is ${turned.subarray(at * 4, at * 4 + 4)}, not turned ${straight.subarray(at * 4, at * 4 + 4)}`);
+            }
+          }
+        }
+      }
+    }
+  },
+
   async "everything comes back after a lost context"() {
     const stage = openStage(320, 320);
     stage.renderer.setCollage(collageOf(320, 320, { gap: 2, cornerRadius: 4 }), ids(300), grid(300, 20, 14, 14, 2));
@@ -815,7 +1039,7 @@ const checks: Record<string, () => Promise<void>> = {
 
   async "panning and zooming upload nothing and take one draw call"() {
     const stage = openStage(300, 300);
-    stage.renderer.setCollage(collageOf(1000, 1000), ids(1000), grid(1000, 32, 30, 30));
+    stage.renderer.setCollage(collageOf(1000, 1000), ids(1000), grid(1000, 32, 30, 30), Float32Array.from({ length: 1000 }, (_, i) => i % 3 * 20));
     await stage.set("photo-3", photo(8, 8, () => RED));
     stage.renderer.draw();
     const calls = countCalls(stage.gl, ["bufferData", "bufferSubData", "texSubImage3D", "texStorage3D", "drawArraysInstanced"]);
@@ -969,6 +1193,21 @@ async function measure(photos: number): Promise<Measurement> {
   }
   drawTimes.sort((a, b) => a - b);
   const { stats } = stage.renderer;
+  const dragged = grid(photos, columns, 46, 46, 4);
+  const angles = new Float32Array(photos).fill(12);
+  const dragCollage = collageOf(columns * 50, Math.ceil(photos / columns) * 50, { gap: 4, cornerRadius: 6 });
+  const photoIds = ids(photos);
+  const dragTimes: number[] = [];
+  for (let i = 0; i < 120; i++) {
+    await new Promise(requestAnimationFrame);
+    dragged[0] = i;
+    angles[0] = i;
+    const frameStartedAt = performance.now();
+    stage.renderer.setCollage(dragCollage, photoIds, dragged, angles);
+    stage.renderer.draw();
+    dragTimes.push(performance.now() - frameStartedAt);
+  }
+  dragTimes.sort((a, b) => a - b);
   let slowestSharperUpdateMs = 0;
   for (const scale of [0.5, 4, 8, 16]) {
     stage.renderer.setView({ scale, offsetX: 0, offsetY: 0 });
@@ -979,7 +1218,8 @@ async function measure(photos: number): Promise<Measurement> {
   const restoreMs = await loseAndRestore(stage);
   return {
     photos, setThumbnailMs, medianImportFrameMs: importTimes[30]!, slowestImportFrameMs: importTimes[59]!,
-    medianPanDrawMs: drawTimes[30]!, slowestPanDrawMs: drawTimes[59]!, restoreMs, slowestSharperUpdateMs, ...stats,
+    medianPanDrawMs: drawTimes[30]!, slowestPanDrawMs: drawTimes[59]!,
+    medianDragFrameMs: dragTimes[60]!, slowestDragFrameMs: dragTimes[119]!, restoreMs, slowestSharperUpdateMs, ...stats,
   };
 }
 

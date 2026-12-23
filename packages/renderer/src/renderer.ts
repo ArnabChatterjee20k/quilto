@@ -4,6 +4,7 @@ import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
   type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
 } from "./sharper-copies.ts";
+import { turnOf } from "./turn.ts";
 import {
   coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk,
   writeSlotPixels, type Slot,
@@ -33,8 +34,11 @@ export interface Renderer {
   setThumbnail(photoId: string, thumbnail: ImageBitmap, photoSize?: PhotoSize): void;
   /** Frees the photo's space for reuse. */
   removeThumbnail(photoId: string): void;
-  /** `photoIds[i]` is drawn at `placements` index i. Photos without a thumbnail draw as a placeholder. */
-  setCollage(collage: Collage, photoIds: readonly string[], placements: Placements): void;
+  /**
+   * `photoIds[i]` is drawn at `placements` index i, later photos on top. Photos without a thumbnail draw as a placeholder.
+   * `angles[i]` turns it around its center, in clockwise degrees. The placement is where it is before turning.
+   */
+  setCollage(collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array): void;
   setView(view: View): void;
   /**
    * The sharper copies missing at the current view, the largest first. Lets go of the ones no longer needed.
@@ -73,7 +77,8 @@ interface PlacedCopy extends Square {
   readonly copy: SharperCopy;
 }
 
-const FLOATS_PER_CROP = 14;
+/** The crop, the sharper copy and the turn of one photo. */
+const FLOATS_PER_CROP = 16;
 const SHARPER_UNIT = MAX_CHUNKS;
 
 /**
@@ -96,6 +101,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   let collage: Collage | undefined;
   let photoIds: readonly string[] = [];
   let placements: Placements = new Float32Array();
+  let angles: Float32Array | undefined;
   let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
   let pixelRatio = 1;
   let placementsChanged = false;
@@ -226,6 +232,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
   function uploadCrops(): void {
     const crops = new Float32Array(photoIds.length * FLOATS_PER_CROP);
     photoIds.forEach((photoId, i) => {
+      crops.set(turnOf(angles?.[i]), i * FLOATS_PER_CROP + 14);
       const thumbnail = thumbnails.get(photoId);
       if (!thumbnail) {
         crops[i * FLOATS_PER_CROP + 4] = -1; // no chunk: placeholder
@@ -303,11 +310,12 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       cropsChanged = true;
     },
 
-    setCollage(nextCollage, nextPhotoIds, nextPlacements) {
+    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles) {
       if (disposed) return;
       collage = nextCollage;
       photoIds = nextPhotoIds;
       placements = nextPlacements;
+      angles = nextAngles;
       placementsChanged = cropsChanged = true;
     },
 
@@ -319,7 +327,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       if (disposed || gl.isContextLost()) return [];
       sharperTextureSize ||= Math.min(LARGEST_TEXTURE_SIZE, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)));
       const shown = collage && hasRoomForSharper
-        ? photosNeedingMore(collage, photoIds, placements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize)
+        ? photosNeedingMore(collage, photoIds, placements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize, angles)
         : new Map<string, ShownPhoto>();
       const sides = shareTexture(shown, sharperTextureSize);
       let freeArea = [...sides.values()].reduce((area, side) => area - side * side, sharperTextureSize ** 2);
@@ -473,6 +481,7 @@ export function createRenderer(element: HTMLCanvasElement, options: { onRestored
       collage = undefined;
       photoIds = [];
       placements = new Float32Array();
+      angles = undefined;
     },
   };
 }
@@ -552,6 +561,7 @@ function createResources(gl: WebGL2RenderingContext) {
   perPhotoAttribute(2, 2, FLOATS_PER_CROP, 4);
   perPhotoAttribute(3, 4, FLOATS_PER_CROP, 6);
   perPhotoAttribute(4, 4, FLOATS_PER_CROP, 10);
+  perPhotoAttribute(5, 2, FLOATS_PER_CROP, 14);
 
   return { program, uniforms, vertexArray, placementBuffer, cropBuffer };
 }

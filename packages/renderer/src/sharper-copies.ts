@@ -1,4 +1,5 @@
 import type { Collage, Placements, View } from "@quilto/engine";
+import { turnOf } from "./turn.ts";
 import { coverCrop, SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 /**
@@ -47,7 +48,7 @@ export interface ShownPhoto {
 /** The photos that need more pixels than their thumbnail has, on screen or not. */
 export function photosNeedingMore(
   collage: Collage, photoIds: readonly string[], placements: Placements, view: View, pixelRatio: number,
-  element: PhotoSize, sizeOf: (photoId: string) => PhotoSize | undefined,
+  element: PhotoSize, sizeOf: (photoId: string) => PhotoSize | undefined, angles?: Float32Array,
 ): Map<string, ShownPhoto> {
   const found = new Map<string, ShownPhoto>();
   const canvasScale = view.scale * pixelRatio;
@@ -67,6 +68,13 @@ export function photosNeedingMore(
     const scale = Math.max(width / photo.width, height / photo.height) * canvasScale;
     if (longestSide <= SLOT_SIZE || !(longestSide * scale > SLOT_SIZE * THUMBNAIL_STRETCH)) continue;
     const [, , shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height);
+    // How much of the box around the turned tile is on screen stands for how much of the tile is.
+    const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
+    const reachX = (width * cos + height * sin) / 2, reachY = (width * sin + height * cos) / 2;
+    const centerX = x + width / 2, centerY = y + height / 2;
+    const visibleX = Math.max(0, Math.min(right, centerX + reachX) - Math.max(left, centerX - reachX));
+    const visibleY = Math.max(0, Math.min(bottom, centerY + reachY) - Math.max(top, centerY - reachY));
+    const visibleArea = width * height * (visibleX * visibleY) / (reachX * reachY * 4);
     // A photo can be in the collage more than once.
     const other = found.get(photoIds[i]!);
     found.set(photoIds[i]!, {
@@ -74,8 +82,7 @@ export function photosNeedingMore(
       scale: Math.max(scale, other?.scale ?? 0),
       shownWidth: Math.max(shownWidth, other?.shownWidth ?? 0),
       shownHeight: Math.max(shownHeight, other?.shownHeight ?? 0),
-      visibleArea: (other?.visibleArea ?? 0)
-        + Math.max(0, Math.min(right, x + width) - Math.max(left, x)) * Math.max(0, Math.min(bottom, y + height) - Math.max(top, y)),
+      visibleArea: visibleArea + (other?.visibleArea ?? 0),
     });
   }
   return found;
