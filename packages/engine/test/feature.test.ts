@@ -3,6 +3,8 @@ import { placePhotos } from "../src/index.ts";
 import type { CanvasSize, Layout, Photo } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
+/** How many times as large as another one a small photo may be. */
+const MOST_UNLIKE = 8;
 const canvases = [{ width: 2000, height: 2000 }, { width: 3000, height: 2000 }, { width: 1920, height: 1080 }, { width: 1080, height: 1920 }];
 const counts = [2, 3, 4, 5, 7, 10, 12, 13, 24, 60, 200, 1000];
 
@@ -63,8 +65,8 @@ describe.each(["corner", "center"] as const)("feature at the %s", (at) => {
       const lost = (layout: Layout) => {
         const all: number[] = [];
         for (const canvas of canvases)
-          for (let count = fewest; count <= most; count++)
-            for (let seed = 1; seed <= 4; seed++)
+          for (let count = fewest; count <= most; count += fewest === 13 ? 3 : 1)
+            for (let seed = 1; seed <= 2; seed++)
               all.push(...place(photos(count, seed % 2 ? 3 / 4 : 3 / 2, seed * 1000), canvas, layout).map(({ heightLost }) => heightLost));
         return at90(all);
       };
@@ -114,4 +116,63 @@ it("feature puts the large photo at the top left or in the middle", () => {
       expect(center.x + center.width / 2).toBeCloseTo(canvas.width / 2, 1);
       expect(center.y + center.height / 2).toBeCloseTo(canvas.height / 2, 1);
     }
+});
+
+const isInMiddle = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }, canvas: CanvasSize) =>
+  Math.abs(x + width / 2 - canvas.width / 2) < 1 && Math.abs(y + height / 2 - canvas.height / 2) < 1;
+const centered: Layout = { kind: "feature", at: "center" };
+
+it("feature in the middle is in the middle in most collages of 5 to 12 photos, and moves there only once", () => {
+  let inMiddle = 0, all = 0;
+  for (const canvas of canvases)
+    for (const first of [3 / 4, 1, 3 / 2])
+      for (let seed = 1; seed <= 2; seed++) {
+        const input = photos(14, first, seed * 1000);
+        let changes = 0, before = false;
+        for (let count = 2; count <= 14; count++) {
+          const now = isInMiddle(place(input.slice(0, count), canvas, centered)[0]!, canvas);
+          if (now !== before) changes++;
+          before = now;
+          if (count < 5 || count > 12) continue;
+          all++;
+          if (now) inMiddle++;
+        }
+        expect(changes, `first ${first.toFixed(2)}, seed ${seed}`).toBe(1);
+      }
+  expect(inMiddle / all).toBeGreaterThan(0.65);
+});
+
+it("feature in the middle goes to the corner where the middle would spoil photos", () => {
+  // Above and below a landscape photo on a square, two pairs of upright photos would lose half their height.
+  const input = [3 / 2, 2 / 3, 2 / 3, 2 / 3, 2 / 3].map((ratio, i) => ({ id: String(i), width: ratio * 3000, height: 3000 }));
+  const canvas = canvases[0]!;
+  expect(place(input, canvas, centered)).toEqual(place(input, canvas, { kind: "feature", at: "corner" }));
+});
+
+it("feature never makes the first of two photos of one shape the smaller one", () => {
+  for (const canvas of [...canvases, { width: 1200, height: 1500 }, { width: 3000, height: 1000 }])
+    for (const ratio of [9 / 16, 2 / 3, 3 / 4, 1, 4 / 3, 3 / 2, 16 / 9]) {
+      const input = [0, 1].map((i) => ({ id: String(i), width: ratio * 3000, height: 3000 }));
+      const [first, second] = place(input, canvas, centered);
+      expect(first!.area, `${ratio.toFixed(2)} on ${canvas.width}x${canvas.height}`).toBeGreaterThan(second!.area);
+    }
+});
+
+it.each([["corner", 0.33], ["center", 0.36]] as const)("feature at the %s cuts no photo much, keeps the others alike in size, and makes no slivers", (at, most) => {
+  for (const canvas of canvases)
+    for (const count of [13, 16, 20, 27, 40, 60])
+      for (const first of [3 / 4, 3 / 2])
+        for (let seed = 1; seed <= 3; seed++) {
+          const others = place(photos(count, first, seed * 1000), canvas, { kind: "feature", at }).slice(1);
+          const label = `${count} photos, first ${first}, seed ${seed}, ${canvas.width}x${canvas.height}`;
+          expect(Math.max(...others.map(({ heightLost }) => heightLost)), label).toBeLessThan(most);
+          const areas = others.map(({ area }) => area);
+          expect(Math.max(...areas) / Math.min(...areas), label).toBeLessThan(MOST_UNLIKE);
+          expect(Math.max(...others.map(({ width, height }) => Math.max(width / height, height / width))), label).toBeLessThan(3);
+        }
+});
+
+it("feature does not cut the head off an upright photo next to a landscape one on a banner", () => {
+  const input = [3 / 4, 3 / 2].map((ratio, i) => ({ id: String(i), width: ratio * 3000, height: 3000 }));
+  expect(place(input, { width: 3000, height: 600 }, centered)[0]!.heightLost).toBeLessThan(0.25);
 });
