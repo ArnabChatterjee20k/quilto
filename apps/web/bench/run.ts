@@ -76,10 +76,10 @@ try {
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
   const layoutChangeMs: Record<string, ReturnType<typeof summary>> = {};
-  for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Mosaic", undefined]] as const) {
+  for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["One large", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Mosaic", undefined]] as const) {
     await page.getByRole("radio", { name: layout }).click();
     layoutChangeMs[layout] = summary([
-      ...(await pressSlider(page, "Space between photos", ["ArrowLeft", "ArrowRight"])),
+      ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
     ]);
   }
