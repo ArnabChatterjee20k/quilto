@@ -254,6 +254,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   function sayProblem(text: string): void {
     problem.textContent = text;
     problem.hidden = text === "";
+    if (text) problem.scrollIntoView({ block: "nearest" });
   }
 
   // What the person does

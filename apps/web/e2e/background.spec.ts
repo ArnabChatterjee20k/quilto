@@ -297,13 +297,19 @@ test.describe("on a phone", () => {
 
   test("every kind of background can be reached and tapped", async ({ page }) => {
     await start(page, ["#d02020", "#2050d0"]);
-    for (const [tab, name] of [["Gradient", "Carnival"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+    for (const [tab, name] of [["Gradient", "Carnival"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"], ["Pattern", "Picnic"]] as const) {
       await page.getByRole("radio", { name: tab, exact: true }).tap();
       const choice = page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
       await choice.scrollIntoViewIfNeeded();
       await choice.tap();
       await expect(choice.getByRole("radio")).toBeChecked();
     }
+    await openTab(page, "Image");
+    await page.locator("#background-file").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not a picture") });
+    await expect(page.getByRole("alert")).toContainText("couldn’t be opened");
+    const [message, sliders] = [(await page.getByRole("alert").boundingBox())!, page.locator("#background-adjustments")];
+    expect(message.y + message.height).toBeLessThanOrEqual((await sliders.boundingBox())!.y);
+    await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.querySelector("aside")!.scrollWidth <= document.querySelector("aside")!.clientWidth)).toBe(true);
   });
 });

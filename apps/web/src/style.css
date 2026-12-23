@@ -763,6 +763,7 @@ ui-color-picker-input input {
 }
 
 #background-problem {
+  scroll-margin-bottom: 160px; /* Clear of the sliders. */
   color: var(--accent-text);
   overflow-wrap: anywhere;
 }
@@ -820,14 +821,14 @@ ui-color-picker-input input {
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
 }
 
 .tabs ui-segmented-control-item {
   display: grid;
   place-items: center;
   min-height: 44px;
-  padding: 0 11px;
+  padding: 0 10px;
   border-radius: 10px;
   font-size: 14px;
   font-weight: 500;
