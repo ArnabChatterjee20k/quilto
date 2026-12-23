@@ -197,9 +197,9 @@ interface TaskTime {
 }
 
 interface MainThreadUse {
-  /** The task that hands the files over. Most of it runs in the browser before any page code does. */
+  /** The task that hands the files over. A blank page has it too, so it isn't held against the target. */
   readonly fileHandover: TaskTime;
-  /** The three longest after that. */
+  /** The three longest after that. The numbers below leave the handover out too. */
   readonly longestTasks: readonly TaskTime[];
   readonly tasksOverTarget: number;
   readonly mostProcessorMs: number;
@@ -227,7 +227,7 @@ function mainThreadUse(events: readonly TraceEvent[]): MainThreadUse {
     fileHandover,
     longestTasks: tasks.toSorted((a, b) => b.wallMs - a.wallMs).slice(0, 3),
     tasksOverTarget: tasks.filter((task) => task.wallMs > TASK_TARGET_MS).length,
-    mostProcessorMs: Math.max(fileHandover.processorMs, ...tasks.map((task) => task.processorMs)),
+    mostProcessorMs: Math.max(...tasks.map((task) => task.processorMs)),
   };
 }
 
