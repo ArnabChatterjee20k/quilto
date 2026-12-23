@@ -1349,20 +1349,25 @@ test("a photo whose file is gone keeps its small picture", async ({ page }) => {
 });
 
 test("another photo becomes the large one, which can be in the middle", async ({ page }) => {
-  await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
-  await importFinished(page, "12 photos");
+  const seen = [...colors, "#101060"];
+  await choose(page, await generatePhotos(page, seen.map((color, i) => ({ name: `photo ${i}.jpg`, width: 200, height: 200, color }))));
+  await importFinished(page, "13 photos");
   await page.getByRole("radio", { name: "One large" }).click();
   const corner = { layout: { kind: "feature", at: "corner" } } as const;
-  await expectPhotoColors(page, colors, corner);
+  await expectPhotoColors(page, seen, corner);
   await page.getByRole("radio", { name: "In the middle" }).click();
-  await expectPhotoColors(page, colors, { layout: { kind: "feature", at: "center" } });
+  await expectPhotoColors(page, seen, { layout: { kind: "feature", at: "center" } });
+  const [middle] = await photoMiddles(page, 13, { layout: { kind: "feature", at: "center" } });
+  const whole = await wholeCanvas(page);
+  expect(middle!.x).toBeCloseTo(whole.x + whole.width / 2, 0);
+  await expect(page.locator("#stays-in-corner")).toBeHidden();
   await page.getByRole("radio", { name: "In the corner" }).click();
 
   const large = page.getByRole("button", { name: "Make large" });
-  const fifth = (await photoMiddles(page, 12, corner))[4]!;
+  const fifth = (await photoMiddles(page, 13, corner))[4]!;
   await page.mouse.click(fifth.x, fifth.y);
   await large.click();
-  const swapped = colors.with(0, colors[4]!).with(4, colors[0]!);
+  const swapped = seen.with(0, seen[4]!).with(4, seen[0]!);
   await expectPhotoColors(page, swapped, corner);
   await expect(large).toBeDisabled();
   await expect(page.locator("#collage")).toBeFocused();
