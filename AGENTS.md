@@ -35,6 +35,7 @@ npm test
 npm run dev -w @quilto/web
 npm run e2e -w @quilto/web
 npm run bench -w @quilto/web
+npm run bench:gpu -w @quilto/web   # in a visible window, with the real graphics card
 ```
 
 Imports use `.ts` extensions. Packages export `src/index.ts`, so there is no build step in development. Never use `git stash`, and stop every server and browser you start.
