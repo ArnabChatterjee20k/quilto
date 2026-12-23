@@ -12,8 +12,8 @@ afterEach(() => vi.useRealTimers());
 function setUp() {
   /** What the renderer still misses. */
   let missing: SharperCopy[] = [];
-  let press!: (event: { buttons: number }) => void;
-  vi.stubGlobal("addEventListener", (_: string, listener: typeof press) => (press = listener));
+  const listeners = new Map<string, (event: { buttons: number; isTrusted: boolean }) => void>();
+  vi.stubGlobal("addEventListener", (type: string, listener: (event: { buttons: number; isTrusted: boolean }) => void) => listeners.set(type, listener));
   const state = { isImporting: false, asked: 0, uploaded: [] as number[], closed: [] as number[] };
   const waiting: { request: CopyRequest; done(bitmap: ImageBitmap | null): void }[] = [];
   const renderer = {
@@ -37,7 +37,7 @@ function setUp() {
   return {
     sharper, state,
     miss: (...copies: SharperCopy[]) => (missing = copies),
-    press: (buttons: number) => press({ buttons }),
+    point: (type: string, buttons: number, isTrusted = true) => listeners.get(type)?.({ buttons, isTrusted }),
     waiting: () => waiting.map(({ request }) => request.copy.request),
     finish(isReadable = true) {
       const { request, done } = waiting.shift()!;
@@ -62,11 +62,11 @@ test("asks once everything has been still for a moment, not while something move
 });
 
 test("waits for a drag to end, and for an import", () => {
-  const { sharper, state, press } = setUp();
-  press(1);
+  const { sharper, state, point } = setUp();
+  point("pointerdown", 1);
   vi.advanceTimersByTime(STILL * 3);
   expect(state.asked).toBe(0);
-  press(0);
+  point("pointerup", 0);
   state.isImporting = true;
   vi.advanceTimersByTime(STILL);
   expect(state.asked).toBe(0);
@@ -76,8 +76,25 @@ test("waits for a drag to end, and for an import", () => {
   expect(state.asked).toBe(1);
 });
 
+test("a touch that the browser takes over counts as let go", () => {
+  const { state, point } = setUp();
+  point("pointerdown", 1);
+  point("pointercancel", 0);
+  vi.advanceTimersByTime(STILL);
+  expect(state.asked).toBe(1);
+});
+
+test("a press that the page sent itself doesn't count", () => {
+  const { state, point } = setUp();
+  point("pointerdown", 1);
+  point("pointerup", 0);
+  point("pointerdown", 1, false);
+  vi.advanceTimersByTime(STILL);
+  expect(state.asked).toBe(1);
+});
+
 test("uploads one at a time, never while something moves, and asks again until nothing is missing", () => {
-  const { sharper, state, miss, press, finish, waiting } = setUp();
+  const { sharper, state, miss, point, finish, waiting } = setUp();
   miss(copyOf("a", 1), copyOf("b", 2), copyOf("c", 3));
   sharper.postpone();
   vi.advanceTimersByTime(STILL);
@@ -86,10 +103,10 @@ test("uploads one at a time, never while something moves, and asks again until n
   expect(sharper.uploadNext()).toBe(true);
   expect(state).toMatchObject({ uploaded: [1], closed: [1], asked: 1 });
 
-  press(1);
+  point("pointerdown", 1);
   expect(sharper.uploadNext()).toBe(false);
   expect(state.uploaded).toEqual([1]);
-  press(0);
+  point("pointerup", 0);
   vi.advanceTimersByTime(STILL);
   expect(waiting()).toEqual([3]); // 2 is made already and is not made again.
   sharper.uploadNext();
