@@ -237,19 +237,14 @@ test("an image that is gone when undo brings it back keeps a small copy", async 
 });
 
 test("an image that opens late doesn't replace a newer choice, and every picture is closed", async ({ page }) => {
-  await page.route(/(background|photo)-worker/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: `(${countPictures})(true, ${route.request().url().includes("background-worker")});\n${await response.text()}` });
-  });
-  await page.addInitScript(countPictures, false);
-  await page.goto("/");
+  await watchPictures(page);
   await start(page, ["#d02020", "#2050d0"]);
   await openTab(page, "Image");
   const images = await generatePhotos(page, ["first.jpg", "second.jpg"].map((name) => ({ name, width: 3000, height: 2000, color: "#20a040" })));
   await page.locator("#background-file").setInputFiles(images[0]!);
   await expect(page.locator("#background-problem")).toHaveText("Opening “first.jpg”…");
   await choose(page, "Linen");
-  await page.evaluate(() => new BroadcastChannel("background pictures").postMessage("decode"));
+  await allowDecoding(page);
   await openTab(page, "Image");
   await expect(page.getByRole("radio", { name: "first.jpg" })).not.toBeChecked();
   await expect(summary(page)).toHaveText("Linen");
@@ -264,13 +259,44 @@ test("an image that opens late doesn't replace a newer choice, and every picture
   await page.locator("#background-choices input").first().check();
   await expectMargin(page, MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]), 6);
   await choose(page, "Linen");
-  const counts = () => page.evaluate(() => (window as unknown as { pictures: { opened: number; closed: number; largest: number } }).pictures);
   await expect.poll(async () => {
-    const { opened, closed } = await counts();
+    const { opened, closed } = await pictureCounts(page);
     return opened > 20 ? opened - closed : "too few";
   }).toBe(0);
-  expect((await counts()).largest).toBe(2048);
+  expect((await pictureCounts(page)).largest).toBe(2048);
 });
+
+for (const removal of ["Remove photo", "Start over"]) {
+  test(`the photo behind the collage still gets sharp after ${removal} while it is being read`, async ({ page }) => {
+    await watchPictures(page);
+    // White above the middle and red below: the small copy mixes them there.
+    const photos = await generatePhotos(page, [
+      { name: "halves.jpg", width: 3000, height: 2000, color: "#d02020", topColor: "#ffffff" }, { name: "other.jpg", width: 300, height: 200, color: "#2050d0" },
+    ]);
+    await page.locator("#choose-photos").setInputFiles(photos);
+    await expect(page.locator("#status")).toContainText("Added");
+    await openBackground(page);
+    await openTab(page, "Photo");
+    await page.locator("#background-choices input").first().check();
+    await page.getByRole("slider", { name: "Blur" }).press("Home");
+    await expect(summary(page)).toHaveText("Photo");
+    const edge = async () => (await marginPixels(page, [[0.02, 0.495], [0.02, 0.505]])).map(([, green]) => green!);
+    await expect.poll(async () => { const [above, below] = await edge(); return above! < 250 && below! > 40; }).toBe(true);
+
+    if (removal === "Start over") await page.getByRole("button", { name: removal }).click();
+    else {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.locator("#photo-toolbar [data-photo=remove]").click();
+      await expect(page.locator("#photo-count")).toHaveText("1 photo");
+    }
+    await allowDecoding(page);
+    if (removal === "Start over") await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => { const [above, below] = await edge(); return above! >= 250 && below! <= 40; }).toBe(true);
+    await expect(summary(page)).toHaveText("Photo");
+    await expect(page.getByRole("alert")).toBeHidden();
+  });
+}
 
 test("a transparent background shows a checkerboard, and a lost context brings pictures back", async ({ page }) => {
   await start(page, ["#d02020"]);
@@ -394,6 +420,23 @@ async function marginPixels(page: Page, points: readonly (readonly [number, numb
 async function swatchPixel(page: Page, name: string): Promise<number[]> {
   return page.locator("aside label", { has: page.getByRole("radio", { name, exact: true }) }).first().locator("canvas")
     .evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data.slice(0, 3)]);
+}
+
+async function watchPictures(page: Page): Promise<void> {
+  await page.route(/(background|photo)-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `(${countPictures})(true, ${route.request().url().includes("background-worker")});\n${await response.text()}` });
+  });
+  await page.addInitScript(countPictures, false);
+  await page.goto("/");
+}
+
+async function allowDecoding(page: Page): Promise<void> {
+  await page.evaluate(() => new BroadcastChannel("background pictures").postMessage("decode"));
+}
+
+async function pictureCounts(page: Page): Promise<{ opened: number; closed: number; largest: number }> {
+  return page.evaluate(() => (window as unknown as { pictures: { opened: number; closed: number; largest: number } }).pictures);
 }
 
 /** Counts the pictures that are opened and closed on the page and in workers. In the background worker, decoding waits to be allowed. */

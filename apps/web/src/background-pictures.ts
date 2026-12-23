@@ -38,7 +38,8 @@ export function createBackgroundPictures(
   let justRead: { readonly id: string; readonly decoded: DecodedPicture } | undefined;
   let shown: Background = { kind: "transparent" };
   let shownKey = "";
-  let timesShown = 0;
+  /** The renderer's number for the picture it needs now. */
+  let request: number | undefined;
   const waitingSwatches = new Map<HTMLCanvasElement, { background: Background; canvas: CanvasSize }>();
   /** Counts the calls for each swatch, so a late drawing doesn't cover a newer one. */
   const swatchCalls = new WeakMap<HTMLCanvasElement, number>();
@@ -79,9 +80,9 @@ export function createBackgroundPictures(
     if (background.kind !== "image" && background.kind !== "photo") return;
     const { kind } = background;
     const id = background.kind === "image" ? background.imageId : background.photoId;
-    const time = timesShown;
+    const asked = request = renderer.requestBackgroundPicture();
     const give = (bitmap: ImageBitmap, { width, height }: { width: number; height: number }) => {
-      if (time === timesShown) renderer.setBackgroundPicture({ kind, id, bitmap, width, height });
+      renderer.setBackgroundPicture({ request: asked, kind, id, bitmap, width, height });
       bitmap.close();
       requestFrame();
     };
@@ -94,10 +95,10 @@ export function createBackgroundPictures(
     const small = pictureOf(background);
     // The small copy is there at once and, blurred, looks nearly the same.
     if (small) give(await createImageBitmap(new ImageData(new Uint8ClampedArray(small.sample.pixels), small.sample.width, small.sample.height)), small);
-    if (time !== timesShown) return;
+    if (asked !== request) return;
     const decoded = await ask<"decode">({ task: "decode", file: kind === "image" ? images.get(id)!.file : photos.fileOf(id) });
     if (decoded) give(decoded.bitmap, decoded);
-    else if (time === timesShown) onUnreadable(background);
+    else if (asked === request) onUnreadable(background);
   }
 
   async function drawWaitingSwatches(): Promise<void> {
@@ -134,7 +135,7 @@ export function createBackgroundPictures(
       const key = background.kind === "image" ? `image ${background.imageId}` : background.kind === "photo" ? `photo ${background.photoId}` : "";
       if (key === shownKey) return;
       shownKey = key;
-      timesShown++;
+      request = undefined;
       if (key !== `image ${justRead?.id}`) {
         justRead?.decoded.bitmap.close();
         justRead = undefined;
@@ -143,7 +144,6 @@ export function createBackgroundPictures(
       else void load(background);
     },
     showAgain() {
-      timesShown++;
       void load(shown);
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],

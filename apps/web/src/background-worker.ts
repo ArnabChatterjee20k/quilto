@@ -87,7 +87,7 @@ async function drawSwatch({ background, canvas, picture }: Extract<BackgroundReq
   swatchRenderer.setCollage({ canvas: area, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: shown }, [], new Float32Array());
   if (picture && bitmap && (background.kind === "image" || background.kind === "photo")) {
     const id = background.kind === "image" ? background.imageId : background.photoId;
-    swatchRenderer.setBackgroundPicture({ kind: background.kind, id, bitmap, width: picture.width, height: picture.height });
+    swatchRenderer.setBackgroundPicture({ request: swatchRenderer.requestBackgroundPicture(), kind: background.kind, id, bitmap, width: picture.width, height: picture.height });
   }
   bitmap?.close();
   swatchRenderer.setView({ scale, offsetX: fromCorner ? 0 : (side - area.width * scale) / 2, offsetY: fromCorner ? 0 : (side - area.height * scale) / 2 });
