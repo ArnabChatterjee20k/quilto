@@ -196,7 +196,7 @@ addEventListener("resize", noteResize); // Also fires when only the pixel ratio 
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
 const keepingNotes = createKeepingNotes(() => keeping.removeOthers(), keepFocus);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, (state) => {
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, library.takeThumbnail, (state) => {
   keepingNotes.showState(state);
   askBeforeLosing();
 });
@@ -381,7 +381,7 @@ function drawFrame(): void {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
     stageResized = false;
   }
-  const finished = library.takeArrivals();
+  const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
   hasMoved ||= layoutChanged;

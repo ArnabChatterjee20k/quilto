@@ -227,7 +227,7 @@ test("photos whose files are gone or changed are named, and nothing is saved", a
     await expect(page.locator("#unreadable-names li")).toHaveText(["a.jpg", "<b>b.jpg"]);
     expect(await storedPictures(page)).toBe(0);
     expect(downloads).toBe(0);
-    await page.getByRole("button", { name: "Dismiss" }).click();
+    await page.locator("#dismiss-saving-result").click();
     await expect(page.locator("#saving-result")).toBeHidden();
     await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   } finally {

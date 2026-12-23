@@ -19,8 +19,8 @@ export interface KeptCollage {
 /** What is stored of a photo or background image, besides its original. */
 export interface KeptPicture extends SwatchPicture {
   readonly name: string;
-  /** The thumbnail as a file. A background image has none. */
-  readonly small?: Blob;
+  /** The thumbnail as a JPEG or PNG file. A background image has none. */
+  readonly small?: Uint8Array<ArrayBuffer>;
 }
 
 export type ReadCollage =
@@ -113,10 +113,10 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
 export function readPicture(value: unknown): KeptPicture | undefined {
   try {
     const { name, width, height, sample, small } = fieldsOf(value) ?? {};
-    if (typeof name !== "string" || (small !== undefined && !(small instanceof Blob))) return undefined;
+    if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
-      sample: thumbnail(sample), ...(small && { small }),
+      sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }),
     };
   } catch {
     return undefined;

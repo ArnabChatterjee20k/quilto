@@ -16,11 +16,15 @@ export type KeepingNews =
   /** Before `opened`, some at a time. */
   | { readonly pictures: readonly OpenedPicture[] }
   | { readonly opened: OpenedCollage }
+  /** After `opened`: the small copies, decoded. A broken one is null. */
+  | { readonly thumbnails: readonly { readonly id: string; readonly bitmap: ImageBitmap | null }[] }
   | { readonly state: KeepingState };
 
 /** Without a `file`, the original was not kept in time. */
-export interface OpenedPicture extends Partial<KeptPicture> {
+export interface OpenedPicture extends Partial<Omit<KeptPicture, "small">> {
   readonly id: string;
+  /** Its thumbnail follows. */
+  readonly small: boolean;
   readonly name: string;
   readonly file?: File;
 }
@@ -60,6 +64,7 @@ const WAIT_FOR_LAST_MS = 1000;
 /** Handing over 1,000 files at once would hold up the page. */
 const PICTURES_PER_MESSAGE = 50;
 const SMALL_COPIES_PER_WRITE = 50;
+const THUMBNAILS_PER_MESSAGE = 25;
 
 const tell = (news: KeepingNews) => postMessage(news);
 const lockName = (collageId: string) => `quilto-collage-${collageId}`;
@@ -111,7 +116,21 @@ async function open(lastId: string | undefined): Promise<void> {
     isFailing = true;
   }
   tell({ opened });
+  await sendThumbnails();
   void work();
+}
+
+/** In the order of the collage. */
+async function sendThumbnails(): Promise<void> {
+  const ids = [...needed].filter((id) => known.get(id)?.picture.small);
+  for (let i = 0; i < ids.length; i += THUMBNAILS_PER_MESSAGE) {
+    const thumbnails = await Promise.all(ids.slice(i, i + THUMBNAILS_PER_MESSAGE).map(async (id) => {
+      const bytes = known.get(id)!.picture.small!;
+      const file = new Blob([bytes], { type: bytes[0] === 0x89 ? "image/png" : "image/jpeg" });
+      return { id, bitmap: await createImageBitmap(file).catch(() => null) };
+    }));
+    postMessage({ thumbnails } satisfies KeepingNews, { transfer: thumbnails.flatMap(({ bitmap }) => bitmap ?? []) });
+  }
 }
 
 async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
@@ -156,7 +175,8 @@ async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
     const original = fileOf.get(id);
     const file = original instanceof File ? original : undefined;
     if (picture) known.set(id, { picture, file });
-    return { ...picture, id, name: picture?.name ?? file!.name, ...(file && { file }) };
+    const { small, ...rest } = picture ?? {};
+    return { ...rest, id, small: small !== undefined, name: picture?.name ?? file!.name, ...(file && { file }) };
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.

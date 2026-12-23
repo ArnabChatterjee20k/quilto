@@ -90,7 +90,7 @@ describe("readCollage", () => {
 
 describe("readPicture", () => {
   const sample = { width: 2, height: 1, pixels: new Uint8ClampedArray(8) };
-  const picture = { name: "a.jpg", width: 4000, height: 3000, sample, small: new Blob(["x"]) };
+  const picture = { name: "a.jpg", width: 4000, height: 3000, sample, small: new Uint8Array([1, 2]) };
 
   it("reads what was stored, with and without a small copy", () => {
     expect(readPicture(picture)).toEqual(picture);
@@ -99,7 +99,7 @@ describe("readPicture", () => {
   });
 
   it("refuses anything broken", () => {
-    for (const changes of [{ name: 3 }, { width: 0 }, { width: 1.5 }, { height: Infinity }, { small: "x" }, { sample: undefined }, { sample: { ...sample, width: 3 } }, { sample: { ...sample, pixels: [0] } }])
+    for (const changes of [{ name: 3 }, { width: 0 }, { width: 1.5 }, { height: Infinity }, { small: "x" }, { small: [1] }, { sample: undefined }, { sample: { ...sample, width: 3 } }, { sample: { ...sample, pixels: [0] } }])
       expect(readPicture({ ...picture, ...changes }), JSON.stringify(changes)).toBeUndefined();
     for (const value of [undefined, null, 3, []]) expect(readPicture(value)).toBeUndefined();
   });

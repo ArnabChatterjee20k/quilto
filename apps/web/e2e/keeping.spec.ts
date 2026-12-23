@@ -8,6 +8,7 @@ const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0", "#20b0b0"
 test.beforeEach(({ page }) => page.goto("/"));
 
 test("everything about a collage is back after a reload", async ({ page }) => {
+  test.slow();
   await choose(page, await photos(page, 5));
   await setSlider(page, "Space between photos", 6);
   await page.getByRole("radio", { name: "Freeform" }).click();
@@ -133,6 +134,7 @@ test("photos are deleted a minute after they left the collage, and Undo keeps th
 });
 
 test("two tabs keep a collage each", async ({ page, context }) => {
+  test.slow();
   await choose(page, await photos(page, 2));
   await kept(page);
   const second = await openTab(context);

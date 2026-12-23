@@ -19,7 +19,7 @@ export interface CollageKeeping {
   readonly isUnkept: boolean;
 }
 
-export function createCollageKeeping(nameOf: (photoId: string) => string, onState: (state: KeepingState) => void): CollageKeeping {
+export function createCollageKeeping(nameOf: (photoId: string) => string, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onState: (state: KeepingState) => void): CollageKeeping {
   const worker = new Worker(new URL("./keeping-worker.ts", import.meta.url), { type: "module" });
   const ask = (request: KeepingRequest) => worker.postMessage(request);
   const pictures: OpenedPicture[] = [];
@@ -59,7 +59,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onStat
           } catch {} // Turned off. Then a reload opens the latest collage.
           written = data.opened.choices;
           resolve({ ...data.opened, pictures });
-        } else show(data.state);
+        } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
+        else show(data.state);
       };
       worker.onerror = () => {
         show({ kind: "not kept" });

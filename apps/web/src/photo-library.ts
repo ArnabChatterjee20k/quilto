@@ -9,6 +9,8 @@ import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 
 /** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
 const UPLOAD_BUDGET_MS = 4;
+/** While a collage comes back, nothing else is going on, and people wait for it. */
+const COMING_BACK_BUDGET_MS = 12;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
 /** Handing over 1,000 files at once would hold up the page for about 40 ms. */
@@ -26,6 +28,8 @@ export interface PhotoLibrary {
   add(files: readonly File[]): string[];
   /** Brings back photos under the ids they had. Add none before this. */
   restore(photos: readonly OpenedPicture[]): void;
+  /** Takes the thumbnail of a photo that was brought back. Null when it is broken, so it is made again. */
+  takeThumbnail(photoId: string, bitmap: ImageBitmap | null): void;
   /** Makes sure these photos have thumbnails or are getting them. Others stop loading. The photo behind the collage keeps its own. */
   show(photoIds: readonly string[], backgroundPhotoId?: string): void;
   /** Drops every photo that is not in here. */
@@ -43,14 +47,12 @@ export interface PhotoLibrary {
   readonly progress: { readonly done: number; readonly total: number };
   readonly isImporting: boolean;
   readonly hasArrivals: boolean;
-  /** Copies decoded thumbnails to the GPU, for a few milliseconds. Returns what an import brought when it is complete. */
-  takeArrivals(): FinishedImport | undefined;
+  /** Copies decoded thumbnails to the GPU, for a few milliseconds, or some more when a collage `isComingBack`. Returns what an import brought when it is complete. */
+  takeArrivals(isComingBack: boolean): FinishedImport | undefined;
 }
 
 interface LibraryPhoto {
   readonly file: File;
-  /** Of a photo from an earlier visit. Its thumbnail comes from this, which is quick and also works without the original. */
-  readonly small?: Blob | undefined;
   photo: Photo;
   unreadable: boolean;
   /** Its size is known for certain. */
@@ -64,6 +66,8 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
   const withThumbnail = new Set<string>();
   /** Shown photos that are still on their way. `importIds` has them and the ones that arrived with them. */
   const loading = new Set<string>();
+  /** Their thumbnails come from an earlier visit. */
+  const broughtBack = new Set<string>();
   /** Decoded, waiting to be copied to the GPU. */
   const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
@@ -117,10 +121,17 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
-        library.set(id, { file, small, photo, unreadable: false, isDecoded: isKnown, sample });
+        if (small) broughtBack.add(id);
+        library.set(id, { file, photo, unreadable: false, isDecoded: isKnown, sample });
         if (!isKnown) shapeless.push({ photoId: id, file });
       }
       if (shapeless.length > 0 && !isReadingShapes) readNextShapes();
+    },
+    takeThumbnail(photoId, bitmap) {
+      broughtBack.delete(photoId);
+      const entry = library.get(photoId);
+      if (entry && bitmap) receive({ photoId, bitmap, ...entry.photo });
+      else if (entry && loading.has(photoId)) decoder.makeThumbnails([...loading].filter((id) => !broughtBack.has(id)).map((id) => ({ photoId: id, file: library.get(id)!.file })), receive);
     },
     show(photoIds, backgroundPhotoId) {
       const shown = new Set(photoIds);
@@ -140,10 +151,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
       const refused = new Set(arrivals.map((result) => result.photoId));
-      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => {
-        const { file, small } = library.get(photoId)!;
-        return { photoId, file: small ?? file, makesSmallCopy: !small };
-      }), receive);
+      decoder.makeThumbnails(missing.filter((id) => !refused.has(id) && !broughtBack.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
 
       const spare = [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
       for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);
@@ -175,11 +183,12 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     get hasArrivals() {
       return arrivals.length > 0;
     },
-    takeArrivals() {
+    takeArrivals(isComingBack) {
+      const budget = isComingBack ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
       const started = performance.now();
       let taken = 0;
       if (arrivals.length > 0) listed = undefined;
-      while (taken < arrivals.length && (taken === 0 || performance.now() - started < UPLOAD_BUDGET_MS)) {
+      while (taken < arrivals.length && (taken === 0 || performance.now() - started < budget)) {
         const result = arrivals[taken++]!;
         const entry = library.get(result.photoId);
         // Removed while it was being decoded. If undo brings it back, it is decoded again.
@@ -192,13 +201,13 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
           continue;
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
-        const { width, height } = entry.small ? entry.photo : result; // The small copy has another size.
+        const { width, height } = result;
         renderer.setThumbnail(result.photoId, result.bitmap, { width, height });
         result.bitmap.close();
         withThumbnail.add(result.photoId);
         entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
-        entry.sample = result.sample;
+        entry.sample = result.sample ?? entry.sample;
       }
       arrivals.splice(0, taken);
       // Taking the last loading photos out of the collage completes an import too.

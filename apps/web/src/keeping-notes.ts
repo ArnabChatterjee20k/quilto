@@ -97,7 +97,7 @@ function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>):
   if (state.partlyKept === 0) return "";
   return state.hasNoRoom
     ? `There isn’t enough room to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close this page.`
-    : `${photos(state.partlyKept)} couldn’t be kept in full. Next time, only small copies will be here.`;
+    : `${photos(state.partlyKept)} couldn’t be kept in full, because the files were moved or changed. Next time, only small copies will be here.`;
 }
 
 function photos(count: number): string {
