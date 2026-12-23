@@ -44,8 +44,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const picture = detail.value ? collage.picture() : undefined;
     if (!picture) return;
     content.removeAttribute("final-focus");
-    pictureScales.forEach(([, factor], i) => {
-      const { width, height } = pictureSize(picture.collage, factor);
+    Object.values(pictureScales).forEach((scaleFor, i) => {
+      const { width, height } = pictureSize(picture.collage, scaleFor(picture.collage.canvas));
       scale.querySelectorAll(".note")[i]!.textContent = `${width} × ${height}`;
     });
     showCredit();
@@ -69,7 +69,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       announce("Photos are still being added");
       return;
     }
-    const factor = Number(scale.value);
+    const factor = pictureScales[scale.value as keyof typeof pictureScales](picture.collage.canvas);
     const thisSaving = savePicture(picture, { format: format.value as PictureFormat, scale: factor }, pictureDpi(collage.sizeName, factor), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
