@@ -27,6 +27,9 @@ const MIDDLE_COST = 0.25;
  */
 const WORST_CROP = { corner: 0.1, middle: 1 };
 
+/** What `cropCost` gives for a photo that loses a third of its height. */
+const CUT_BY_A_THIRD = 0.24;
+
 /** `shape` is the canvas width over its height. The first photo is the large one. */
 export function featureSlices(photos: readonly Photo[], layout: FeatureLayout, shape: number): Slice {
   if (photos.length === 1) return 0;
@@ -58,8 +61,9 @@ function bestAround(photos: readonly Photo[], centered: boolean, shape: number):
   // Many photos fit almost any space, so fewer sizes are worth trying.
   const steps = others > 200 ? 3 : others > 40 ? 6 : 14;
   const stretches = others > 200 ? [1] : others > 40 ? [1, 1.12] : [1, 0.88, 1.12, 1.3];
-  // Among a few photos each side can have its own way. Among many, one pattern all around looks calmer.
-  const styles: readonly (readonly Style[])[] = others < 12 ? [["rows", "columns"]] : [["rows"], ["columns"]];
+  // Around up to 40 photos each side can have its own way. Among more, one pattern all around looks calmer.
+  const styles: readonly (readonly Style[])[] =
+    others < 12 ? [["rows", "columns"]] : others < 40 ? [["rows"], ["columns"], ["rows", "columns"]] : [["rows"], ["columns"]];
   const worstCost = centered ? WORST_CROP.middle : WORST_CROP.corner;
   // Two photos of about one shape can share the canvas in any proportion, and then the first gets more.
   const halves = others === 1 && Math.abs(Math.log(cellRatio(photos[1]!, 0.4, 4) / ratio)) < Math.log(1.2);
@@ -140,6 +144,8 @@ function arrange(photos: readonly Photo[], { left, right, top, bottom, bands }: 
     : stack(true, [slices[0], stack(false, [slices[1], 0, slices[2]], [top, height, bottom]), slices[3]], [left, width, right]);
   // The others should look clearly smaller.
   const rivalry = Math.max(0, Math.log(largest / (width * height * 0.45))) * (largest > width * height ? rivalCost : 1);
+  // Among many photos there is nearly always an arrangement that cuts none by more than about a third.
+  if (photos.length >= ALWAYS_MIDDLE) worst += Math.max(0, worst - CUT_BY_A_THIRD) * 0.6;
   return { slice, cost: cost / (photos.length - 1) + rivalry * rivalry * 0.5 + worst * worstCost };
 }
 
