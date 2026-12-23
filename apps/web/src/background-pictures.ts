@@ -73,6 +73,15 @@ export function createBackgroundPictures(
     return new Promise((resolve) => unanswered.set(id, resolve as (answer: unknown) => void));
   }
 
+  let lastReading: Promise<unknown> = Promise.resolve();
+
+  /** Reads one file at a time, because decoded originals are large. Skips the ones nobody wants any more when it is their turn. */
+  function read(file: File, isWanted = () => true): Promise<DecodedPicture | null> {
+    const reading = lastReading.then(() => (isWanted() ? ask<"decode">({ task: "decode", file }) : null));
+    lastReading = reading;
+    return reading;
+  }
+
   function pictureOf(background: Background): SwatchPicture | undefined {
     if (background.kind === "image") return images.get(background.imageId);
     return background.kind === "photo" ? photos.pictureOf(background.photoId) : undefined;
@@ -99,7 +108,7 @@ export function createBackgroundPictures(
     // The small copy is there at once and, blurred, looks nearly the same.
     if (small) give(await createImageBitmap(new ImageData(new Uint8ClampedArray(small.sample.pixels), small.sample.width, small.sample.height)), small);
     if (asked !== request) return;
-    const decoded = await ask<"decode">({ task: "decode", file: kind === "image" ? images.get(id)!.file : photos.fileOf(id) });
+    const decoded = await read(kind === "image" ? images.get(id)!.file : photos.fileOf(id), () => asked === request);
     if (decoded) give(decoded.bitmap, decoded);
     else if (asked === request) onUnreadable(background);
   }
@@ -107,22 +116,25 @@ export function createBackgroundPictures(
   async function drawWaitingSwatches(): Promise<void> {
     if (isDrawingSwatches) return;
     isDrawingSwatches = true;
-    for (let next = waitingSwatches.entries().next().value; next; next = waitingSwatches.entries().next().value) {
-      const [swatch, { background, canvas }] = next;
-      waitingSwatches.delete(swatch);
-      const call = swatchCalls.get(swatch);
-      const drawn = await ask<"draw swatch">({ task: "draw swatch", background, canvas, picture: pictureOf(background) });
-      if (!drawn) continue;
-      if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
-      drawn.close();
+    try {
+      for (let next = waitingSwatches.entries().next().value; next; next = waitingSwatches.entries().next().value) {
+        const [swatch, { background, canvas }] = next;
+        waitingSwatches.delete(swatch);
+        const call = swatchCalls.get(swatch);
+        const drawn = await ask<"draw swatch">({ task: "draw swatch", background, canvas, picture: pictureOf(background) });
+        if (!drawn) continue;
+        if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
+        drawn.close();
+      }
+    } finally {
+      isDrawingSwatches = false;
     }
-    isDrawingSwatches = false;
   }
 
   return {
     async addImage(file) {
       // Decoding a video as an image would read all of it into memory first.
-      const decoded = file.type === "" || file.type.startsWith("image/") ? await ask<"decode">({ task: "decode", file }) : null;
+      const decoded = file.type === "" || file.type.startsWith("image/") ? await read(file) : null;
       if (!decoded) return undefined;
       const id = `image-${images.size}`;
       const { width, height, sample } = decoded;
