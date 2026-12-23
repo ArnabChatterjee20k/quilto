@@ -259,12 +259,32 @@ it("justified keeps auto rows about equally tall", () => {
   }
 });
 
-it("justified crops every photo by the same small amount", () => {
-  const input = photos(80);
-  const sorted = crops(input, place(input, collage(wide, { kind: "justified", rows: "auto" })));
-  expect(sorted.at(-1)).toBeLessThan(0.1);
-  // Cutting off the sides or the top both count, so equal scaling means equal crops.
-  expect(sorted.at(-1)! - sorted[0]!).toBeLessThan(0.001);
+it("justified keeps rows about equally tall with 2 to 60 photos, and still crops little", () => {
+  for (const canvas of [square, wide, tall, { width: 3000, height: 2000 }, { width: 3000, height: 1000 }]) {
+    // Few photos leave few row counts to choose from: on a 3:1 canvas, 5 to 9 photos lose a third either way.
+    for (const [fewest, most, worst, median] of [[2, 4, 1.7, 0.4], [5, 9, 1.5, 0.35], [10, 60, 1.4, 0.15]] as const) {
+      const allCrops: number[] = [];
+      for (let count = fewest; count <= most; count++)
+        for (let seed = 1; seed <= 10; seed++) {
+          const input = photos(count, seed * 1000);
+          const rects = place(input, collage(canvas, { kind: "justified", rows: "auto" }));
+          const heights = rects.map((rect) => rect.height);
+          expect(Math.max(...heights) / Math.min(...heights), `${count} photos, seed ${seed}`).toBeLessThan(worst);
+          allCrops.push(...crops(input, rects));
+        }
+      allCrops.sort((a, b) => a - b);
+      expect(allCrops[allCrops.length >> 1], `median crop, ${fewest} to ${most} photos`).toBeLessThan(median);
+    }
+  }
+});
+
+it("justified keeps requested rows about equally tall too", () => {
+  for (let seed = 1; seed <= 20; seed++)
+    for (const rows of [2, 3, 5]) {
+      const heights = place(photos(30, seed * 1000), collage(wide, { kind: "justified", rows })).map((rect) => rect.height);
+      expect(new Set(heights).size).toBeLessThanOrEqual(rows);
+      expect(Math.max(...heights) / Math.min(...heights), `${rows} rows, seed ${seed}`).toBeLessThan(1.2);
+    }
 });
 
 it("masonry uses the requested columns, equally wide, and rounds or ignores unusable counts", () => {
