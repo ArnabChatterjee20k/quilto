@@ -5,7 +5,7 @@ import {
 import {
   BACKGROUND_FRAGMENT_SHADER, BACKGROUND_VERTEX_SHADER, BLUR_FRAGMENT_SHADER, PICTURE_FRAGMENT_SHADER, SHAPE_KINDS,
 } from "./background-shaders.ts";
-import { buildProgram } from "./program.ts";
+import { buildProgram, premultiplied } from "./program.ts";
 import { turnOf } from "./turn.ts";
 
 /** Longest side to give a background picture on screen. It takes up to 22 MB of GPU memory. */
@@ -310,9 +310,6 @@ export function meshTexels(points: MeshBackground["points"]): Float32Array {
   return texels;
 }
 
-function premultiplied([red, green, blue, alpha]: Color): [number, number, number, number] {
-  return [red * alpha, green * alpha, blue * alpha, alpha];
-}
 
 interface ProgramWithUniforms {
   readonly program: WebGLProgram;

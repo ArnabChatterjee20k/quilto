@@ -1,3 +1,5 @@
+import type { Color } from "@quilto/engine";
+
 /** Throws with the browser's messages when the shaders don't build. Quiet while the context is lost. */
 export function buildProgram(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string): WebGLProgram {
   const program = gl.createProgram();
@@ -14,4 +16,8 @@ export function buildProgram(gl: WebGL2RenderingContext, vertexShader: string, f
     throw new Error(`Shaders failed to build: ${[gl.getProgramInfoLog(program), ...shaderLogs].join("\n")}`);
   }
   return program;
+}
+
+export function premultiplied([red, green, blue, alpha]: Color): [number, number, number, number] {
+  return [red * alpha, green * alpha, blue * alpha, alpha];
 }
