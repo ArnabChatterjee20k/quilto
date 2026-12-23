@@ -66,6 +66,23 @@ describe("gradientRamp", () => {
     expect(chroma(texel(gradientRamp(ends(hex("#ffffff"), hex("#000000"))), 128))).toBeLessThan(0.001);
   });
 
+  it("lets a barely tinted grey or white end steer the hue no more than a pure one", () => {
+    const hue = (color: Color) => { const [, a, b] = oklabFromSrgb(color[0], color[1], color[2]); return Math.atan2(b, a); };
+    for (const colored of ["#2060e0", "#e02020", "#20b040", "#8a5fd0", "#e0a020"].map(hex)) {
+      for (const lightness of [0.5, 0.97]) {
+        const middle = (tint: number, angle: number) => {
+          const grey = srgbFromOklab([lightness, tint * Math.cos(angle), tint * Math.sin(angle)]);
+          return hue(texel(gradientRamp(ends([...grey, 1], colored)), 128));
+        };
+        for (const tint of [0.003, 0.005, 0.01, 0.015]) for (let angle = 0; angle < 6.2; angle += 0.5) {
+          const turn = middle(tint, angle) - middle(0, 0);
+          // Seven degrees; it was up to 90 when the tint's hue counted in full.
+          expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))).toBeLessThan(0.12);
+        }
+      }
+    }
+  });
+
   it("holds the first and last color outside the stops, and allows hard edges", () => {
     const [red, blue] = [hex("#ff0000"), hex("#0000ff")];
     const ramp = gradientRamp([0.25, 0.5, 0.5, 0.75].map((position, i) => ({ position, color: i < 2 ? red : blue })), 64);
@@ -98,9 +115,12 @@ describe("gradientExtent", () => {
   });
 
   it("uses CSS angles, and reaches the farthest corner from a circle's center", () => {
-    const right = gradientExtent(line(90), { width: 400, height: 100 });
-    if (right.kind !== "line") return expect.fail();
-    expectNear([right.start.x, right.start.y, right.end.x, right.end.y], [0, 50, 400, 50], 1e-9);
+    const ends = { 0: [200, 100, 200, 0], 90: [0, 50, 400, 50], 180: [200, 0, 200, 100], 270: [400, 50, 0, 50] };
+    for (const [angle, expected] of Object.entries(ends)) {
+      const extent = gradientExtent(line(Number(angle)), { width: 400, height: 100 });
+      if (extent.kind !== "line") return expect.fail();
+      expectNear([extent.start.x, extent.start.y, extent.end.x, extent.end.y], expected, 1e-9);
+    }
     const circle: GradientBackground = { kind: "radial-gradient", x: 0, y: 1, radius: 0.5, stops: [], grain: 0 };
     expect(gradientExtent(circle, { width: 300, height: 400 })).toEqual({ kind: "circle", center: { x: 0, y: 400 }, radius: 250 });
   });
@@ -108,6 +128,27 @@ describe("gradientExtent", () => {
 
 describe("meshColorAt", () => {
   const twoPoints = (from: Color, to: Color) => meshUniforms([{ x: 0, y: 0.5, color: from }, { x: 1, y: 0.5, color: to }]);
+
+  it("mixes by distance in both directions", () => {
+    const uniforms = meshUniforms([
+      { x: 0.2, y: 0.1, color: hex("#e04030") }, { x: 0.9, y: 0.4, color: hex("#30a050") }, { x: 0.4, y: 0.8, color: hex("#3050d0") },
+    ]);
+    // Calculated apart from this code, from the formula in the comment of meshColorAt.
+    expectNear(meshColorAt(uniforms, 0.1, 0.1), [0.8216, 0.2775, 0.2729, 1], 1e-3);
+    expectNear(meshColorAt(uniforms, 0.9, 0.3), [0.2585, 0.5809, 0.3542, 1], 1e-3);
+    expectNear(meshColorAt(uniforms, 0.3, 0.9), [0.2503, 0.3686, 0.7976, 1], 1e-3);
+    expectNear(meshColorAt(uniforms, 0.6, 0.5), [0.3268, 0.4962, 0.5667, 1], 1e-3);
+  });
+
+  it("raises the chroma that different hues lose in the mean", () => {
+    const [red, green] = [hex("#c06060"), hex("#6f8a40")];
+    const [, redA, redB] = oklabFromSrgb(red[0], red[1], red[2]);
+    const [, greenA, greenB] = oklabFromSrgb(green[0], green[1], green[2]);
+    const mean = Math.hypot(redA + greenA, redB + greenB) / 2;
+    const full = (chroma(red) + chroma(green)) / 2;
+    expect(mean).toBeLessThan(full * 0.85);
+    expect(chroma(meshColorAt(twoPoints(red, green), 0.5, 0.5))).toBeCloseTo(mean * (2 - mean / full), 3);
+  });
 
   it("stays in range everywhere, also far from every point", () => {
     const uniforms = meshUniforms(opposites.flat().map((color, i) => ({ x: i % 2 ? 1.5 : -0.5, y: 1.5, color })));
@@ -144,6 +185,13 @@ describe("presets", () => {
     for (const id of suggestedPresetIds) expect(presets.some((preset) => preset.id === id), id).toBe(true);
   });
 
+  it("keeps strong colors to the Vivid group", () => {
+    for (const { background, name, group } of presets) {
+      const colors = background.kind === "mesh" ? background.points : (background as GradientBackground).stops;
+      if (group !== "Vivid") for (const { color } of colors) expect(chroma(color), name).toBeLessThan(0.19);
+    }
+  });
+
   it("has no two gradients that look nearly the same", () => {
     const looks = gradientPresets.map(({ background }) => {
       const ramp = gradientRamp((background as GradientBackground).stops, 3);
@@ -152,7 +200,9 @@ describe("presets", () => {
     looks.forEach((one, i) => {
       for (let j = i + 1; j < looks.length; j++) {
         const difference = one.reduce((sum, lab, k) => sum + Math.hypot(...lab.map((part, n) => part - looks[j]![k]![n]!)), 0) / 3;
-        expect(difference, `${gradientPresets[i]!.name} and ${gradientPresets[j]!.name}`).toBeGreaterThan(0.025);
+        // The two that were hardest to tell apart behind photos.
+        const least = gradientPresets[i]!.id === "blush" && gradientPresets[j]!.id === "peach" ? 0.05 : 0.025;
+        expect(difference, `${gradientPresets[i]!.name} and ${gradientPresets[j]!.name}`).toBeGreaterThan(least);
       }
     });
   });

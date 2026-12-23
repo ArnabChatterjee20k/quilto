@@ -2,9 +2,6 @@ import type { Color, ColorStop, GradientBackground, MeshBackground } from "./bac
 import type { CanvasSize, Point } from "./collage.ts";
 import { oklabFromSrgb, srgbFromOklab } from "./oklab.ts";
 
-/** Below this chroma a color looks grey, so its hue means nothing. */
-const greyChroma = 0.004;
-
 /**
  * The gradient's colors as a row of straight sRGB RGBA texels, for a linearly filtered float
  * texture: sample it at the gradient position, clamped to its edges.
@@ -12,7 +9,8 @@ const greyChroma = 0.004;
  * Colors mix in OKLab, on a path halfway between the straight line and the shorter arc around
  * the hue circle. The line alone passes through grey between opposite hues. The arc alone gives
  * a rainbow, and tints quiet pairs such as cream and pale blue with green. Halfway, the middle
- * of two opposites keeps half their chroma, and similar hues mix the same either way.
+ * of two opposites keeps half their chroma, and similar hues mix the same either way. The less
+ * color an end has, the straighter the path.
  */
 export function gradientRamp(stops: readonly ColorStop[], texels = 256): Float32Array {
   const ramp = new Float32Array(texels * 4);
@@ -38,20 +36,20 @@ function mixColors(from: Color, to: Color, amount: number): Color {
   const [toLightness, toA, toB] = oklabFromSrgb(to[0], to[1], to[2]);
   const fromChroma = Math.hypot(fromA, fromB);
   const toChroma = Math.hypot(toA, toB);
-  let fromHue = Math.atan2(fromB, fromA);
-  let toHue = Math.atan2(toB, toA);
-  if (fromChroma < greyChroma) fromHue = toHue;
-  if (toChroma < greyChroma) toHue = fromHue;
+  const fromHue = Math.atan2(fromB, fromA);
+  const toHue = Math.atan2(toB, toA);
   const turn = toHue - fromHue - Math.PI * 2 * Math.round((toHue - fromHue) / (Math.PI * 2));
 
   const mix = (start: number, end: number) => start + (end - start) * weight;
   const lightness = mix(fromLightness, toLightness);
   const arcHue = fromHue + turn * weight;
   const arcChroma = mix(fromChroma, toChroma);
+  // The hue of a near-grey end is barely visible, so it must not steer the mix: no arc up to chroma 0.02.
+  const arcShare = Math.min(0.5, Math.max(0, (Math.min(fromChroma, toChroma) - 0.02) * 12.5));
   const [red, green, blue] = srgbFromOklab([
     lightness,
-    (mix(fromA, toA) + arcChroma * Math.cos(arcHue)) / 2,
-    (mix(fromB, toB) + arcChroma * Math.sin(arcHue)) / 2,
+    mix(fromA, toA) * (1 - arcShare) + arcChroma * Math.cos(arcHue) * arcShare,
+    mix(fromB, toB) * (1 - arcShare) + arcChroma * Math.sin(arcHue) * arcShare,
   ]);
   return [red, green, blue, alpha];
 }

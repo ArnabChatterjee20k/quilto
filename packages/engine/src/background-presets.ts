@@ -23,7 +23,7 @@ export const gradientPresets: readonly BackgroundPreset[] = [
   linear("charcoal", "Charcoal", "Neutral", 170, "#474543", "#201f1e"),
 
   linear("blush", "Blush", "Soft", 150, "#fdebe8", "#f3bfc4"),
-  linear("peach", "Peach", "Soft", 160, "#fff1d6", "#ffc3b0"),
+  linear("peach", "Peach", "Soft", 160, "#ffeecf", "#ffb988"),
   radial("butter", "Butter", "Soft", 0.1, 0, "#fffbe6", "#f8dc86"),
   linear("pistachio", "Pistachio", "Soft", 150, "#f1f7da", "#c2dc98"),
   linear("mint", "Mint", "Soft", 160, "#ecf8dc", "#9edbd0"),
