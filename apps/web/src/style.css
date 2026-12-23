@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(aside, #zoom, #start-over, #add-photos, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(aside, #zoom, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -148,7 +148,7 @@ header {
   border-bottom: 1px solid var(--line);
 }
 
-header strong {
+header > strong {
   margin-right: 8px;
   font-size: 19px;
   font-weight: 700;
@@ -166,6 +166,111 @@ header strong {
 #start-over {
   color: var(--soft);
   font-weight: 400;
+}
+
+/* Export dialog */
+
+ui-dialog {
+  display: contents;
+}
+
+ui-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(10 10 11 / 66%);
+}
+
+ui-dialog-content {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(460px, calc(100% - 32px));
+  height: fit-content;
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 26px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 18px;
+  background: var(--tile);
+  color: var(--text);
+}
+
+ui-dialog-title {
+  display: block;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+ui-dialog-content ui-segmented-control {
+  display: grid;
+  gap: 8px;
+}
+
+#export-format {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+ui-dialog-content ui-segmented-control-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#export-format ui-segmented-control-item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 64px;
+  padding: 10px 14px;
+}
+
+#export-format strong {
+  font-weight: 600;
+}
+
+ui-dialog-content ui-segmented-control-item[data-checked] {
+  border-color: var(--accent);
+}
+
+.note {
+  color: #b9b7b3;
+  font-size: 14px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+#jpeg-credit {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dialog-buttons button {
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 12px;
+}
+
+.dialog-buttons .primary {
+  padding: 0 24px;
 }
 
 /* Start screen */
@@ -411,7 +516,8 @@ h1 {
   color: #b9b7b3;
 }
 
-#import-count {
+#import-count,
+#saving-percent {
   color: #c9c7c3;
 }
 
@@ -429,6 +535,31 @@ ui-progress-indicator {
   background: var(--accent);
 }
 
+/* Above any other message, so it can always be canceled and read. */
+#stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
+  bottom: 84px;
+}
+
+#saving {
+  width: min(480px, calc(100% - 24px));
+  padding: 8px 4px 8px 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+#saving ui-progress {
+  display: grid;
+  flex: 1;
+  gap: 10px;
+}
+
+#saving-result {
+  padding: 4px 4px 4px 16px;
+}
+
+#saving-result-text {
+  padding: 8px 0;
+}
+
 #skipped,
 #removed {
   padding: 4px 4px 4px 16px;
@@ -440,7 +571,7 @@ ui-progress-indicator {
   white-space: nowrap;
 }
 
-#skipped-list summary {
+details.names summary {
   padding: 11px 14px;
   border-radius: 10px;
   font-weight: 500;
@@ -449,7 +580,7 @@ ui-progress-indicator {
 }
 
 /* Opens upward, over the collage, only when asked for. */
-#skipped-list ul {
+details.names ul {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
@@ -758,7 +889,7 @@ ui-color-picker-input input {
     padding: 8px 12px;
   }
 
-  body:not([data-empty]) header strong,
+  body:not([data-empty]) header > strong,
   #photo-count .unit {
     display: none;
   }
@@ -767,6 +898,15 @@ ui-color-picker-input input {
     font-size: 34px;
   }
 
+  header button:not(.icon) {
+    padding: 0 12px;
+  }
+}
+
+@media (width < 420px) {
+  #photo-count {
+    display: none;
+  }
 }
 
 /* Next to the zoom buttons there is less room for messages, and on a phone none. */

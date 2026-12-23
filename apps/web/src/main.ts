@@ -6,6 +6,7 @@ import type { Renderer } from "@quilto/renderer";
 import { listenForFiles } from "./chosen-files.ts";
 import { collageFrom, startingChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, reachablePhotoIds } from "./editing.ts";
+import { createExporting } from "./exporting.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
@@ -81,6 +82,18 @@ const picking = createPhotoPicking(canvas, editing, {
   reveal,
   describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
+
+const exporting = createExporting({
+  picture() {
+    if (library.isImporting || library.hasArrivals) return undefined;
+    if (layoutChanged) placeAll();
+    const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
+    return { collage: collageNow(), photos, placements: drawn.placements };
+  },
+  get sizeName() {
+    return editing.choices.size;
+  },
+}, announce);
 
 listenForFiles(async (files) => {
   const timesBefore = timesStartedOver;
@@ -318,6 +331,7 @@ function showScreen(): void {
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.`;
+  exporting.allow(count > 0 && !library.isImporting);
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);

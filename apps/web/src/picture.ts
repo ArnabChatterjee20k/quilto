@@ -36,3 +36,8 @@ export const pictureScales = [["Quick share", 0.5], ["Full quality", 1], ["Large
 export function pictureSize({ canvas }: Collage, scale: number): PictureSize {
   return { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
 }
+
+/** Print sizes keep their size on paper at every scale. Other pictures print larger when they have more pixels. */
+export function pictureDpi(sizeName: string, scale: number): number {
+  return sizeName.endsWith(" print") ? Math.round(300 * scale) : 300;
+}
