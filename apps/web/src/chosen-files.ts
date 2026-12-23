@@ -46,21 +46,27 @@ async function droppedFiles(dropped: DataTransfer): Promise<File[]> {
   return files.flat().filter((file) => file !== null);
 }
 
-/** Every file in a dropped file or folder. Folders are read in name order; unreadable entries are left out. */
+/** Every file in a dropped file or folder. Folders are read in name order. */
 async function filesIn(entry: FileSystemEntry): Promise<File[]> {
   if (isHidden(entry.name)) return [];
   if (entry.isFile)
-    return new Promise((resolve) => (entry as FileSystemFileEntry).file((file) => resolve([file]), () => resolve([])));
+    return new Promise((resolve) => (entry as FileSystemFileEntry).file((file) => resolve([file]), () => resolve([unreadable(entry)])));
   const reader = (entry as FileSystemDirectoryEntry).createReader();
   const entries: FileSystemEntry[] = [];
   for (;;) {
     // A folder is read in batches; an empty one means the end.
-    const batch = await new Promise<FileSystemEntry[]>((resolve) => reader.readEntries(resolve, () => resolve([])));
+    const batch = await new Promise<FileSystemEntry[] | null>((resolve) => reader.readEntries(resolve, () => resolve(null)));
+    if (batch === null) return [unreadable(entry)];
     if (batch.length === 0) break;
     entries.push(...batch);
   }
   entries.sort((a, b) => byName(a.name, b.name));
   return (await Promise.all(entries.map(filesIn))).flat();
+}
+
+/** An empty file, so the import lists it by name with the others it couldn't open. */
+function unreadable(entry: FileSystemEntry): File {
+  return new File([], entry.name);
 }
 
 const byName = new Intl.Collator(undefined, { numeric: true }).compare;

@@ -209,9 +209,9 @@ test("settings change the picture without decoding again", async ({ page }) => {
   await importFinished(page, "4 photos");
   await page.evaluate(() => performance.clearMarks());
 
-  await page.getByRole("slider", { name: "Columns" }).press("End");
+  await page.getByRole("slider", { name: "Columns" }).press("Home");
   await expect(page.getByRole("switch", { name: "Automatic columns" })).not.toBeChecked();
-  await expectPhotoColors(page, colors.slice(0, 4), { ...startingCollage, layout: { kind: "grid", columns: 4 } });
+  await expectPhotoColors(page, colors.slice(0, 4), { ...startingCollage, layout: { kind: "grid", columns: 1 } });
 
   await page.getByRole("switch", { name: "Automatic columns" }).click();
   await page.getByRole("radio", { name: "16:9" }).click();
@@ -222,6 +222,51 @@ test("settings change the picture without decoding again", async ({ page }) => {
   const corner = await wholeCanvas(page, wide);
   await expectColors(page, [[{ x: corner.x + 10, y: corner.y + 10 }, "#000000"]]);
   expect(await page.evaluate(() => performance.getEntriesByType("mark").length)).toBe(0);
+});
+
+test("the columns control stops where more columns repeat a picture, and shows the number drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(11).fill([200, 200])));
+  await importFinished(page, "11 photos");
+  const columns = page.getByRole("slider", { name: "Columns" });
+  await columns.press("End");
+  await expect(columns).toHaveJSProperty("value", "7");
+  await expectPhotoColors(page, colors.slice(0, 11), { ...startingCollage, layout: { kind: "grid", columns: 7 } });
+
+  // Seven columns were chosen, but four photos can't fill them.
+  await page.getByRole("button", { name: "Start over" }).click();
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await expect(columns).toHaveJSProperty("value", "4");
+  await columns.press("ArrowLeft");
+  await expect(columns).toHaveJSProperty("value", "2");
+  await expectPhotoColors(page, colors.slice(0, 4), { ...startingCollage, layout: { kind: "grid", columns: 2 } });
+});
+
+test("one photo has no columns to choose", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await expect(page.getByRole("slider", { name: "Columns" })).toBeDisabled();
+});
+
+test("dropped files and folders that can't be read are listed by name", async ({ page }) => {
+  const [photo] = await solidPhotos(page, [[200, 200]]);
+  await page.evaluate((base64) => {
+    const good = new File([Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))], "good.jpg", { type: "image/jpeg" });
+    const file = (name: string, read: (resolve: (file: File) => void, reject: () => void) => void) => ({ name, isFile: true, file: read });
+    const folder = (name: string, batches: unknown[][] | null) => ({
+      name, isFile: false,
+      createReader: () => ({
+        readEntries: (resolve: (entries: unknown[]) => void, reject: () => void) => (batches ? resolve(batches.shift() ?? []) : reject()),
+      }),
+    });
+    const trip = folder("trip", [[folder("private", null), file("locked.jpg", (_, reject) => reject())], [file("good.jpg", (resolve) => resolve(good))]]);
+    const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => trip }] } });
+    document.body.dispatchEvent(drop);
+  }, photo!.buffer.toString("base64"));
+  await importFinished(page, "1 photo");
+  await expect(page.locator("#skipped li")).toHaveText(["locked.jpg", "private"]);
+  await expectPhotoColors(page, [colors[0]!]);
 });
 
 async function solidPhotos(page: Page, sizes: readonly (readonly number[])[]): Promise<PhotoFile[]> {
