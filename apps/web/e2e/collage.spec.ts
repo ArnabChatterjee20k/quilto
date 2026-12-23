@@ -23,6 +23,8 @@ interface PictureCounts {
   closed: number;
   /** Thumbnails, or news that there is none, that reached the page. */
   received: number;
+  /** The ones among them that say a file could not be opened. */
+  refused: number;
   /** Thumbnails read for the GPU in each frame. */
   copiedInFrames: number[];
 }
@@ -912,7 +914,8 @@ test("an import in which nothing opens leaves an open slider drag and later step
   await page.mouse.move(x + width * 0.3, y + height / 2);
   await page.mouse.down();
   await page.mouse.move(x + width * 0.6, y + height / 2, { steps: 3 });
-  await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(6);
+  // Sharper copies of the first four can arrive meanwhile.
+  await expect.poll(() => pictures(page).then(({ refused }) => refused)).toBe(2);
   await page.evaluate(() => window.drawHeldFrames());
   await expect(page.locator("#skipped")).toBeVisible();
   await expect(gap).toHaveText(/^(29|30|31)$/);
@@ -1395,7 +1398,7 @@ function countInWorker(): void {
 
 function countInPage({ processorCores, copyTakesMs }: { processorCores: number; copyTakesMs: number }): void {
   Object.defineProperty(navigator, "hardwareConcurrency", { value: processorCores });
-  window.pictures = { decoding: 0, opened: 0, closed: 0, received: 0, copiedInFrames: [] };
+  window.pictures = { decoding: 0, opened: 0, closed: 0, received: 0, refused: 0, copiedInFrames: [] };
   const channel = new BroadcastChannel("pictures");
   let mayDecode = false;
   channel.addEventListener("message", ({ data }) => {
@@ -1418,6 +1421,7 @@ function countInPage({ processorCores, copyTakesMs }: { processorCores: number; 
       super(url, options);
       this.addEventListener("message", ({ data }) => {
         if ("bitmap" in data) window.pictures.received++;
+        if (data.bitmap === null) window.pictures.refused++;
       });
     }
   };
