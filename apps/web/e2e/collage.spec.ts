@@ -386,7 +386,7 @@ test.describe("on a phone", () => {
         checked++;
       }
     }
-    expect(checked).toBe(5);
+    expect(checked).toBe(6);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 12 photos");
 
     const gap = page.locator("#gap ui-slider-control");
@@ -1170,8 +1170,8 @@ test("dropped files and folders that can't be read are listed by name", async ({
 
 test("a photo shown large is drawn from the original's own pixels", async ({ page }) => {
   await page.goto("/?stats");
-  // A panorama too: only its middle is shown, so its thumbnail holds few of the pixels needed.
-  for (const [width, height] of [[2400, 1600], [4000, 1000]] as const) {
+  // The first loses no height, which would move its middle. Of a panorama only the middle is shown, so its thumbnail holds few of the pixels needed.
+  for (const [width, height] of [[2400, 1500], [4000, 1000]] as const) {
     await choose(page, await generatePhotos(page, [{ name: "halves.jpg", width, height, color: "#2050d0", topColor: "#ffffff" }]));
     await importFinished(page, "1 photo");
     const { x, y, width: canvasWidth, height: canvasHeight } = await wholeCanvas(page);
