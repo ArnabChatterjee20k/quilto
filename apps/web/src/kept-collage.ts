@@ -128,8 +128,9 @@ export function pictureIdOf(background: Background): string | undefined {
   return background.kind === "photo" ? background.photoId : background.kind === "image" ? background.imageId : undefined;
 }
 
-/** Every picture that the collage needs. */
+/** Every picture that the collage needs. One without photos isn't kept, so nothing stays for it. */
 export function pictureIdsOf({ photoIds, background }: CollageChoices): Set<string> {
+  if (photoIds.length === 0) return new Set();
   const behind = pictureIdOf(background);
   return new Set(behind === undefined ? photoIds : [...photoIds, behind]);
 }

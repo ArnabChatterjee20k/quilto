@@ -110,5 +110,6 @@ describe("pictureIdsOf", () => {
     expect([...pictureIdsOf(choices)]).toEqual(["photo-3", "photo-0", "photo-12", "photo-7"]);
     expect([...pictureIdsOf({ ...choices, background: { kind: "image", imageId: "image-2", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 } })].at(-1)).toBe("image-2");
     expect([...pictureIdsOf(startingChoices)]).toEqual([]);
+    expect([...pictureIdsOf({ ...choices, photoIds: [] })]).toEqual([]);
   });
 });

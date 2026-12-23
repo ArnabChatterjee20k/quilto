@@ -45,6 +45,45 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "behind.jpg" })).toBeChecked();
 });
 
+test("a blurred photo stays behind the collage after it left the grid, and goes with the last photo", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await section(page, "Background");
+  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.locator("#background-choices label").first().click();
+  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await removeFirstPhoto(page);
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 1);
+  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await expect(page.locator("#kept-note")).toBeHidden();
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+  await exportPicture(page);
+
+  await removeFirstPhoto(page);
+  await expect(page.locator("#empty")).toBeVisible();
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a background image goes with the last photo", async ({ page }) => {
+  await choose(page, await photos(page, 1));
+  await section(page, "Background");
+  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.locator("#background-file").setInputFiles((await photos(page, 1, "behind"))[0]!);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+  await removeFirstPhoto(page);
+  await expect(page.locator("#empty")).toBeVisible();
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
 test("a new visit says where the collage was kept, and new photos get along with the old ones", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
@@ -269,6 +308,12 @@ test("nothing is written while a slider is held", async ({ page }) => {
   await page.mouse.up();
   await expect.poll(changedAt).toBeGreaterThan(before as number);
 });
+
+async function removeFirstPhoto(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+}
 
 async function openTab(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
