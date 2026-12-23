@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { startingChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "../src/editing.ts";
 
 const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
 
@@ -30,6 +30,22 @@ test("redo waits while a drag has changed something", () => {
   expect(canRedo(editing.history)).toBe(true);
   editing.change("Margin", { margin: 1 });
   expect(canRedo(editing.history)).toBe(false);
+});
+
+test("there are photos to lose until neither the collage nor undo or redo has any", () => {
+  const editing = createEditing(startingChoices, () => {});
+  expect(hasPhotosToLose(editing.history)).toBe(false);
+  editing.change("Gap", { gap: 20 });
+  expect(hasPhotosToLose(editing.history)).toBe(false);
+  editing.change("Add 1 photo", { photoIds: ["a"] });
+  expect(hasPhotosToLose(editing.history)).toBe(true);
+  editing.change("Start over", { photoIds: [] });
+  expect(hasPhotosToLose(editing.history)).toBe(true);
+  editing.undo();
+  editing.undo();
+  expect(hasPhotosToLose(editing.history)).toBe(true);
+  editing.forgetPhotos(["a"]); // Its file could not be opened.
+  expect(hasPhotosToLose(editing.history)).toBe(false);
 });
 
 test("removed photos stay reachable as long as undo or redo can bring them back", () => {

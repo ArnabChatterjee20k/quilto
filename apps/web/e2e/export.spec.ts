@@ -101,33 +101,65 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
   await expectSavedAsShown(page);
 });
 
-test("saved backgrounds are what is on screen", async ({ page }) => {
-  test.slow(); // Four pictures.
+for (const layout of ["Grid", "Freeform"]) {
+  test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
+    test.setTimeout(180_000); // Six pictures.
+    await choose(page, await generatePhotos(page, photos));
+    await page.getByRole("radio", { name: layout, exact: true }).click();
+    await expect(page.locator("#layout-summary")).toContainText(layout);
+    await page.locator("aside > details > summary", { hasText: "Background" }).click();
+    const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+    const summary = page.locator("#background-summary");
+    const saveAs = async (name: string) => {
+      await expect(summary).toHaveText(name);
+      await expectSavedAsShown(page);
+    };
+
+    await page.getByRole("option", { name: "Ink" }).click();
+    await saveAs("Ink");
+    for (const [kind, name] of [["Gradient", "Lagoon"], ["Pattern", "Picnic"]] as const) {
+      await tab(kind);
+      await page.locator("#background-choices").getByRole("radio", { name, exact: true }).check();
+      await saveAs(name);
+    }
+    await tab("From your photos");
+    await page.locator("#background-choices input").first().check();
+    await expect(summary).not.toHaveText("Picnic");
+    await expectSavedAsShown(page);
+    await tab("Photo");
+    await page.locator("#background-choices").getByRole("radio", { name: "a.jpg", exact: true }).check();
+    await saveAs("Blurred photo");
+    await tab("Image");
+    const [image] = await generatePhotos(page, [{ name: "wide.jpg", width: 3000, height: 1200, color: "#20a040", topColor: "#f0e020" }]);
+    await page.locator("#background-file").setInputFiles(image!);
+    await expect(summary).toHaveText("Your image");
+    await page.getByRole("radio", { name: "Whole image" }).click();
+    await saveAs("Your image");
+  });
+}
+
+test("after Start over took a photo background away, the next collage is saved on white", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
-  const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
-  const pick = (name: string) => page.locator("aside label", { has: page.getByRole("radio", { name, exact: true }) }).first().click();
-  const summary = page.locator("#background-summary");
-
-  await tab("Gradient");
-  await pick("Lagoon");
-  await expect(summary).toHaveText("Lagoon");
+  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.locator("#background-choices input").first().check();
+  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+  await page.getByRole("button", { name: "Start over" }).click();
+  await choose(page, await generatePhotos(page, photos.slice(1, 3)));
+  const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
+  expect(await saved.colorsAt([[2, 2], [saved.width - 2, saved.height - 2]])).toEqual([[255, 255, 255, 255], [255, 255, 255, 255]]);
   await expectSavedAsShown(page);
-  await tab("Pattern");
-  await expectSavedAsShown(page);
-  await tab("Photo");
-  await pick("a.jpg");
-  await expectSavedAsShown(page);
-  await tab("Image");
-  const [image] = await generatePhotos(page, [{ name: "wide.jpg", width: 3000, height: 1200, color: "#20a040", topColor: "#f0e020" }]);
-  await page.locator("#background-file").setInputFiles(image!);
-  await expect(summary).toHaveText("Your image");
-  await page.getByRole("radio", { name: "Whole image" }).click();
+  // Undo brings the photo back, in the saved picture too.
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
   await expectSavedAsShown(page);
 });
 
-test("a clear background is saved without the checkerboard", async ({ page }) => {
+for (const layout of ["Grid", "Freeform"]) test(`a clear background is saved without the checkerboard in ${layout}`, async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
+  await page.getByRole("radio", { name: layout, exact: true }).click();
+  await expect(page.locator("#layout-summary")).toContainText(layout);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "None", exact: true }).click();
   await expect(page.locator("#background-summary")).toHaveText("Transparent");
@@ -268,11 +300,12 @@ test("a worker that fails says so", async ({ page }) => {
 });
 
 test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
+  // While it decodes the photos.
   await beforePictureWorker(page, `{
-    const write = FileSystemSyncAccessHandle.prototype.write;
-    FileSystemSyncAccessHandle.prototype.write = function (bytes) {
-      setTimeout(() => { throw new Error("crash"); });
-      return write.call(this, bytes);
+    const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
+    FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
+      setTimeout(() => { throw new Error("crash"); }, 20);
+      return open.call(this);
     };
   }`);
   await choose(page, await generatePhotos(page, photos));

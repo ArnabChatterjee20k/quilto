@@ -63,6 +63,7 @@ export async function drawPicture(
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
       }
+      await background.checkDrawn();
     }
   } finally {
     background.dispose();

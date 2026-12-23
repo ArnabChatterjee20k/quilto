@@ -56,6 +56,11 @@ export const startingChoices: CollageChoices = {
   background: solid("#ffffff"),
 };
 
+/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it. */
+export function backgroundWithoutPhotos({ background }: CollageChoices): Background {
+  return background.kind === "photo" || background.kind === "image" ? startingChoices.background : background;
+}
+
 export const widestGap = 50;
 export const roundestCorners = 80;
 

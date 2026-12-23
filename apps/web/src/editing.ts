@@ -138,6 +138,11 @@ export function differsOnlyInCrops(one: CollageChoices, other: CollageChoices): 
   return one.crops !== other.crops && isSameChoices({ ...one, crops: other.crops }, other);
 }
 
+/** Whether there are photos in the collage, also ones still being added, or undo or redo could bring some back. */
+export function hasPhotosToLose({ current, undoSteps, redoSteps }: EditHistory<CollageChoices>): boolean {
+  return current.photoIds.length > 0 || [...undoSteps, ...redoSteps].some(({ state }) => state.photoIds.length > 0);
+}
+
 /** Whether redo would do something now. Its steps wait while a drag has changed something. */
 export function canRedo({ redoSteps, gesture, current }: EditHistory<CollageChoices>): boolean {
   return redoSteps.length > 0 && (!gesture || gesture.state === current);
