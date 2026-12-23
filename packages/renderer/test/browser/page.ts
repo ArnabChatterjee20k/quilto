@@ -952,6 +952,72 @@ const checks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a collage without angles is not turned, also right after one with angles"() {
+    const placements = Float32Array.of(20, 30, 90, 40, 80, 60, 50, 80);
+    const setUp = async () => {
+      const stage = openStage(160, 160);
+      await stage.set("a", quadrants(90, 40));
+      await stage.set("b", quadrants(50, 80));
+      return stage;
+    };
+    const setCollage = (stage: Stage, angles?: Float32Array) =>
+      stage.renderer.setCollage(collageOf(160, 160), ["a", "b"], placements, angles);
+    const straight = await setUp();
+    setCollage(straight);
+    const expected = straight.pixels();
+    const stage = await setUp();
+    setCollage(stage, Float32Array.of(25, 90));
+    if (stage.pixels().every((value, i) => value === expected[i])) throw new Error("the angles should turn the tiles");
+    setCollage(stage);
+    expectSame(stage.pixels(), expected);
+  },
+
+  async "a placeholder is turned like the photo that replaces it"() {
+    const stage = openStage(200, 200);
+    for (const [cornerRadius, angle] of [[0, 30], [0, 90], [12, -70], [12, 180]] as const) {
+      stage.renderer.setCollage(
+        collageOf(200, 200, { cornerRadius, background: CLEAR }), ["a"], Float32Array.of(30, 70, 140, 50), Float32Array.of(angle));
+      const placeholder = stage.pixels();
+      await stage.set("a", photo(28, 10, () => WHITE));
+      const thumbnail = stage.pixels();
+      for (let i = 0; i < thumbnail.length; i += 4) {
+        const covered = thumbnail[i + 3]!;
+        expectPixel(stage, placeholder, i / 4 % 200, Math.floor(i / 800), [0.14 * covered, 0.14 * covered, 0.15 * covered, 0.28 * covered], 1.5);
+      }
+      stage.renderer.removeThumbnail("a");
+    }
+  },
+
+  async "a quarter turn covers the last pixel of the canvas like a tile that is not turned"() {
+    const stage = openStage(140, 140);
+    await stage.set("a", photo(64, 64, () => RED));
+    for (const [gap, opacity] of [[0, 1], [0, 0], [4, 1]] as const) {
+      const collage = collageOf(100, 80, { gap, background: [0, 1, 0, opacity] });
+      for (const scale of [1, 1.137]) {
+        // The canvas ends inside a pixel at every side, by a different part each time.
+        for (let offset = 9.05; offset < 10; offset += 0.1) {
+          const pixelsAt = (angle: number) => {
+            // Each covers exactly the canvas once it is turned.
+            const placement = angle % 180 === 0 ? [0, 0, 100, 80] : [10, -10, 80, 100];
+            stage.renderer.setCollage(collage, ["a"], Float32Array.from(placement), Float32Array.of(angle));
+            stage.renderer.setView({ scale, offsetX: offset, offsetY: offset + 0.35 });
+            return stage.pixels();
+          };
+          const straight = pixelsAt(0);
+          for (const angle of [90, 180, 270]) {
+            const turned = pixelsAt(angle);
+            const different = turned.findIndex((value, i) => Math.abs(value - straight[i]!) > 1);
+            if (different >= 0) {
+              const at = Math.floor(different / 4);
+              throw new Error(`gap ${gap}, opacity ${opacity}, scale ${scale}, offset ${offset}, angle ${angle}: pixel ${at % 140},${Math.floor(at / 140)} `
+                + `is ${turned.subarray(at * 4, at * 4 + 4)}, not turned ${straight.subarray(at * 4, at * 4 + 4)}`);
+            }
+          }
+        }
+      }
+    }
+  },
+
   async "everything comes back after a lost context"() {
     const stage = openStage(320, 320);
     stage.renderer.setCollage(collageOf(320, 320, { gap: 2, cornerRadius: 4 }), ids(300), grid(300, 20, 14, 14, 2));
