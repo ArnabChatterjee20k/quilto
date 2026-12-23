@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { placePhotos } from "@quilto/engine";
+import { fitView, placePhotos } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -48,6 +48,65 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     await expect(page.locator("#saving-result")).toHaveText(/Your collage is now in Downloads/);
     await expect(page.locator("#saving")).toBeHidden();
   });
+
+test("a saved Freeform collage is what is on screen", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await setSlider(page, "Rounded corners", "Photo style", "ArrowRight", 30);
+  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  const canvas = page.locator("#collage");
+  const box = (await canvas.boundingBox())!;
+  const ring = page.locator("#picked-ring");
+  const drag = async (from: { x: number; y: number }, by: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const middle = async (locator: typeof ring) => {
+    const { x, y, width, height } = (await locator.boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  // Picks the first photo, moves it over others, turns it and makes it larger, then brings it forward by one.
+  await canvas.focus();
+  await page.keyboard.press("Enter");
+  await expect(ring).toBeVisible();
+  await drag(await middle(ring), { x: 120, y: 70 });
+  await drag(await middle(page.locator("[data-handle=turn]")), { x: 90, y: 40 });
+  await drag(await middle(page.locator("[data-handle=se]")), { x: 30, y: 50 });
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
+  await page.getByRole("button", { name: "Bring forward" }).click();
+  await expect(undo).not.toHaveAttribute("title", "Undo: Resize photo");
+  expect((await page.locator("#tile-shape ui-slider-value").allTextContents())[2]).not.toBe("0°");
+  await page.keyboard.press("Escape");
+  await expect(ring).toBeHidden();
+  await page.mouse.move(box.x + 2, box.y + 2);
+  await page.waitForTimeout(700); // Sharper copies have arrived.
+  const screen = (await canvas.screenshot()).toString("base64");
+
+  const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  const place = { x: 28 + offsetX, y: 28 + offsetY, width: 2400 * scale, height: 1600 * scale };
+  const share = await page.evaluate(async ({ screen, saved, place }) => {
+    const open = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
+    const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      draw(context);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    const [onScreen, inFile] = [await open(screen), await open(saved)];
+    const shown = pixelsOf((context) => context.drawImage(onScreen, -place.x, -place.y));
+    const written = pixelsOf((context) => context.drawImage(inFile, 0, 0, place.width, place.height));
+    let different = 0;
+    for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
+    return different / (width * height);
+  }, { screen, saved, place });
+  expect(share).toBeLessThan(0.001); // Edges only.
+});
 
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
