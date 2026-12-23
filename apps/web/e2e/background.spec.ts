@@ -586,7 +586,8 @@ test("in Freeform a photo stays behind the collage while others move, and Start 
 test("removing a photo leaves the other small pictures as they are", async ({ page }) => {
   await start(page, Array.from({ length: 15 }, (_, i) => `hsl(${i * 24} 80% 45%)`));
   await openTab(page, "Photo");
-  const drawnPictures = () => page.locator("#background-choices label").evaluateAll((labels) => labels.map((label) => {
+  // Found and read in one step, because labels that are replaced hand their canvases on.
+  const drawnPictures = () => page.evaluate(() => [...document.querySelectorAll("#background-choices label")].map((label) => {
     const { data } = label.querySelector("canvas")!.getContext("2d")!.getImageData(48, 48, 1, 1);
     return [label.querySelector("input")!.ariaLabel!.split(",")[0]!, data.join()] as const;
   }));
