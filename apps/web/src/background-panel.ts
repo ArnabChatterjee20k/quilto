@@ -1,0 +1,362 @@
+import "@ui-sdk/web/color-picker";
+import "@ui-sdk/web/segmented-control";
+import "@ui-sdk/web/slider";
+import type { Background, Thumbnail } from "@quilto/engine";
+import {
+  colorOf, gradientChoices, hexOf, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, startingBlur, suggestedChoices, tabOf, withAdjustmentsOf,
+} from "./background-choices.ts";
+import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
+import type { BackgroundPictures } from "./background-pictures.ts";
+import type { SwatchPicture } from "./background-worker.ts";
+import { canvasSizes } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
+import type { Editing } from "./editing.ts";
+import { showWithin, slider, summarize } from "./settings.ts";
+import type { JoinDrags, Slider } from "./settings.ts";
+
+/** Photos offered as a background at once, spread over the collage. There can be 1,000. */
+const MOST_PHOTOS = 11;
+
+/** The photos the panel can use. */
+export interface PanelPhotos {
+  /** In collage order. */
+  readonly ids: readonly string[];
+  /** Some photos have no picture yet. */
+  readonly isImporting: boolean;
+  readonly pickedId: string | undefined;
+  pictureOf(photoId: string): SwatchPicture | undefined;
+  nameOf(photoId: string): string;
+}
+
+export interface BackgroundPanel {
+  /** Puts the background in the controls. */
+  show(choices: CollageChoices): void;
+  /** An image that is still opening only joins the list, because the person went on with something else. */
+  stopOpening(): void;
+  /** Offers the photo that is picked in the collage. */
+  showPicked(photoId: string | undefined): void;
+  /** The picture behind the collage was fine once but can't be read any more. */
+  sayUnreadable(background: Background): void;
+}
+
+/** The background section. A tab only shows choices: the background changes when one of them is chosen. None has just one, so opening it chooses it. */
+export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pictures: BackgroundPictures, photos: PanelPhotos): BackgroundPanel {
+  const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const section = element("background-tab").closest("details")!;
+  const tabs = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-tab");
+  const fit = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-fit");
+  const part = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-part");
+  const picker = document.querySelector("ui-color-picker")!;
+  const choicesArea = element("background-choices");
+  const file = element<HTMLInputElement>("background-file");
+  const problem = element("background-problem");
+  const [angle, spread, spacing, shapeSize, blur, grain] = ["angle", "spread", "spacing", "shape-size", "blur", "grain"].map((id) => slider(`background-${id}`)) as [Slider, Slider, Slider, Slider, Slider, Slider];
+  const colorItems = [...picker.querySelectorAll<HTMLElementTagNameMap["ui-color-picker-swatch-item"]>("ui-color-picker-swatch-item")];
+  const nameOfColor = (hex: string) => colorItems.find((item) => item.value === hex)?.ariaLabel ?? undefined;
+
+  let tab: BackgroundTab = "color";
+  let shown: Background | undefined;
+  let shownSize = "";
+  let lastColor = "#ffffff";
+  let pickedId: string | undefined;
+  /** What the choices on screen were made for. */
+  let builtFor: string | undefined;
+  let photoColorsOf: { photos: string; choices: readonly BackgroundChoice[] } = { photos: "", choices: [] };
+  /** The tab a background is being chosen from. It stays open, also for a plain color made from the photos. */
+  let choosingFrom: BackgroundTab | undefined;
+  /** Which image is being read, so that a slow one doesn't replace what was chosen after it. */
+  let imagesChosen = 0;
+  let swatches: { readonly input: HTMLInputElement; readonly canvas: HTMLCanvasElement; readonly background: Background }[] = [];
+  let suggested: typeof swatches = [];
+  const addedImages: BackgroundChoice[] = [];
+  /** The photos offered last, and all that were in the collage then. */
+  let offeredPhotos: { readonly ids: readonly string[]; readonly from: ReadonlySet<string> } = { ids: [], from: new Set() };
+
+  const current = () => editing.choices.background;
+  const canvasSize = () => canvasSizes[editing.choices.size]!;
+
+  function change(background: Background, label = "Background"): void {
+    imagesChosen++;
+    sayProblem("");
+    editing.change(label, { background });
+  }
+
+  function choose(background: Background, from: BackgroundTab): void {
+    tab = choosingFrom = from;
+    change(withAdjustmentsOf(current(), background));
+    choosingFrom = undefined;
+    showControls();
+  }
+
+  // Choices
+
+  /** Takes over what `drawn` swatches show, so they aren't blank until they are drawn again. */
+  function swatchGroup(name: string, choices: readonly BackgroundChoice[], from: (background: Background) => BackgroundTab, drawn: typeof swatches = []): { grid: HTMLElement; made: typeof swatches } {
+    const grid = document.createElement("div");
+    grid.className = "swatches";
+    const made = choices.map((choice) => {
+      const label = document.createElement("label");
+      label.title = choice.name;
+      const input = document.createElement("input");
+      Object.assign(input, { type: "radio", name, ariaLabel: choice.name });
+      const before = drawn.find(({ background }) => isSameChoice(background, choice.background));
+      const canvas = before?.canvas ?? document.createElement("canvas");
+      if (!before) canvas.width = canvas.height = 96;
+      label.append(input, canvas);
+      input.addEventListener("change", () => choose(choice.background, from(choice.background)));
+      grid.append(label);
+      if (JSON.stringify(before?.background) !== JSON.stringify(choice.background)) pictures.drawSwatch(canvas, choice.background, canvasSize());
+      return { input, canvas, background: choice.background };
+    });
+    return { grid, made };
+  }
+
+  function groupsNow(): readonly (readonly [title: string, choices: readonly BackgroundChoice[]])[] {
+    switch (tab) {
+      case "gradient": return gradientChoices;
+      case "pattern": return [["", patternChoices]];
+      case "photo-colors": return [["", withCurrent(photoColorsOf.choices, "Chosen earlier, from other photos")]];
+      case "photo": return [["", photoChoices()]];
+      case "image": return [["", addedImages]];
+      case "none":
+      case "color": return [];
+    }
+  }
+
+  /** Puts the background that is in use first when it isn't among the choices any more. */
+  function withCurrent(choices: readonly BackgroundChoice[], name: string): readonly BackgroundChoice[] {
+    const background = current();
+    if (tabOf(background) !== tab || choices.some((choice) => isSameChoice(choice.background, background))) return choices;
+    return [{ name, background }, ...choices];
+  }
+
+  function photoChoices(): readonly BackgroundChoice[] {
+    const { ids } = photos;
+    const places = new Map(ids.map((id, i) => [id, i]));
+    const count = Math.min(MOST_PHOTOS, ids.length);
+    const spreadOut = Array.from({ length: count }, (_, i) => ids[Math.floor((i * ids.length) / count)]!);
+    // Taking photos away leaves the others where they are.
+    const kept = ids.every((id) => offeredPhotos.from.has(id)) ? offeredPhotos.ids.filter((id) => places.has(id)) : [];
+    const offeredIds = [...new Set([...kept, ...spreadOut])].slice(0, count).sort((one, other) => places.get(one)! - places.get(other)!);
+    offeredPhotos = { ids: offeredIds, from: new Set(ids) };
+    const offered = [...new Set([...(pickedId && places.has(pickedId) ? [pickedId] : []), ...offeredIds])].filter((id) => photos.pictureOf(id));
+    const color = colorOf(lastColor);
+    return withCurrent(offered.map((photoId): BackgroundChoice => ({
+      name: `${photos.nameOf(photoId)}${photoId === pickedId ? ", the picked photo" : ""}`,
+      background: { kind: "photo", photoId, blur: startingBlur, color, grain: 0 },
+    })), "Chosen earlier, no longer in the collage");
+  }
+
+  /** Changes when photos come or go, or their pictures are ready. */
+  function photosNow(): string {
+    return `${photos.isImporting} ${photos.ids.join()}`;
+  }
+
+  function buildChoices(): void {
+    const needed = `${tab} ${tab === "photo" ? `${pickedId} ${photosNow()}` : ""}`;
+    // Undo can bring back a background that isn't in the list any more.
+    const isMissing = (tab === "photo" || tab === "photo-colors") && tabOf(current()) === tab && !swatches.some(({ background }) => isSameChoice(background, current()));
+    if (builtFor === needed && !isMissing) return;
+    const hadFocus = choicesArea.contains(document.activeElement);
+    builtFor = needed;
+    const drawn = swatches;
+    swatches = [];
+    const made = groupsNow().map(([title, choices]) => {
+      const { grid, made } = swatchGroup("background", choices, () => tab, drawn);
+      swatches.push(...made);
+      if (!title) return grid;
+      const group = document.createElement("div");
+      group.className = "swatch-group";
+      const heading = document.createElement("h2");
+      heading.textContent = title;
+      group.append(heading, grid);
+      return group;
+    });
+    choicesArea.replaceChildren(...made);
+    choicesArea.hidden = swatches.length === 0;
+    if (hadFocus) (swatches.find(({ background }) => isSameChoice(background, current())) ?? swatches[0])?.input.focus();
+  }
+
+  async function findPhotoColors(): Promise<void> {
+    const asked = photosNow();
+    if (photos.isImporting || photoColorsOf.photos === asked) return;
+    photoColorsOf = { photos: asked, choices: photoColorsOf.choices };
+    const samples = photos.ids.map((id) => photos.pictureOf(id)?.sample).filter((sample): sample is Thumbnail => sample !== undefined);
+    const choices = samples.length > 0 ? photoColorChoices(await pictures.findColors(samples)) : [];
+    if (photoColorsOf.photos !== asked) return;
+    photoColorsOf = { photos: asked, choices };
+    if (tab === "photo-colors") builtFor = undefined;
+    showControls();
+  }
+
+  // Controls
+
+  function showControls(): void {
+    if (!section.open) return;
+    const background = current();
+    void findPhotoColors();
+    if (suggested.length === 0) {
+      const { grid, made } = swatchGroup("suggested-background", suggestedChoices, tabOf);
+      element("suggested-backgrounds").replaceChildren(...grid.children);
+      suggested = made;
+    }
+    showTab("photo-colors", photoColorsOf.choices.length > 0 || tabOf(background) === "photo-colors");
+    showTab("photo", photos.ids.length > 0 || background.kind === "photo");
+    if (tabs.value !== tab) tabs.value = tab;
+    buildChoices();
+    for (const swatch of [...swatches, ...suggested]) swatch.input.checked = isSameChoice(swatch.background, background);
+
+    element("background-image").hidden = tab !== "image";
+    element("choose-background").textContent = addedImages.length > 0 ? "Choose another image" : "Choose an image";
+    fit.hidden = !(tab === "image" && background.kind === "image");
+    if (background.kind === "image" && fit.value !== background.fit) fit.value = background.fit;
+    part.hidden = !(tab === "pattern" && background.kind === "pattern");
+    showColor(background);
+    showNote();
+    showSliders(background);
+  }
+
+  function showTab(value: BackgroundTab, isUseful: boolean): void {
+    const item = tabs.querySelector<HTMLElementTagNameMap["ui-segmented-control-item"]>(`[value=${value}]`)!;
+    item.hidden = !isUseful;
+    item.disabled = !isUseful;
+    if (!isUseful && tab === value) tab = tabOf(current());
+  }
+
+  function showColor(background: Background): void {
+    if (background.kind === "solid") lastColor = hexOf(background.color);
+    const isUsed = tab === "color" ? background.kind === "solid" : background.kind === tab;
+    picker.hidden = !(tab === "color" || (isUsed && (tab === "pattern" || showsColorBehind(background))));
+    picker.toggleAttribute("data-unused", !isUsed);
+    const color = background.kind === "pattern" && tab === "pattern" ? hexOf(background[part.value as "color" | "shapeColor"])
+      : background.kind === "image" && tab === "image" ? hexOf(background.color) : lastColor;
+    if (picker.value.slice(0, 7).toLowerCase() !== color) picker.value = color;
+  }
+
+  /** Covering the canvas, an image without clear parts hides its color. */
+  function showsColorBehind(background: Background): boolean {
+    return background.kind === "image" && (background.fit === "contain" || pictures.hasClearParts(background.imageId));
+  }
+
+  function showNote(): void {
+    const note = {
+      "photo-colors": "Made from the main colors in your photos. The one you choose stays the same when photos come or go.",
+      "photo": photos.ids.length > MOST_PHOTOS ? "To use another photo, pick it in the collage. It then comes first here." : "",
+      "image": showsColorBehind(current()) ? "The color shows wherever the image doesn’t." : "It stays on this device, like your photos.",
+      "none": "The squares only mark what is see-through.",
+    }[tab as string] ?? "";
+    element("background-note").textContent = note;
+    element("background-note").hidden = note === "";
+  }
+
+  function showSliders(background: Background): void {
+    const values: [Slider, number | undefined, number?][] = [
+      [angle, "angle" in background ? background.angle : undefined, background.kind === "pattern" ? 180 : 360],
+      [spread, "radius" in background ? background.radius * 100 : undefined],
+      [spacing, "spacing" in background ? background.spacing : undefined],
+      // Lines as thick as their distance would be a plain color.
+      [shapeSize, "size" in background ? background.size * 100 : undefined, background.kind === "pattern" && background.shape === "lines" ? 90 : 100],
+      [blur, "blur" in background ? background.blur * 100 : undefined],
+      [grain, "grain" in background ? background.grain * 100 : undefined],
+    ];
+    for (const [control, value, max] of values) {
+      control.hidden = value === undefined;
+      if (value !== undefined) showWithin(control, Math.round(value), max ?? control.max ?? 100);
+    }
+    element("background-adjustments").hidden = background.kind === "transparent";
+  }
+
+  function sayProblem(text: string): void {
+    problem.textContent = text;
+    problem.hidden = text === "";
+    if (text) problem.scrollIntoView({ block: "nearest" });
+  }
+
+  // What the person does
+
+  function adjustWith(control: Slider, label: string, adjusted: (value: number) => Partial<Background>): void {
+    joinDrags(control, label);
+    control.addEventListener("valuechange", (event) => {
+      if (!control.hidden) change({ ...current(), ...adjusted(Number(event.detail.value)) } as Background, label);
+    });
+  }
+  adjustWith(angle, "Background angle", (value) => ({ angle: value }));
+  adjustWith(spread, "Background spread", (value) => ({ radius: value / 100 }));
+  adjustWith(spacing, "Pattern spacing", (value) => ({ spacing: value }));
+  adjustWith(shapeSize, "Pattern size", (value) => ({ size: value / 100 }));
+  adjustWith(blur, "Background blur", (value) => ({ blur: value / 100 }));
+  adjustWith(grain, "Background grain", (value) => ({ grain: value / 100 }));
+  angle.format = (value: number) => `${value}°`;
+  for (const control of [spread, shapeSize, blur, grain]) control.format = (value: number) => `${value}%`;
+
+  // The library calls Sand "light grayish yellow".
+  for (const item of colorItems) item.querySelector("button")!.setAttribute("aria-labelledby", item.id);
+  joinDrags(picker, "Background");
+  // Going through the choices with a held arrow key is one step too.
+  for (const choices of [choicesArea, element("suggested-backgrounds")]) joinDrags(choices, "Background");
+  picker.addEventListener("valuechange", (event) => changeColor(event.detail.value.slice(0, 7).toLowerCase()));
+  // The picker says nothing when the color it already has is chosen, but it may not be the background yet.
+  for (const item of colorItems) item.addEventListener("click", () => changeColor(item.value!));
+
+  function changeColor(hex: string): void {
+    const background = current();
+    if (tab === "pattern" && background.kind === "pattern") change({ ...background, [part.value as string]: colorOf(hex) });
+    else if (tab === "image" && background.kind === "image") change({ ...background, color: colorOf(hex) });
+    else choose(solid(hex), "color");
+  }
+
+  tabs.addEventListener("valuechange", (event) => {
+    tab = event.detail.value as BackgroundTab;
+    if (tab === "none" && current().kind !== "transparent") choose({ kind: "transparent" }, tab);
+    else showControls();
+  });
+  part.addEventListener("valuechange", () => showColor(current()));
+  fit.addEventListener("valuechange", (event) => {
+    const background = current();
+    if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });
+  });
+  section.addEventListener("toggle", showControls);
+
+  element("choose-background").addEventListener("click", () => file.click());
+  file.addEventListener("change", async () => {
+    const chosen = file.files?.[0];
+    file.value = ""; // So choosing the same file again counts as a change.
+    if (!chosen) return;
+    const turn = ++imagesChosen;
+    sayProblem(`Opening “${chosen.name}”…`);
+    const imageId = await pictures.addImage(chosen);
+    if (imageId) {
+      addedImages.push({ name: chosen.name, background: { kind: "image", imageId, fit: "cover", blur: 0, color: colorOf(lastColor), grain: 0 } });
+      builtFor = undefined;
+    }
+    if (turn !== imagesChosen) return showControls();
+    if (imageId) choose(addedImages.at(-1)!.background, "image");
+    else sayProblem(`“${chosen.name}” couldn’t be opened. Choose a picture such as a JPEG, PNG or WebP file.`);
+  });
+
+  return {
+    show({ background, size }) {
+      if (shown && tabOf(shown) !== tabOf(background)) tab = choosingFrom ?? tabOf(background);
+      if (background !== shown || size !== shownSize) {
+        summarize("background", nameOf(background, nameOfColor));
+        pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasSizes[size]!);
+      }
+      shown = background;
+      shownSize = size;
+      showControls();
+    },
+    stopOpening() {
+      imagesChosen++;
+      sayProblem("");
+    },
+    showPicked(photoId) {
+      if (photoId === pickedId) return;
+      pickedId = photoId;
+      if (tab === "photo") showControls();
+    },
+    sayUnreadable(background) {
+      const name = background.kind === "image" ? pictures.imageName(background.imageId) : background.kind === "photo" ? photos.nameOf(background.photoId) : "";
+      sayProblem(`“${name}” can’t be read any more, so a small copy is shown.`);
+    },
+  };
+}

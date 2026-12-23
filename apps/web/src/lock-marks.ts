@@ -1,12 +1,18 @@
 import type { ScreenBox } from "./photo-picking.ts";
 
 const MARK_SIZE = 22;
+/** The top right first. */
+const CORNERS = [[1, -1], [-1, -1], [1, 1], [-1, 1]] as const;
 /** A closed padlock in a 24 by 24 square. */
 const PADLOCK = "M8 11V8.5a4 4 0 0 1 8 0V11h.5A1.5 1.5 0 0 1 18 12.5v4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 16.5v-4A1.5 1.5 0 0 1 7.5 11zm1.7 0h4.6V8.5a2.3 2.3 0 0 0-4.6 0z";
 
-/** Draws a padlock in the top right corner of each box. They are on a canvas of their own, so they are never part of the collage. */
-export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, boxes: readonly ScreenBox[], cornerRadius: number): void {
-  marks.hidden = boxes.length === 0;
+/**
+ * Draws a padlock in the top right corner of each locked photo, or in another one if that is outside the collage. They are on a canvas of their own, so they are never
+ * part of the collage. Photos that overlap go bottom first, and hide the marks under them. Locked ones are enough otherwise.
+ */
+export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photos: readonly { box: ScreenBox; isLocked: boolean }[], cornerRadius: number, collage: ScreenBox): void {
+  const firstLocked = photos.findIndex(({ isLocked }) => isLocked);
+  marks.hidden = firstLocked < 0;
   if (marks.hidden) return;
   const width = Math.round(area.clientWidth * devicePixelRatio);
   const height = Math.round(area.clientHeight * devicePixelRatio);
@@ -16,15 +22,27 @@ export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, boxes
   context.resetTransform();
   context.clearRect(0, 0, width, height);
   const padlock = new Path2D(PADLOCK);
-  for (const { x, y, width, height } of boxes) {
+  for (const { box: { x, y, width, height, angle }, isLocked } of photos.slice(firstLocked)) {
+    // Drawn from the photo's middle, turned with it.
+    const radians = (angle * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(radians) * devicePixelRatio, Math.sin(radians) * devicePixelRatio];
+    context.setTransform(cos, sin, -sin, cos, (x + width / 2) * devicePixelRatio, (y + height / 2) * devicePixelRatio);
+    context.globalCompositeOperation = "destination-out";
+    context.fillRect(-width / 2, -height / 2, width, height);
+    if (!isLocked) continue;
+    context.globalCompositeOperation = "source-over";
     const side = Math.min(width, height);
     const size = Math.min(MARK_SIZE, side / 2.5);
     const inset = Math.min(6, side / 10) + Math.min(cornerRadius, side / 2) * 0.3; // Inside the rounded corner.
-    const left = x + width - inset - size;
-    const top = y + inset;
-    if (left > area.clientWidth || top > area.clientHeight || left + size < 0 || top + size < 0) continue;
-    const scale = (size / 24) * devicePixelRatio;
-    context.setTransform(scale, 0, 0, scale, left * devicePixelRatio, top * devicePixelRatio);
+    const [fromSide, fromTop] = [width / 2 - inset - size / 2, height / 2 - inset - size / 2];
+    const place = CORNERS.map(([sideX, sideY]) => ({ x: sideX * fromSide, y: sideY * fromTop })).find((mark) => {
+      const left = x + width / 2 + mark.x * Math.cos(radians) - mark.y * Math.sin(radians) - size / 2 - collage.x;
+      const top = y + height / 2 + mark.x * Math.sin(radians) + mark.y * Math.cos(radians) - size / 2 - collage.y;
+      return left >= 0 && top >= 0 && left + size <= collage.width && top + size <= collage.height;
+    });
+    if (!place) continue;
+    context.translate(place.x - size / 2, place.y - size / 2);
+    context.scale(size / 24, size / 24);
     context.fillStyle = "rgb(22 22 23 / 82%)";
     context.beginPath();
     context.roundRect(0, 0, 24, 24, 7);

@@ -1,0 +1,208 @@
+import { arrangementFrom, matchPhotos, moveTile, placePhotos, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
+import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
+import type { CollageChoices } from "./collage-choices.ts";
+import type { Editing } from "./editing.ts";
+import { directionFrom } from "./tile-frame.ts";
+import type { FrameHandle } from "./tile-frame.ts";
+
+/** CSS pixels within which a photo jumps to a line. */
+const SNAP_DISTANCE = 7;
+const SNAP_DEGREES = 4;
+/** Part of the canvas width that an arrow key moves or resizes by, or of the window's when zoomed in, which is finer. */
+const KEY_STEP = 0.01;
+
+/** The collage as it is now. */
+export interface ArrangedCollage {
+  readonly photos: readonly Photo[];
+  readonly collage: Collage;
+  readonly view: View;
+  readonly windowWidth: number;
+}
+
+/** Lengths are parts of the canvas, and the angle is in clockwise degrees. */
+export interface TileShape {
+  readonly width: number;
+  readonly height: number;
+  readonly angle: number;
+}
+
+/** `x` and `y` are the photo's middle as it is shown. */
+export interface TilePlace extends TileShape {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The layout in which the person puts each photo where they want it. Drags change `editing`, so undo has each as one step. */
+export interface Freeform {
+  readonly isOn: boolean;
+  /** Where every photo is now, the bottom one first. Until something is changed by hand, that is where the layout has them. */
+  readonly arrangement: Arrangement;
+  /** What to write down when photos come or go, so the others stay where they are. Null if nothing was changed by hand. */
+  readonly kept: Arrangement | null;
+  /** The lines that the dragged photo is snapped to. */
+  readonly guides: readonly SnapGuide[];
+  snaps: boolean;
+  /** Photos start where they are, or where the person put them the last time. */
+  start(): void;
+  /** Puts all photos back where the layout before Freeform has them. */
+  startAgain(): void;
+  placeOf(photoId: string): TilePlace | undefined;
+  /** Without a handle, dragging moves the photo. */
+  startDrag(photoId: string, at: Point, handle?: FrameHandle): void;
+  dragTo(at: Point): void;
+  drop(): void;
+  /** Takes the drag back. */
+  putBack(): void;
+  /** For arrow keys. `direction` is one step right, left, down or up. */
+  nudge(photoId: string, direction: Point, resizes: boolean): void;
+  /** Whether the photo overlaps one that it could pass over or under. */
+  canRestack(photoId: string, to: "forward" | "backward"): boolean;
+  restacked(photoId: string, to: "forward" | "backward"): Arrangement;
+  /** The arrangement with what is given of the shape. The middle stays. */
+  reshaped(photoId: string, shape: Partial<TileShape>): Arrangement;
+  /** The arrangement with two photos in each other's place, size and angle. */
+  swapped(first: string, second: string): Arrangement;
+}
+
+export function createFreeform(editing: Editing, now: ArrangedCollage): Freeform {
+  let snaps = true;
+  let guides: readonly SnapGuide[] = [];
+  let drag: { tile: TileDrag; label: string; from: Point; step(to: Point): Arrangement } | undefined;
+
+  let laidOut: { choices: CollageChoices; photos: readonly Photo[]; arrangement: Arrangement } | undefined;
+
+  function fromLayout(): Arrangement {
+    const { choices } = editing;
+    const { photos } = now;
+    if (laidOut?.choices !== choices || laidOut.photos !== photos)
+      laidOut = { choices, photos, arrangement: arrangementFrom(photos, placePhotos(photos, now.collage), now.collage.canvas) };
+    return laidOut.arrangement;
+  }
+
+  /** An arrangement that has exactly these photos, so a drag step doesn't go through all of them again. */
+  let matching: { arrangement: Arrangement; photos: readonly Photo[] } | undefined;
+
+  function handMade(): Arrangement | null {
+    const { arrangement } = editing.choices;
+    const { photos } = now;
+    if (matching && arrangement === matching.arrangement && photos === matching.photos) return arrangement;
+    if (!arrangement) return null;
+    // If nothing that was placed is left, the photos start tidy again.
+    const known = new Set(arrangement.tiles.map(({ photoId }) => photoId));
+    return photos.some(({ id }) => known.has(id)) ? matchPhotos(arrangement, photos) : null;
+  }
+
+  const arrangementNow = () => handMade() ?? fromLayout();
+
+  function placeOf(photoId: string): TilePlace | undefined {
+    const { canvas } = now.collage;
+    const { photoIds, placements, angles } = placeTiles(arrangementNow(), canvas);
+    const index = photoIds.indexOf(photoId);
+    if (index < 0) return undefined;
+    const [x, y, width, height] = placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+    return {
+      x: (x + width / 2) / canvas.width, y: (y + height / 2) / canvas.height,
+      width: width / canvas.width, height: height / canvas.height, angle: angles[index]!,
+    };
+  }
+
+  /** The canvas point stays under the pointer, also when the view changes during the drag. */
+  const onCanvas = ({ x, y }: Point): Point => ({ x: (x - now.view.offsetX) / now.view.scale, y: (y - now.view.offsetY) / now.view.scale });
+
+  function endDrag(): void {
+    if (drag) editing.endDrag();
+    drag = undefined;
+    guides = [];
+  }
+
+  return {
+    get isOn() {
+      return editing.choices.isFreeform;
+    },
+    get arrangement() {
+      return arrangementNow();
+    },
+    get kept() {
+      return editing.choices.isFreeform ? handMade() : editing.choices.arrangement;
+    },
+    get guides() {
+      return guides;
+    },
+    get snaps() {
+      return snaps;
+    },
+    set snaps(value) {
+      snaps = value;
+    },
+    start() {
+      if (!editing.choices.isFreeform) editing.change("Freeform layout", { isFreeform: true, keepLayout: true });
+    },
+    startAgain: () => editing.change("Start again", { arrangement: null }),
+    placeOf,
+    startDrag(photoId, at, handle) {
+      const tile = startTileDrag(arrangementNow(), photoId, now.collage);
+      if (!tile) return;
+      const from = onCanvas(at);
+      const { canvas } = now.collage;
+      const place = placeOf(photoId)!;
+      const middle = { x: place.x * canvas.width, y: place.y * canvas.height };
+      const startDirection = directionFrom(middle, from);
+      const label = handle === undefined ? "Move photo" : handle === "turn" ? "Turn photo" : "Resize photo";
+      drag = {
+        tile, label, from,
+        step(to) {
+          const arrangement = arrangementNow();
+          const { x, y } = onCanvas(to);
+          if (handle === "turn") return turnTile(tile, arrangement, directionFrom(middle, { x, y }) - startDirection, snaps ? SNAP_DEGREES : 0);
+          const snapDistance = snaps ? SNAP_DISTANCE / now.view.scale : 0;
+          const step = handle
+            ? resizeTile(tile, arrangement, handle, x - from.x, y - from.y, snapDistance)
+            : moveTile(tile, arrangement, x - from.x, y - from.y, snapDistance);
+          guides = step.guides;
+          return step.arrangement;
+        },
+      };
+      editing.startDrag(label);
+    },
+    dragTo(at) {
+      if (!drag) return;
+      const arrangement = drag.step(at);
+      editing.change(drag.label, { arrangement });
+      matching = { arrangement, photos: now.photos };
+    },
+    drop: endDrag,
+    putBack() {
+      if (drag) editing.cancelDrag();
+      endDrag();
+    },
+    nudge(photoId, { x, y }, resizes) {
+      const { canvas } = now.collage;
+      const step = KEY_STEP * Math.min(canvas.width, now.windowWidth / now.view.scale);
+      const arrangement = arrangementNow();
+      const tile = startTileDrag(arrangement, photoId, now.collage);
+      if (!tile) return;
+      if (!resizes) return editing.change("Move photo", { arrangement: moveTile(tile, arrangement, x * step, y * step, 0).arrangement });
+      const { scale } = tile.area;
+      const shape = { width: tile.tile.width * scale + x * step, height: tile.tile.height * scale + y * step };
+      editing.change("Resize photo", { arrangement: setTileShape(arrangement, canvas, photoId, shape) });
+    },
+    canRestack(photoId, to) {
+      const arrangement = arrangementNow();
+      return restackTile(arrangement, now.collage.canvas, photoId, to) !== arrangement;
+    },
+    restacked: (photoId, to) => restackTile(arrangementNow(), now.collage.canvas, photoId, to),
+    reshaped(photoId, { width, height, angle }) {
+      const { canvas } = now.collage;
+      return setTileShape(arrangementNow(), canvas, photoId, {
+        ...(width !== undefined && { width: width * canvas.width }),
+        ...(height !== undefined && { height: height * canvas.height }),
+        ...(angle !== undefined && { angle }),
+      });
+    },
+    swapped(first, second) {
+      const arrangement = arrangementNow();
+      const other: Record<string, string> = { [first]: second, [second]: first };
+      return { ...arrangement, tiles: arrangement.tiles.map((tile) => (other[tile.photoId] ? { ...tile, photoId: other[tile.photoId]! } : tile)) };
+    },
+  };
+}

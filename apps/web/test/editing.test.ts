@@ -44,7 +44,39 @@ test("removed photos stay reachable as long as undo or redo can bring them back"
   expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b"]));
 });
 
+test("the photo behind the collage stays reachable without being in it", () => {
+  const editing = startEditing();
+  editing.change("Background", { background: { kind: "photo", photoId: "b", blur: 0.3, color: [1, 1, 1, 1], grain: 0 } });
+  editing.change("Remove photo", { photoIds: ["a"] });
+  for (let i = 0; i < 300; i++) editing.change(`Step ${i}`, { gap: i % 50 });
+  expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b"]));
+});
+
 describe("forgetPhotos", () => {
+  test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {
+    const tile = (photoId: string, x: number) => ({ photoId, x, y: 0, width: 10, height: 10, angle: 0, locked: false });
+    const [a, b, c, movedC] = [tile("a", 0), tile("b", 20), tile("c", 40), tile("c", 90)];
+    const arranged = (...tiles: typeof a[]) => ({ arrangement: { width: 100, height: 100, tiles } });
+    const editing = startEditing();
+    editing.change("Move photo", { isFreeform: true, ...arranged(a, b) });
+    editing.change("Add c", { photoIds: ["a", "b", "c"], ...arranged(a, b) });
+    editing.change("Add bad", { photoIds: ["a", "b", "c", "bad"], ...arranged(a, b, c) });
+    editing.change("Move c", arranged(a, b, movedC));
+    editing.change("Send back", arranged(movedC, a, b));
+    editing.undo();
+    editing.forgetPhotos(["bad"]);
+    expect(editing.history.undoSteps.map((step) => step.label)).toEqual(["Move photo", "Add c", "Move c"]);
+    expect(editing.history.redoSteps.map((step) => step.label)).toEqual(["Send back"]);
+    expect(editing.choices.arrangement!.tiles).toContain(movedC);
+
+    const other = startEditing();
+    other.change("Add c", { photoIds: ["a", "b", "c"], isFreeform: true, ...arranged(a, b) });
+    other.change("Move c", arranged(a, b, movedC));
+    other.change("Add bad", { photoIds: ["a", "b", "c", "bad"] });
+    other.forgetPhotos(["bad"]);
+    expect(other.history.undoSteps.map((step) => step.label)).toEqual(["Add c", "Move c"]);
+  });
+
   test("takes out the step that added them, also under later steps", () => {
     const editing = startEditing();
     editing.change("Add 2 photos", { photoIds: ["a", "b", "bad", "worse"] });

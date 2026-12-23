@@ -1,12 +1,18 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, zoomViewAt } from "@quilto/engine";
 import type { Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { blendsWithPage, colorOf } from "./background-choices.ts";
+import { createBackgroundPanel } from "./background-panel.ts";
+import type { BackgroundPanel } from "./background-panel.ts";
+import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import { collageFrom, startingChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInBackground, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
+import { createFreeformSettings } from "./freeform-settings.ts";
+import { createFreeform } from "./freeform.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
@@ -30,6 +36,7 @@ const skipped = element("skipped");
 const removed = element("removed");
 const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
+const pageColor = colorOf(getComputedStyle(document.documentElement).getPropertyValue("--stage").trim());
 const numbers = new Intl.NumberFormat("en");
 
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
@@ -42,8 +49,8 @@ let frameRequested = false;
 /** Starting over also cancels a folder that is still being read. */
 let timesStartedOver = 0;
 
-/** What is drawn: `ids[i]` at `placements` index i. */
-let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; cornerRadius: number; rowsOrColumns: number } = {
+/** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
+let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; angles?: Float32Array | undefined; cornerRadius: number; rowsOrColumns: number } = {
   ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1,
 };
 
@@ -54,6 +61,7 @@ const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
+const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background));
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
   if (choices === before) {
@@ -62,26 +70,65 @@ const editing = createEditing(startingChoices, (before) => {
     showScreen();
     return;
   }
+  if (differsOnlyInBackground(choices, before)) {
+    showBackground();
+    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    showScreen();
+    requestFrame();
+    return;
+  }
   if (choices.photoIds !== before.photoIds) {
-    library.show(choices.photoIds);
+    library.show(choices.photoIds, choices.background.kind === "photo" ? choices.background.photoId : undefined);
     if (choices.photoIds.length > 0) removed.hidden = true;
   }
   if (choices.size !== before.size) viewIsFitted = true;
   layoutChanged = true;
   requestFrame();
 });
-const settings = createSettings(editing);
-const picking = createPhotoPicking(canvas, editing, {
+const freeform = createFreeform(editing, {
+  get photos() {
+    return library.photosOf(editing.choices.photoIds);
+  },
+  get collage() {
+    return collageNow();
+  },
+  get view() {
+    return view;
+  },
+  get windowWidth() {
+    return stage.clientWidth;
+  },
+});
+let backgroundPanel: BackgroundPanel;
+const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {
+  get ids() {
+    return drawn.ids;
+  },
+  get isImporting() {
+    return library.isImporting;
+  },
+  get pickedId() {
+    return picking.pickedId;
+  },
+  pictureOf: library.pictureOf,
+  nameOf: (id) => library.fileOf(id).name,
+})));
+const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags);
+const picking = createPhotoPicking(canvas, editing, freeform, {
   get ids() {
     return drawn.ids;
   },
   idAt,
   boxOf,
+  get collage() {
+    const { width, height } = collageNow().canvas;
+    return { x: view.offsetX, y: view.offsetY, width: width * view.scale, height: height * view.scale, angle: 0 };
+  },
   get isZoomedIn() {
     return view.scale > fittedView().scale * 1.001;
   },
   reveal,
-  describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
 
 const exporting = createExporting({
@@ -89,7 +136,10 @@ const exporting = createExporting({
     if (library.isImporting || library.hasArrivals) return undefined;
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
-    return { collage: collageNow(), photos, placements: drawn.placements };
+    return {
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles,
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
+    };
   },
   get sizeName() {
     return editing.choices.size;
@@ -115,7 +165,7 @@ addEventListener("keydown", (event) => {
   if (key === "escape") {
     if (!editing.cancelDrag() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
-    if ((event.target as HTMLElement).closest("input:not([type=range])")) return; // Undoes typing.
+    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
   } else return;
@@ -135,12 +185,14 @@ for (const message of savingMessages) roomForSaving.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
-if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { rendererStats: () => renderer.stats });
+if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
+      showsCheckerboard: true,
       onRestored() {
+        backgroundPictures.showAgain();
         sharperPhotos.postpone();
         requestFrame();
       },
@@ -154,7 +206,7 @@ function startRenderer(): Renderer {
 function addPhotos(files: readonly File[]): void {
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
+  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(reachablePhotoIds(editing.history));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -166,7 +218,11 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [] });
+  backgroundPanel.stopOpening();
+  // The next collage can be for someone else, so no picture of this one stays behind it.
+  const { background } = editing.choices;
+  const hasPicture = background.kind === "photo" || background.kind === "image";
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], ...(hasPicture && { background: startingChoices.background }) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -179,6 +235,7 @@ function stepBack(): void {
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
   picking.unpick();
   editing.undo();
+  backgroundPanel.stopOpening();
   afterStep(`Undone: ${label}`);
 }
 
@@ -187,6 +244,7 @@ function stepForward(): void {
   const { label } = editing.history.redoSteps.at(-1)!;
   picking.unpick();
   editing.redo();
+  backgroundPanel.stopOpening();
   afterStep(`Redone: ${label}`);
 }
 
@@ -229,9 +287,23 @@ function fit(): void {
 function fittedView(): View {
   const { clientWidth: width, clientHeight: height } = stage;
   const side = width < 600 ? 16 : 28;
-  const bottom = (width < 600 ? 72 : 88) + (savingRowHeight > 0 ? savingRowHeight + 10 : 0);
+  // The toolbar has more buttons in Freeform, in two rows if the window is narrow.
+  const others = editing.choices.isFreeform && width < 800 ? 124 : width < 600 ? 72 : 88;
+  const bottom = others + (savingRowHeight > 0 ? savingRowHeight + 10 : 0);
   const fitted = fitView(collageNow().canvas, { width: width - side * 2, height: height - side - bottom }, 0);
   return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
+}
+
+/** The photos stay as they are, so this can follow a slider. */
+function showBackground(): void {
+  renderer.setBackground(collageNow().background);
+  backgroundPictures.show(editing.choices.background);
+  findEdge();
+}
+
+function findEdge(): void {
+  const { background } = editing.choices;
+  element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
 }
 
 function collageNow() {
@@ -240,10 +312,13 @@ function collageNow() {
 
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
 function idAt({ x, y }: Point): string | undefined {
+  const { canvas } = collageNow();
+  const arrangement = editing.choices.isFreeform ? freeform.arrangement : null;
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
-    const index = photoIndexAt(drawn.placements, view, { x: x + dx, y: y + dy });
-    if (index >= 0) return drawn.ids[index];
+    const at = { x: x + dx, y: y + dy };
+    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at)];
+    if (id) return id;
   }
   return undefined;
 }
@@ -252,7 +327,7 @@ function boxOf(photoId: string): ScreenBox | undefined {
   const index = drawn.indexes.get(photoId);
   if (index === undefined) return undefined;
   const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
-  return { x: x * view.scale + view.offsetX, y: y * view.scale + view.offsetY, width: width * view.scale, height: height * view.scale };
+  return { x: x * view.scale + view.offsetX, y: y * view.scale + view.offsetY, width: width * view.scale, height: height * view.scale, angle: drawn.angles?.[index] ?? 0 };
 }
 
 function reveal(photoId: string): void {
@@ -291,7 +366,12 @@ function drawFrame(): void {
   const hasMoreCopies = sharperPhotos.uploadNext();
   renderer.draw();
   // The photo toolbar can have gone since the last frame.
-  keepFocus(() => picking.showMarks(drawn.cornerRadius * view.scale));
+  keepFocus(() => {
+    picking.showMarks(drawn.cornerRadius * view.scale, view);
+    freeformSettings.show(picking.pickedId);
+  });
+  backgroundPanel.showPicked(picking.pickedId);
+  showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrame();
 }
@@ -310,12 +390,15 @@ function placeAll(): void {
   layoutChanged = false;
   const photos = library.photosOf(editing.choices.photoIds);
   const collage = collageFrom(editing.choices, photos.length);
-  const placements = placePhotos(photos, collage);
-  const ids = photos.map((photo) => photo.id);
+  const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
+  const placements = tiles?.placements ?? placePhotos(photos, collage);
+  const ids = tiles?.photoIds ?? photos.map((photo) => photo.id);
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
-  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius, rowsOrColumns };
-  renderer.setCollage(collage, ids, placements);
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles: tiles?.angles, cornerRadius: collage.cornerRadius, rowsOrColumns };
+  renderer.setCollage(collage, ids, placements, tiles?.angles);
+  backgroundPictures.show(editing.choices.background);
+  findEdge();
   settings.show(editing.choices, photos.length, rowsOrColumns);
   keepFocus(showScreen);
 }
@@ -331,6 +414,14 @@ function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: bool
 }
 
 /** Switches between the start screen and the editor, and shows what undo and redo would do. */
+function showEdge(): void {
+  const { style } = element("collage-edge");
+  const { width, height } = collageNow().canvas;
+  style.width = `${width * view.scale}px`;
+  style.height = `${height * view.scale}px`;
+  style.transform = `translate(${view.offsetX}px, ${view.offsetY}px)`;
+}
+
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   document.body.toggleAttribute("data-empty", count === 0);
@@ -340,7 +431,7 @@ function showScreen(): void {
   const [number, word] = photoCountText(count).split(" ") as [string, string];
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
-  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.`;
+  canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
   exporting.allow(count > 0 && !library.isImporting);
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);

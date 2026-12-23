@@ -1,4 +1,5 @@
-import type { CanvasSize, Collage, Layout } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout } from "@quilto/engine";
+import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -6,15 +7,24 @@ export interface CollageChoices {
   readonly photoIds: readonly string[];
   /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
+  /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
+  readonly isFreeform: boolean;
+  /**
+   * Where the person put each photo in Freeform. Null until they change something by hand: photos are then where `layout`
+   * has them. It stays while another layout is shown, so it is there to come back to. Photos that came or went since the last change to it are matched when it is shown. Locks are in `lockedPhotoIds` only.
+   */
+  readonly arrangement: Arrangement | null;
+  /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
+  readonly keepLayout: boolean;
   /** A name in `canvasSizes`. */
   readonly size: string;
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
   readonly gap: number | "auto";
   readonly margin: number;
   readonly corners: number;
-  /** "#rrggbb" */
-  readonly background: string;
+  /** Whole, also when it was made from the photos, so it stays the same when they change. */
+  readonly background: Background;
 }
 
 export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
@@ -33,11 +43,14 @@ export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
   layout: { kind: "justified", rows: "auto" },
+  isFreeform: false,
+  arrangement: null,
+  keepLayout: false,
   size: "Photo 3:2",
   gap: "auto",
   margin: 56,
   corners: 0,
-  background: "#ffffff",
+  background: solid("#ffffff"),
 };
 
 export const widestGap = 50;
@@ -66,14 +79,13 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   const canvas = canvasSizes[choices.size]!;
   const most = mostSpacing(choices, photoCount);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
-  const channel = (start: number) => parseInt(choices.background.slice(start, start + 2), 16) / 255;
   return {
     canvas,
     layout: choices.layout,
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
     cornerRadius: pixels(Math.min(choices.corners, most.corners)),
-    background: [channel(1), channel(3), channel(5), 1],
+    background: inCanvasPixels(choices.background, canvas),
   };
 }
 

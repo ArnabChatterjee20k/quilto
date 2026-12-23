@@ -14,9 +14,9 @@ export interface Picture {
   readonly photos: readonly PhotoToDraw[];
   readonly placements: Placements;
   /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */
-  readonly backgroundPhoto?: PhotoToDraw;
+  readonly backgroundPhoto: PhotoToDraw | undefined;
   /** Clockwise degrees for each photo, in the freeform layout. */
-  readonly angles?: Float32Array;
+  readonly angles: Float32Array | undefined;
 }
 
 export type PictureFormat = "png" | "jpeg";
