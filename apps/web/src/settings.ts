@@ -8,6 +8,8 @@ import type { Editing } from "./editing.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
 const MOST_ROWS_OR_COLUMNS = 60;
+/** The keys that move a slider. */
+const SLIDER_KEYS = /^(Arrow|Page|Home|End)/;
 
 type LayoutKind = Layout["kind"];
 
@@ -69,7 +71,7 @@ export function createSettings(editing: Editing): Settings {
       editing.startDrag(label);
     }, { capture: true });
     control.addEventListener("keydown", (event) => {
-      if (event.repeat || editing.history.gesture || !(event.target as HTMLElement).matches("[type=range], [role=slider]")) return;
+      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [role=slider]")) return;
       heldKey = event.key;
       editing.startDrag(label);
     }, { capture: true });

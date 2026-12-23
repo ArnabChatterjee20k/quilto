@@ -47,7 +47,10 @@ let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; place
 
 const renderer = startRenderer();
 const decoder = createPhotoDecoder();
-const library = createPhotoLibrary(renderer, decoder, requestFrame);
+const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
+  layoutChanged = true;
+  requestFrame();
+});
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
@@ -72,6 +75,9 @@ const picking = createPhotoPicking(canvas, editing, {
   },
   idAt,
   boxOf,
+  get isZoomedIn() {
+    return view.scale > fittedView().scale * 1.001;
+  },
   reveal,
   describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
@@ -126,8 +132,8 @@ function startRenderer(): Renderer {
 }
 
 function addPhotos(files: readonly File[]): void {
-  if (editing.choices.photoIds.length === 0) viewIsFitted = true;
   keepFocus(() => (skipped.hidden = true));
+  if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(reachablePhotoIds(editing.history));
@@ -261,27 +267,20 @@ function drawFrame(): void {
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
   renderer.draw();
-  picking.showRings(drawn.cornerRadius * view.scale);
+  // The photo toolbar can have gone since the last frame.
+  keepFocus(() => picking.showMarks(drawn.cornerRadius * view.scale));
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrame();
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedCount, unreadable }: FinishedImport): void {
+function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
   layoutChanged = true;
   const news = openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
-  if (unreadable.length > 0) news.push(showSkipped(unreadable));
+  if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
+  editing.forgetPhotos(unreadableIds);
   keepFocus(showScreen);
-  if (openedCount === 0 && lastStepOnlyAddedUnreadable()) editing.forgetLastStep();
   announce(news.join(". "));
-}
-
-/** Undoing such a step would change nothing the person can see. */
-function lastStepOnlyAddedUnreadable(): boolean {
-  const before = editing.history.undoSteps.at(-1)?.state;
-  const { photoIds } = editing.choices;
-  if (!before || !before.photoIds.every((id, i) => id === photoIds[i])) return false;
-  return photoIds.length > before.photoIds.length && library.photosOf(photoIds.slice(before.photoIds.length)).length === 0;
 }
 
 function placeAll(): void {
@@ -295,7 +294,7 @@ function placeAll(): void {
   drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, cornerRadius: collage.cornerRadius, rowsOrColumns };
   renderer.setCollage(collage, ids, placements);
   settings.show(editing.choices, photos.length, rowsOrColumns);
-  showScreen();
+  keepFocus(showScreen);
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */

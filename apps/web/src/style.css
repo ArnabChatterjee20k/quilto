@@ -343,6 +343,36 @@ h1 {
   outline-style: dashed;
 }
 
+#lock-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#carried-photo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+#locked-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--floating);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
 .message,
 #zoom {
