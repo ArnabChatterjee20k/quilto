@@ -1,5 +1,6 @@
 import { backgroundLimits as limits } from "./background.ts";
-import type { Background, Color, ColorStop, MeshPoint } from "./background.ts";
+import type { Background, ColorStop, MeshPoint } from "./background.ts";
+import { color, fields, InvalidValue, number, oneOf } from "./checked-values.ts";
 
 export type ParsedBackground =
   | { readonly ok: true; readonly background: Background }
@@ -24,13 +25,9 @@ export function parseBackground(value: unknown): ParsedBackground {
     return { ok: true, background: background(value) };
   } catch (error) {
     // Anything else comes from the value itself, such as a getter that throws.
-    return { ok: false, error: error instanceof InvalidBackground ? error.message : "The background could not be read." };
+    return { ok: false, error: error instanceof InvalidValue ? error.message : "The background could not be read." };
   }
 }
-
-class InvalidBackground extends Error {}
-
-type Fields = Readonly<Record<string, unknown>>;
 
 function background(value: unknown): Background {
   const from = fields(value, "The background");
@@ -86,29 +83,9 @@ function background(value: unknown): Background {
   }
 }
 
-function fields(value: unknown, name: string): Fields {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new InvalidBackground(`${name} must be an object.`);
-  }
-  return value as Fields;
-}
-
-function number(value: unknown, name: string, min: number, max: number): number {
-  if (typeof value !== "number" || !(value >= min && value <= max)) {
-    throw new InvalidBackground(`${name} must be a number from ${min} to ${max}.`);
-  }
-  return value;
-}
-
-function oneOf<const T extends string>(value: unknown, name: string, choices: readonly T[]): T {
-  const choice = choices.find((candidate) => candidate === value);
-  if (choice === undefined) throw new InvalidBackground(`${name} must be one of: ${choices.join(", ")}.`);
-  return choice;
-}
-
 function id(value: unknown, name: string): string {
   if (typeof value !== "string" || value.length === 0 || value.length > limits.idLength) {
-    throw new InvalidBackground(`${name} must be text of 1 to ${limits.idLength} characters.`);
+    throw new InvalidValue(`${name} must be text of 1 to ${limits.idLength} characters.`);
   }
   return value;
 }
@@ -116,16 +93,8 @@ function id(value: unknown, name: string): string {
 /** Checks the length before reading any item. */
 function list<T>(value: unknown, name: string, min: number, max: number, item: (value: unknown, name: string) => T): T[] {
   const length = Array.isArray(value) ? value.length : -1;
-  if (length < min || length > max) throw new InvalidBackground(`${name} must be a list of ${min} to ${max} items.`);
+  if (length < min || length > max) throw new InvalidValue(`${name} must be a list of ${min} to ${max} items.`);
   return Array.from({ length }, (_, i) => item((value as unknown[])[i], `${name}[${i}]`));
-}
-
-function color(value: unknown, name: string): Color {
-  if (!Array.isArray(value) || value.length !== 4) {
-    throw new InvalidBackground(`${name} must be a list of 4 numbers: red, green, blue and alpha.`);
-  }
-  const part = (i: number) => number(value[i], `${name}[${i}]`, 0, 1);
-  return [part(0), part(1), part(2), part(3)];
 }
 
 function colorStops(value: unknown): ColorStop[] {
@@ -133,7 +102,7 @@ function colorStops(value: unknown): ColorStop[] {
   return list(value, "stops", 2, limits.colorStops, (item, name) => {
     const from = fields(item, name);
     const position = number(from.position, `${name}.position`, 0, 1);
-    if (position < previous) throw new InvalidBackground(`${name}.position must not be before the previous stop.`);
+    if (position < previous) throw new InvalidValue(`${name}.position must not be before the previous stop.`);
     previous = position;
     return { position, color: color(from.color, `${name}.color`) };
   });
