@@ -1741,6 +1741,15 @@ test("undo and redo keep the photo picked, also in the middle of a drag and in o
   await page.mouse.move(second.x + 5, second.y, { steps: 2 });
   await page.mouse.up();
   await expectPhotoColors(page, colors.slice(0, 4));
+
+  // It ends a swap too, so the next click only picks a photo.
+  await page.getByRole("button", { name: "Swap" }).click();
+  await page.keyboard.press("Control+y");
+  await page.keyboard.press("Control+z");
+  await expect(page.getByRole("button", { name: "Swap" })).toBeVisible();
+  await page.mouse.click(second.x, second.y);
+  await expect(page.locator("#status")).toContainText("Photo 2 of 4");
+  await expectPhotoColors(page, colors.slice(0, 4));
 });
 
 test("undo lets go of a photo that it takes out of the collage, and redo doesn't pick it again", async ({ page }) => {
@@ -1831,10 +1840,24 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await angle.fill("270");
   await page.keyboard.press("Enter");
   await expect(angle).toHaveValue("-90°");
+  await expect(page.getByRole("slider", { name: "Angle" })).toHaveAttribute("aria-valuetext", "-90°");
+  await expect(page.getByRole("slider", { name: "Photo height" })).toHaveAttribute("aria-valuetext", "2%");
+  for (const [typed, shown] of [["450", "90°"], ["-1090", "-10°"]] as const) {
+    await angle.fill(typed);
+    await page.keyboard.press("Enter");
+    await expect(angle).toHaveValue(shown);
+  }
+  // The comma in front of what is there stays where it was typed.
+  await angle.fill("45");
+  await page.keyboard.press("Home");
+  await page.keyboard.type("2,9");
+  await expect(angle).toHaveValue("2.945");
+  await page.keyboard.press("Escape");
+  await expect(angle).toHaveValue("-10°");
   await angle.fill("-12,5"); // The comma is all that many phones offer.
   await page.keyboard.press("Enter");
   await expect(angle).toHaveValue("-12.5°");
-  for (const label of ["Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
+  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
     await expect(undo).toHaveAttribute("title", `Undo: ${label}`);
     await page.keyboard.press("Control+z");
   }
@@ -1857,14 +1880,48 @@ test("arrow keys in a photo's number field change the number, not where the phot
   await expect(page.locator("#photo-count")).toHaveText("4 photos");
   await expect(ring).toBeVisible();
   await expect(width).toHaveValue(`${old}%`);
+  const boxNow = async () => {
+    await nextFrame(page);
+    return (await ring.boundingBox())!;
+  };
+  // The photo follows while the key is still down, and Escape takes all of it back.
+  const start = await boxNow();
+  await page.keyboard.down("Shift"); // Ten times as far.
+  for (let i = 0; i < 10; i++) await page.keyboard.down("ArrowUp");
+  expect((await boxNow()).width).toBeGreaterThan(start.width * 1.1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.down("ArrowUp");
+  expect(await boxNow()).toEqual(start);
+  await expect(width).toHaveValue(`${old}%`);
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.up("Shift");
   for (let i = 0; i < 5; i++) await page.keyboard.down("ArrowUp");
+  expect((await boxNow()).width).toBeGreaterThan(start.width);
   await page.keyboard.up("ArrowUp");
   await expect(width).toHaveValue(`${Math.round((old + 0.5) * 10) / 10}%`);
-  await nextFrame(page);
   expect(await middle()).toEqual(before);
   await page.keyboard.press("Control+z");
   await expect(width).toHaveValue(`${old}%`);
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Freeform layout");
+});
+
+test("undo right after typing puts the number back, also within the same frame", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  await page.mouse.click(first.x, first.y);
+  await nextFrame(page);
+  const width = page.getByRole("textbox", { name: "Photo width in percent" });
+  const slider = page.locator("#tile-width input[type=range]");
+  const before = [await width.inputValue(), await slider.inputValue()];
+  await width.fill("31");
+  // As a tap on a touchpad does.
+  await page.getByRole("button", { name: "Undo" }).evaluate((button) => {
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
+    button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, isPrimary: true }));
+    (button as HTMLElement).click();
+  });
+  await expect(page.locator("#status")).toHaveText("Undone: Resize photo");
+  await nextFrame(page);
+  expect([await width.inputValue(), await slider.inputValue()]).toEqual(before);
 });
 
 test("in Freeform the toolbar never covers the fitted collage", async ({ page }) => {
