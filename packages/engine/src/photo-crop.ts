@@ -31,7 +31,8 @@ export function coverCrop(
 
 /** `usualLoss` is the part of what is cut off that comes off the start when no point is chosen. */
 function partStart(whole: number, part: number, usualLoss: number, point: number | undefined): number {
-  if (point === undefined || Number.isNaN(point)) return (whole - part) * usualLoss;
+  // A saved collage can hold null for unset.
+  if (point == null || Number.isNaN(point)) return (whole - part) * usualLoss;
   return clamp(point * whole - part / 2, 0, whole - part);
 }
 
@@ -39,7 +40,10 @@ function partStart(whole: number, part: number, usualLoss: number, point: number
  * The crop after dragging a photo inside its frame, so the photo follows the pointer.
  * `photo` is as it was when the drag began, and `dx` and `dy` are the whole way since then, in CSS pixels on screen.
  * `frame` is the size of its placement and `angle` its turn in clockwise degrees.
+ * At the photo's edge the point is that edge, 0 or 1, so what was dragged into view there still shows in every other
+ * frame shape. Zooming in then stays at that edge too.
  * A direction in which the frame already shows the whole photo keeps its old point, also when that is unset.
+ * It gives a crop also when nothing moved, so don't store the answer for a click: that would be an undo step without a change.
  */
 export function movePhotoInFrame(
   photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, dx: number, dy: number,
@@ -49,16 +53,18 @@ export function movePhotoInFrame(
   const move = turned(dx, dy, -angle || 0);
   const perPixel = width / (frame.width * view.scale);
   const pointAfter = (whole: number, start: number, part: number, moved: number, point: number | undefined) => {
-    const next = clamp(start - moved * perPixel, 0, whole - part) + part / 2;
+    const next = start - moved * perPixel;
     // Less than this can be left over from rounding when nothing is cut off.
     const canMove = whole - part > whole * 1e-9;
-    return Math.abs(moved) > 1e-6 && canMove && Number.isFinite(next) ? next / whole : point;
+    if (!(Math.abs(moved) > 1e-6 && canMove && Number.isFinite(next))) return point;
+    if (next <= 0) return 0;
+    return next >= whole - part ? 1 : (next + part / 2) / whole;
   };
   const nextX = pointAfter(photo.width, x, width, move.x, photo.crop?.x);
   const nextY = pointAfter(photo.height, y, height, move.y, photo.crop?.y);
   return {
     zoom: usablePhotoZoom(photo.crop),
-    ...(nextX === undefined ? {} : { x: nextX }),
-    ...(nextY === undefined ? {} : { y: nextY }),
+    ...(nextX == null ? {} : { x: nextX }),
+    ...(nextY == null ? {} : { y: nextY }),
   };
 }

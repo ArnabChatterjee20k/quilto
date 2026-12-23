@@ -15,7 +15,7 @@ export interface PhotoCrop {
   readonly zoom: number;
   /**
    * The point of the upright photo in the middle of the frame, from 0 (left or top) to 1. Near the photo's edge the
-   * frame stops at the edge, and the point stays in view. Unset in a direction, what shows there is as usual.
+   * frame stops at the edge, and the point stays in view: 0 and 1 show that edge in every frame. Unset in a direction, what shows there is as usual.
    */
   readonly x?: number;
   readonly y?: number;

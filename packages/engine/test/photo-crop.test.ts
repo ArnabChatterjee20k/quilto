@@ -83,13 +83,40 @@ describe("movePhotoInFrame", () => {
         }
   });
 
-  it("stops at the photo's edge, and moves back at once when the next drag does", () => {
+  it("stops at the photo's edge, and comes back from there in the next drag", () => {
     const photo = { id: "a", width: 4000, height: 3000, crop: { zoom: 2 } };
     const frame = { width: 400, height: 300 };
     const atEdge = movePhotoInFrame(photo, frame, 0, view, 1e6, 1e6);
     expect(coverCrop(4000, 3000, 400, 300, atEdge).slice(0, 2)).toEqual([0, 0]);
     const back = movePhotoInFrame({ ...photo, crop: atEdge }, frame, 0, view, -7, 0);
     expect(coverCrop(4000, 3000, 400, 300, back)[0]).toBeCloseTo(7 / view.scale * 5, 9);
+  });
+
+  it("keeps the edge it was dragged to in every other frame shape and at every higher zoom", () => {
+    for (const [width, height] of sizes)
+      for (const [frameWidth, frameHeight] of frames)
+        for (const zoom of [1, 1.5, 3])
+          for (const side of [1, -1]) {
+            const photo = { id: "a", width, height, crop: { zoom } };
+            const [, , shownWidth, shownHeight] = coverCrop(width, height, frameWidth, frameHeight, photo.crop);
+            // Far enough to reach the edge, and far beyond it.
+            for (const far of [1.01, 50]) {
+              const moved = movePhotoInFrame(photo, { width: frameWidth, height: frameHeight }, 0, { ...view, scale: 1 },
+                side * far * width * frameWidth / shownWidth, side * far * height * frameHeight / shownHeight);
+              for (const [otherWidth, otherHeight] of frames) for (const more of [1, 2, 8]) {
+                const [left, top, partWidth, partHeight] = coverCrop(width, height, otherWidth, otherHeight, { ...moved, zoom: more });
+                const problem = JSON.stringify({ width, height, frameWidth, frameHeight, zoom, side, moved, otherWidth, otherHeight, more });
+                if (shownWidth < width) expect(side > 0 ? left : width - left - partWidth, problem).toBeCloseTo(0, 6);
+                if (shownHeight < height) expect(side > 0 ? top : height - top - partHeight, problem).toBeCloseTo(0, 6);
+              }
+            }
+          }
+  });
+
+  it("takes null for unset, as a saved collage can have it", () => {
+    const saved = JSON.parse('{ "zoom": 1.5, "x": null, "y": null }') as PhotoCrop;
+    expect(coverCrop(4000, 3000, 200, 200, saved)).toEqual(coverCrop(4000, 3000, 200, 200, { zoom: 1.5 }));
+    expect(movePhotoInFrame({ id: "a", width: 4000, height: 3000, crop: saved }, { width: 200, height: 200 }, 0, view, 0, 0)).toEqual({ zoom: 1.5 });
   });
 
   it("leaves a direction alone that has nothing to move, so another frame shape still shows heads", () => {
