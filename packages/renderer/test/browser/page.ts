@@ -1012,7 +1012,7 @@ const checks: Record<string, () => Promise<void>> = {
 
   async "dispose frees every GPU object"() {
     const getContext = HTMLCanvasElement.prototype.getContext;
-    const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer"];
+    const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer", "Query"];
     let calls: Record<string, number> | undefined;
     disposeStage();
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: never) {

@@ -1,7 +1,7 @@
-import type { CanvasSize } from "@quilto/engine";
+import type { CanvasSize, Color } from "@quilto/engine";
 import type { PictureBackground } from "./background-drawing.ts";
-import { BLUR_FRAGMENT_SHADER, ENLARGE_FRAGMENT_SHADER, MOST_BLUR_PAIRS, PICTURE_FRAGMENT_SHADER } from "./background-shaders.ts";
-import { createTexture, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
+import { BLUR_FRAGMENT_SHADER, ENLARGE_FRAGMENT_SHADER, MOST_BLUR_PAIRS, PICTURE_FRAGMENT_SHADER, SEE_THROUGH_FRAGMENT_SHADER } from "./background-shaders.ts";
+import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
 
 /** The least deviation, in texels, to work out a blur at. Below it the texels would show. */
 const BLUR_TEXELS = 1.2;
@@ -19,6 +19,8 @@ const LINEAR_MIP_LEVELS = 7;
 /** Texels around the canvas in the small copy, for the filters to continue with. */
 const SMALL_BORDER = 2;
 
+const CLEAR: Color = [0, 0, 0, 0];
+
 /**
  * Works out the blur of a background picture once, for drawing in every frame. Three steps, from most to least work saved:
  * the picture becomes linear light once, with smaller versions; a small one is blurred for each strength; and if that is
@@ -32,13 +34,18 @@ export function createBackgroundBlur(
   let programs: ReturnType<typeof startPrograms> | undefined;
   let linearPicture: {
     readonly texture: WebGLTexture; readonly key: string; readonly bytes: number; readonly side: number;
+    /** The color the picture was put over. Undefined for an opaque picture, which gets its color after the blur. */
+    readonly color: string | undefined;
     /** The canvas in it, and all of it. */
     readonly inside: CanvasSize; readonly size: CanvasSize; readonly border: number;
     /** How much shrinking the picture into it blurred, in its own squared texels. */
     readonly variance: number;
   } | undefined;
+  /** Asks whether any of the picture is see-through. The answer comes after a frame or so. */
+  let seeThroughQuery: WebGLQuery | undefined;
+  let isKnownOpaque = false;
   let blurred: {
-    readonly texture: WebGLTexture; readonly key: string; readonly bytes: number;
+    readonly texture: WebGLTexture; readonly key: string; readonly color: string; readonly bytes: number;
     /** Scale and start of a canvas pixel in the texture. */
     readonly area: readonly [number, number, number, number];
   } | undefined;
@@ -48,6 +55,7 @@ export function createBackgroundBlur(
       compose: startBackgroundProgram(gl, PICTURE_FRAGMENT_SHADER),
       blur: startBackgroundProgram(gl, BLUR_FRAGMENT_SHADER),
       enlarge: startBackgroundProgram(gl, ENLARGE_FRAGMENT_SHADER),
+      seeThrough: startBackgroundProgram(gl, SEE_THROUGH_FRAGMENT_SHADER),
     };
   }
 
@@ -74,12 +82,37 @@ export function createBackgroundBlur(
     return texture;
   }
 
+  function askIfSeeThrough({ width, height }: CanvasSize): void {
+    const { seeThrough } = programs!;
+    // Averages of 4 x 4 texels are enough to find anything that can be seen through.
+    const level = Math.min(2, Math.floor(Math.log2(Math.max(width, height))));
+    const size = { width: Math.max(1, width >> level), height: Math.max(1, height >> level) };
+    seeThrough.use();
+    gl.uniform1i(seeThrough.uniform("picture"), pictureUnit);
+    gl.uniform1i(seeThrough.uniform("pictureLevel"), level);
+    seeThroughQuery = gl.createQuery();
+    gl.beginQuery(gl.ANY_SAMPLES_PASSED, seeThroughQuery);
+    gl.deleteTexture(drawTexture(seeThrough, sourceUnit, gl.RGBA8, size, gl.NEAREST));
+    gl.endQuery(gl.ANY_SAMPLES_PASSED);
+  }
+
+  function isOpaque(): boolean {
+    if (seeThroughQuery && gl.getQueryParameter(seeThroughQuery, gl.QUERY_RESULT_AVAILABLE)) {
+      isKnownOpaque = !gl.getQueryParameter(seeThroughQuery, gl.QUERY_RESULT);
+      gl.deleteQuery(seeThroughQuery);
+      seeThroughQuery = undefined;
+    }
+    return isKnownOpaque;
+  }
+
   /** The picture as linear light, so that changing the blur doesn't start from the picture again. */
   function updateLinearPicture(background: PictureBackground, canvas: CanvasSize, side: number, workingFormat: number): NonNullable<typeof linearPicture> {
     const fit = background.kind === "image" ? background.fit : "cover";
-    const key = JSON.stringify([fit, background.color, canvas.width, canvas.height]);
-    if (linearPicture?.key === key && linearPicture.side >= side) return linearPicture;
+    const key = JSON.stringify([fit, canvas.width, canvas.height]);
+    const color = String(background.color);
+    if (linearPicture?.key === key && linearPicture.side >= side && (linearPicture.color ?? color) === color) return linearPicture;
     releaseLinearPicture();
+    const isColorAdded = isOpaque();
     const inside = fitInside(canvas, side);
     const { compose } = programs!;
     // Every smaller version has whole texels, and at least one of border.
@@ -91,25 +124,24 @@ export function createBackgroundBlur(
     gl.uniform2f(compose.uniform("canvasSize"), canvas.width, canvas.height);
     gl.uniform2f(compose.uniform("canvasPx"), inside.width, inside.height);
     gl.uniform1f(compose.uniform("borderPx"), border);
-    const pictureTexel = setPictureUniforms(compose, background, canvas);
+    const pictureTexel = setPictureUniforms(compose, isColorAdded ? { ...background, color: CLEAR } : background, canvas);
     const texelsPerPx = canvas.width / inside.width / pictureTexel;
-    const isShrunk = texelsPerPx > 1.01;
     const pictureLevel = Math.max(0, Math.ceil(Math.log2(texelsPerPx / MOST_TEXELS_AVERAGED)));
-    gl.uniform1i(compose.uniform("isShrunk"), isShrunk ? 1 : 0);
     gl.uniform1i(compose.uniform("pictureLevel"), pictureLevel);
     const texture = drawTexture(compose, linearUnit, workingFormat, size, gl.LINEAR_MIPMAP_NEAREST, LINEAR_MIP_LEVELS);
     gl.generateMipmap(gl.TEXTURE_2D);
     // Averaging over a square blurs by 1/12 of its area.
-    const variance = isShrunk ? (1 + (2 ** pictureLevel / texelsPerPx) ** 2) / 12 : 0;
-    linearPicture = { texture, key, side, inside, size, border, variance, bytes: Math.round(size.width * size.height * (workingFormat === gl.RGBA16F ? 8 : 4) * 4 / 3) };
+    const variance = texelsPerPx > 1.01 ? (1 + (2 ** pictureLevel / texelsPerPx) ** 2) / 12 : 0;
+    linearPicture = { texture, key, color: isColorAdded ? undefined : color, side, inside, size, border, variance, bytes: Math.round(size.width * size.height * (workingFormat === gl.RGBA16F ? 8 : 4) * 4 / 3) };
     return linearPicture;
   }
 
   /** Blurs on a small copy of the canvas, once for each change of picture, color, blur or canvas. */
-  function update(background: PictureBackground, canvas: CanvasSize): void {
+  function update(background: PictureBackground, canvas: CanvasSize, pictureTexels: CanvasSize): void {
     const fit = background.kind === "image" ? background.fit : "cover";
-    const key = JSON.stringify([fit, background.blur, background.color, canvas.width, canvas.height]);
-    if (blurred?.key === key) return;
+    const key = JSON.stringify([fit, background.blur, canvas.width, canvas.height]);
+    const color = String(background.color);
+    if (blurred?.key === key && (blurred.color === color || (fit !== "contain" && isOpaque()))) return;
     releaseBlurred();
     const { blur, enlarge } = (programs ??= startPrograms());
     // Asking about a program waits for everything drawn before, so ask about all of them first.
@@ -125,6 +157,7 @@ export function createBackgroundBlur(
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.BLEND);
+    if (!linearPicture) askIfSeeThrough(pictureTexels);
     // The smallest copy that leaves room for the blur of the filters. Halving keeps each strength on the same texels,
     // whether the linear picture is still the large one or not.
     const longest = Math.max(canvas.width, canvas.height);
@@ -133,6 +166,7 @@ export function createBackgroundBlur(
     const halvings = deviationTexels < LEAST_HALVED ? 0 : Math.max(1, Math.floor(Math.log2(deviationTexels / BLUR_TEXELS)));
     const linear = updateLinearPicture(background, canvas, halvings > 0 ? side / 2 : side, workingFormat);
     const level = Math.min(LINEAR_MIP_LEVELS - 1, Math.round(halvings - Math.log2(side / linear.side)));
+    const colorBehind = premultiplied(linear.color === undefined ? background.color : CLEAR);
     const perTexel = 2 ** level;
     const small = { width: linear.inside.width / perTexel, height: linear.inside.height / perTexel };
     const smallSize = { width: Math.ceil(small.width) + SMALL_BORDER * 2, height: Math.ceil(small.height) + SMALL_BORDER * 2 };
@@ -158,6 +192,7 @@ export function createBackgroundBlur(
       gl.uniform1i(blur.uniform("pairCount"), pairs.length);
       if (pairs.length > 0) gl.uniform2fv(blur.uniform("pairs"), pairs.flat());
       const isLast = !isFirst && !isEnlarged;
+      gl.uniform4fv(blur.uniform("colorBehind"), colorBehind);
       gl.uniform1i(blur.uniform("isLast"), isLast ? 1 : 0);
       return drawTexture(blur, target, isLast ? finalFormat : workingFormat, smallSize, gl.LINEAR);
     }
@@ -177,6 +212,7 @@ export function createBackgroundBlur(
       const stepX = canvasPixelsX / toCanvasX, stepY = canvasPixelsY / toCanvasY;
       enlarge.use();
       gl.uniform1i(enlarge.uniform("source"), sourceUnit);
+      gl.uniform4fv(enlarge.uniform("colorBehind"), colorBehind);
       gl.uniform4f(enlarge.uniform("toSource"), stepX, stepY, SMALL_BORDER - stepX / 2, SMALL_BORDER - stepY / 2);
       texture = drawTexture(enlarge, blurredUnit, finalFormat, size, gl.LINEAR);
       gl.deleteTexture(small);
@@ -184,10 +220,13 @@ export function createBackgroundBlur(
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(framebuffer);
-    blurred = { texture, key, area, bytes: size.width * size.height * (hasFloats ? 8 : 4) };
+    blurred = { texture, key, color, area, bytes: size.width * size.height * (hasFloats ? 8 : 4) };
   }
 
   function release(): void {
+    if (seeThroughQuery) gl.deleteQuery(seeThroughQuery);
+    seeThroughQuery = undefined;
+    isKnownOpaque = false;
     releaseLinearPicture();
     releaseBlurred();
   }

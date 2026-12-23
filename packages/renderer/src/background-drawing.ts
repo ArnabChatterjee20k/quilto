@@ -4,7 +4,7 @@ import {
 } from "@quilto/engine";
 import { createBackgroundBlur } from "./background-blur.ts";
 import { BACKGROUND_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
-import { createTexture, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
+import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
 import { turnOf } from "./turn.ts";
 
 /** Longest side to give a background picture on screen. It takes up to 22 MB of GPU memory. */
@@ -52,7 +52,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   let colorsTexture: WebGLTexture | undefined;
   /** The stops or points in colorsTexture. */
   let colorsOf: GradientBackground["stops"] | MeshBackground["points"] | undefined;
-  let picture: (Omit<BackgroundPicture, "bitmap" | "request"> & { readonly texture: WebGLTexture; readonly bytes: number; readonly texelsAcross: number }) | undefined;
+  let picture: (Omit<BackgroundPicture, "bitmap" | "request"> & { readonly texture: WebGLTexture; readonly bytes: number; readonly texels: CanvasSize }) | undefined;
   const blur = createBackgroundBlur(gl, { pictureUnit, blurredUnit, sourceUnit, linearUnit }, setPictureUniforms);
 
   function uploadColors(background: GradientBackground | MeshBackground): void {
@@ -92,7 +92,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     gl.uniform4fv(uniform("color"), premultiplied(background.color));
     gl.activeTexture(gl.TEXTURE0 + pictureUnit);
     for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, isTiled ? gl.REPEAT : gl.CLAMP_TO_EDGE);
-    return areaWidth / picture!.texelsAcross;
+    return areaWidth / picture!.texels.width;
   }
 
   return {
@@ -112,7 +112,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       const texture = createTexture(gl, pictureUnit, gl.LINEAR_MIPMAP_LINEAR);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
       gl.generateMipmap(gl.TEXTURE_2D);
-      picture = { kind, id, width, height, texture, texelsAcross: bitmap.width, bytes: Math.round(bitmap.width * bitmap.height * 4 * 4 / 3) };
+      picture = { kind, id, width, height, texture, texels: { width: bitmap.width, height: bitmap.height }, bytes: Math.round(bitmap.width * bitmap.height * 4 * 4 / 3) };
     },
 
     releasePictureOf(kind: BackgroundPicture["kind"], id: string): void {
@@ -127,7 +127,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       const isPicture = background.kind === "image" || background.kind === "photo";
       if (isPicture && background.blur > 0 && isLoaded(background) && canvas.width > 0 && canvas.height > 0) {
         gl.bindVertexArray(vertexArray);
-        blur.update(background, canvas);
+        blur.update(background, canvas, picture!.texels);
       } else blur.release();
     },
 
@@ -235,8 +235,4 @@ export function meshTexels(points: MeshBackground["points"]): Float32Array {
     texels.set(premultiplied(meshColorAt(uniforms, (i % MESH_TEXELS) / (MESH_TEXELS - 1), Math.floor(i / MESH_TEXELS) / (MESH_TEXELS - 1))), i * 4);
   }
   return texels;
-}
-
-function premultiplied([red, green, blue, alpha]: Color): [number, number, number, number] {
-  return [red * alpha, green * alpha, blue * alpha, alpha];
 }

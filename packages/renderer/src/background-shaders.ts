@@ -18,6 +18,9 @@ vec3 linearFromSrgb(vec3 color) {
 vec3 srgbFromLinear(vec3 color) {
   return mix(color * 12.92, 1.055 * pow(max(color, 0.0), vec3(1.0 / 2.4)) - 0.055, vec3(greaterThan(color, vec3(0.0031308))));
 }
+vec4 linearLight(vec4 drawn) {
+  return drawn.a > 0.0 ? vec4(linearFromSrgb(drawn.rgb / drawn.a) * drawn.a, drawn.a) : vec4(0);
+}
 `;
 
 // Colors are premultiplied sRGB from here on, unless a name says otherwise.
@@ -29,18 +32,6 @@ uniform vec4 color;
 
 vec4 over(vec4 top, vec4 bottom) {
   return top + bottom * (1.0 - top.a);
-}
-
-/** The picture over its color. pxPerCanvasPixel is the scale it is drawn at. */
-vec4 pictureAt(vec2 point, float pxPerCanvasPixel) {
-  vec2 inArea = point - pictureArea.xy;
-  vec2 texelsPerPx = vec2(textureSize(picture, 0)) / (pictureArea.zw * pxPerCanvasPixel);
-  vec4 texel = textureLod(picture, inArea / pictureArea.zw, max(0.0, log2(max(texelsPerPx.x, texelsPerPx.y))));
-  if (!isTiled) {
-    vec2 covered = clamp(min(inArea, pictureArea.zw - inArea) * pxPerCanvasPixel + 0.5, 0.0, 1.0);
-    texel *= covered.x * covered.y;
-  }
-  return over(texel, color);
 }
 `;
 
@@ -61,6 +52,18 @@ uniform float spacing;
 uniform float shapeSize;
 out vec4 result;
 ${PICTURE}
+/** The picture over its color. pxPerCanvasPixel is the scale it is drawn at. */
+vec4 pictureAt(vec2 point, float pxPerCanvasPixel) {
+  vec2 inArea = point - pictureArea.xy;
+  vec2 texelsPerPx = vec2(textureSize(picture, 0)) / (pictureArea.zw * pxPerCanvasPixel);
+  vec4 texel = textureLod(picture, inArea / pictureArea.zw, max(0.0, log2(max(texelsPerPx.x, texelsPerPx.y))));
+  if (!isTiled) {
+    vec2 covered = clamp(min(inArea, pictureArea.zw - inArea) * pxPerCanvasPixel + 0.5, 0.0, 1.0);
+    texel *= covered.x * covered.y;
+  }
+  return over(texel, color);
+}
+
 // Hash by Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering" (pcg3d). Integers, so it never drifts.
 uvec3 hash(uvec3 v) {
   v = v * 1664525u + 1013904223u;
@@ -166,28 +169,29 @@ export const PICTURE_FRAGMENT_SHADER = `${PRECISION}
 uniform vec2 canvasSize;
 uniform vec2 canvasPx; // the canvas's size in the target
 uniform float borderPx;
-uniform bool isShrunk;
-uniform int pictureLevel; // the smaller version of the picture to shrink from
+uniform int pictureLevel; // the smaller version of the picture to read
 out vec4 result;
 ${LINEAR_LIGHT}
 ${PICTURE}
-vec4 linearLight(vec4 drawn) {
-  return drawn.a > 0.0 ? vec4(linearFromSrgb(drawn.rgb / drawn.a) * drawn.a, drawn.a) : vec4(0);
-}
-
 void main() {
   // Top row first, so that it samples like a picture.
   vec2 at = clamp(gl_FragCoord.xy - borderPx, vec2(0.5), canvasPx - 0.5);
   vec2 canvasPixelsPerPx = canvasSize / canvasPx;
-  if (!isShrunk) {
-    result = linearLight(pictureAt(at * canvasPixelsPerPx, 1.0 / canvasPixelsPerPx.x));
-    return;
-  }
-  // Each texel by the share of the pixel it covers. The GPU's filters average sRGB, which darkens thin bright lines.
   ivec2 size = textureSize(picture, pictureLevel);
   vec2 texelsPerCanvasPixel = vec2(size) / pictureArea.zw;
-  vec2 start = ((at - 0.5) * canvasPixelsPerPx - pictureArea.xy) * texelsPerCanvasPixel;
-  vec2 end = ((at + 0.5) * canvasPixelsPerPx - pictureArea.xy) * texelsPerCanvasPixel;
+  vec2 inArea = at * canvasPixelsPerPx - pictureArea.xy;
+  // Each texel by its share of the pixel, or of a texel's width when enlarging, which mixes the nearest four evenly.
+  // The GPU's filters average sRGB, which darkens thin bright lines.
+  vec2 reach = max(canvasPixelsPerPx * texelsPerCanvasPixel, 1.0) * 0.5;
+  vec2 start = inArea * texelsPerCanvasPixel - reach;
+  vec2 end = start + reach * 2.0;
+  vec2 covered = vec2(1);
+  if (!isTiled) {
+    start = max(start, 0.0);
+    end = min(end, vec2(size));
+    vec2 aside = canvasPixelsPerPx * 0.5;
+    covered = clamp((min(inArea + aside, pictureArea.zw) - max(inArea - aside, 0.0)) / canvasPixelsPerPx, 0.0, 1.0);
+  }
   ivec2 first = ivec2(floor(start));
   ivec2 last = ivec2(ceil(end)) - 1;
   result = vec4(0);
@@ -196,15 +200,27 @@ void main() {
       ivec2 texel = ivec2(x, y);
       vec2 share = (min(end, vec2(texel + 1)) - max(start, vec2(texel))) / (end - start);
       if (isTiled) texel -= ivec2(floor(vec2(texel) / vec2(size))) * size;
-      bool isInside = all(greaterThanEqual(texel, ivec2(0))) && all(lessThan(texel, size));
-      result += linearLight(over(isInside ? texelFetch(picture, texel, pictureLevel) : vec4(0), color)) * share.x * share.y;
+      result += linearLight(over(texelFetch(picture, clamp(texel, ivec2(0), size - 1), pictureLevel), color)) * share.x * share.y;
     }
   }
+  result = mix(linearLight(color), result, covered.x * covered.y);
+}`;
+
+/** Draws only where the picture is not opaque. */
+export const SEE_THROUGH_FRAGMENT_SHADER = `${PRECISION}
+uniform sampler2D picture;
+uniform int pictureLevel;
+out vec4 result;
+void main() {
+  if (texelFetch(picture, ivec2(gl_FragCoord.xy), pictureLevel).a >= 1.0) discard;
+  result = vec4(1);
 }`;
 
 const SRGB_FROM_LINEAR_LIGHT = `
+uniform vec4 colorBehind; // clear when the color is already in the picture
 ${LINEAR_LIGHT}
 vec4 srgbFromLinearLight(vec4 linear) {
+  linear += linearLight(colorBehind) * (1.0 - linear.a);
   return linear.a > 0.0 ? vec4(srgbFromLinear(linear.rgb / linear.a) * linear.a, linear.a) : vec4(0);
 }
 `;
