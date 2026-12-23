@@ -148,19 +148,19 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(stage, pixels, 80, 80, YELLOW);
   },
 
-  async "photos are cropped around the center and never stretched"() {
-    // 16 px stripes. A square cell shows the middle 64 px, which is 4 whole stripes.
+  async "photos lose their sides equally, a third of the lost height at the top, and are never stretched"() {
+    // 16 px stripes. A square cell shows 64 px, which is 4 whole stripes: the middle of the wide photo, the tall one from 16 px down.
     const stripes = (position: number) => [RED, GREEN, BLUE, YELLOW][Math.floor(position / 16) % 4]!;
     const stage = openStage(200, 100);
     await stage.set("wide", photo(128, 64, (x) => stripes(x)));
-    await stage.set("tall", photo(64, 128, (_, y) => stripes(y)));
+    await stage.set("tall", photo(64, 112, (_, y) => stripes(y)));
     stage.renderer.setCollage(collageOf(200, 100), ["wide", "tall"], grid(2, 2, 100, 100));
     const pixels = stage.pixels();
     [BLUE, YELLOW, RED, GREEN].forEach((color, i) => {
-      for (const inStripe of [3, 21]) {
-        expectPixel(stage, pixels, i * 25 + inStripe, 50, color);
-        expectPixel(stage, pixels, 150, i * 25 + inStripe, color);
-      }
+      for (const inStripe of [3, 21]) expectPixel(stage, pixels, i * 25 + inStripe, 50, color);
+    });
+    [GREEN, BLUE, YELLOW, RED].forEach((color, i) => {
+      for (const inStripe of [3, 21]) expectPixel(stage, pixels, 150, i * 25 + inStripe, color);
     });
   },
 
@@ -419,7 +419,7 @@ const checks: Record<string, () => Promise<void>> = {
     stage.renderer.setCollage(collageOf(100, 100), ["a"], grid(1, 1, 100, 100));
     await stage.set("a", quadrants(128, 32));
     expectPixel(stage, stage.pixels(), 20, 20, RED);
-    await stage.set("a", quadrants(32, 128));
+    await stage.set("a", quadrants(32, 48));
     const pixels = stage.pixels();
     expectPixel(stage, pixels, 20, 20, RED);
     expectPixel(stage, pixels, 80, 20, GREEN);
@@ -440,7 +440,7 @@ const checks: Record<string, () => Promise<void>> = {
           const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
           const photo = originalOf(id);
           const shown = Math.min(photo.width / width, photo.height / height);
-          reference.drawImage(photo, (photo.width - width * shown) / 2, (photo.height - height * shown) / 2, width * shown, height * shown,
+          reference.drawImage(photo, (photo.width - width * shown) / 2, (photo.height - height * shown) / 3, width * shown, height * shown,
             view.offsetX * pixelRatio + x * scale, view.offsetY * pixelRatio + y * scale, width * scale, height * scale);
           return [view.offsetX * pixelRatio + x * scale, view.offsetY * pixelRatio + y * scale, width * scale, height * scale]
             .map((length, side) => Math.round(length) + (side < 2 ? 3 : -6)) as [number, number, number, number];
@@ -749,8 +749,9 @@ const checks: Record<string, () => Promise<void>> = {
               if (outside > 0) continue;
               const { width: photoWidth, height: photoHeight } = originalOf(photoIds[i]!);
               const scale = Math.max(width / photoWidth, height / photoHeight);
+              const centerInPhoto = (photoHeight - height / scale) / 3 + height / 2 / scale; // the tile's center in the photo
               // Each colour reaches 255 across the whole photo.
-              color = [255 * (0.5 + across / scale / photoWidth), 0, 255 * (0.5 + down / scale / photoHeight), 255];
+              color = [255 * (0.5 + across / scale / photoWidth), 0, 255 * (centerInPhoto + down / scale) / photoHeight, 255];
             }
             if (!color) continue;
             expectPixel(stage, pixels, pixelX, pixelY, color, 4);

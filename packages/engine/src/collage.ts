@@ -55,7 +55,8 @@ export interface Collage {
 
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
- * Canvas pixels, origin at the top left. Photos fill their rectangle and are cropped around the center.
+ * Canvas pixels, origin at the top left. Photos fill their rectangle. The sides are cropped equally;
+ * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
  */
 export type Placements = Float32Array;
 
@@ -65,7 +66,7 @@ export interface Tile {
   /** The tile's center, measured from the center of the arrangement. */
   readonly x: number;
   readonly y: number;
-  /** Before turning. The photo fills the tile and is cropped around its center. */
+  /** Before turning. The photo fills the tile and is cropped as in Placements, in its own direction. */
   readonly width: number;
   readonly height: number;
   /** Clockwise degrees, from -180 up to 180. */
