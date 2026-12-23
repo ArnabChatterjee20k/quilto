@@ -140,7 +140,10 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
       const refused = new Set(arrivals.map((result) => result.photoId));
-      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.small ?? library.get(photoId)!.file })), receive);
+      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => {
+        const { file, small } = library.get(photoId)!;
+        return { photoId, file: small ?? file, makesSmallCopy: !small };
+      }), receive);
 
       const spare = [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
       for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);

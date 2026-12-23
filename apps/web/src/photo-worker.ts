@@ -8,6 +8,8 @@ export interface PhotoRequest {
   readonly photoId: string;
   readonly file: Blob;
   readonly copy?: SharperCopy;
+  /** Also sends a `SmallCopy`, to be kept. */
+  readonly makesSmallCopy?: boolean;
 }
 
 /** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
@@ -27,7 +29,7 @@ export interface SmallCopy {
 
 addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
   const decoded = await decode(data);
-  if (!decoded.bitmap || !decoded.sample) return postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
+  if (!data.makesSmallCopy || !decoded.bitmap || !decoded.sample) return postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
   const { photoId, bitmap, width, height, sample } = decoded;
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0);

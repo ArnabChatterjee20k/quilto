@@ -23,7 +23,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onStat
   const worker = new Worker(new URL("./keeping-worker.ts", import.meta.url), { type: "module" });
   const ask = (request: KeepingRequest) => worker.postMessage(request);
   const pictures: OpenedPicture[] = [];
-  let state: KeepingState = { kind: "kept", partlyKept: 0, hasNoRoom: false };
+  let state: KeepingState = { kind: "empty" };
   let unwritten: CollageChoices | undefined;
   let written: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -34,18 +34,20 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onStat
     onState(news);
   }
 
-  function write(isLast: boolean): void {
+  function write(): void {
     clearTimeout(timer);
-    const choices = unwritten ?? (isLast ? written : undefined);
-    if (!choices) return;
-    ask({ task: "keep choices", choices, photoNames: choices.photoIds.map(nameOf), isLast });
-    written = choices;
+    if (!unwritten) return;
+    ask({ task: "keep choices", choices: unwritten, photoNames: unwritten.photoIds.map(nameOf) });
+    written = unwritten;
     unwritten = undefined;
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && write(false));
-  addEventListener("pagehide", () => write(true));
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && write());
+  addEventListener("pagehide", () => {
+    write();
+    ask({ task: "finish" });
+  });
 
   return {
     open: () => new Promise((resolve) => {
@@ -61,7 +63,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onStat
       };
       worker.onerror = () => {
         show({ kind: "not kept" });
-        resolve({ collageId: "", missing: [], isRepaired: false, hasNewer: false, otherCount: 0, pictures: [] });
+        resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, pictures: [] });
       };
       let lastId: string | undefined;
       try {
@@ -74,7 +76,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onStat
         if (!unwritten || isDragging) return;
       } else unwritten = choices;
       clearTimeout(timer);
-      if (!isDragging) timer = setTimeout(write, SETTLED_MS, false);
+      if (isDragging) return;
+      // Photos come and go in one step.
+      if (choices.photoIds !== written?.photoIds) write();
+      else timer = setTimeout(write, SETTLED_MS);
     },
     addPicture(id, picture, file) {
       ask({ task: "keep picture", id, picture, file });
@@ -85,7 +90,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onStat
     },
     removeOthers: () => ask({ task: "remove other collages" }),
     get isUnkept() {
-      return unwritten !== undefined || state.kind !== "kept" || state.partlyKept > 0;
+      return unwritten !== undefined || state.kind === "keeping" || state.kind === "not kept" || (state.kind === "kept" && state.partlyKept > 0);
     },
   };
 }
