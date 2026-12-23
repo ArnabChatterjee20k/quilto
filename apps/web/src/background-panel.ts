@@ -39,7 +39,7 @@ export interface BackgroundPanel {
   sayUnreadable(background: Background): void;
 }
 
-/** The background section. A tab only shows choices: the background changes when one of them is chosen. None has just one, so opening it chooses it. */
+/** The background section. A tab only shows choices: the background changes when one of them is chosen. None has just one, so pressing the tab chooses it too. */
 export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pictures: BackgroundPictures, photos: PanelPhotos): BackgroundPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element("background-tab").closest("details")!;
@@ -118,7 +118,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       case "photo-colors": return [["", withCurrent(photoColorsOf.choices, "Chosen earlier, from other photos")]];
       case "photo": return [["", photoChoices()]];
       case "image": return [["", addedImages]];
-      case "none":
+      case "none": return [["", [{ name: "Transparent", background: { kind: "transparent" } }]]];
       case "color": return [];
     }
   }
@@ -307,9 +307,19 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   tabs.addEventListener("valuechange", (event) => {
     tab = event.detail.value as BackgroundTab;
-    if (tab === "none" && current().kind !== "transparent") choose({ kind: "transparent" }, tab);
-    else showControls();
+    showControls();
   });
+  // Not when the arrow keys only pass it.
+  const noneTab = tabs.querySelector<HTMLElement>("[value=none]")!;
+  noneTab.addEventListener("click", chooseNone);
+  noneTab.addEventListener("keydown", ({ key }) => {
+    if (key === "Enter" || key === " ") chooseNone();
+  });
+
+  function chooseNone(): void {
+    choose({ kind: "transparent" }, "none");
+  }
+
   part.addEventListener("valuechange", () => showColor(current()));
   fit.addEventListener("valuechange", (event) => {
     const background = current();
