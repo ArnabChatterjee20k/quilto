@@ -1,5 +1,5 @@
 import type { Point, View } from "@quilto/engine";
-import { photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -200,7 +200,8 @@ export function createPhotoPicking(
   function remove(): void {
     const id = picked!;
     show(undefined);
-    editing.change("Remove photo", withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id])));
+    const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
+    editing.change("Remove photo", left.photoIds.length > 0 ? left : { ...left, background: backgroundWithoutPhotos(left) });
     announce("Photo removed");
     canvas.focus({ preventScroll: true });
   }

@@ -18,6 +18,9 @@ vec3 linearFromSrgb(vec3 color) {
 vec3 srgbFromLinear(vec3 color) {
   return mix(color * 12.92, 1.055 * pow(max(color, 0.0), vec3(1.0 / 2.4)) - 0.055, vec3(greaterThan(color, vec3(0.0031308))));
 }
+vec4 linearLight(vec4 drawn) {
+  return drawn.a > 0.0 ? vec4(linearFromSrgb(drawn.rgb / drawn.a) * drawn.a, drawn.a) : vec4(0);
+}
 `;
 
 // Colors are premultiplied sRGB from here on, unless a name says otherwise.
@@ -30,18 +33,6 @@ uniform vec4 color;
 vec4 over(vec4 top, vec4 bottom) {
   return top + bottom * (1.0 - top.a);
 }
-
-/** The picture over its color. pxPerCanvasPixel is the scale it is drawn at. */
-vec4 pictureAt(vec2 point, float pxPerCanvasPixel) {
-  vec2 inArea = point - pictureArea.xy;
-  vec2 texelsPerPx = vec2(textureSize(picture, 0)) / (pictureArea.zw * pxPerCanvasPixel);
-  vec4 texel = textureLod(picture, inArea / pictureArea.zw, max(0.0, log2(max(texelsPerPx.x, texelsPerPx.y))));
-  if (!isTiled) {
-    vec2 covered = clamp(min(inArea, pictureArea.zw - inArea) * pxPerCanvasPixel + 0.5, 0.0, 1.0);
-    texel *= covered.x * covered.y;
-  }
-  return over(texel, color);
-}
 `;
 
 export const BACKGROUND_FRAGMENT_SHADER = `${PRECISION}
@@ -53,14 +44,26 @@ uniform float grain;
 uniform float checkerPx; // side of one check, 0 for no checkerboard
 uniform sampler2D colors; // the gradient's ramp or the mesh
 uniform sampler2D blurredPicture;
+uniform vec4 blurredArea; // scale and start of a canvas pixel in it
 uniform vec4 gradientLine; // start and end; for a circle its center and radius
 uniform vec4 shapeColor;
 uniform vec2 patternTurn; // cosine and sine
 uniform float spacing;
 uniform float shapeSize;
 out vec4 result;
-${LINEAR_LIGHT}
 ${PICTURE}
+/** The picture over its color. pxPerCanvasPixel is the scale it is drawn at. */
+vec4 pictureAt(vec2 point, float pxPerCanvasPixel) {
+  vec2 inArea = point - pictureArea.xy;
+  vec2 texelsPerPx = vec2(textureSize(picture, 0)) / (pictureArea.zw * pxPerCanvasPixel);
+  vec4 texel = textureLod(picture, inArea / pictureArea.zw, max(0.0, log2(max(texelsPerPx.x, texelsPerPx.y))));
+  if (!isTiled) {
+    vec2 covered = clamp(min(inArea, pictureArea.zw - inArea) * pxPerCanvasPixel + 0.5, 0.0, 1.0);
+    texel *= covered.x * covered.y;
+  }
+  return over(texel, color);
+}
+
 // Hash by Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering" (pcg3d). Integers, so it never drifts.
 uvec3 hash(uvec3 v) {
   v = v * 1664525u + 1013904223u;
@@ -135,11 +138,7 @@ vec4 backgroundAt(vec2 point) {
     case ${SHAPE_KINDS.lines}:
     case ${SHAPE_KINDS.checks}: return over(shapeColor * patternCoverage(point), color);
     case ${SHAPE_KINDS.picture}: return pictureAt(point, viewPx.x);
-    case ${SHAPE_KINDS.blurred}: {
-      vec2 texels = vec2(textureSize(blurredPicture, 0));
-      vec4 linear = texture(blurredPicture, (point / canvasSize * (texels - 2.0) + 1.0) / texels);
-      return linear.a > 0.0 ? vec4(srgbFromLinear(linear.rgb / linear.a) * linear.a, linear.a) : vec4(0);
-    }
+    case ${SHAPE_KINDS.blurred}: return texture(blurredPicture, point * blurredArea.xy + blurredArea.zw);
   }
   return color;
 }
@@ -163,39 +162,114 @@ void main() {
 }`;
 
 /**
- * Draws the picture over its color as premultiplied linear light, ready to blur. The target shows the canvas and a
- * border that continues its edge pixels.
+ * Draws the picture over its color as premultiplied linear light. The target shows the canvas from borderPx on, and
+ * around it a continuation of its edge pixels.
  */
 export const PICTURE_FRAGMENT_SHADER = `${PRECISION}
 uniform vec2 canvasSize;
-uniform vec2 targetPx;
+uniform vec2 canvasPx; // the canvas's size in the target
 uniform float borderPx;
+uniform int pictureLevel; // the smaller version of the picture to read
 out vec4 result;
 ${LINEAR_LIGHT}
 ${PICTURE}
 void main() {
   // Top row first, so that it samples like a picture.
-  vec2 canvasPx = targetPx - 2.0 * borderPx;
   vec2 at = clamp(gl_FragCoord.xy - borderPx, vec2(0.5), canvasPx - 0.5);
-  vec4 drawn = pictureAt(at / canvasPx * canvasSize, max(canvasPx.x / canvasSize.x, canvasPx.y / canvasSize.y));
-  result = drawn.a > 0.0 ? vec4(linearFromSrgb(drawn.rgb / drawn.a) * drawn.a, drawn.a) : vec4(0);
+  vec2 canvasPixelsPerPx = canvasSize / canvasPx;
+  ivec2 size = textureSize(picture, pictureLevel);
+  vec2 texelsPerCanvasPixel = vec2(size) / pictureArea.zw;
+  vec2 inArea = at * canvasPixelsPerPx - pictureArea.xy;
+  // Each texel by its share of the pixel, or of a texel's width when enlarging, which mixes the nearest four evenly.
+  // The GPU's filters average sRGB, which darkens thin bright lines.
+  vec2 reach = max(canvasPixelsPerPx * texelsPerCanvasPixel, 1.0) * 0.5;
+  vec2 start = inArea * texelsPerCanvasPixel - reach;
+  vec2 end = start + reach * 2.0;
+  vec2 covered = vec2(1);
+  if (!isTiled) {
+    start = max(start, 0.0);
+    end = min(end, vec2(size));
+    vec2 aside = canvasPixelsPerPx * 0.5;
+    covered = clamp((min(inArea + aside, pictureArea.zw) - max(inArea - aside, 0.0)) / canvasPixelsPerPx, 0.0, 1.0);
+  }
+  ivec2 first = ivec2(floor(start));
+  ivec2 last = ivec2(ceil(end)) - 1;
+  result = vec4(0);
+  for (int y = first.y; y <= last.y; y++) {
+    for (int x = first.x; x <= last.x; x++) {
+      ivec2 texel = ivec2(x, y);
+      vec2 share = (min(end, vec2(texel + 1)) - max(start, vec2(texel))) / (end - start);
+      if (isTiled) texel -= ivec2(floor(vec2(texel) / vec2(size))) * size;
+      result += linearLight(over(texelFetch(picture, clamp(texel, ivec2(0), size - 1), pictureLevel), color)) * share.x * share.y;
+    }
+  }
+  result = mix(linearLight(color), result, covered.x * covered.y);
 }`;
 
-/** Halves a picture when deviation is 0, or blurs it along one direction. */
-export const BLUR_FRAGMENT_SHADER = `${PRECISION}
-uniform sampler2D source;
-uniform vec2 targetPx;
-uniform vec2 direction; // one texel
-uniform float deviation; // in texels
+/** Draws only where the picture is not opaque. */
+export const SEE_THROUGH_FRAGMENT_SHADER = `${PRECISION}
+uniform sampler2D picture;
+uniform int pictureLevel;
 out vec4 result;
 void main() {
-  vec2 at = gl_FragCoord.xy / targetPx;
-  vec4 sum = texture(source, at);
-  float total = 1.0;
-  for (float i = 1.0; i <= ceil(deviation * 3.0); i++) {
-    float weight = exp(-0.5 * i * i / (deviation * deviation));
-    sum += weight * (texture(source, at + direction * i) + texture(source, at - direction * i));
-    total += weight * 2.0;
+  if (texelFetch(picture, ivec2(gl_FragCoord.xy), pictureLevel).a >= 1.0) discard;
+  result = vec4(1);
+}`;
+
+const SRGB_FROM_LINEAR_LIGHT = `
+uniform vec4 colorBehind; // clear when the color is already in the picture
+${LINEAR_LIGHT}
+vec4 srgbFromLinearLight(vec4 linear) {
+  linear += linearLight(colorBehind) * (1.0 - linear.a);
+  return linear.a > 0.0 ? vec4(srgbFromLinear(linear.rgb / linear.a) * linear.a, linear.a) : vec4(0);
+}
+`;
+
+/** Most pairs of reads the blur takes on both sides of the middle one. */
+export const MOST_BLUR_PAIRS = 3;
+
+/** Blurs along one direction. */
+export const BLUR_FRAGMENT_SHADER = `${PRECISION}
+uniform sampler2D source;
+uniform vec4 toSource; // scale and start of a target pixel in the source, 0 to 1
+uniform float mipLevel;
+uniform vec2 direction; // one texel
+uniform float middleWeight;
+uniform int pairCount;
+uniform vec2 pairs[${MOST_BLUR_PAIRS}]; // distance in texels and weight
+uniform bool isLast;
+out vec4 result;
+${SRGB_FROM_LINEAR_LIGHT}
+void main() {
+  vec2 at = gl_FragCoord.xy * toSource.xy + toSource.zw;
+  result = textureLod(source, at, mipLevel) * middleWeight;
+  for (int i = 0; i < pairCount; i++) {
+    vec2 aside = direction * pairs[i].x;
+    result += (textureLod(source, at + aside, mipLevel) + textureLod(source, at - aside, mipLevel)) * pairs[i].y;
   }
-  result = sum / total;
+  if (isLast) result = srgbFromLinearLight(result);
+}`;
+
+/** Enlarges the small blurred picture without its texels showing, and turns it back into sRGB. */
+export const ENLARGE_FRAGMENT_SHADER = `${PRECISION}
+uniform sampler2D source;
+uniform vec4 toSource; // in texels
+out vec4 result;
+${SRGB_FROM_LINEAR_LIGHT}
+void main() {
+  // Cubic B-spline: 16 texels in 4 filtered reads. It blurs by a third of a squared texel, the same everywhere.
+  vec2 at = gl_FragCoord.xy * toSource.xy + toSource.zw - 0.5;
+  vec2 f = fract(at);
+  vec2 texel = floor(at) + 0.5;
+  vec2 g = 1.0 - f;
+  vec2 w0 = g * g * g / 6.0;
+  vec2 w1 = 2.0 / 3.0 - f * f * (2.0 - f) * 0.5;
+  vec2 w3 = f * f * f / 6.0;
+  vec2 low = w0 + w1;
+  vec2 size = vec2(textureSize(source, 0));
+  vec2 lowAt = (texel - 1.0 + w1 / low) / size;
+  vec2 highAt = (texel + 1.0 + w3 / (1.0 - low)) / size;
+  result = srgbFromLinearLight(mix(
+    mix(texture(source, highAt), texture(source, vec2(lowAt.x, highAt.y)), low.x),
+    mix(texture(source, vec2(highAt.x, lowAt.y)), texture(source, lowAt), low.x), low.y));
 }`;

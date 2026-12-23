@@ -1,4 +1,4 @@
-import type { Background, Collage, Placements, View } from "@quilto/engine";
+import type { Background, Collage, PhotoCrop, Placements, View } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture } from "./background-drawing.ts";
 import { buildProgram } from "./program.ts";
 import { FRAGMENT_SHADER, VERTEX_SHADER } from "./shaders.ts";
@@ -39,8 +39,12 @@ export interface Renderer {
   /**
    * `photoIds[i]` is drawn at `placements` index i, later photos on top. Photos without a thumbnail draw as a placeholder.
    * `angles[i]` turns it around its center, in clockwise degrees. The placement is where it is before turning.
+   * `crops[i]` is that photo's `crop`. Changing one needs no new thumbnail, so this can follow a drag or a slider.
    */
-  setCollage(collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array): void;
+  setCollage(
+    collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
+    crops?: readonly (PhotoCrop | undefined)[],
+  ): void;
   /**
    * Changes only the background of the last `setCollage`. The photos are not touched, so it can follow a slider.
    * Pass it to the next `setCollage` as well.
@@ -134,6 +138,7 @@ export function createRenderer(
   let photoIds: readonly string[] = [];
   let placements: Placements = new Float32Array();
   let angles: Float32Array | undefined;
+  let photoCrops: readonly (PhotoCrop | undefined)[] | undefined;
   let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
   let pixelRatio = 1;
   let placementsChanged = false;
@@ -280,7 +285,7 @@ export function createRenderer(
       const { slot, width, height } = thumbnail;
       // The original's size, because a wide panorama's thumbnail is rounded to a slightly different shape.
       const photo = thumbnail.photoSize ?? thumbnail;
-      const [x, y, cropWidth, cropHeight] = coverCrop(photo.width, photo.height, placements[i * 4 + 2]!, placements[i * 4 + 3]!);
+      const [x, y, cropWidth, cropHeight] = coverCrop(photo.width, photo.height, placements[i * 4 + 2]!, placements[i * 4 + 3]!, photoCrops?.[i]);
       const scaleX = width / photo.width, scaleY = height / photo.height;
       crops.set([
         slot.x + x * scaleX, slot.y + y * scaleY, cropWidth * scaleX, cropHeight * scaleY, slot.chunk, slot.layer,
@@ -352,13 +357,14 @@ export function createRenderer(
       cropsChanged = true;
     },
 
-    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles) {
+    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops) {
       if (disposed) return;
       collage = nextCollage;
       background = asBackground(nextCollage.background);
       photoIds = nextPhotoIds;
       placements = nextPlacements;
       angles = nextAngles;
+      photoCrops = nextCrops;
       placementsChanged = cropsChanged = true;
     },
 
@@ -368,6 +374,7 @@ export function createRenderer(
 
     requestBackgroundPicture() {
       const request = ++pictureRequestCount;
+      if (!disposed && pictureIdOf(background) !== undefined) backgroundDrawing.startBlur();
       requestedPicture = { request, photoId: background.kind === "photo" ? background.photoId : undefined };
       return request;
     },
@@ -389,7 +396,7 @@ export function createRenderer(
       if (disposed || gl.isContextLost()) return [];
       sharperTextureSize ||= Math.min(LARGEST_TEXTURE_SIZE, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)));
       const shown = collage && hasRoomForSharper
-        ? photosNeedingMore(collage, photoIds, placements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize, angles)
+        ? photosNeedingMore(collage, photoIds, placements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize, angles, photoCrops)
         : new Map<string, ShownPhoto>();
       const sides = shareTexture(shown, sharperTextureSize);
       let freeArea = [...sides.values()].reduce((area, side) => area - side * side, sharperTextureSize ** 2);
@@ -552,6 +559,7 @@ export function createRenderer(
       photoIds = [];
       placements = new Float32Array();
       angles = undefined;
+      photoCrops = undefined;
     },
   };
 }

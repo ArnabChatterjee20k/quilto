@@ -1,3 +1,5 @@
+export { coverCrop } from "@quilto/engine";
+
 /** Width and height of the square each thumbnail gets in the atlas. */
 export const SLOT_SIZE = 128;
 /** Every WebGL2 device supports textures of 2048, 256 array layers and 16 textures per shader. One is for sharper copies. */
@@ -36,21 +38,6 @@ export function slotsInChunk(chunk: number, layers: number): Slot[] {
     x: (i % SLOTS_PER_ROW) * SLOT_SIZE,
     y: (Math.floor(i / SLOTS_PER_ROW) % SLOTS_PER_ROW) * SLOT_SIZE,
   })).reverse();
-}
-
-/**
- * The part of a photo's lost height that comes off the top. The rest comes off the bottom, because heads are usually
- * in the upper part. The sides lose the same on both.
- */
-export const TOP_LOSS = 1 / 3;
-
-/** The part of a photo (x, y, width, height) that fills a cell without stretching. */
-export function coverCrop(
-  photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number,
-): [number, number, number, number] {
-  const width = Math.min(photoWidth, photoHeight * cellWidth / cellHeight);
-  const height = Math.min(photoHeight, photoWidth * cellHeight / cellWidth);
-  return [(photoWidth - width) / 2, (photoHeight - height) * TOP_LOSS, width, height];
 }
 
 /**
