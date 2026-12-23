@@ -1,7 +1,12 @@
 import type { Collage, Placements, View } from "@quilto/engine";
+import { FRAGMENT_SHADER, VERTEX_SHADER } from "./shaders.ts";
+import {
+  coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk,
+  writeSlotPixels, type Slot,
+} from "./thumbnail-atlas.ts";
 
-/** Longest side of a thumbnail, in pixels. 1,000 of these take about 64 MB of GPU memory. */
-export const THUMBNAIL_SIZE = 128;
+/** Longest side of a thumbnail, in pixels. 1,000 of these take about 90 MB of GPU memory. */
+export const THUMBNAIL_SIZE = SLOT_SIZE;
 
 export interface RendererStats {
   readonly drawCalls: number;
@@ -32,7 +37,278 @@ export interface Renderer {
   dispose(): void;
 }
 
-/** Throws when WebGL2 is unavailable. Restores itself after a lost context, calling `onRestored` so the caller can redraw. */
-export function createRenderer(_element: HTMLCanvasElement, _options: { onRestored(): void }): Renderer {
-  throw new Error("not implemented");
+interface Thumbnail {
+  readonly slot: Slot;
+  readonly width: number;
+  readonly height: number;
+  /** Kept to refill the GPU after a lost context, at most 64 KB. */
+  readonly pixels: Uint8ClampedArray;
+}
+
+const FLOATS_PER_CROP = 6;
+
+/**
+ * Throws when WebGL2 is unavailable. Restores itself after a lost context, calling `onRestored` so the caller can redraw.
+ * When GPU memory runs out, further photos stay placeholders and are missing from `thumbnailCount`.
+ */
+export function createRenderer(element: HTMLCanvasElement, options: { onRestored(): void }): Renderer {
+  const gl = element.getContext("webgl2", {
+    antialias: false, depth: false, stencil: false, powerPreference: "high-performance",
+  });
+  if (!gl) throw new Error("WebGL2 is unavailable");
+
+  const pixelReader = new OffscreenCanvas(SLOT_SIZE, SLOT_SIZE).getContext("2d", { willReadFrequently: true })!;
+  const slotPixels = new Uint8Array(SLOT_BYTES);
+  const thumbnails = new Map<string, Thumbnail>();
+  const freeSlots: Slot[] = [];
+  const chunkLayers: number[] = [];
+  let chunkLimit = MAX_CHUNKS;
+
+  let collage: Collage | undefined;
+  let photoIds: readonly string[] = [];
+  let placements: Placements = new Float32Array();
+  let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
+  let pixelRatio = 1;
+  let placementsChanged = false;
+  let cropsChanged = false;
+  let drawCalls = 0;
+  let drawMs = 0;
+
+  let resources = createResources(gl);
+  let chunkTextures: WebGLTexture[] = [];
+
+  /** Chunk i stays bound to texture unit i. Growing adds a chunk and never moves existing thumbnails. */
+  function addChunkTexture(chunk: number, layers: number): void {
+    const texture = gl!.createTexture();
+    chunkTextures[chunk] = texture;
+    gl!.activeTexture(gl!.TEXTURE0 + chunk);
+    gl!.bindTexture(gl!.TEXTURE_2D_ARRAY, texture);
+    gl!.texParameteri(gl!.TEXTURE_2D_ARRAY, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR);
+    gl!.texStorage3D(gl!.TEXTURE_2D_ARRAY, MIP_LEVELS, gl!.RGBA8, LAYER_SIZE, LAYER_SIZE, layers);
+  }
+
+  function takeSlot(): Slot | undefined {
+    if (freeSlots.length === 0 && chunkLayers.length < chunkLimit) {
+      const chunk = chunkLayers.length;
+      const layers = nextChunkLayers(chunkLayers);
+      addChunkTexture(chunk, layers);
+      if (gl!.getError() === gl!.OUT_OF_MEMORY) {
+        gl!.deleteTexture(chunkTextures.pop()!);
+        chunkLimit = chunk;
+        return undefined;
+      }
+      chunkLayers.push(layers);
+      freeSlots.push(...slotsInChunk(chunk, layers));
+    }
+    return freeSlots.pop();
+  }
+
+  function uploadThumbnail({ slot, width, height, pixels }: Thumbnail): void {
+    writeSlotPixels(pixels, width, height, slotPixels);
+    gl!.activeTexture(gl!.TEXTURE0 + slot.chunk);
+    let offset = 0;
+    for (let level = 0; level < MIP_LEVELS; level++) {
+      const size = SLOT_SIZE >> level;
+      gl!.texSubImage3D(gl!.TEXTURE_2D_ARRAY, level, slot.x >> level, slot.y >> level, slot.layer, size, size, 1,
+        gl!.RGBA, gl!.UNSIGNED_BYTE, slotPixels, offset);
+      offset += size * size * 4;
+    }
+  }
+
+  function uploadPlacements(): void {
+    gl!.bindBuffer(gl!.ARRAY_BUFFER, resources.placementBuffer);
+    gl!.bufferData(gl!.ARRAY_BUFFER, placements, gl!.DYNAMIC_DRAW);
+    placementsChanged = false;
+  }
+
+  function uploadCrops(): void {
+    const crops = new Float32Array(photoIds.length * FLOATS_PER_CROP);
+    photoIds.forEach((photoId, i) => {
+      const thumbnail = thumbnails.get(photoId);
+      if (!thumbnail) {
+        crops[i * FLOATS_PER_CROP + 4] = -1; // no chunk: placeholder
+        return;
+      }
+      const { slot, width, height } = thumbnail;
+      const [x, y, cropWidth, cropHeight] = coverCrop(width, height, placements[i * 4 + 2]!, placements[i * 4 + 3]!);
+      crops.set([slot.x + x, slot.y + y, cropWidth, cropHeight, slot.chunk, slot.layer], i * FLOATS_PER_CROP);
+    });
+    gl!.bindBuffer(gl!.ARRAY_BUFFER, resources.cropBuffer);
+    gl!.bufferData(gl!.ARRAY_BUFFER, crops, gl!.DYNAMIC_DRAW);
+    cropsChanged = false;
+  }
+
+  function onContextLost(event: Event): void {
+    event.preventDefault(); // allows the browser to restore it
+  }
+
+  function onContextRestored(): void {
+    resources = createResources(gl!);
+    chunkTextures = [];
+    chunkLayers.forEach((layers, chunk) => addChunkTexture(chunk, layers));
+    thumbnails.forEach(uploadThumbnail);
+    placementsChanged = cropsChanged = true;
+    options.onRestored();
+  }
+
+  element.addEventListener("webglcontextlost", onContextLost);
+  element.addEventListener("webglcontextrestored", onContextRestored);
+
+  const gpuNameParameter = gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER;
+  const gpuName = String(gl.getParameter(gpuNameParameter));
+
+  return {
+    setThumbnail(photoId, bitmap) {
+      const shrink = Math.min(1, SLOT_SIZE / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * shrink));
+      const height = Math.max(1, Math.round(bitmap.height * shrink));
+      pixelReader.clearRect(0, 0, SLOT_SIZE, SLOT_SIZE);
+      pixelReader.drawImage(bitmap, 0, 0, width, height);
+      const pixels = pixelReader.getImageData(0, 0, width, height).data;
+      const slot = thumbnails.get(photoId)?.slot ?? takeSlot();
+      if (!slot) return;
+      const thumbnail = { slot, width, height, pixels };
+      thumbnails.set(photoId, thumbnail);
+      uploadThumbnail(thumbnail);
+      cropsChanged = true;
+    },
+
+    removeThumbnail(photoId) {
+      const thumbnail = thumbnails.get(photoId);
+      if (!thumbnail) return;
+      thumbnails.delete(photoId);
+      freeSlots.push(thumbnail.slot);
+      cropsChanged = true;
+    },
+
+    setCollage(nextCollage, nextPhotoIds, nextPlacements) {
+      collage = nextCollage;
+      photoIds = nextPhotoIds;
+      placements = nextPlacements;
+      placementsChanged = cropsChanged = true;
+    },
+
+    setView(nextView) {
+      view = nextView;
+    },
+
+    resize(width, height, nextPixelRatio) {
+      pixelRatio = nextPixelRatio;
+      const widthPx = Math.max(1, Math.round(width * pixelRatio));
+      const heightPx = Math.max(1, Math.round(height * pixelRatio));
+      // Setting either one clears the element, even to the same value.
+      if (element.width !== widthPx) element.width = widthPx;
+      if (element.height !== heightPx) element.height = heightPx;
+    },
+
+    draw() {
+      const startedAt = performance.now();
+      drawCalls = 0;
+      gl.viewport(0, 0, element.width, element.height);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (collage) {
+        const scale = view.scale * pixelRatio;
+        const offsetX = view.offsetX * pixelRatio;
+        const offsetY = view.offsetY * pixelRatio;
+        const left = Math.round(offsetX);
+        const top = Math.round(offsetY);
+        const right = Math.round(offsetX + collage.canvas.width * scale);
+        const bottom = Math.round(offsetY + collage.canvas.height * scale);
+        // The background is a clear limited to the canvas. The same limit crops photos that reach outside it.
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(left, element.height - bottom, right - left, bottom - top);
+        const [red, green, blue, alpha] = collage.background;
+        gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        const photoCount = Math.min(photoIds.length, placements.length / 4);
+        if (photoCount > 0) {
+          if (placementsChanged) uploadPlacements();
+          if (cropsChanged) uploadCrops();
+          const { program, uniforms, vertexArray } = resources;
+          gl.useProgram(program);
+          gl.bindVertexArray(vertexArray);
+          gl.uniform2f(uniforms.elementPx, element.width, element.height);
+          gl.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
+          gl.uniform1f(uniforms.cornerRadius, collage.cornerRadius);
+          // Two antialiased edges that touch would let the background through as a thin line.
+          gl.uniform1i(uniforms.softEdges, collage.gap > 0 ? 1 : 0);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, photoCount);
+          drawCalls = 1;
+        }
+      }
+      drawMs = performance.now() - startedAt;
+    },
+
+    get stats() {
+      return {
+        drawCalls,
+        thumbnailCount: thumbnails.size,
+        textureBytes: chunkLayers.reduce((total, layers) => total + layers * LAYER_BYTES, 0),
+        drawMs,
+        gpuName,
+      };
+    },
+
+    dispose() {
+      element.removeEventListener("webglcontextlost", onContextLost);
+      element.removeEventListener("webglcontextrestored", onContextRestored);
+      chunkTextures.forEach((texture) => gl.deleteTexture(texture));
+      gl.deleteBuffer(resources.placementBuffer);
+      gl.deleteBuffer(resources.cropBuffer);
+      gl.deleteVertexArray(resources.vertexArray);
+      gl.deleteProgram(resources.program);
+      thumbnails.clear();
+      freeSlots.length = chunkLayers.length = chunkTextures.length = 0;
+      collage = undefined;
+      photoIds = [];
+      placements = new Float32Array();
+    },
+  };
+}
+
+/** Everything on the GPU except the thumbnails. */
+function createResources(gl: WebGL2RenderingContext) {
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX_SHADER], [gl.FRAGMENT_SHADER, FRAGMENT_SHADER]] as const) {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader); // freed together with the program
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+    const shaderLogs = (gl.getAttachedShaders(program) ?? []).map((shader) => gl.getShaderInfoLog(shader));
+    throw new Error(`Shaders failed to build: ${[gl.getProgramInfoLog(program), ...shaderLogs].join("\n")}`);
+  }
+  const uniforms = {
+    elementPx: gl.getUniformLocation(program, "elementPx"),
+    viewPx: gl.getUniformLocation(program, "viewPx"),
+    cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
+    softEdges: gl.getUniformLocation(program, "softEdges"),
+  };
+  gl.useProgram(program);
+  gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));
+
+  const vertexArray = gl.createVertexArray();
+  gl.bindVertexArray(vertexArray);
+  const perPhotoAttribute = (location: number, size: number, strideFloats: number, offsetFloats: number) => {
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, strideFloats * 4, offsetFloats * 4);
+    gl.vertexAttribDivisor(location, 1);
+  };
+  const placementBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, placementBuffer);
+  perPhotoAttribute(0, 4, 4, 0);
+  const cropBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cropBuffer);
+  perPhotoAttribute(1, 4, FLOATS_PER_CROP, 0);
+  perPhotoAttribute(2, 2, FLOATS_PER_CROP, 4);
+
+  return { program, uniforms, vertexArray, placementBuffer, cropBuffer };
 }
