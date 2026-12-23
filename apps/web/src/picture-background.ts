@@ -10,6 +10,8 @@ const MOST_PICTURE_PIXELS = 16_000_000;
 export interface PictureBackground {
   /** Replaces the rows of the picture from `top` on, for as many as the context's canvas has. */
   draw(context: OffscreenCanvasRenderingContext2D, top: number): void;
+  /** Throws if the graphics card stopped at any time, because parts can be empty then. */
+  checkDrawn(): Promise<void>;
   dispose(): void;
 }
 
@@ -31,6 +33,7 @@ export async function createPictureBackground(
         context.fillStyle = `rgb(${red * 255} ${green * 255} ${blue * 255} / ${opacity})`;
         context.fillRect(0, 0, width, height);
       },
+      async checkDrawn() {},
       dispose() {},
     };
   }
@@ -38,6 +41,11 @@ export async function createPictureBackground(
   const tile = new OffscreenCanvas(Math.min(TILE_SIZE, size.width), Math.min(TILE_SIZE, size.height));
   const renderer = createRenderer(tile, { onRestored() {} });
   const gl = tile.getContext("webgl2")!; // The renderer's own.
+  // Kept, because the renderer gets a new context afterwards.
+  let hasStopped = false;
+  tile.addEventListener("webglcontextlost", () => {
+    hasStopped = true;
+  });
   const dispose = () => {
     renderer.dispose();
     gl.getExtension("WEBGL_lose_context")?.loseContext(); // Frees its memory now.
@@ -72,7 +80,10 @@ export async function createPictureBackground(
           context.drawImage(tile, x, y);
         }
       }
-      if (gl.isContextLost()) throw new Error("The graphics card stopped while the background was drawn");
+    },
+    async checkDrawn() {
+      await new Promise((resolve) => setTimeout(resolve)); // The browser says it one task later.
+      if (hasStopped || gl.isContextLost()) throw new Error("The graphics card stopped while the background was drawn");
     },
     dispose,
   };
