@@ -1,5 +1,5 @@
 import { backgroundLimits, gradientPresets, meshPresets, photoGradient, photoMesh, suggestedPresetIds } from "@quilto/engine";
-import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PhotoColor } from "@quilto/engine";
+import type { Background, BackgroundGroup, CanvasSize, Color, PatternBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 
 /** The kinds of background to choose from, as the panel groups them. */
 export type BackgroundTab = "color" | "gradient" | "photo-colors" | "pattern" | "photo" | "image" | "none";
@@ -103,6 +103,38 @@ export function nameOf(background: Background, nameOfColor: (hex: string) => str
 export function inCanvasPixels(background: Background, canvas: CanvasSize): Background {
   if (background.kind !== "pattern") return background;
   return { ...background, spacing: Math.max(backgroundLimits.minSpacing, (background.spacing * canvas.width) / 1000) };
+}
+
+/** Whether so much of the background is nearly as dark as the page that the collage's edge is hard to see. `pixels` are those of its picture. */
+export function blendsWithPage(background: Background, pixels: Thumbnail["pixels"] | undefined, page: Color): boolean {
+  if (background.kind === "transparent") return false; // The checkerboard is light.
+  const isClose = (color: Color) => contrast(color, page) < CLEAR_CONTRAST;
+  if (pixels && "blur" in background) {
+    if (background.kind === "image" && background.fit === "contain" && isClose(background.color)) return true;
+    let closeCount = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const [red, green, blue, alpha] = pixels.subarray(i, i + 4) as unknown as Color;
+      if (isClose(alpha < 128 ? background.color : [red / 255, green / 255, blue / 255, 1])) closeCount++;
+    }
+    return closeCount >= pixels.length / 4 / 10;
+  }
+  const colors: readonly Color[] = "stops" in background ? background.stops.map(({ color }) => color)
+    : "points" in background ? background.points.map(({ color }) => color)
+      : [background.color, ...("shapeColor" in background ? [background.shapeColor] : [])];
+  return colors.some(isClose);
+}
+
+/** Below this contrast ratio, two areas next to each other look like one. */
+const CLEAR_CONTRAST = 1.4;
+
+function contrast(one: Color, other: Color): number {
+  const [darker, lighter] = [luminance(one), luminance(other)].sort((a, b) => a - b) as [number, number];
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function luminance([red, green, blue]: Color): number {
+  const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 }
 
 export function solid(hex: string, grain = 0): Background {

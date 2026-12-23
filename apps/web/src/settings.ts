@@ -64,6 +64,8 @@ export function createSettings(
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: value }));
   const backgroundPanel = createBackgroundPanel(joinDrags);
+  // After the background panel, which fills its section when it opens.
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
 
   function changesInDrags(control: Slider, label: string, changed: (value: number) => Partial<CollageChoices>): void {
@@ -85,7 +87,7 @@ export function createSettings(
     };
     control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
-      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [role=slider]")) return;
+      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=slider]")) return;
       startDrag(event.key);
     }, { capture: true });
   }
@@ -129,6 +131,14 @@ export function createSettings(
       backgroundPanel.show(choices);
     },
   };
+}
+
+/** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
+function showFromTop(section: HTMLElement): void {
+  const panel = section.parentElement!;
+  const [inside, around] = [section.getBoundingClientRect(), panel.getBoundingClientRect()];
+  const isLow = inside.bottom > around.bottom && inside.top > around.top + around.height / 3;
+  if (inside.top < around.top || isLow) panel.scrollTop += inside.top - around.top;
 }
 
 /** Makes everything between pressing and letting go of a control one undo step with this label. */
