@@ -80,17 +80,21 @@ export const textChecks: Record<string, () => Promise<void>> = {
     expect(document.fonts.check(cssFont("caveat"), "Hi"), "the font is still missing");
   },
   "texts: every font is drawn as itself, not as the device's font": async () => {
-    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
-    const widths = new Set<number>();
+    const lettersIn = (cssFont: string) => {
+      const context = new OffscreenCanvas(1200, 200).getContext("2d", { willReadFrequently: true })!;
+      context.font = cssFont;
+      context.fillText("Żółć hamburger", 10, 130);
+      return context.getImageData(0, 0, 1200, 200).data;
+    };
+    const seen: Uint8ClampedArray[] = [];
     for (const font of textFonts) {
       await loadTextFonts([{ font, words: "Żółć hamburger" }]);
-      context.font = cssFont(font);
-      const { width } = context.measureText("Żółć hamburger");
-      context.font = context.font.replace(`quilto-${font}`, "not-there");
-      expect(Math.abs(width - context.measureText("Żółć hamburger").width) > 1, `${font} is as wide as the fallback`);
-      widths.add(Math.round(width));
+      const letters = lettersIn(cssFont(font));
+      // Typewriter fonts are often equally wide, so the letters themselves are compared.
+      for (const other of [lettersIn(cssFont(font).replace(`quilto-${font}`, "not-there")), ...seen])
+        expect(different(letters, other, 128) > 500, `${font} looks like the fallback or an earlier font`);
+      seen.push(letters);
     }
-    expect(widths.size === textFonts.length, `widths ${[...widths]}`);
   },
   "texts: a worker draws the same pixels as the page": async () => {
     const worker = new Worker(new URL("./text-worker.ts", import.meta.url), { type: "module" });
