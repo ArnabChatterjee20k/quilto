@@ -1,0 +1,155 @@
+import { textFonts } from "@quilto/engine";
+import type { Color, CollageText, TextBacking } from "@quilto/engine";
+import { drawTexts, textFrame } from "../../src/text-drawing.ts";
+import { cssFont, loadTextFonts } from "../../src/text-fonts.ts";
+
+const CANVAS = { width: 1200, height: 800 };
+const DARK: Color = [0.1, 0.1, 0.1, 1];
+const backings: TextBacking[] = [
+  { kind: "none" }, { kind: "shadow", color: [0, 0, 0, 0.8] }, { kind: "outline", color: DARK }, { kind: "box", color: [0.2, 0.3, 0.6, 0.7] },
+];
+
+const plain: CollageText = {
+  id: "plain", words: "Two weeks by the sea with everyone we love", x: 0.5, y: 0.5, width: 0.7, size: 0.08, angle: 0,
+  font: "montserrat", color: [1, 1, 1, 1], align: "center", backing: { kind: "none" },
+};
+
+/** All fonts, backings and alignments, several languages, emoji and turns. Some hang over the canvas's edge. */
+const mixed = textFonts.map((font, i): CollageText => ({
+  ...plain, font, id: font, backing: backings[i % 4]!, align: (["left", "center", "right"] as const)[i % 3]!,
+  words: ["Zażółć gęślą jaźń", "Две недели у моря", "שלום 2026", "Party 🎂 👨‍👩‍👧‍👦", "海辺の二週間", "Đặng Thị Hồng", "أسبوعان على البحر", "Two\n\nlines"][i]!,
+  x: (i % 3) / 2, y: (i + 0.5) / 8, width: 0.4, size: 0.05 + (i % 4) * 0.02, angle: i * 23 - 60,
+}));
+
+async function drawn(texts: readonly CollageText[], scale = 1, band = { top: 0, rows: Math.round(CANVAS.height * scale) }): Promise<Uint8ClampedArray> {
+  await loadTextFonts(texts);
+  const width = Math.round(CANVAS.width * scale);
+  const context = new OffscreenCanvas(width, band.rows).getContext("2d", { willReadFrequently: true })!;
+  drawTexts(context, texts, CANVAS, { scale, offsetX: 0, offsetY: -band.top });
+  return context.getImageData(0, 0, width, band.rows).data;
+}
+
+/** How many pixels differ by more than `tolerance`, as they look: clear pixels have no color. */
+function different(a: Uint8ClampedArray, b: Uint8ClampedArray, tolerance: number): number {
+  if (a.length !== b.length) throw new Error(`sizes differ: ${a.length} and ${b.length}`);
+  let count = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const [alphaA, alphaB] = [a[i + 3]!, b[i + 3]!];
+    if ([0, 1, 2].some((at) => Math.abs(a[i + at]! * alphaA - b[i + at]! * alphaB) > tolerance * 255) || Math.abs(alphaA - alphaB) > tolerance) count++;
+  }
+  return count;
+}
+
+/** The smallest rectangle around everything drawn, in canvas pixels. */
+function inkOf(pixels: Uint8ClampedArray): { left: number; top: number; right: number; bottom: number } {
+  const ink = { left: Infinity, top: Infinity, right: -1, bottom: -1 };
+  for (let i = 3, at = 0; i < pixels.length; i += 4, at++) {
+    if (pixels[i]! < 8) continue;
+    const [x, y] = [at % CANVAS.width, Math.floor(at / CANVAS.width)];
+    ink.left = Math.min(ink.left, x);
+    ink.right = Math.max(ink.right, x + 1);
+    ink.top = Math.min(ink.top, y);
+    ink.bottom = Math.max(ink.bottom, y + 1);
+  }
+  return ink;
+}
+
+function expect(holds: boolean, what: string): void {
+  if (!holds) throw new Error(what);
+}
+
+export const textChecks: Record<string, () => Promise<void>> = {
+  "texts: reads only the font files that the words need, from this site": async () => {
+    await loadTextFonts([{ font: "oswald", words: "Summer 2026" }]);
+    const read = () => performance.getEntriesByType("resource").map(({ name }) => new URL(name))
+      .filter(({ pathname, searchParams }) => pathname.includes("fonts/text/") && !searchParams.has("import")); // Vite's own.
+    expect(`${read().map(({ pathname }) => pathname.split("/").at(-1))}` === "oswald-latin.woff2", `it read ${read()}`);
+    expect(read().every(({ origin }) => origin === location.origin), `it read ${read()}`);
+  },
+  "texts: a font file that can't be read is an error, and the next try works": async () => {
+    const RealFont = window.FontFace;
+    window.FontFace = class extends RealFont {
+      constructor(family: string, _source: string, descriptors: FontFaceDescriptors) {
+        super(family, "url(/not-there.woff2)", descriptors);
+      }
+    } as typeof FontFace;
+    const failed = await loadTextFonts([{ font: "caveat", words: "Hi" }]).then(() => false, () => true);
+    window.FontFace = RealFont;
+    expect(failed, "it went on without the font");
+    await loadTextFonts([{ font: "caveat", words: "Hi" }]);
+    expect(document.fonts.check(cssFont("caveat"), "Hi"), "the font is still missing");
+  },
+  "texts: every font is drawn as itself, not as the device's font": async () => {
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    const widths = new Set<number>();
+    for (const font of textFonts) {
+      await loadTextFonts([{ font, words: "Żółć hamburger" }]);
+      context.font = cssFont(font);
+      const { width } = context.measureText("Żółć hamburger");
+      context.font = context.font.replace(`quilto-${font}`, "not-there");
+      expect(Math.abs(width - context.measureText("Żółć hamburger").width) > 1, `${font} is as wide as the fallback`);
+      widths.add(Math.round(width));
+    }
+    expect(widths.size === textFonts.length, `widths ${[...widths]}`);
+  },
+  "texts: a worker draws the same pixels as the page": async () => {
+    const worker = new Worker(new URL("./text-worker.ts", import.meta.url), { type: "module" });
+    try {
+      const pixels = await new Promise<Uint8ClampedArray>((resolve, reject) => {
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = ({ message }) => reject(new Error(message));
+        worker.postMessage({ texts: mixed, canvas: CANVAS });
+      });
+      const count = different(pixels, await drawn(mixed), 1);
+      expect(count === 0, `${count} pixels differ`);
+    } finally {
+      worker.terminate();
+    }
+  },
+  "texts: drawn in bands, they are the same as drawn at once": async () => {
+    const whole = await drawn(mixed);
+    const rows = 100;
+    let count = 0;
+    for (let top = 0; top < CANVAS.height; top += rows)
+      count += different(await drawn(mixed, 1, { top, rows }), whole.slice(top * CANVAS.width * 4, (top + rows) * CANVAS.width * 4), 40);
+    // Chromium smooths the edge of a turned box a little differently when only a part of it is on the canvas.
+    expect(count === 0, `${count} pixels differ`);
+  },
+  "texts: at every scale the same letters are in the same place": async () => {
+    // Each is shrunk to the size of the smaller one. Their edges are smoothed differently: a few hundred pixels. Letters moved by a tenth of a pixel give thousands.
+    for (const [small, large] of [[0.4, 1], [1, 2], [1, 3]] as const) {
+      const [smaller, larger] = [await drawn(mixed, small), await drawn(mixed, large)];
+      const width = CANVAS.width * large;
+      const source = new OffscreenCanvas(width, CANVAS.height * large);
+      source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(larger), width), 0, 0);
+      const context = new OffscreenCanvas(CANVAS.width * small, CANVAS.height * small).getContext("2d", { willReadFrequently: true })!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, context.canvas.width, context.canvas.height);
+      const count = different(context.getImageData(0, 0, context.canvas.width, context.canvas.height).data, smaller, 90);
+      expect(count < 1000, `at ${small} and ${large}, ${count} pixels differ`);
+    }
+  },
+  "texts: letters, outlines and boxes stay inside the frame": async () => {
+    for (const font of textFonts)
+      for (const backing of backings.filter(({ kind }) => kind !== "shadow"))
+        for (const align of ["left", "center", "right"] as const) {
+          const text = { ...plain, font, backing, align };
+          const { left, top, right, bottom } = inkOf(await drawn([text]));
+          const frame = textFrame(text, CANVAS);
+          const over = Math.max(frame.x - frame.width / 2 - left, right - frame.x - frame.width / 2, frame.y - frame.height / 2 - top, bottom - frame.y - frame.height / 2);
+          expect(over <= 1, `${font} with ${backing.kind} at the ${align} reaches ${over} pixels out`);
+          if (backing.kind === "box") expect(bottom - top >= frame.height - 2, `the box is ${bottom - top} of ${frame.height} high`);
+          if (align === "left") expect(left - (frame.x - frame.width / 2) < 50, `it starts ${left} from the left`);
+          if (align === "right") expect(frame.x + frame.width / 2 - right < 50, `it ends at ${right}`);
+        }
+  },
+  "texts: nothing is drawn off the canvas, or for a text without words": async () => {
+    const context = new OffscreenCanvas(1600, 1000).getContext("2d")!;
+    drawTexts(context, [{ ...plain, x: 1, y: 1, size: 0.3, backing: backings[3]! }, { ...plain, words: " \n ", backing: backings[3]! }], CANVAS, { scale: 1, offsetX: 100, offsetY: 100 });
+    const { data } = context.getImageData(0, 0, 1600, 1000);
+    const outside = data.findIndex((value, i) => i % 4 === 3 && value > 0 && ((i >> 2) % 1600 >= 1300 || (i >> 2) % 1600 < 100 || i / 6400 < 100 || i / 6400 >= 901));
+    expect(outside < 0, `pixel ${outside >> 2} is drawn`);
+    expect(data[(850 * 1600 + 1250) * 4 + 3]! > 0, "the corner has no text");
+    expect(data[(500 * 1600 + 700) * 4 + 3] === 0, "the text without words is drawn");
+  },
+};
