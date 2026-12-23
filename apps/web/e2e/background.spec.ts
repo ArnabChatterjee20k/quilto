@@ -99,6 +99,39 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   expect(choice.y + choice.height).toBeLessThanOrEqual(sliders.y);
 });
 
+test("the arrow keys pass the None tab without choosing it, and Enter, Space, a click or its swatch choose it", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await choose(page, "Apricot");
+  const tab = (name: string) => page.locator("#background-tab").getByRole("radio", { name, exact: true });
+  const undo = page.getByRole("button", { name: "Undo" });
+  await tab("Color").click();
+  // Both ways around, and nothing changes on the way.
+  for (const [key, next] of [["ArrowLeft", "None"], ["ArrowLeft", "Photo"], ["ArrowRight", "None"], ["ArrowRight", "Color"], ["ArrowLeft", "None"]] as const) {
+    await page.keyboard.press(key);
+    await expect(tab(next)).toBeFocused();
+    await expect(tab(next)).toBeChecked();
+    await expect(summary(page)).toHaveText("Apricot");
+  }
+  const swatch = page.getByRole("radio", { name: "Transparent" });
+  await expect(swatch).not.toBeChecked();
+  const waysToChoose = [() => page.keyboard.press("Enter"), () => page.keyboard.press("Space"), () => tab("None").click(), () => page.locator("#background-choices label").click()];
+  for (const chooseNone of waysToChoose) {
+    await chooseNone();
+    await expect(summary(page)).toHaveText("Transparent");
+    await expect(swatch).toBeChecked();
+    await expect(tab("None")).toBeChecked();
+    // Once more adds no step.
+    await tab("None").click();
+    await undo.click();
+    await expect(summary(page)).toHaveText("Apricot");
+    await expect(tab("Gradient")).toBeChecked();
+    await tab("Color").focus();
+    await tab("Color").click();
+    await page.keyboard.press("ArrowLeft");
+    await expect(tab("None")).toBeFocused();
+  }
+});
+
 test("a color that the picker already has replaces another kind of background", async ({ page }) => {
   await start(page, ["#d02020"]);
   await choose(page, "Charcoal");
