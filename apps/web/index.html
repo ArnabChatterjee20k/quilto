@@ -18,10 +18,10 @@
       <button type="button" id="redo" class="icon" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>
         <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m13 4 4 4-4 4" /><path d="M17 8H8.5a4.5 4.5 0 0 0 0 9H12" /></svg>
       </button>
-      <span id="photo-count" hidden><span></span><span class="unit"></span></span>
+      <span id="photo-count" hidden><span></span><span></span></span>
       <span class="spacer"></span>
       <button type="button" id="start-over" class="quiet">Start over</button>
-      <button type="button" id="add-photos" data-choose="photos">Add photos</button>
+      <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
       <ui-dialog id="export-dialog">
         <ui-dialog-trigger><button type="button" id="export" class="primary" disabled>Export</button></ui-dialog-trigger>
         <ui-dialog-backdrop hidden></ui-dialog-backdrop>
@@ -66,7 +66,7 @@
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div>
-          <h1>Drop your photos here</h1>
+          <h1>Add your photos</h1>
           <p>One photo or a thousand. They never leave your device.</p>
         </div>
         <div class="choices">
@@ -113,11 +113,11 @@
 
       <div id="photo-toolbar" class="message" role="toolbar" aria-label="Selected photo" hidden>
         <button type="button" class="quiet" data-photo="swap" aria-pressed="false">Swap</button>
-        <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="place"> place</span></button>
+        <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
         <button type="button" class="quiet" data-photo="crop">Crop</button>
-        <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span> and resize</span></button>
-        <button type="button" class="quiet" data-photo="front" hidden>Bring to front</button>
-        <button type="button" class="quiet" data-photo="back" hidden>Send to back</button>
+        <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
+        <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
+        <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
         <button type="button" class="quiet" data-photo="remove">Remove</button>
         <button type="button" class="quiet accent" data-photo="done">Done</button>
       </div>

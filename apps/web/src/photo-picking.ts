@@ -119,7 +119,7 @@ export function createPhotoPicking(
     swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
     lockButton.ariaLabel = isLocked(id) ? "Unlock" : "Lock place";
     lockButton.firstElementChild!.textContent = isLocked(id) ? "Unlock" : "Lock";
-    lockButton.querySelector<HTMLElement>(".place")!.hidden = isLocked(id);
+    lockButton.querySelector<HTMLElement>(".more")!.hidden = isLocked(id);
     arrangeButton.hidden = freeform.isOn;
     frontButton.hidden = backButton.hidden = !freeform.isOn;
     if (!freeform.isOn) return;

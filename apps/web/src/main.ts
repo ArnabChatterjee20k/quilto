@@ -19,6 +19,7 @@ import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
+import { listenForPress } from "./pointer-press.ts";
 import { createSettings } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { listenForViewInput } from "./view-input.ts";
@@ -51,6 +52,8 @@ let cropsChanged = false;
 /** Where the person was looking before a small photo was shown larger for cropping. */
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
+let savingRowHeight = 0;
+let isPressed = false;
 let frameRequested = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
@@ -141,7 +144,7 @@ const cropping = createPhotoCropping(editing, {
   },
   comeCloser(id) {
     const { x, y, width, height, angle } = boxOf(id)!;
-    const [free, turn] = [freeArea(false), (angle * Math.PI) / 180];
+    const [free, turn] = [freeArea(roomForMessages()), (angle * Math.PI) / 180];
     const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
     const part = Math.max((width * cos + height * sin) / free.width, (width * sin + height * cos) / free.height);
     if (part >= CROPPED_PART / 2) return;
@@ -171,7 +174,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     return { x: view.offsetX, y: view.offsetY, width: width * view.scale, height: height * view.scale, angle: 0 };
   },
   get isZoomedIn() {
-    return view.scale > fittedView().scale * 1.001;
+    return view.scale > fittedView(0).scale * 1.001; // A message about saving doesn't zoom in.
   },
   reveal,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
@@ -222,6 +225,18 @@ const noteResize = () => {
   requestFrame();
 };
 new ResizeObserver(noteResize).observe(stage);
+const savingMessages = [element("saving"), element("saving-result")];
+const makeRoomForSaving = () => {
+  if (isPressed) return; // The collage must not move under a drag.
+  savingRowHeight = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  requestFrame();
+};
+const roomForSaving = new ResizeObserver(makeRoomForSaving);
+listenForPress((nowPressed) => {
+  isPressed = nowPressed;
+  makeRoomForSaving();
+});
+for (const message of savingMessages) roomForSaving.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -259,6 +274,7 @@ function startOver(): void {
   skipped.hidden = true;
   viewIsFitted = true;
   editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, background: backgroundWithoutPhotos(editing.choices) });
+  exporting.dismissResult();
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -316,20 +332,27 @@ function fit(): void {
   requestFrame();
 }
 
-/** Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage. */
-function fittedView(): View {
-  // The toolbar has more buttons in Freeform, in two rows if the window is narrow.
-  const free = freeArea(editing.choices.isFreeform && stage.clientWidth < 800);
+/**
+ * Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage.
+ * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
+ */
+function fittedView(savingHeight = savingRowHeight): View {
+  const free = freeArea(roomForMessages(), savingHeight);
   const fitted = fitView(collageNow().canvas, free, 0);
   return { scale: fitted.scale, offsetX: fitted.offsetX + free.x, offsetY: fitted.offsetY + free.y };
 }
 
 /** The part of the canvas area that no toolbar or message covers. */
-function freeArea(hasTwoRows: boolean) {
+function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
   const { clientWidth: width, clientHeight: height } = stage;
   const side = width < 600 ? 16 : 28;
-  const bottom = hasTwoRows ? 124 : width < 600 ? 72 : 88;
+  const bottom = messagesHeight + (savingHeight > 0 ? savingHeight + 10 : 0);
   return { x: side, y: side, width: width - side * 2, height: height - side - bottom };
+}
+
+/** For the photo toolbar and every message that isn't about saving. */
+function roomForMessages(): number {
+  return stage.clientWidth < 600 ? 72 : 88;
 }
 
 /** The photos stay as they are, so this can follow a slider. */
@@ -421,6 +444,7 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
+  stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();

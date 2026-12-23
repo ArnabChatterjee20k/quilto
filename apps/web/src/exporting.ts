@@ -18,7 +18,12 @@ export interface ExportedCollage {
 export interface Exporting {
   /** Whether there is something to export. */
   allow(isPossible: boolean): void;
+  /** Takes away the message about the last save. */
+  dismissResult(): void;
 }
+
+/** How long the message that a picture was saved stays. */
+const SAVED_MESSAGE_MS = 6000;
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
@@ -29,6 +34,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const content = dialog.querySelector("ui-dialog-content")!;
   const format = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-format");
   const scale = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-scale");
+  const quickShare = scale.querySelector<HTMLElement>("[value=quick-share]")!;
+  /** The size the person picked. It comes back when it makes sense again. */
+  let chosenScale = scale.value;
   const saving = element("saving");
   const progress = saving.querySelector("ui-progress")!;
   const cancelButton = element<HTMLButtonElement>("cancel-saving");
@@ -36,6 +44,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const names = element<HTMLDetailsElement>("unreadable-names");
   let isPossible = false;
   let current: PictureSaving | undefined;
+  let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showButton = () => (button.disabled = !isPossible || current !== undefined);
   const showCredit = () => (element("jpeg-credit").hidden = format.value !== "jpeg");
@@ -48,8 +57,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const { width, height } = pictureSize(picture.collage, scaleFor(picture.collage.canvas));
       scale.querySelectorAll(".note")[i]!.textContent = `${width} × ${height}`;
     });
+    // Small canvases are shared at full quality already.
+    const isQuickShareSmaller = pictureScales["quick-share"](picture.collage.canvas) < pictureScales["full-quality"]();
+    quickShare.hidden = !isQuickShareSmaller;
+    quickShare.toggleAttribute("disabled", !isQuickShareSmaller); // So the arrow keys skip it.
+    scale.value = chosenScale === "quick-share" && !isQuickShareSmaller ? "full-quality" : chosenScale;
     showCredit();
   });
+  scale.addEventListener("valuechange", ({ detail }) => (chosenScale = detail.value)); // Not for a value set above.
   format.addEventListener("valuechange", () => queueMicrotask(showCredit));
   element("save-picture").addEventListener("click", save);
   cancelButton.addEventListener("click", () => {
@@ -58,7 +73,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     announce("Export canceled");
   });
   element("dismiss-saving-result").addEventListener("click", () => {
-    result.hidden = true;
+    dismissResult();
     button.focus();
   });
   void removeSavedPictures();
@@ -77,7 +92,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     current = thisSaving;
     progress.value = 0;
     element("saving-percent").textContent = "0%";
-    result.hidden = true;
+    dismissResult();
     saving.hidden = false;
     content.setAttribute("final-focus", "#cancel-saving"); // The Export button is about to be off.
     dialog.open = false;
@@ -109,6 +124,17 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }));
     result.hidden = false;
     announce(text);
+    if (outcome === "saved") resultTimer = setTimeout(dismissWhenLeftAlone, SAVED_MESSAGE_MS);
+  }
+
+  function dismissWhenLeftAlone(): void {
+    if (result.matches(":hover, :focus-within")) resultTimer = setTimeout(dismissWhenLeftAlone, 1000);
+    else dismissResult();
+  }
+
+  function dismissResult(): void {
+    clearTimeout(resultTimer);
+    result.hidden = true;
   }
 
   return {
@@ -116,6 +142,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       isPossible = nowPossible;
       showButton();
     },
+    dismissResult,
   };
 }
 
