@@ -126,7 +126,8 @@ function startRenderer(): Renderer {
 }
 
 function addPhotos(files: readonly File[]): void {
-  skipped.hidden = true;
+  if (editing.choices.photoIds.length === 0) viewIsFitted = true;
+  keepFocus(() => (skipped.hidden = true));
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(reachablePhotoIds(editing.history));
