@@ -13,6 +13,8 @@ export interface BackgroundPhotos {
 export interface BackgroundPictures {
   /** Reads an image the person picked. Returns its id, or undefined when it can't be read. */
   addImage(file: File): Promise<string | undefined>;
+  /** Of a small copy, when the background is a picture. */
+  pixelsOf(background: Background): Thumbnail["pixels"] | undefined;
   imageName(imageId: string): string;
   /** Whether the color behind the image shows through it. */
   hasClearParts(imageId: string): boolean;
@@ -129,6 +131,7 @@ export function createBackgroundPictures(
       justRead = { id, decoded };
       return id;
     },
+    pixelsOf: (background) => pictureOf(background)?.sample.pixels,
     imageName: (imageId) => images.get(imageId)!.file.name,
     hasClearParts: (imageId) => images.get(imageId)!.sample.pixels.some((value, i) => i % 4 === 3 && value < 255),
     show(background) {

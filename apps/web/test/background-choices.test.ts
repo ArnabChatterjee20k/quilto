@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { backgroundLimits, parseBackground, photoColors } from "@quilto/engine";
 import type { Background, ImageBackground, PatternBackground, PhotoBackground } from "@quilto/engine";
 import {
-  colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, tabOf, withAdjustmentsOf,
+  blendsWithPage, colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, tabOf, withAdjustmentsOf,
 } from "../src/background-choices.ts";
 
 const gradients = gradientChoices.flatMap(([, choices]) => choices);
@@ -84,6 +84,33 @@ describe("inCanvasPixels", () => {
     expect(inCanvasPixels({ ...pattern, spacing: 30 }, { width: 2000, height: 10 })).toEqual({ ...pattern, spacing: 60 });
     expect(inCanvasPixels(pattern, { width: 1, height: 1 })).toMatchObject({ spacing: backgroundLimits.minSpacing });
     expect(inCanvasPixels(gradients[0]!.background, { width: 1, height: 1 })).toBe(gradients[0]!.background);
+  });
+});
+
+describe("blendsWithPage", () => {
+  const page = colorOf("#161617");
+  const blends = (background: Background, pixels?: number[][]) => blendsWithPage(background, pixels && new Uint8ClampedArray(pixels.flat()), page);
+
+  it("is for colors as dark as the page, whatever their hue", () => {
+    for (const hex of ["#161617", "#000000", "#181416", "#1f1f1f", "#101828"]) expect(blends(solid(hex)), hex).toBe(true);
+    for (const hex of ["#ffffff", "#263b5e", "#4b5560", "#b8472f", "#808080"]) expect(blends(solid(hex)), hex).toBe(false);
+  });
+
+  it("looks at every color of a gradient and a pattern, and never minds the checkerboard", () => {
+    const pattern = patternChoices[0]!.background as PatternBackground;
+    expect(blends(pattern)).toBe(false);
+    expect(blends({ ...pattern, shapeColor: page })).toBe(true);
+    expect(blends({ kind: "linear-gradient", angle: 0, grain: 0, stops: [{ color: [1, 1, 1, 1], position: 0 }, { color: page, position: 1 }] })).toBe(true);
+    expect(blends({ kind: "transparent" })).toBe(false);
+  });
+
+  it("looks at the pixels of a picture, and at the color where it is clear or doesn't reach", () => {
+    const [dark, light, clear] = [[10, 10, 10, 255], [240, 240, 240, 255], [240, 240, 240, 0]];
+    expect(blends(photo, [dark, ...Array(9).fill(light)])).toBe(true);
+    expect(blends(photo, [dark, ...Array(10).fill(light)])).toBe(false);
+    expect(blends({ ...image, color: page }, [clear, light])).toBe(true);
+    expect(blends({ ...image, color: page }, [light])).toBe(false);
+    expect(blends({ ...image, color: page, fit: "contain" }, [light])).toBe(true);
   });
 });
 

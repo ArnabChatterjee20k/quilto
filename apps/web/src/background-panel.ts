@@ -37,7 +37,7 @@ export interface BackgroundPanel {
   sayUnreadable(background: Background): void;
 }
 
-/** The background section. A tab only shows choices: the background changes when one of them is chosen. */
+/** The background section. A tab only shows choices: the background changes when one of them is chosen. None has just one, so opening it chooses it. */
 export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pictures: BackgroundPictures, photos: PanelPhotos): BackgroundPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element("background-tab").closest("details")!;
@@ -67,6 +67,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let swatches: { readonly input: HTMLInputElement; readonly canvas: HTMLCanvasElement; readonly background: Background }[] = [];
   let suggested: typeof swatches = [];
   const addedImages: BackgroundChoice[] = [];
+  /** The photos offered last, and all that were in the collage then. */
+  let offeredPhotos: { readonly ids: readonly string[]; readonly from: ReadonlySet<string> } = { ids: [], from: new Set() };
 
   const current = () => editing.choices.background;
   const canvasSize = () => canvasSizes[editing.choices.size]!;
@@ -86,7 +88,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   // Choices
 
-  function swatchGroup(name: string, choices: readonly BackgroundChoice[], from: (background: Background) => BackgroundTab): { grid: HTMLElement; made: typeof swatches } {
+  /** Takes over what `drawn` swatches show, so they aren't blank until they are drawn again. */
+  function swatchGroup(name: string, choices: readonly BackgroundChoice[], from: (background: Background) => BackgroundTab, drawn: typeof swatches = []): { grid: HTMLElement; made: typeof swatches } {
     const grid = document.createElement("div");
     grid.className = "swatches";
     const made = choices.map((choice) => {
@@ -94,12 +97,13 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       label.title = choice.name;
       const input = document.createElement("input");
       Object.assign(input, { type: "radio", name, ariaLabel: choice.name });
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 96;
+      const before = drawn.find(({ background }) => isSameChoice(background, choice.background));
+      const canvas = before?.canvas ?? document.createElement("canvas");
+      if (!before) canvas.width = canvas.height = 96;
       label.append(input, canvas);
       input.addEventListener("change", () => choose(choice.background, from(choice.background)));
       grid.append(label);
-      pictures.drawSwatch(canvas, choice.background, canvasSize());
+      if (JSON.stringify(before?.background) !== JSON.stringify(choice.background)) pictures.drawSwatch(canvas, choice.background, canvasSize());
       return { input, canvas, background: choice.background };
     });
     return { grid, made };
@@ -112,7 +116,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       case "photo-colors": return [["", withCurrent(photoColorsOf.choices, "Chosen earlier, from other photos")]];
       case "photo": return [["", photoChoices()]];
       case "image": return [["", addedImages]];
-      case "none": return [["", [{ name: "Transparent", background: { kind: "transparent" } }]]];
+      case "none":
       case "color": return [];
     }
   }
@@ -126,8 +130,14 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   function photoChoices(): readonly BackgroundChoice[] {
     const { ids } = photos;
-    const spreadOut = Array.from({ length: Math.min(MOST_PHOTOS, ids.length) }, (_, i) => ids[Math.floor((i * ids.length) / Math.min(MOST_PHOTOS, ids.length))]!);
-    const offered = [...new Set([...(pickedId && ids.includes(pickedId) ? [pickedId] : []), ...spreadOut])].filter((id) => photos.pictureOf(id));
+    const places = new Map(ids.map((id, i) => [id, i]));
+    const count = Math.min(MOST_PHOTOS, ids.length);
+    const spreadOut = Array.from({ length: count }, (_, i) => ids[Math.floor((i * ids.length) / count)]!);
+    // Taking photos away leaves the others where they are.
+    const kept = ids.every((id) => offeredPhotos.from.has(id)) ? offeredPhotos.ids.filter((id) => places.has(id)) : [];
+    const offeredIds = [...new Set([...kept, ...spreadOut])].slice(0, count).sort((one, other) => places.get(one)! - places.get(other)!);
+    offeredPhotos = { ids: offeredIds, from: new Set(ids) };
+    const offered = [...new Set([...(pickedId && places.has(pickedId) ? [pickedId] : []), ...offeredIds])].filter((id) => photos.pictureOf(id));
     const color = colorOf(lastColor);
     return withCurrent(offered.map((photoId): BackgroundChoice => ({
       name: `${photos.nameOf(photoId)}${photoId === pickedId ? ", the picked photo" : ""}`,
@@ -145,9 +155,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     if (builtFor === needed) return;
     const hadFocus = choicesArea.contains(document.activeElement);
     builtFor = needed;
+    const drawn = swatches;
     swatches = [];
     const made = groupsNow().map(([title, choices]) => {
-      const { grid, made } = swatchGroup("background", choices, () => tab);
+      const { grid, made } = swatchGroup("background", choices, () => tab, drawn);
       swatches.push(...made);
       if (!title) return grid;
       const group = document.createElement("div");
@@ -290,7 +301,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   tabs.addEventListener("valuechange", (event) => {
     tab = event.detail.value as BackgroundTab;
-    showControls();
+    if (tab === "none" && current().kind !== "transparent") choose({ kind: "transparent" }, tab);
+    else showControls();
   });
   part.addEventListener("valuechange", () => showColor(current()));
   fit.addEventListener("valuechange", (event) => {
