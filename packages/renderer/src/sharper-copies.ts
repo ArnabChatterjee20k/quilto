@@ -1,5 +1,6 @@
 import type { Collage, Placements, View } from "@quilto/engine";
-import { coverCrop, SLOT_SIZE } from "./thumbnail-atlas.ts";
+import { turnOf } from "./turn.ts";
+import { coverCrop, SLOT_SIZE, TOP_LOSS } from "./thumbnail-atlas.ts";
 
 /**
  * A larger copy of the middle of one photo, for a photo shown bigger than its thumbnail can cover.
@@ -47,7 +48,7 @@ export interface ShownPhoto {
 /** The photos that need more pixels than their thumbnail has, on screen or not. */
 export function photosNeedingMore(
   collage: Collage, photoIds: readonly string[], placements: Placements, view: View, pixelRatio: number,
-  element: PhotoSize, sizeOf: (photoId: string) => PhotoSize | undefined,
+  element: PhotoSize, sizeOf: (photoId: string) => PhotoSize | undefined, angles?: Float32Array,
 ): Map<string, ShownPhoto> {
   const found = new Map<string, ShownPhoto>();
   const canvasScale = view.scale * pixelRatio;
@@ -67,6 +68,13 @@ export function photosNeedingMore(
     const scale = Math.max(width / photo.width, height / photo.height) * canvasScale;
     if (longestSide <= SLOT_SIZE || !(longestSide * scale > SLOT_SIZE * THUMBNAIL_STRETCH)) continue;
     const [, , shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height);
+    // How much of the box around the turned tile is on screen stands for how much of the tile is.
+    const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
+    const reachX = (width * cos + height * sin) / 2, reachY = (width * sin + height * cos) / 2;
+    const centerX = x + width / 2, centerY = y + height / 2;
+    const visibleX = Math.max(0, Math.min(right, centerX + reachX) - Math.max(left, centerX - reachX));
+    const visibleY = Math.max(0, Math.min(bottom, centerY + reachY) - Math.max(top, centerY - reachY));
+    const visibleArea = width * height * (visibleX * visibleY) / (reachX * reachY * 4);
     // A photo can be in the collage more than once.
     const other = found.get(photoIds[i]!);
     found.set(photoIds[i]!, {
@@ -74,8 +82,7 @@ export function photosNeedingMore(
       scale: Math.max(scale, other?.scale ?? 0),
       shownWidth: Math.max(shownWidth, other?.shownWidth ?? 0),
       shownHeight: Math.max(shownHeight, other?.shownHeight ?? 0),
-      visibleArea: (other?.visibleArea ?? 0)
-        + Math.max(0, Math.min(right, x + width) - Math.max(left, x)) * Math.max(0, Math.min(bottom, y + height) - Math.max(top, y)),
+      visibleArea: visibleArea + (other?.visibleArea ?? 0),
     });
   }
   return found;
@@ -119,13 +126,15 @@ export function shareTexture(shown: ReadonlyMap<string, ShownPhoto>, textureSize
 /** The copy that fills a square of `side` pixels as well as the photo needs. */
 export function copyToMake(request: number, photoId: string, { photo, scale, shownWidth, shownHeight }: ShownPhoto, side: number): SharperCopy {
   const copyScale = Math.min(1, scale * SPARE, side / Math.max(shownWidth, shownHeight));
-  const centered = (whole: number, shown: number) => {
+  // Cropped like coverCrop, so it contains every smaller crop of the photo.
+  const crop = (whole: number, shown: number, startLoss: number) => {
     const part = Math.min(whole, shown * SPARE, side / copyScale);
-    const start = Math.floor((whole - part) / 2);
-    return [start, whole - start * 2] as const;
+    const loss = whole - part;
+    const start = Math.floor(loss * startLoss);
+    return [start, whole - Math.floor(loss * (1 - startLoss)) - start] as const;
   };
-  const [x, width] = centered(photo.width, shownWidth);
-  const [y, height] = centered(photo.height, shownHeight);
+  const [x, width] = crop(photo.width, shownWidth, 1 / 2);
+  const [y, height] = crop(photo.height, shownHeight, TOP_LOSS);
   const copySide = (part: number) => Math.min(side, Math.ceil(part * copyScale / SIDE_STEP) * SIDE_STEP);
   return { request, photoId, x, y, width, height, copyWidth: copySide(width), copyHeight: copySide(height) };
 }
