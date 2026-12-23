@@ -61,6 +61,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let pickedId: string | undefined;
   /** What the choices on screen were made for. */
   let builtFor: string | undefined;
+  /** The canvas size for which the small pictures were drawn. */
+  let drawnSize = "";
   let photoColorsOf: { photos: string; choices: readonly BackgroundChoice[] } = { photos: "", choices: [] };
   /** The tab a background is being chosen from. It stays open, also for a plain color made from the photos. */
   let choosingFrom: BackgroundTab | undefined;
@@ -105,7 +107,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       label.append(input, canvas);
       input.addEventListener("change", () => choose(choice.background, from(choice.background)));
       grid.append(label);
-      if (JSON.stringify(before?.background) !== JSON.stringify(choice.background)) pictures.drawSwatch(canvas, choice.background, canvasSize());
+      if (drawnSize !== editing.choices.size || JSON.stringify(before?.background) !== JSON.stringify(choice.background)) pictures.drawSwatch(canvas, choice.background, canvasSize());
       return { input, canvas, background: choice.background };
     });
     return { grid, made };
@@ -153,7 +155,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   }
 
   function buildChoices(): void {
-    const needed = `${tab} ${tab === "photo" ? `${pickedId} ${photosNow()}` : ""}`;
+    const needed = `${tab} ${tab === "photo" ? `${pickedId} ${photosNow()}` : ""} ${tab === "photo" || tab === "image" ? editing.choices.size : ""}`;
     // Undo can bring back a background that isn't in the list any more.
     const isMissing = (tab === "photo" || tab === "photo-colors") && tabOf(current()) === tab && !swatches.some(({ background }) => isSameChoice(background, current()));
     if (builtFor === needed && !isMissing) return;
@@ -172,6 +174,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       group.append(heading, grid);
       return group;
     });
+    drawnSize = editing.choices.size;
     choicesArea.replaceChildren(...made);
     choicesArea.hidden = swatches.length === 0;
     if (hadFocus) (swatches.find(({ background }) => isSameChoice(background, current())) ?? swatches[0])?.input.focus();

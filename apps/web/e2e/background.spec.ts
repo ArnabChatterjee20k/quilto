@@ -597,6 +597,25 @@ test("removing a photo leaves the other small pictures as they are", async ({ pa
   expect(after.filter(([name, color]) => before.get(name) === color).length).toBe(10);
 });
 
+test("small photo pictures follow the size of the collage", async ({ page }) => {
+  await page.locator("#choose-photos").setInputFiles([await darkTopImage(page)]);
+  await expect(page.locator("#status")).toContainText("Added");
+  await openBackground(page);
+  await openTab(page, "Photo");
+  const pixels = () => page.locator("#background-choices canvas").evaluate((canvas: HTMLCanvasElement) => [12, 84].map((y) => canvas.getContext("2d")!.getImageData(48, y, 1, 1).data[0]!));
+  await expect.poll(async () => { const [top, bottom] = await pixels(); return bottom! - top!; }).toBeGreaterThan(80);
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await openBackground(page);
+  // The tall canvas shows only the middle of the photo's height, where it is light.
+  await expect.poll(async () => { const [top, bottom] = await pixels(); return bottom! - top!; }).toBeLessThan(40);
+  const kept = await pixels();
+  await openTab(page, "Color");
+  await openTab(page, "Photo");
+  await expect.poll(async () => (await pixels())[1]).toBeGreaterThan(0);
+  expect(await pixels()).toEqual(kept);
+});
+
 test("a line shows where a dark collage ends", async ({ page }) => {
   await start(page, ["#d02020"]);
   const edge = page.locator("#collage-edge");
@@ -699,6 +718,20 @@ async function clearImage(page: Page, name: string, hasBlackHalf: boolean): Prom
     return canvas.toDataURL("image/png").split(",")[1]!;
   }, hasBlackHalf);
   return { name, mimeType: "image/png", buffer: Buffer.from(base64, "base64") };
+}
+
+/** A PNG that is black in its top quarter and white below. */
+async function darkTopImage(page: Page): Promise<PhotoFile> {
+  const base64 = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 300, height: 200 });
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 50, 300, 150);
+    context.fillStyle = "#000";
+    context.fillRect(0, 0, 300, 50);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  });
+  return { name: "dark top.png", mimeType: "image/png", buffer: Buffer.from(base64, "base64") };
 }
 
 const summary = (page: Page) => page.locator("#background-summary");
