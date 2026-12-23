@@ -8,6 +8,7 @@ layout(location = 1) in vec4 crop;
 layout(location = 2) in vec2 chunkAndLayer;
 layout(location = 3) in vec4 sharperPart;
 layout(location = 4) in vec4 sharperPixels;
+layout(location = 5) in vec2 turn; // cosine and sine, clockwise
 uniform vec2 elementPx;
 uniform vec3 viewPx;
 uniform vec2 canvasSize;
@@ -26,24 +27,42 @@ flat out int chunk;
 flat out float layer;
 flat out vec2 canvasStartPx;
 flat out vec2 canvasEndPx;
+flat out vec2 tileTurn;
+flat out int hasSoftEdges;
 
 void main() {
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
   vec2 sizePx = cell.zw * viewPx.x;
-  // Room for the half pixel of antialiasing outside the edge.
-  float marginPx = softEdges ? 0.5 : 0.0;
+  // The sides of these tiles run along the pixel rows and columns.
+  bool isStraight = turn.x * turn.y == 0.0;
+  bool isSoft = softEdges || !isStraight;
+  // Room for the half pixel of antialiasing outside the edge. Slanted tiles also need room for the last pixel of the
+  // canvas, which shows what is just inside it.
+  float marginPx = !isStraight ? 2.0 : isSoft ? 0.5 : 0.0;
   vec2 cellStartPx = cell.xy * viewPx.x + viewPx.yz;
   vec2 endPx = canvasSize * viewPx.x + viewPx.yz;
-  vec2 screenPx = (cell.xy + corner * cell.zw) * viewPx.x + viewPx.yz + (corner * 2.0 - 1.0) * marginPx;
-  // Photos at the side of the canvas reach over all of its last pixel, also when the canvas covers only part of it.
-  screenPx = min(screenPx, screenPx * 2.0 - viewPx.yz - 1.0);
-  screenPx = max(screenPx, screenPx * 2.0 - endPx + 1.0);
-  vec2 cellPoint = (screenPx - cellStartPx) / max(sizePx, 1e-6);
+  vec2 centerPx = cellStartPx + sizePx * 0.5;
+  vec2 marginsPx = (corner * 2.0 - 1.0) * marginPx;
+  bool isTurned = turn != vec2(1, 0);
+  vec2 screenPx = isTurned
+    ? centerPx + mat2(turn.x, turn.y, -turn.y, turn.x) * ((corner - 0.5) * sizePx + marginsPx)
+    : (cell.xy + corner * cell.zw) * viewPx.x + viewPx.yz + marginsPx;
+  if (isStraight) {
+    // Photos at the side of the canvas reach over all of its last pixel, also when the canvas covers only part of it.
+    screenPx = min(screenPx, screenPx * 2.0 - viewPx.yz - 1.0);
+    screenPx = max(screenPx, screenPx * 2.0 - endPx + 1.0);
+  }
+  vec2 cellPoint = isTurned
+    ? (screenPx - centerPx) * mat2(turn.x, turn.y, -turn.y, turn.x) / max(sizePx, 1e-6) + 0.5
+    : (screenPx - cellStartPx) / max(sizePx, 1e-6);
   gl_Position = min(cell.z, cell.w) > 0.0
     ? vec4((screenPx / elementPx * 2.0 - 1.0) * vec2(1, -1), 0, 1)
     : vec4(2, 2, 2, 1);
 
-  fromCenterPx = (cellPoint - 0.5) * sizePx;
+  // Lengths from the center are along the screen. Only the crop and the corners are worked out along the tile.
+  fromCenterPx = isTurned ? screenPx - centerPx : (cellPoint - 0.5) * sizePx;
+  tileTurn = turn;
+  hasSoftEdges = isSoft ? 1 : 0;
   halfSizePx = sizePx * 0.5;
   canvasStartPx = viewPx.yz - cellStartPx - halfSizePx;
   canvasEndPx = endPx - cellStartPx - halfSizePx;
@@ -73,7 +92,6 @@ precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
 uniform sampler2D sharperCopies;
-uniform bool softEdges;
 uniform bool fadeAtCanvasEdge;
 in vec2 fromCenterPx;
 in vec2 atlasPoint;
@@ -88,6 +106,8 @@ flat in int chunk;
 flat in float layer;
 flat in vec2 canvasStartPx;
 flat in vec2 canvasEndPx;
+flat in vec2 tileTurn;
+flat in int hasSoftEdges;
 out vec4 color;
 
 vec4 photoColor() {
@@ -112,10 +132,11 @@ ${Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: return textureLod
 void main() {
   // The canvas's last pixel shows what is just inside it, then fades by how much of the pixel the canvas covers.
   vec2 pointPx = min(max(fromCenterPx, canvasStartPx + 0.5), canvasEndPx - 0.5);
-  vec2 pastCornerCenter = abs(pointPx) - halfSizePx + radiusPx;
+  vec2 tilePointPx = pointPx * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x);
+  vec2 pastCornerCenter = abs(tilePointPx) - halfSizePx + radiusPx;
   float outsidePx = length(max(pastCornerCenter, 0.0)) + min(max(pastCornerCenter.x, pastCornerCenter.y), 0.0) - radiusPx;
-  bool inCorner = min(pastCornerCenter.x, pastCornerCenter.y) > 0.0;
-  float coverage = softEdges || inCorner ? clamp(0.5 - outsidePx, 0.0, 1.0) : 1.0;
+  bool inCorner = radiusPx > 0.0 && min(pastCornerCenter.x, pastCornerCenter.y) > 0.0;
+  float coverage = hasSoftEdges == 1 || inCorner ? clamp(0.5 - outsidePx, 0.0, 1.0) : 1.0;
   if (fadeAtCanvasEdge) {
     vec2 covered = clamp(min(fromCenterPx - canvasStartPx, canvasEndPx - fromCenterPx) + 0.5, 0.0, 1.0);
     coverage *= covered.x * covered.y;

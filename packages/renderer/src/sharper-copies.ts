@@ -1,4 +1,5 @@
 import type { Collage, Placements, View } from "@quilto/engine";
+import { turnOf } from "./turn.ts";
 import { coverCrop, SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 /**
@@ -44,7 +45,7 @@ export interface ShownPhoto {
 /** The photos that need more pixels than their thumbnail has, on screen or not. */
 export function photosNeedingMore(
   collage: Collage, photoIds: readonly string[], placements: Placements, view: View, pixelRatio: number,
-  element: PhotoSize, sizeOf: (photoId: string) => PhotoSize | undefined,
+  element: PhotoSize, sizeOf: (photoId: string) => PhotoSize | undefined, angles?: Float32Array,
 ): Map<string, ShownPhoto> {
   const found = new Map<string, ShownPhoto>();
   const canvasScale = view.scale * pixelRatio;
@@ -64,6 +65,11 @@ export function photosNeedingMore(
     const scale = Math.max(width / photo.width, height / photo.height) * canvasScale;
     if (longestSide <= SLOT_SIZE || !(longestSide * scale > SLOT_SIZE * THUMBNAIL_STRETCH)) continue;
     const [, , shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height);
+    // The box around the turned tile.
+    const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
+    const reachX = (width * cos + height * sin) / 2, reachY = (width * sin + height * cos) / 2;
+    const centerX = x + width / 2, centerY = y + height / 2;
+    const isOnScreen = centerX - reachX < right && centerX + reachX > left && centerY - reachY < bottom && centerY + reachY > top;
     // A photo can be in the collage more than once.
     const other = found.get(photoIds[i]!);
     found.set(photoIds[i]!, {
@@ -71,7 +77,7 @@ export function photosNeedingMore(
       scale: Math.max(scale, other?.scale ?? 0),
       shownWidth: Math.max(shownWidth, other?.shownWidth ?? 0),
       shownHeight: Math.max(shownHeight, other?.shownHeight ?? 0),
-      isOnScreen: other?.isOnScreen || (x < right && y < bottom && x + width > left && y + height > top),
+      isOnScreen: isOnScreen || (other?.isOnScreen ?? false),
     });
   }
   return found;

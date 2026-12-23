@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   copyToMake, isSharpEnough, photosNeedingMore, placeInTexture, shareTexture, SMALLEST_SQUARE, type PhotoSize, type Square,
 } from "../src/sharper-copies.ts";
+import { turnOf } from "../src/turn.ts";
 
 const TEXTURE = 4096;
 const PHOTO = { width: 4032, height: 3024 };
@@ -38,6 +39,27 @@ test("a panorama needs more by the size of the part shown, not by its longest si
 test("photos already as small as a thumbnail, and thumbnails without a known size, never need more", () => {
   expect(shownIn(1, () => ({ width: 128, height: 100 })).size).toBe(0);
   expect(photosNeedingMore(collage, ["a"], Float32Array.of(0, 0, 4000, 3000), { scale: 1, offsetX: 0, offsetY: 0 }, 1, PHOTO, () => undefined).size).toBe(0);
+});
+
+test("a turned photo counts as on screen where it really is", () => {
+  // 1000 x 100, on a 500 x 500 screen.
+  const isOnScreen = (x: number, y: number, angle: number) => photosNeedingMore(
+    { ...collage, canvas: { width: 2000, height: 2000 } }, ["a"], Float32Array.of(x, y, 1000, 100), { scale: 1, offsetX: 0, offsetY: 0 },
+    1, { width: 500, height: 500 }, () => PHOTO, Float32Array.of(angle)).get("a")!.isOnScreen;
+  expect(isOnScreen(-100, 700, 0)).toBe(false);
+  expect(isOnScreen(-100, 700, 90)).toBe(true);
+  expect(isOnScreen(-100, 700, 135)).toBe(true);
+  expect(isOnScreen(450, 200, 0)).toBe(true);
+  expect(isOnScreen(450, 200, 90)).toBe(false);
+  expect(isOnScreen(450, 200, NaN)).toBe(true);
+});
+
+test("quarter turns are exact, and unusable angles do not turn", () => {
+  const straight = [-720, -270, -180, -90, 0, 90, 180, 270, 450].map((angle) => turnOf(angle).map((value) => value + 0));
+  expect(straight).toEqual([[1, 0], [0, 1], [-1, 0], [0, -1], [1, 0], [0, 1], [-1, 0], [0, -1], [0, 1]]);
+  for (const angle of [undefined, NaN, Infinity]) expect(turnOf(angle)).toEqual([1, 0]);
+  expect(turnOf(30)[0]).toBeCloseTo(Math.sqrt(3) / 2, 12);
+  expect(turnOf(30)[1]).toBeCloseTo(0.5, 12);
 });
 
 test("copies fit their square and the photo, are never enlarged, and are sharp enough once made", () => {
