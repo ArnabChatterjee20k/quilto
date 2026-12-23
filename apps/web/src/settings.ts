@@ -21,6 +21,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   masonry: { name: "Columns", counts: "Columns", withCount: (columns) => ({ kind: "masonry", columns }) },
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "Feature", withCount: () => ({ kind: "feature", at: "corner" }) },
+  scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
 };
 
 export const layoutNames = Object.fromEntries(Object.entries(layouts).map(([kind, { name }]) => [kind, name])) as Record<LayoutKind, string>;
