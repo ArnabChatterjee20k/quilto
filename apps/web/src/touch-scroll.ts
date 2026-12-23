@@ -24,7 +24,9 @@ export function scrollOverSliders(sliders: Iterable<HTMLElement>): void {
       if (sideways >= DRAG_DISTANCE && sideways > Math.abs(event.clientY - held.clientY)) passOn();
     }, { capture: true });
     slider.addEventListener("pointerup", (event) => {
-      if (held?.pointerId === event.pointerId) passOn();
+      if (held?.pointerId !== event.pointerId) return;
+      if (Math.abs(event.clientY - held.clientY) < DRAG_DISTANCE) passOn();
+      else held = undefined; // A swipe with nothing left to scroll.
     }, { capture: true });
     // The browser took the touch over to scroll.
     slider.addEventListener("pointercancel", () => (held = undefined), { capture: true });

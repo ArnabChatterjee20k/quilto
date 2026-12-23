@@ -210,8 +210,13 @@ test.describe("on a phone", () => {
 test("starting over during an import cancels it", async ({ page }) => {
   const [photo] = await generatePhotos(page, [{ name: "big.jpg", width: 3000, height: 2000, color: colors[0]! }]);
   await choose(page, Array.from({ length: 150 }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));
-  await expect(page.getByText(/^\d+ of 150$/)).toBeVisible();
+  const progress = page.getByText(/^\d+ of 150$/);
+  await expect(progress).toBeVisible();
+  const columns = page.getByRole("slider", { name: "Columns" });
+  expect(Number(await columns.inputValue())).toBeGreaterThan(1);
+  await expect(progress).toBeVisible();
   await page.getByRole("button", { name: "Start over" }).click();
+  await expect(columns).toHaveJSProperty("value", "1");
   await expect(page.getByRole("heading", { name: "Make a collage" })).toBeVisible();
   await expect(page.locator("#import-progress")).toBeHidden();
 

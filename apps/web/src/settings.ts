@@ -75,6 +75,7 @@ export function createSettings(onChange: () => void): Settings {
       // Above two thirds, the last two rows share their photos and the picture repeats one with fewer columns.
       // A single row has more than that. It comes from automatic columns, or from a choice made with more photos.
       const mostColumns = photoCount <= 3 ? photoCount : Math.min(MOST_COLUMNS, Math.floor((photoCount * 2) / 3));
+      columns.disabled = false; // A disabled slider ignores a new value.
       showWithin(columns, columnsInUse, Math.max(mostColumns, columnsInUse));
       columns.disabled = photoCount < 2;
       showWithin(gap, collage.gap, Math.min(WIDEST_GAP, Math.floor(halfCell)));
