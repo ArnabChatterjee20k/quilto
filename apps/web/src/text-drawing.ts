@@ -40,9 +40,7 @@ export function drawTexts(context: Context, texts: readonly CollageText[], canva
   context.beginPath();
   context.rect(0, 0, canvas.width, canvas.height);
   context.clip();
-  for (const text of texts) {
-    if (text.words.trim()) drawText(context, text, canvas, view);
-  }
+  for (const text of texts) drawText(context, text, canvas, view);
   context.restore();
 }
 

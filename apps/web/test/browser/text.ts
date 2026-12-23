@@ -129,6 +129,11 @@ export const textChecks: Record<string, () => Promise<void>> = {
       expect(count < 1000, `at ${small} and ${large}, ${count} pixels differ`);
     }
   },
+  "texts: a shadow grows with its text": async () => {
+    const text = { ...plain, backing: backings[1]! };
+    const [once, twice] = [await drawn([text]), await drawn([text], 2)].map((pixels) => pixels.filter((alpha, i) => i % 4 === 3 && alpha >= 8).length) as [number, number];
+    expect(Math.abs(twice / once - 4) < 0.1, `twice as large, it covers ${twice / once} times as much`);
+  },
   "texts: letters, outlines and boxes stay inside the frame": async () => {
     for (const font of textFonts)
       for (const backing of backings.filter(({ kind }) => kind !== "shadow"))
