@@ -105,7 +105,10 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       importIds = importIds.filter((id) => shown.has(id));
       const missing = photoIds.filter((id) => !withThumbnail.has(id) && !library.get(id)!.unreadable);
       const isNew = missing.filter((id) => !loading.has(id));
-      if (importIds.length === 0 && isNew.length > 0) performance.mark("import-started");
+      // These failed in an import that was undone before it could name them, so this one does.
+      const inImport = new Set(importIds);
+      importIds.push(...photoIds.filter((id) => library.get(id)!.unreadable && !inImport.has(id)));
+      if (inImport.size === 0 && isNew.length > 0) performance.mark("import-started");
       for (const id of isNew) {
         loading.add(id);
         importIds.push(id);
