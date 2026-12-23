@@ -1,4 +1,4 @@
-import type { Background, CanvasSize, Collage, Layout } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -7,7 +7,16 @@ export interface CollageChoices {
   readonly photoIds: readonly string[];
   /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
+  /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
+  readonly isFreeform: boolean;
+  /**
+   * Where the person put each photo in Freeform. Null until they change something by hand: photos are then where `layout`
+   * has them. It stays while another layout is shown, so it is there to come back to. Photos that came or went since the last change to it are matched when it is shown. Locks are in `lockedPhotoIds` only.
+   */
+  readonly arrangement: Arrangement | null;
+  /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
+  readonly keepLayout: boolean;
   /** A name in `canvasSizes`. */
   readonly size: string;
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
@@ -34,6 +43,9 @@ export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
   layout: { kind: "justified", rows: "auto" },
+  isFreeform: false,
+  arrangement: null,
+  keepLayout: false,
   size: "Photo 3:2",
   gap: "auto",
   margin: 56,

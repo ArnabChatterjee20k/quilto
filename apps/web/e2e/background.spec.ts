@@ -500,6 +500,44 @@ test("Start over takes a picture behind the collage away, and undo brings it bac
   await expect(summary(page)).toHaveText("Picnic");
 });
 
+test("in Freeform a photo stays behind the collage while others move, and Start over and undo take it away and back", async ({ page }) => {
+  await start(page, ["#d02020", "#2050d0", "#20a040"]);
+  await openTab(page, "Photo");
+  const choices = page.locator("#background-choices input");
+  await choices.first().check();
+  const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
+  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await expect(page.locator("#layout-summary")).toHaveText("Freeform");
+  await expectMargin(page, red, 6);
+
+  // Over the next photo and on top of the pile, which changes the order in which photos are drawn.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Bring forward" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring forward");
+  await page.keyboard.press("Escape");
+  await openBackground(page);
+  await expect(choices.first()).toBeChecked();
+  expect(await choices.evaluateAll((all) => all.map((input) => input.ariaLabel))).toEqual(["photo 0.jpg", "photo 1.jpg", "photo 2.jpg"]);
+  await expectMargin(page, red, 6);
+
+  // A new background leaves the photos where they are.
+  await choices.nth(2).check();
+  await expectMargin(page, MARGIN_POINTS.map(() => [0x20, 0xa0, 0x40]), 6);
+  await page.locator("#undo").click();
+  await expectMargin(page, red, 6);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring forward");
+
+  await page.locator("#start-over").click();
+  await expect(summary(page)).toHaveText("White");
+  await page.locator("#undo").click();
+  await expectMargin(page, red, 6);
+  await expect(page.locator("#layout-summary")).toHaveText("Freeform");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring forward");
+});
+
 test("removing a photo leaves the other small pictures as they are", async ({ page }) => {
   await start(page, Array.from({ length: 15 }, (_, i) => `hsl(${i * 24} 80% 45%)`));
   await openTab(page, "Photo");
