@@ -93,7 +93,7 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
   await expectSavedAsShown(page);
 });
 
-for (const layout of ["Grid", "Freeform"]) {
+for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
     test.setTimeout(180_000); // Six pictures.
     await choose(page, await generatePhotos(page, photos));
@@ -148,7 +148,7 @@ test("after Start over took a photo background away, the next collage is saved o
   await expectSavedAsShown(page);
 });
 
-for (const layout of ["Grid", "Freeform"]) test(`a clear background is saved without the checkerboard in ${layout}`, async ({ page }) => {
+for (const layout of ["Grid", "Freeform", "Scatter"]) test(`a clear background is saved without the checkerboard in ${layout}`, async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.getByRole("radio", { name: layout, exact: true }).click();
   await expect(page.locator("#layout-summary")).toContainText(layout);

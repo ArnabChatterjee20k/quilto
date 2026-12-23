@@ -1,4 +1,4 @@
-import { arrangementFrom, matchPhotos, moveTile, placePhotos, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
+import { arrangementFrom, matchPhotos, moveTile, placeLayout, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
 import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
 import { collageFrom } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -77,7 +77,8 @@ export function createFreeform(editing: Editing, now: ArrangedCollage): Freeform
     const { photos } = now;
     if (laidOut?.choices !== choices || laidOut.photos !== photos) {
       const collage = collageFrom(choices, photos.length); // `now.collage` can still be for the number drawn before.
-      laidOut = { choices, photos, arrangement: arrangementFrom(photos, placePhotos(photos, collage), collage.canvas) };
+      const { placements, angles } = placeLayout(photos, collage);
+      laidOut = { choices, photos, arrangement: arrangementFrom(photos, placements, collage.canvas, angles) };
     }
     return laidOut.arrangement;
   }

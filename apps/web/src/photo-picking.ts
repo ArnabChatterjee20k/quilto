@@ -68,6 +68,7 @@ export function createPhotoPicking(
   const button = (action: string) => toolbar.querySelector<HTMLButtonElement>(`[data-photo=${action}]`)!;
   const swapButton = button("swap");
   const lockButton = button("lock");
+  const enlargeButton = button("enlarge");
   const arrangeButton = button("arrange");
   const forwardButton = button("forward");
   const backwardButton = button("backward");
@@ -112,6 +113,8 @@ export function createPhotoPicking(
     swapButton.ariaPressed = `${isSwapping}`;
     swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
     lockButton.textContent = isLocked(id) ? "Unlock" : "Lock place";
+    enlargeButton.hidden = freeform.isOn || editing.choices.layout.kind !== "feature";
+    enlargeButton.disabled = isLocked(id) || id === shown.ids[0];
     arrangeButton.hidden = freeform.isOn;
     forwardButton.hidden = backwardButton.hidden = !freeform.isOn;
     if (!freeform.isOn) return;
@@ -161,7 +164,7 @@ export function createPhotoPicking(
     const box = isCarrying && picked && carriedAt ? shown.boxOf(picked) : undefined;
     if (carriedPhoto.hidden && box) copyFromCanvas(box);
     carriedPhoto.hidden = box === undefined;
-    if (box) carriedPhoto.style.transform = `translate(${carriedAt!.x}px, ${carriedAt!.y}px) translate(-50%, -50%)`;
+    if (box) carriedPhoto.style.transform = `translate(${carriedAt!.x}px, ${carriedAt!.y}px) translate(-50%, -50%) rotate(${box.angle}deg)`;
   }
 
   /** The part of the photo that is in the window. */
@@ -174,9 +177,13 @@ export function createPhotoPicking(
     carriedPhoto.style.width = `${width * scale}px`;
     carriedPhoto.width = Math.max(1, Math.round(width * scale * pixelRatio));
     carriedPhoto.height = Math.max(1, Math.round(height * scale * pixelRatio));
-    carriedPhoto.getContext("2d")!.drawImage(
-      canvas, left * pixelRatio, top * pixelRatio, width * pixelRatio, height * pixelRatio, 0, 0, carriedPhoto.width, carriedPhoto.height,
-    );
+    // Turned back, so a photo that is turned fills the copy. The copy is then turned as a whole.
+    const context = carriedPhoto.getContext("2d")!;
+    const middle = middleOf(box);
+    context.scale(carriedPhoto.width / width, carriedPhoto.height / height);
+    context.translate(middle.x - left, middle.y - top);
+    context.rotate((-box.angle * Math.PI) / 180);
+    context.drawImage(canvas, -middle.x, -middle.y, canvas.clientWidth, canvas.clientHeight);
   }
 
   function sayLocked(id: string): void {
@@ -216,6 +223,10 @@ export function createPhotoPicking(
     if (isLocked(id)) editing.change("Unlock photo", { lockedPhotoIds: lockedPhotoIds.filter((other) => other !== id) });
     else editing.change("Lock photo", { lockedPhotoIds: [...lockedPhotoIds, id] });
     show(id);
+  });
+  enlargeButton.addEventListener("click", () => {
+    swap(picked!, shown.ids[0]!); // The first photo is the large one.
+    canvas.focus({ preventScroll: true });
   });
   arrangeButton.addEventListener("click", () => {
     isSwapping = false;
@@ -381,7 +392,8 @@ export function createPhotoPicking(
       showCarried();
       const { lockedPhotoIds } = editing.choices;
       const locked = new Set(lockedPhotoIds);
-      const markable = (freeform.isOn && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
+      const canOverlap = freeform.isOn || editing.choices.layout.kind === "scatter";
+      const markable = (canOverlap && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
       drawLockMarks(lockMarks, canvas, markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, shown.collage);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
       lockedNote.hidden = noted === undefined;

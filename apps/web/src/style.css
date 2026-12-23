@@ -789,12 +789,18 @@ aside > details > summary:focus-visible {
   padding: 4px 20px 22px;
 }
 
+#large-photo {
+  display: grid;
+  gap: 8px;
+}
+
 #freeform-settings,
 #tile-shape {
   display: grid;
   gap: 18px;
 }
 
+#large-photo p,
 #freeform-settings p {
   margin: 0;
   color: var(--quiet);
@@ -853,6 +859,10 @@ ui-checkbox svg {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+#layout {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .tiles ui-segmented-control-item {
