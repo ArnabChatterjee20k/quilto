@@ -59,9 +59,7 @@ listenForFiles(async (files) => {
 });
 listenForViewInput(canvas, { pan, zoom, fit });
 element("start-over").addEventListener("click", startOver);
-element("dismiss-skipped").addEventListener("click", () => {
-  skipped.hidden = true;
-});
+element("dismiss-skipped").addEventListener("click", hideSkipped);
 const noteResize = () => {
   stageResized = true;
   requestFrame();
@@ -85,8 +83,10 @@ function addPhotos(files: readonly File[]): void {
   if (files.length === 0) return;
   if (importing.total === 0) {
     performance.mark("import-started");
-    skipped.hidden = true;
+    hideSkipped();
   }
+  // Zoom and arrow keys also work while there is nothing to see.
+  if (photos.size === 0) viewIsFitted = true;
   const requests = files.map((file) => ({ photoId: `photo-${photosEverChosen++}`, file }));
   for (const { photoId, file } of requests) {
     photos.set(photoId, { id: photoId, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE });
@@ -94,9 +94,7 @@ function addPhotos(files: readonly File[]): void {
   }
   importing.total += files.length;
   layoutChanged = true;
-  const focusWasOnEmptyState = element("empty").contains(document.activeElement);
   showPhotoCount();
-  if (focusWasOnEmptyState) canvas.focus({ preventScroll: true });
   announce(`Importing ${photoCountText(files.length)}`);
 
   // Decoding a video as a photo would read all of it into memory first.
@@ -118,11 +116,10 @@ function startOver(): void {
   importing = { done: 0, total: 0 };
   progress.hidden = true;
   skipped.hidden = true;
-  viewIsFitted = true;
   layoutChanged = true;
   showPhotoCount();
   announce("All photos removed");
-  document.querySelector<HTMLElement>("#empty button")!.focus();
+  focusCollage();
   requestFrame();
 }
 
@@ -228,12 +225,21 @@ function photosInFirstRow(placements: Placements): number {
 
 function showPhotoCount(): void {
   const isEmpty = photos.size === 0;
+  const goingAway = isEmpty ? [canvas, element("zoom"), element("start-over")] : [element("empty")];
+  const focusIsGoingAway = goingAway.some((part) => part.contains(document.activeElement));
   element("empty").hidden = !isEmpty;
   canvas.hidden = isEmpty;
   element("zoom").hidden = isEmpty;
   element<HTMLButtonElement>("start-over").disabled = isEmpty;
   element("photo-count").textContent = isEmpty ? "" : photoCountText(photos.size);
   canvas.ariaLabel = `Collage of ${photoCountText(photos.size)}`;
+  if (focusIsGoingAway) focusCollage();
+}
+
+/** For when the control that has focus goes away. Without a collage, focuses the button that starts one. */
+function focusCollage(): void {
+  const target = photos.size > 0 ? canvas : document.querySelector<HTMLElement>("#empty button")!;
+  target.focus({ preventScroll: true });
 }
 
 function showProgress(): void {
@@ -257,6 +263,12 @@ function showSkipped(names: readonly string[]): string {
   skipped.open = true;
   skipped.hidden = false;
   return summary;
+}
+
+function hideSkipped(): void {
+  const hadFocus = skipped.contains(document.activeElement);
+  skipped.hidden = true;
+  if (hadFocus) focusCollage();
 }
 
 function announce(text: string): void {
