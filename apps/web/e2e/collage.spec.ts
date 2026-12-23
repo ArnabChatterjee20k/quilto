@@ -74,6 +74,34 @@ test("only broken files leads back to the start", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Drop your photos here" })).toBeVisible();
   await expect(page.locator("#status")).toHaveText("1 photo couldn’t be opened");
   await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+  const choosePhotos = page.getByRole("button", { name: "Choose photos" });
+  await expect(choosePhotos).toBeFocused();
+  await page.getByRole("button", { name: "Dismiss" }).press("Enter");
+  await expect(page.locator("#skipped")).toBeHidden();
+  await expect(choosePhotos).toBeFocused();
+});
+
+test("zoom and arrow keys do nothing before there are photos", async ({ page }) => {
+  for (const key of ["-", "-", "-", "ArrowRight"]) await page.keyboard.press(key);
+  await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
+  await importFinished(page, "4 photos");
+  await expectPhotoColors(page, colors.slice(0, 4));
+});
+
+test("a folder that is still being read when starting over is not added", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await page.evaluate(() => {
+    const slow = { name: "slow.jpg", isFile: true, file: (resolve: (file: File) => void) => Object.assign(window, { finishReading: () => resolve(new File([], "slow.jpg")) }) };
+    const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    document.body.dispatchEvent(drop);
+  });
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.evaluate(() => (window as unknown as { finishReading(): void }).finishReading());
+  await page.waitForTimeout(200);
+  await expect(page.locator("#status")).toHaveText("All photos removed");
+  await expect(page.locator("#skipped")).toBeHidden();
 });
 
 test("zooming keeps what is under the cursor in place, and 0 fits the canvas again", async ({ page }) => {
@@ -370,6 +398,14 @@ test("settings change the picture without decoding again", async ({ page }) => {
   await expectPhotoColors(page, colors.slice(0, 4), wide);
   const corner = await wholeCanvas(page, wide);
   await expectColors(page, [[{ x: corner.x + 10, y: corner.y + 10 }, "#b9472f"]]);
+
+  const [first, second] = (await photoMiddles(page, 4, wide)) as [Point, Point];
+  const between = { x: (first.x + second.x) / 2, y: first.y };
+  await expectColors(page, [[between, "#b9472f"]]);
+  await openSection(page, "Layout");
+  await page.getByRole("slider", { name: "Space between photos" }).press("Home");
+  await expect(expectColors(page, [[between, "#b9472f"]])).rejects.toThrow();
+  await page.keyboard.press("Control+z");
 
   await openSection(page, "Photo style");
   await page.getByRole("slider", { name: "Rounded corners" }).press("End");

@@ -34,6 +34,8 @@ let viewIsFitted = true;
 let layoutChanged = true;
 let stageResized = true;
 let frameRequested = false;
+/** Starting over also cancels a folder that is still being read. */
+let timesStartedOver = 0;
 
 /** What is drawn: `ids[i]` at `placements` index i. */
 let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; cornerRadius: number; rowsOrColumns: number } = {
@@ -70,17 +72,18 @@ const picking = createPhotoPicking(canvas, editing, {
 }, announce, requestFrame);
 
 listenForFiles(async (files) => {
+  const timesBefore = timesStartedOver;
   const chosen = await files;
-  if (chosen.length > 0) addPhotos(chosen);
+  if (chosen.length > 0 && timesStartedOver === timesBefore) addPhotos(chosen);
 });
 listenForViewInput(canvas, { pan, zoom, fit }, picking);
 element("start-over").addEventListener("click", startOver);
 undoButton.addEventListener("click", stepBack);
 redoButton.addEventListener("click", stepForward);
 element("undo-removal").addEventListener("click", stepBack);
-element("dismiss-skipped").addEventListener("click", () => {
+element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
-});
+}));
 addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
   const key = event.key.toLowerCase();
@@ -114,16 +117,15 @@ function startRenderer(): Renderer {
 
 function addPhotos(files: readonly File[]): void {
   skipped.hidden = true;
-  const focusWasOnStartScreen = element("empty").contains(document.activeElement);
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(reachablePhotoIds(editing.history));
   announce(`Adding ${photoCountText(files.length)}`);
-  showScreen();
-  if (focusWasOnStartScreen) canvas.focus({ preventScroll: true });
+  keepFocus(showScreen);
 }
 
 function startOver(): void {
+  timesStartedOver++;
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
@@ -152,22 +154,27 @@ function stepForward(): void {
 }
 
 function afterStep(text: string): void {
-  const focused = document.activeElement;
-  showScreen();
+  keepFocus(showScreen);
   announce(text);
-  // Focus would be lost with a button that went away or was turned off.
+}
+
+/** Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. */
+function keepFocus(change: () => void): void {
+  const focused = document.activeElement;
+  change();
   if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
-  if (dx === 0 && dy === 0) return;
+  if (canvas.hidden || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
   requestFrame();
 }
 
 function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }): void {
+  if (canvas.hidden) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
   requestFrame();
@@ -247,9 +254,9 @@ function finishImport({ openedCount, unreadable }: FinishedImport): void {
   layoutChanged = true;
   const news = openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadable.length > 0) news.push(showSkipped(unreadable));
+  keepFocus(showScreen);
   if (openedCount === 0 && lastStepOnlyAddedUnreadable()) editing.forgetLastStep();
   announce(news.join(". "));
-  showScreen();
 }
 
 /** Undoing such a step would change nothing the person can see. */
