@@ -6,11 +6,13 @@ import type { Renderer } from "@quilto/renderer";
 import { listenForFiles } from "./chosen-files.ts";
 import { collageFrom, startingChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, reachablePhotoIds } from "./editing.ts";
+import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createSettings } from "./settings.ts";
+import { createSharperPhotos } from "./sharper-photos.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
@@ -30,6 +32,7 @@ const redoButton = element<HTMLButtonElement>("redo");
 const numbers = new Intl.NumberFormat("en");
 
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
+let drawnView = view;
 let viewIsFitted = true;
 let layoutChanged = true;
 let stageResized = true;
@@ -43,10 +46,12 @@ let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; place
 };
 
 const renderer = startRenderer();
-const library = createPhotoLibrary(renderer, requestFrame, () => {
+const decoder = createPhotoDecoder();
+const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   layoutChanged = true;
   requestFrame();
 });
+const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
   if (choices === before) {
@@ -74,7 +79,7 @@ const picking = createPhotoPicking(canvas, editing, {
     return view.scale > fittedView().scale * 1.001;
   },
   reveal,
-  describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileName(id)}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  describe: (id) => `Photo ${drawn.indexes.get(id)! + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
 
 listenForFiles(async (files) => {
@@ -114,7 +119,12 @@ if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { r
 
 function startRenderer(): Renderer {
   try {
-    return createRenderer(canvas, { onRestored: requestFrame });
+    return createRenderer(canvas, {
+      onRestored() {
+        sharperPhotos.postpone();
+        requestFrame();
+      },
+    });
   } catch (error) {
     element("empty").textContent = "Quilto needs WebGL 2, which this browser doesn’t have or has turned off.";
     throw error;
@@ -122,7 +132,7 @@ function startRenderer(): Renderer {
 }
 
 function addPhotos(files: readonly File[]): void {
-  skipped.hidden = true;
+  keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
@@ -238,6 +248,7 @@ function requestFrame(): void {
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   frameRequested = false;
+  let hasMoved = stageResized;
   if (stageResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
     stageResized = false;
@@ -245,23 +256,28 @@ function drawFrame(): void {
   const finished = library.takeArrivals();
   if (finished) finishImport(finished);
   showProgress();
+  hasMoved ||= layoutChanged;
   if (layoutChanged) placeAll();
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
+  hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
+  drawnView = view;
   renderer.setView(view);
+  if (hasMoved) sharperPhotos.postpone();
+  const hasMoreCopies = sharperPhotos.uploadNext();
   renderer.draw();
   // The photo toolbar can have gone since the last frame.
   keepFocus(() => picking.showMarks(drawn.cornerRadius * view.scale));
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
-  if (library.hasArrivals) requestFrame();
+  if (library.hasArrivals || hasMoreCopies) requestFrame();
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
   layoutChanged = true;
   const news = openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
-  if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map(library.fileName)));
+  if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   editing.forgetPhotos(unreadableIds);
   keepFocus(showScreen);
   announce(news.join(". "));
