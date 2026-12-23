@@ -53,16 +53,37 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     await expect(page.locator("#saving")).toBeHidden();
   });
 
-test("Quick share is never too small for a post", async ({ page }) => {
+test("Quick share is at least 1080 pixels, and left out when it would be as large as Full quality", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  const notes = page.locator("#export-scale .note");
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  for (const [size, expected] of [["Post 4:5", ["1080 × 1350", "1080 × 1350", "2160 × 2700"]], ["Photo 3:2", ["1620 × 1080", "2400 × 1600", "4800 × 3200"]]] as const) {
+  const dialog = page.getByRole("dialog");
+  const notes = dialog.locator("#export-scale .note").filter({ visible: true });
+  const choice = (name: string) => dialog.getByRole("radio", { name });
+  const openAt = async (size: string) => {
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
     await page.getByRole("radio", { name: size }).click();
     await page.getByRole("button", { name: "Export" }).click();
+  };
+  await openAt("Photo 3:2");
+  await expect(notes).toHaveText(["1620 × 1080", "2400 × 1600", "4800 × 3200"]);
+  await choice("Quick share").click();
+
+  for (const [size, expected] of [["Post 4:5", ["1080 × 1350", "2160 × 2700"]], ["Story 9:16", ["1080 × 1920", "2160 × 3840"]]] as const) {
+    await openAt(size);
     await expect(notes).toHaveText(expected);
-    await page.keyboard.press("Escape");
+    await expect(choice("Quick share")).toBeHidden();
+    await expect(choice("Full quality")).toBeChecked();
   }
+
+  // The person's own choice comes back, until they make another one.
+  await openAt("Photo 3:2");
+  await expect(choice("Quick share")).toBeChecked();
+  await openAt("Post 4:5");
+  await choice("Full quality").press("ArrowUp"); // Skips the one that is left out.
+  await expect(choice("Large print")).toBeChecked();
+  await openAt("Photo 3:2");
+  await expect(choice("Large print")).toBeChecked();
 });
 
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {

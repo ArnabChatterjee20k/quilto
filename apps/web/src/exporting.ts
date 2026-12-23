@@ -29,6 +29,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const content = dialog.querySelector("ui-dialog-content")!;
   const format = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-format");
   const scale = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-scale");
+  const quickShare = scale.querySelector<HTMLElement>("[value=quick-share]")!;
+  /** The size the person picked. It comes back when it makes sense again. */
+  let chosenScale = scale.value;
   const saving = element("saving");
   const progress = saving.querySelector("ui-progress")!;
   const cancelButton = element<HTMLButtonElement>("cancel-saving");
@@ -48,8 +51,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const { width, height } = pictureSize(picture.collage, scaleFor(picture.collage.canvas));
       scale.querySelectorAll(".note")[i]!.textContent = `${width} × ${height}`;
     });
+    // Small canvases are shared at full quality already.
+    const isQuickShareSmaller = pictureScales["quick-share"](picture.collage.canvas) < pictureScales["full-quality"]();
+    quickShare.hidden = !isQuickShareSmaller;
+    quickShare.toggleAttribute("disabled", !isQuickShareSmaller); // So the arrow keys skip it.
+    scale.value = chosenScale === "quick-share" && !isQuickShareSmaller ? "full-quality" : chosenScale;
     showCredit();
   });
+  scale.addEventListener("valuechange", ({ detail }) => (chosenScale = detail.value)); // Not for a value set above.
   format.addEventListener("valuechange", () => queueMicrotask(showCredit));
   element("save-picture").addEventListener("click", save);
   cancelButton.addEventListener("click", () => {
