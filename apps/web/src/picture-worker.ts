@@ -1,5 +1,5 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
-import imagingUrl from "../../../target/wasm32-unknown-unknown/release/quilto_imaging.wasm?url";
+import imagingUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
 import { drawPicture, UnreadablePhotos } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
 import { pictureSize } from "./picture.ts";

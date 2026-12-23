@@ -23,7 +23,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: rustup target add wasm32-unknown-unknown # The app writes pictures with crates/imaging.
       - run: npx playwright install --with-deps chromium
       - run: npm run check:pixels -w @quilto/renderer
       - run: npm run check:pictures -w @quilto/web
@@ -36,13 +35,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
-      - run: rustup default stable
+      - run: rustup toolchain install # The version in rust-toolchain.toml.
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo clippy --locked --release --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo build --locked --release --target wasm32-unknown-unknown
+      - run: npm run build:imaging
+      - name: The compiled encoder in the repo matches its source
+        run: git diff --exit-code --stat || { echo "Run npm run build:imaging and commit quilto_imaging.wasm."; exit 1; }
       - run: npm ci
       - run: npx tsc -p crates/imaging/web
       - run: node --test crates/imaging/web/picture-encoder.test.ts
