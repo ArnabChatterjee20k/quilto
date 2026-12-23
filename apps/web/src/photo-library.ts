@@ -2,6 +2,7 @@ import type { Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { SwatchPicture } from "./background-worker.ts";
+import type { OpenedPicture } from "./keeping-worker.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
@@ -23,6 +24,8 @@ export interface FinishedImport {
 export interface PhotoLibrary {
   /** Returns the new photos' ids. An id is never used again. */
   add(files: readonly File[]): string[];
+  /** Brings back photos under the ids they had. Add none before this. */
+  restore(photos: readonly OpenedPicture[]): void;
   /** Makes sure these photos have thumbnails or are getting them. Others stop loading. The photo behind the collage keeps its own. */
   show(photoIds: readonly string[], backgroundPhotoId?: string): void;
   /** Drops every photo that is not in here. */
@@ -32,6 +35,8 @@ export interface PhotoLibrary {
    * It is the same list every time until something changes.
    */
   photosOf(photoIds: readonly string[]): readonly Photo[];
+  has(photoId: string): boolean;
+  /** Empty when the original of a photo from an earlier visit is gone. */
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
@@ -44,6 +49,8 @@ export interface PhotoLibrary {
 
 interface LibraryPhoto {
   readonly file: File;
+  /** Of a photo from an earlier visit. Its thumbnail comes from this, which is quick and also works without the original. */
+  readonly small?: Blob | undefined;
   photo: Photo;
   unreadable: boolean;
   /** Its size is known for certain. */
@@ -105,6 +112,16 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       if (!isReadingShapes) readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
+    restore(photos) {
+      for (const { id, name, file = new File([], name), small, width, height, sample } of photos) {
+        everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
+        const isKnown = width !== undefined && height !== undefined;
+        const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
+        library.set(id, { file, small, photo, unreadable: false, isDecoded: isKnown, sample });
+        if (!isKnown) shapeless.push({ photoId: id, file });
+      }
+      if (shapeless.length > 0 && !isReadingShapes) readNextShapes();
+    },
     show(photoIds, backgroundPhotoId) {
       const shown = new Set(photoIds);
       for (const id of loading) if (!shown.has(id)) loading.delete(id);
@@ -119,11 +136,11 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         loading.add(id);
         importIds.push(id);
         // Decoding a video as a photo would read all of it into memory first.
-        const { type } = library.get(id)!.file;
+        const { file: { type } } = library.get(id)!;
         if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
       const refused = new Set(arrivals.map((result) => result.photoId));
-      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
+      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.small ?? library.get(photoId)!.file })), receive);
 
       const spare = [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
       for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);
@@ -140,6 +157,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         listed = { photoIds, photos: photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo) };
       return listed.photos;
     },
+    has: (photoId) => library.has(photoId),
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
       const entry = library.get(photoId);
@@ -171,7 +189,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
           continue;
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
-        const { width, height } = result;
+        const { width, height } = entry.small ? entry.photo : result; // The small copy has another size.
         renderer.setThumbnail(result.photoId, result.bitmap, { width, height });
         result.bitmap.close();
         withThumbnail.add(result.photoId);

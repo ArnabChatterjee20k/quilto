@@ -6,7 +6,7 @@ import { sampleOf } from "./photo-sample.ts";
 /** Asks for a thumbnail, or for `copy` when there is one. */
 export interface PhotoRequest {
   readonly photoId: string;
-  readonly file: File;
+  readonly file: Blob;
   readonly copy?: SharperCopy;
 }
 
@@ -15,9 +15,26 @@ export type DecodedPhoto =
   | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number; readonly sample?: Thumbnail }
   | { readonly photoId: string; readonly bitmap: null };
 
+/** Comes a little after the thumbnail, so that doesn't wait for it. */
+export interface SmallCopy {
+  readonly photoId: string;
+  /** The thumbnail as a file. */
+  readonly small: Blob;
+  readonly width: number;
+  readonly height: number;
+  readonly sample: Thumbnail;
+}
+
 addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
   const decoded = await decode(data);
-  postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
+  if (!decoded.bitmap || !decoded.sample) return postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
+  const { photoId, bitmap, width, height, sample } = decoded;
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  postMessage(decoded, { transfer: [bitmap] });
+  const isOpaque = sample.pixels.every((value, i) => i % 4 !== 3 || value === 255);
+  const small = await canvas.convertToBlob(isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+  postMessage({ photoId, small, width, height, sample } satisfies SmallCopy);
 });
 
 async function decode({ photoId, file, copy }: PhotoRequest): Promise<DecodedPhoto> {
