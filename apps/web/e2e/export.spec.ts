@@ -169,6 +169,34 @@ test("a worker that fails says so", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
+test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
+  await beforePictureWorker(page, `{
+    const write = FileSystemSyncAccessHandle.prototype.write;
+    FileSystemSyncAccessHandle.prototype.write = function (bytes) {
+      setTimeout(() => { throw new Error("crash"); });
+      return write.call(this, bytes);
+    };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  await startExport(page, "PNG", "Full quality");
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
+  await expect.poll(() => storedPictures(page)).toBe(0);
+});
+
+test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await exportPicture(page, "PNG", "Quick share");
+  await page.reload();
+  await page.waitForTimeout(300);
+  expect(await storedPictures(page)).toBe(1);
+  await page.addInitScript(() => {
+    const { now } = Date;
+    Date.now = () => now() + 61 * 60 * 1000;
+  });
+  await page.reload();
+  await expect.poll(() => storedPictures(page)).toBe(0);
+});
+
 test("a browser without private storage still saves", async ({ page }) => {
   await beforePictureWorker(page, `navigator.storage.getDirectory = () => Promise.reject(new DOMException("private window", "SecurityError"));`);
   await choose(page, await generatePhotos(page, photos));
