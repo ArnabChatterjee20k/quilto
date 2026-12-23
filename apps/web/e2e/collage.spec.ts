@@ -594,6 +594,55 @@ test("dropped files and folders that can't be read are listed by name", async ({
   await expectPhotoColors(page, [colors[0]!]);
 });
 
+test("a photo shown large is drawn from the original's own pixels", async ({ page }) => {
+  await page.goto("/?stats");
+  // A panorama too: only its middle is shown, so its thumbnail holds few of the pixels needed.
+  for (const [width, height] of [[2400, 1600], [4000, 1000]] as const) {
+    await choose(page, await generatePhotos(page, [{ name: "halves.jpg", width, height, color: "#2050d0", topColor: "#ffffff" }]));
+    await importFinished(page, "1 photo");
+    const { x, y, width: canvasWidth, height: canvasHeight } = await wholeCanvas(page);
+    const middle = { x: x + canvasWidth / 2, y: y + canvasHeight / 2 };
+    // From the thumbnail, these two would be a mix of both colors.
+    await expectColors(page, [[{ x: middle.x, y: middle.y - 2 }, "#ffffff"], [{ x: middle.x, y: middle.y + 2 }, "#2050d0"]]);
+    expect(await sharperCopyCount(page)).toBe(1);
+    await page.getByRole("button", { name: "Start over" }).click();
+    await expect.poll(() => sharperCopyCount(page)).toBe(0);
+  }
+});
+
+test("photos don't get sharper during a drag, and do after it", async ({ page }) => {
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, Array(4).fill([1200, 1200])));
+  const { x, y, width, height } = (await page.locator("#gap ui-slider-control").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await importFinished(page, "4 photos");
+  await page.waitForTimeout(600);
+  expect(await sharperCopyCount(page)).toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => sharperCopyCount(page)).toBe(4);
+});
+
+test("a photo whose file is gone keeps its small picture", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [photo] = await solidPhotos(page, [[1200, 1200]]);
+    const path = join(folder, "gone.jpg");
+    await writeFile(path, photo!.buffer);
+    const { x, y } = (await page.locator("#stage").boundingBox())!;
+    await page.locator("#choose-photos").setInputFiles(path);
+    await page.mouse.move(x + 100, y + 100);
+    await page.mouse.down(); // Holds the sharper copy back until the file is gone.
+    await importFinished(page, "1 photo");
+    await rm(path);
+    await page.mouse.up();
+    await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null);
+    await expectPhotoColors(page, [colors[0]!]);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
 async function solidPhotos(page: Page, sizes: readonly (readonly number[])[]): Promise<PhotoFile[]> {
   return generatePhotos(page, sizes.map(([width, height], i): PhotoSpec => ({
     name: `photo ${i}.jpg`, width: width!, height: height!, color: colors[i]!,
@@ -620,6 +669,10 @@ async function drag(page: Page, from: Point, to: Point, button: "left" | "middle
 async function importFinished(page: Page, count: string): Promise<void> {
   await expect(page.locator("#photo-count")).toHaveText(count);
   await expect(page.locator("#status")).toContainText("Added");
+}
+
+async function sharperCopyCount(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { rendererStats(): { sharperCopyCount: number } }).rendererStats().sharperCopyCount);
 }
 
 async function zoomLevel(page: Page): Promise<number> {
