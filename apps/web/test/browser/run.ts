@@ -1,5 +1,5 @@
 // Draws pictures for saving in Chromium, and checks them against the preview and the saved files.
-// Usage: npm run check:pictures -w @quilto/web
+// Usage: npm run check:pictures -w @quilto/web -- [part of a check's name]
 import { readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
@@ -14,7 +14,7 @@ try {
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);
-  const results = await page.evaluate(() => window.runChecks());
+  const results = await page.evaluate((only) => window.runChecks(only), process.argv[2] ?? "");
   for (const choices of [{ format: "png", scale: 1 }, { format: "jpeg", scale: 2 }, { format: "png", scale: 0.5 }] satisfies PictureChoices[]) {
     const [download, outcome] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.save(chosen), choices)]);
     const base64 = (await readFile(await download.path())).toString("base64");

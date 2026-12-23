@@ -99,7 +99,9 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
   if (collage.gap <= 0 && isStraight) {
     const [across, down] = [width * cos + height * sin, width * sin + height * cos];
-    const [left, right, top, bottom] = [middleX - across / 2, middleX + across / 2, middleY - down / 2, middleY + down / 2].map(wholePixel) as [number, number, number, number];
+    const [left, top] = [Math.round(middleX - across / 2), Math.round(middleY - down / 2)];
+    // The next photo starts here, stored as a slightly different number. Rounded up a little early, they overlap instead of leaving a line.
+    const [right, bottom] = [Math.round(middleX + across / 2 + 0.01), Math.round(middleY + down / 2 + 0.01)];
     [middleX, middleY] = [(left + right) / 2, (top + bottom) / 2];
     [width, height] = cos === 1 ? [right - left, bottom - top] : [bottom - top, right - left];
     if (!(width > 0 && height > 0)) return undefined;
@@ -110,11 +112,6 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
     radius: Math.max(0, Math.min(collage.cornerRadius * scaleX, width / 2, height / 2)),
     left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
   };
-}
-
-/** Neighbours share an edge that is stored as two slightly different numbers. Both go to the same pixel. */
-function wholePixel(position: number): number {
-  return Math.round(Math.round(position * 64) / 64);
 }
 
 /** Draws the rows of a photo that are in the band from `bandTop` to `bandBottom`. */
@@ -138,8 +135,19 @@ function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitm
   shape.imageSmoothingQuality = "high";
   shape.translate(x + width / 2 - left, y + height / 2 - top);
   shape.transform(cos, sin, -sin, cos, 0, 0);
-  const reachX = Math.ceil(width / 2) + 1, reachY = Math.ceil(height / 2) + 1;
+  const reachX = width / 2 + 1, reachY = height / 2 + 1;
   shape.drawImage(bitmap, ...crop, -reachX, -reachY, reachX * 2, reachY * 2);
+  // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
+  // would get stronger from a second drawing.
+  shape.save();
+  shape.beginPath();
+  // Slanted, the photo's own edge is smoothed already and would fade twice.
+  const inset = cos === 0 || sin === 0 ? 0 : 1;
+  shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
+  shape.clip();
+  shape.globalCompositeOperation = "copy";
+  shape.drawImage(bitmap, ...crop, -width / 2, -height / 2, width, height);
+  shape.restore();
   shape.globalCompositeOperation = "destination-in";
   shape.beginPath();
   shape.roundRect(-width / 2, -height / 2, width, height, radius);
