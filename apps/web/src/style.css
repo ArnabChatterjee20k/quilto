@@ -317,7 +317,16 @@ ui-slider-control {
   height: 24px;
   padding: 0 8px;
   cursor: pointer;
-  touch-action: none;
+}
+
+/* A swipe up or down over a slider scrolls. The components set `none` inline. */
+ui-slider-control,
+ui-color-picker-slider {
+  touch-action: pan-y !important;
+}
+
+ui-slider[data-disabled] {
+  opacity: 0.45;
 }
 
 ui-slider-track {
@@ -428,7 +437,6 @@ ui-color-picker-slider {
   border-radius: 6px;
   background: var(--color-slider-spectrum);
   cursor: pointer;
-  touch-action: none;
 }
 
 ui-color-picker-area-thumb,

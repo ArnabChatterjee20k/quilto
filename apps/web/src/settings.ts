@@ -3,6 +3,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import "@ui-sdk/web/switch";
 import type { CanvasSize, Collage } from "@quilto/engine";
+import { scrollOverSliders } from "./touch-scroll.ts";
 
 const CANVAS_SIZES: Record<string, CanvasSize> = {
   "1:1": { width: 2160, height: 2160 },
@@ -32,6 +33,7 @@ export function createSettings(onChange: () => void): Settings {
   const gap = slider("gap");
   const margin = slider("margin");
   const corners = slider("corners");
+  scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider"));
 
   let collage: Collage = {
     canvas: CANVAS_SIZES["1:1"]!,
@@ -74,7 +76,7 @@ export function createSettings(onChange: () => void): Settings {
       // A single row has more than that. It comes from automatic columns, or from a choice made with more photos.
       const mostColumns = photoCount <= 3 ? photoCount : Math.min(MOST_COLUMNS, Math.floor((photoCount * 2) / 3));
       showWithin(columns, columnsInUse, Math.max(mostColumns, columnsInUse));
-      columns.disabled = photoCount === 1;
+      columns.disabled = photoCount < 2;
       showWithin(gap, collage.gap, Math.min(WIDEST_GAP, Math.floor(halfCell)));
       showWithin(corners, collage.cornerRadius, Math.min(WIDEST_GAP, Math.floor(halfCell)));
     },

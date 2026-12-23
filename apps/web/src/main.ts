@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { fitView, panView, placePhotos, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, placePhotos, zoomViewAt } from "@quilto/engine";
 import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -14,6 +14,8 @@ const UPLOAD_BUDGET_MS = 4;
 /** Space around the whole canvas, in CSS pixels. */
 const FIT_PADDING = 32;
 const CLOSEST_SCALE = 8;
+/** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
+const SMALLEST_VISIBLE_PART = 1 / 4;
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const stage = element("stage");
@@ -35,7 +37,7 @@ let timesCleared = 0;
 
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
 let viewIsFitted = true;
-let layoutChanged = false;
+let layoutChanged = true;
 let stageResized = true;
 let frameRequested = false;
 
@@ -161,7 +163,9 @@ function drawFrame(): void {
   }
   if (decoded.length > 0) copyDecodedToGpu();
   if (layoutChanged) placeAll();
-  if (viewIsFitted) view = fittedView();
+  view = viewIsFitted
+    ? fittedView()
+    : keepCanvasInView(view, settings.collage.canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   renderer.setView(view);
   renderer.draw();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
@@ -194,12 +198,14 @@ function finishImport(): void {
   for (const id of failedPhotoIds) photos.delete(id);
   fileNames.clear();
   failedPhotoIds.clear();
-  const added = `Added ${photoCountText(importing.total - skippedNames.length)}`;
+  const addedCount = importing.total - skippedNames.length;
+  const news = addedCount > 0 ? [`Added ${photoCountText(addedCount)}`] : [];
   importing = { done: 0, total: 0 };
   layoutChanged = true;
   progress.hidden = true;
   showPhotoCount();
-  announce(skippedNames.length === 0 ? added : `${added}. ${showSkipped(skippedNames)}`);
+  if (skippedNames.length > 0) news.push(showSkipped(skippedNames));
+  announce(news.join(". "));
   performance.mark("import-finished");
 }
 
@@ -209,13 +215,13 @@ function placeAll(): void {
   const { collage } = settings;
   const placements = placePhotos(placed, collage);
   renderer.setCollage(collage, placed.map((photo) => photo.id), placements);
-  if (placed.length > 0) settings.showPlaced(placed.length, photosInFirstRow(placements));
+  settings.showPlaced(placed.length, photosInFirstRow(placements));
   if (collage.canvas !== shownCanvasSize) viewIsFitted = true;
   shownCanvasSize = collage.canvas;
 }
 
 function photosInFirstRow(placements: Placements): number {
-  let count = 1;
+  let count = 1; // Also with no photos: a slider starts at 1.
   while (count * 4 < placements.length && placements[count * 4 + 1] === placements[1]) count++;
   return count;
 }

@@ -71,8 +71,9 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
 
 test("only broken files leads back to the start", async ({ page }) => {
   await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
-  await expect(page.getByText("Couldn’t open 1 file", { exact: true })).toBeVisible();
+  await expect(page.locator("#skipped summary")).toHaveText("Couldn’t open 1 file");
   await expect(page.getByRole("heading", { name: "Make a collage" })).toBeVisible();
+  await expect(page.locator("#status")).toHaveText("Couldn’t open 1 file");
 });
 
 test("zooming keeps what is under the cursor in place, and 0 fits the canvas again", async ({ page }) => {
@@ -142,6 +143,68 @@ test("two fingers pinch to zoom", async ({ page }) => {
   for (const apart of [140, 170, 200]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(apart) });
   await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(async () => Math.abs((await zoomLevel(page)) - before * 2)).toBeLessThanOrEqual(2);
+});
+
+test("the collage can't be moved out of sight", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[400, 400]]));
+  await importFinished(page, "1 photo");
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const nearEdge = 20;
+  await page.mouse.move(stage.width / 2, stage.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(1190, 795, { steps: 4 });
+  await page.mouse.up();
+  await expectColors(page, [[{ x: stage.width - nearEdge, y: stage.height - nearEdge - 60 }, colors[0]!]]);
+
+  await page.mouse.move(200, 200);
+  for (let i = 0; i < 30; i++) await page.mouse.wheel(400, 400);
+  await expectColors(page, [[{ x: nearEdge, y: nearEdge }, colors[0]!]]);
+
+  // A smaller window must not lose it either.
+  for (let i = 0; i < 30; i++) await page.mouse.wheel(-400, -400);
+  await page.setViewportSize({ width: 800, height: 500 });
+  await expectColors(page, [[{ x: 800 - 296 - nearEdge, y: 500 - nearEdge - 60 }, colors[0]!]]);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("swiping up over the settings scrolls them and changes nothing, but sideways drags and taps move sliders", async ({ page }) => {
+    await choose(page, await solidPhotos(page, colors.map(() => [200, 200])));
+    await importFinished(page, "12 photos");
+    const settings = page.getByRole("complementary");
+    const values = () => page.locator("ui-slider").evaluateAll((sliders) => sliders.map((slider) => `${slider.id} ${(slider as HTMLElement & { value: number }).value}`));
+    const background = () => page.getByRole("textbox", { name: "Color code" }).inputValue();
+    const before = [...(await values()), await background()];
+    const session = await page.context().newCDPSession(page);
+    const swipe = async (from: Point, dx: number, dy: number) => {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+      for (let i = 1; i <= 8; i++)
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + (dx * i) / 8, y: from.y + (dy * i) / 8 }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const controls = page.locator("ui-slider-control, ui-color-picker-slider");
+    for (const control of await controls.all()) {
+      await control.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      const box = (await control.boundingBox())!;
+      const scrolled = () => settings.evaluate((element) => element.scrollTop);
+      const start = await scrolled();
+      // The last one is near the end, where only down is left to scroll.
+      const up = await settings.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop > 60);
+      await swipe({ x: box.x + box.width * 0.8, y: box.y + box.height / 2 }, 6, up ? -120 : 120);
+      await expect.poll(async () => Math.abs((await scrolled()) - start)).toBeGreaterThan(40);
+      expect([...(await values()), await background()]).toEqual(before);
+    }
+
+    const gap = page.locator("#gap ui-slider-control");
+    await gap.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const { x, y, width, height } = (await gap.boundingBox())!;
+    const gapText = page.locator("#gap ui-slider-value");
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await expect(gapText).toHaveText("80 px");
+    await swipe({ x: x + width / 2, y: y + height / 2 }, width / 4, 10);
+    await expect(gapText).toHaveText(/^12\d px$/);
+  });
 });
 
 test("starting over during an import cancels it", async ({ page }) => {
@@ -234,6 +297,7 @@ test("the columns control stops where more columns repeat a picture, and shows t
 
   // Seven columns were chosen, but four photos can't fill them.
   await page.getByRole("button", { name: "Start over" }).click();
+  await expect(columns).toBeDisabled();
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
   await expect(columns).toHaveJSProperty("value", "4");
