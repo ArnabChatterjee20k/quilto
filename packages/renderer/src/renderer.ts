@@ -368,6 +368,7 @@ export function createRenderer(
 
     requestBackgroundPicture() {
       const request = ++pictureRequestCount;
+      if (!disposed && pictureIdOf(background) !== undefined) backgroundDrawing.startBlur();
       requestedPicture = { request, photoId: background.kind === "photo" ? background.photoId : undefined };
       return request;
     },
