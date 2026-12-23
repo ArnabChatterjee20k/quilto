@@ -220,8 +220,68 @@ fn files_say_300_dpi_and_srgb() {
 
     let jpeg = encode(settings(20, 20, jpeg(80)), &rgba, 20);
     assert!(has(&jpeg, b"JFIF\0\x01\x02\x01\x01\x2C\x01\x2C"));
-    assert!(has(&jpeg, b"Exif\0\0MM"));
-    assert!(has(&jpeg, b"\xA0\x01\0\x03\0\0\0\x01\0\x01")); // ColorSpace: sRGB
+}
+
+/// The tags of the directory at `at`, with their type, count and the four value bytes.
+fn exif_directory(tiff: &[u8], at: u32) -> Vec<(u16, u16, u32, [u8; 4])> {
+    let at = at as usize;
+    let count = u16::from_be_bytes(tiff[at..at + 2].try_into().unwrap());
+    let end = at + 2 + usize::from(count) * 12;
+    assert_eq!(tiff[end..end + 4], [0; 4], "there is no next directory");
+    tiff[at + 2..end]
+        .chunks(12)
+        .map(|entry| {
+            (
+                u16::from_be_bytes([entry[0], entry[1]]),
+                u16::from_be_bytes([entry[2], entry[3]]),
+                u32::from_be_bytes(entry[4..8].try_into().unwrap()),
+                entry[8..].try_into().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn exif_has_the_resolution_size_and_colour_space() {
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    const RATIONAL: u16 = 5;
+    const UNDEFINED: u16 = 7;
+    let (width, height) = (300, 7);
+    let file = encode(
+        settings(width, height, jpeg(80)),
+        &noise(width, height),
+        height,
+    );
+    // The Exif segment follows the 2-byte start marker and the 18-byte JFIF segment.
+    assert_eq!(file[20..22], [0xFF, 0xE1]);
+    let end = 22 + usize::from(u16::from_be_bytes([file[22], file[23]]));
+    assert_eq!(&file[24..30], b"Exif\0\0");
+    let tiff = &file[30..end];
+    assert_eq!(tiff[..8], *b"MM\0\x2A\0\0\0\x08");
+
+    let main = exif_directory(tiff, 8);
+    let [x, y, unit, position, exif] = main[..] else {
+        panic!("unexpected tags: {main:?}");
+    };
+    for (entry, tag) in [(x, 0x011A), (y, 0x011B)] {
+        assert_eq!((entry.0, entry.1, entry.2), (tag, RATIONAL, 1));
+        let at = u32::from_be_bytes(entry.3) as usize;
+        assert_eq!(tiff[at..at + 8], [0, 0, 1, 0x2C, 0, 0, 0, 1]); // 300 / 1
+    }
+    assert_eq!(unit, (0x0128, SHORT, 1, [0, 2, 0, 0])); // inch
+    assert_eq!(position, (0x0213, SHORT, 1, [0, 1, 0, 0])); // centred
+    assert_eq!((exif.0, exif.1, exif.2), (0x8769, LONG, 1));
+
+    assert_eq!(
+        exif_directory(tiff, u32::from_be_bytes(exif.3)),
+        [
+            (0x9000, UNDEFINED, 4, *b"0232"),
+            (0xA001, SHORT, 1, [0, 1, 0, 0]), // sRGB
+            (0xA002, LONG, 1, width.to_be_bytes()),
+            (0xA003, LONG, 1, height.to_be_bytes()),
+        ]
+    );
 }
 
 #[test]

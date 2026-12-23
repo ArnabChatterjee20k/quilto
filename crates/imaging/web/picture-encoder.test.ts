@@ -80,6 +80,14 @@ test("JPEG has the right size, resolution and ending, whatever the strips", asyn
   assert.equal(file.readUInt16BE(file.length - 2), 0xffd9);
 });
 
+test("JPEG lays transparent pixels over the background colour", async () => {
+  const settings = { width: 20, height: 20, dpi: 300, format: "jpeg", quality: 90 } as const;
+  const filled = (pixel: number[]) => Uint8Array.from({ length: 20 * 20 * 4 }, (_, at) => pixel[at % 4]!);
+  const transparent = await encode({ ...settings, background: 0x1280fa }, filled([0, 0, 0, 0]), 20);
+  const opaque = await encode({ ...settings, background: 0 }, filled([0x12, 0x80, 0xfa, 255]), 20);
+  assert.deepEqual(transparent, opaque);
+});
+
 test("the pixel limit of PNG does not stop a JPEG", async () => {
   for (const [width, height] of [[40_000, 30_000], [65_535, 65_535]] as const) {
     const encoder = await PictureEncoder.create(module, { width, height, dpi: 300, format: "jpeg", quality: 90, background: 0 });
