@@ -39,6 +39,11 @@ try {
     return { sameBytes: (await last!.arrayBuffer().catch(() => undefined))?.byteLength === bytes, files: (await written()).length };
   });
   results.push({ name: "three more pictures don't replace a saved one, and at most four are kept", problem: kept.sameBytes && kept.files === 4 ? "" : JSON.stringify(kept) });
+  // Last, because the browser may refuse to draw with the graphics card afterwards.
+  const browserSession = await browser.newBrowserCDPSession();
+  await page.exposeFunction("stopGraphics", () => browserSession.send("Browser.crashGpuProcess").catch(() => {}));
+  const said = await page.evaluate(() => window.drawWithoutGraphics());
+  results.push({ name: "says so when the graphics card stops while the background is drawn", problem: said.includes("graphics card stopped") ? "" : said });
   results.push({ name: "the page has no errors", problem: errors.join("\n") });
   for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
   if (results.some(({ problem }) => problem)) process.exitCode = 1;

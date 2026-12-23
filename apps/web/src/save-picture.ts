@@ -1,4 +1,4 @@
-import { removePicture, removePictures } from "./picture-file.ts";
+import { newUnfinishedName, removePictures, removeUnfinishedPicture, removeUnfinishedPictures, takeFinishedPicture } from "./picture-file.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 import type { PictureNews, PictureProblem, PictureRequest } from "./picture-worker.ts";
 
@@ -11,14 +11,17 @@ export interface PictureSaving {
 /** Long enough for any download to have copied its file. */
 const KEEP_MS = 60 * 60 * 1000;
 
-/** Frees the disk space of pictures saved on an earlier visit. */
-export function removeSavedPictures(): Promise<void> {
-  return removePictures((writtenAt) => Date.now() - writtenAt > KEEP_MS);
+/** Frees the disk space of pictures from an earlier visit. */
+export async function removeSavedPictures(): Promise<void> {
+  await removeUnfinishedPictures();
+  await removePictures((writtenAt) => Date.now() - writtenAt > KEEP_MS);
 }
 
 /** Draws the picture in a worker and gives it to the browser as a download. */
 export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, onProgress: (part: number) => void): PictureSaving {
-  let unfinished: string | undefined;
+  /** Canceled or crashed. News that was already on its way no longer counts. */
+  let isStopped = false;
+  const unfinishedName = newUnfinishedName();
   const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
   const result = new Promise<"saved" | PictureProblem>((resolve) => {
     const finish = (outcome: "saved" | PictureProblem) => {
@@ -26,29 +29,31 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
       resolve(outcome);
     };
     worker.onmessage = ({ data }: MessageEvent<PictureNews>) => {
-      if ("writing" in data) unfinished = data.writing;
-      else if ("progress" in data) onProgress(data.progress);
+      if (isStopped) return;
+      if ("progress" in data) onProgress(data.progress);
       else if ("file" in data) {
-        download(data.file, `collage.${choices.format === "png" ? "png" : "jpg"}`);
-        finish("saved");
+        worker.terminate();
+        void save(data.file).then(() => !isStopped && finish("saved"), () => finish({ kind: "unknown" }));
       } else finish(data.problem);
     };
     worker.onerror = () => { // It crashed or did not start.
+      isStopped = true;
       finish({ kind: "unknown" });
-      removeUnfinished();
+      void removeUnfinishedPicture(unfinishedName);
     };
   });
-  // The browser takes a moment to let go of the file. If it takes longer, a later visit removes it.
-  const removeUnfinished = () => setTimeout(() => {
-    if (unfinished) void removePicture(unfinished);
-  }, 500);
-  const request: PictureRequest = { picture, ...choices, dpi };
+  const save = async (inMemory: Blob | undefined) => {
+    const file = inMemory ?? (await takeFinishedPicture(unfinishedName, `image/${choices.format}`));
+    if (!isStopped) download(file, `collage.${choices.format === "png" ? "png" : "jpg"}`);
+  };
+  const request: PictureRequest = { picture, ...choices, dpi, unfinishedName };
   worker.postMessage(request);
   return {
     result,
     cancel() {
+      isStopped = true;
       worker.terminate();
-      removeUnfinished();
+      void removeUnfinishedPicture(unfinishedName);
     },
   };
 }
