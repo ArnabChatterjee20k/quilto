@@ -19,6 +19,8 @@ interface Arranged {
 const FEWEST_AROUND_MIDDLE = 5;
 /** From this many photos on, the middle always works. */
 const ALWAYS_MIDDLE = 13;
+/** How many sizes to try for that decision, which takes a search for every count up to the number of photos. */
+const ROUGH_STEPS = 5;
 /** How much more the middle may cost than the corner. */
 const MIDDLE_COST = 0.25;
 /**
@@ -45,21 +47,21 @@ function middleWorks(photos: readonly Photo[], shape: number): boolean {
   if (photos.length >= ALWAYS_MIDDLE) return true;
   for (let count = FEWEST_AROUND_MIDDLE; count <= photos.length; count++) {
     const first = photos.slice(0, count);
-    const middle = bestAround(first, true, shape);
-    const corner = bestAround(first, false, shape);
+    const middle = bestAround(first, true, shape, ROUGH_STEPS);
+    const corner = bestAround(first, false, shape, ROUGH_STEPS);
     if (middle && corner && middle.cost <= corner.cost + MIDDLE_COST) return true;
   }
   return false;
 }
 
 /** The least cropped arrangement of the others around the large photo. */
-function bestAround(photos: readonly Photo[], centered: boolean, shape: number): Arranged | undefined {
+function bestAround(photos: readonly Photo[], centered: boolean, shape: number, mostSteps = 14): Arranged | undefined {
   const others = photos.length - 1;
   const ratio = cellRatio(photos[0]!, 0.4, 4);
   /** The part of the canvas the large photo should have. */
   const wanted = 0.32 + 0.6 / (others + 1);
   // Many photos fit almost any space, so fewer sizes are worth trying.
-  const steps = others > 200 ? 3 : others > 40 ? 6 : 14;
+  const steps = others > 200 ? 3 : others > 40 ? 6 : mostSteps;
   const stretches = others > 200 ? [1] : others > 40 ? [1, 1.12] : [1, 0.88, 1.12, 1.3];
   // Around up to 40 photos each side can have its own way. Among more, one pattern all around looks calmer.
   const styles: readonly (readonly Style[])[] =
