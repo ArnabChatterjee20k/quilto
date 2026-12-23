@@ -3,7 +3,7 @@ import type { Collage, Layout, Photo, Placements } from "./collage.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicBlocks } from "./mosaic.ts";
-import { placeSlices } from "./slices.ts";
+import { cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
 /** Computes every photo's rectangle. Pure: the same input always gives the same result. */
@@ -28,17 +28,15 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
   const columns =
     typeof requested === "number" && requested >= 1
       ? Math.min(Math.floor(requested), count)
-      : squarestColumns(count, width, height, requestedGap);
+      : bestColumns(photos, width, height, requestedGap);
 
   const rows = Math.ceil(count / columns);
   const gap = fittingGap(requestedGap, width, height, columns, rows);
   const cellHeight = (height - gap * (rows - 1)) / rows;
-  const lastRowCount = photosInLastRow(count, columns);
 
   let index = 0;
   for (let row = 0; row < rows; row++) {
-    const rowEnd =
-      row === rows - 1 ? count : row === rows - 2 ? count - lastRowCount : index + columns;
+    const rowEnd = endOfRow(row, rows, columns, count);
     const rowCount = rowEnd - index;
     const cellWidth = (width - gap * (rowCount - 1)) / rowCount;
     const y = margin + row * (cellHeight + gap);
@@ -88,21 +86,45 @@ function photosInLastRow(count: number, columns: number): number {
   return leftover * 2 < columns ? Math.floor((columns + leftover) / 2) : leftover;
 }
 
-/** Weighs how far cells are from square against how much the last row is stretched. */
-function squarestColumns(count: number, width: number, height: number, requestedGap: number): number {
-  let best = 1;
+/** The index after a row's last photo. */
+function endOfRow(row: number, rows: number, columns: number, count: number): number {
+  if (row === rows - 1) return count;
+  return row === rows - 2 ? count - photosInLastRow(count, columns) : (row + 1) * columns;
+}
+
+/**
+ * Weighs how far cells are from the photos' own shapes against how much the last row is stretched.
+ * Losing height counts more than losing width, because that is what cuts off heads.
+ */
+function bestColumns(photos: readonly Photo[], width: number, height: number, requestedGap: number): number {
+  const count = photos.length;
+  // Wide photos count as nearly square: they look fine without their sides, but wide cells behead the upright photos among them.
+  const photoShapes = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.5, 1.2)));
+  let best = 0;
   let bestCost = Infinity;
   for (let columns = 1; columns <= count; columns++) {
     const rows = Math.ceil(count / columns);
     const gap = fittingGap(requestedGap, width, height, columns, rows);
-    const cellWidth = (width - gap * (columns - 1)) / columns;
     const cellHeight = (height - gap * (rows - 1)) / rows;
-    const stretch = columns / photosInLastRow(count, columns);
-    const cost = Math.abs(Math.log(cellWidth / cellHeight)) + Math.log(stretch) / 2;
+    const cellShape = (photosInRow: number) => (width - gap * (photosInRow - 1)) / photosInRow / cellHeight;
+    // More columns always make narrower cells, so far too wide and far too narrow ones need no closer look.
+    if (cellShape(columns) > 4 && columns < count) continue;
+    if (cellShape(columns) < 1 / 8 && best > 0) break;
+
+    let cost = Math.log(columns / photosInLastRow(count, columns)) ** 2 * 0.1 * count;
+    let index = 0;
+    for (let row = 0; row < rows && cost < bestCost; row++) {
+      const rowEnd = endOfRow(row, rows, columns, count);
+      const rowShape = Math.log(cellShape(rowEnd - index));
+      for (; index < rowEnd; index++) {
+        const crop = rowShape - photoShapes[index]!;
+        cost += crop * crop * (crop > 0 ? 1.5 : 1);
+      }
+    }
     if (cost < bestCost) {
       best = columns;
       bestCost = cost;
     }
   }
-  return best;
+  return Math.max(1, best);
 }

@@ -12,7 +12,7 @@ const layouts: Layout[] = [
 ];
 const handles: TileHandle[] = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
 
-const collageOn = (canvas: CanvasSize, margin = 0, layout = layouts[0]!): Collage => ({
+const collageOn = (canvas: CanvasSize, margin = 0, layout: Layout = { kind: "grid", columns: 3 }): Collage => ({
   canvas, layout, margin, gap: 8, cornerRadius: 0, background: [1, 1, 1, 1],
 });
 
