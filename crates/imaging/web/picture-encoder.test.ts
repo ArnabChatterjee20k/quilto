@@ -1,11 +1,11 @@
-/** `node --test web/picture-encoder.test.ts`, after building the wasm in release mode. */
+/** `node --test web/picture-encoder.test.ts`, after `npm run build:imaging`. */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { PictureEncoder, type PictureSettings } from "./picture-encoder.ts";
 
-const wasm = new URL("../../../target/wasm32-unknown-unknown/release/quilto_imaging.wasm", import.meta.url);
+const wasm = new URL("./quilto_imaging.wasm", import.meta.url);
 const module = await WebAssembly.compile(await readFile(wasm));
 
 function noise(bytes: number): Uint8Array {

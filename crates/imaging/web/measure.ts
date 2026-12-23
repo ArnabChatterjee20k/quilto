@@ -1,7 +1,7 @@
 /**
  * Encodes an A2 picture at 300 DPI in a Chromium worker, lets Chromium decode the
- * file, and compares the pixels. `node web/measure.ts`, after building the wasm in
- * release mode.
+ * file, and compares the pixels. `node web/measure.ts`, after
+ * `npm run build:imaging`.
  */
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -9,7 +9,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const wasm = fileURLToPath(new URL("../../../target/wasm32-unknown-unknown/release/quilto_imaging.wasm", import.meta.url));
+const wasm = fileURLToPath(new URL("./quilto_imaging.wasm", import.meta.url));
 
 /** Runs in the worker, so it may not use anything from outside itself. */
 async function measureInWorker(): Promise<void> {
