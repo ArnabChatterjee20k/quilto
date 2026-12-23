@@ -1,0 +1,19 @@
+[package]
+name = "quilto-imaging"
+description = "Writes PNG and JPEG pictures from horizontal strips of pixels"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+jpeg-encoder = "0.7.1"
+png = "0.18.1"
+
+[dev-dependencies]
+zune-core = "0.5"
+zune-jpeg = "0.5"
+zune-png = "0.5"

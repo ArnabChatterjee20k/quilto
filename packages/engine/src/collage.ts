@@ -19,7 +19,28 @@ export interface GridLayout {
   readonly columns: number | "auto";
 }
 
-export type Layout = GridLayout;
+/** Photos in a row share a height, and widths follow each photo's shape. */
+export interface JustifiedLayout {
+  readonly kind: "justified";
+  /** "auto" weighs little cropping against equally tall rows. */
+  readonly rows: number | "auto";
+}
+
+/** Columns of equal width, each filled with photos of different heights. */
+export interface MasonryLayout {
+  readonly kind: "masonry";
+  /** "auto" picks the count that crops least. */
+  readonly columns: number | "auto";
+}
+
+/** Large and small cells mixed. */
+export interface MosaicLayout {
+  readonly kind: "mosaic";
+  /** A whole number. Another seed gives another arrangement; the same seed always gives the same one. */
+  readonly seed: number;
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
@@ -37,6 +58,45 @@ export interface Collage {
  * Canvas pixels, origin at the top left. Photos fill their rectangle and are cropped around the center.
  */
 export type Placements = Float32Array;
+
+/** A photo placed by hand. Lengths and positions are in its arrangement's pixels. */
+export interface Tile {
+  readonly photoId: string;
+  /** The tile's center, measured from the center of the arrangement. */
+  readonly x: number;
+  readonly y: number;
+  /** Before turning. The photo fills the tile and is cropped around its center. */
+  readonly width: number;
+  readonly height: number;
+  /** Clockwise degrees, from -180 up to 180. */
+  readonly angle: number;
+  /** A locked tile stays as it is until it is unlocked. */
+  readonly locked: boolean;
+}
+
+/**
+ * The freeform layout: every photo where the user put it. Plain data, and changing the canvas size does not change it.
+ * Keep it while another layout is shown, and it is there to come back to.
+ */
+export interface Arrangement {
+  /**
+   * The canvas it was started on. This never changes: on any other canvas the area is scaled evenly to fit, and centered.
+   * A tile whose center would then be off the canvas is shown with its center on the nearest edge.
+   */
+  readonly width: number;
+  readonly height: number;
+  /** In stacking order, the bottom tile first. */
+  readonly tiles: readonly Tile[];
+}
+
+/** An arrangement on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
+export interface TilePlacements {
+  readonly photoIds: readonly string[];
+  /** Each tile before it is turned around its center. */
+  readonly placements: Placements;
+  /** Clockwise degrees. */
+  readonly angles: Float32Array;
+}
 
 /** What part of the canvas is on screen: screen = canvas point * scale + offset, in CSS pixels. */
 export interface View {
