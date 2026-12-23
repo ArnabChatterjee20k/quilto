@@ -85,6 +85,7 @@ try {
   }
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
+  const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
   const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
   const pixelsDrawn = await page.locator("#collage").evaluate((canvas: HTMLCanvasElement) => `${canvas.width}x${canvas.height}`);
@@ -115,6 +116,8 @@ try {
     },
     layoutChangeMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
+    /** Per step of a drag: handling the pointer event and drawing the frame. */
+    photoDragMs: draggingPhoto,
     mainThreadMsPerFrame: summary([...panning.ms, ...zooming.ms]),
     zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
     drawCalls: stats.drawCalls,
@@ -358,6 +361,44 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
     ms: frames.map((frame) => frame.ended - frame.started),
     perSecond: round(((times.length - 1) * 1000) / (times.at(-1)! - times[0]!)),
   };
+}
+
+async function dragInFreeform(page: Page) {
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  return dragPhoto(page);
+}
+
+/** Moves the photo in the middle around in a circle, one step in every frame. */
+async function dragPhoto(page: Page) {
+  await page.getByRole("button", { name: "Fit" }).click();
+  await page.waitForTimeout(500); // Lets what came before finish.
+  const box = (await page.locator("#collage").boundingBox())!;
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  const steps = await page.evaluate(async ({ middle, count }) => {
+    const canvas = document.querySelector("#collage")!;
+    const nextFrame = () => new Promise(window.requestUnrecordedFrame);
+    await nextFrame();
+    const steps: number[] = [];
+    for (let i = 0; i < count; i++) {
+      window.drawnFrames = [];
+      const turn = (i / count) * 2 * Math.PI;
+      const started = performance.now();
+      canvas.dispatchEvent(new PointerEvent("pointermove", {
+        pointerId: 1, pointerType: "mouse", buttons: 1, clientX: middle.x + 150 * Math.sin(turn), clientY: middle.y + 150 * (1 - Math.cos(turn)), bubbles: true,
+      }));
+      const handled = performance.now() - started;
+      await nextFrame();
+      await nextFrame();
+      steps.push(handled + window.drawnFrames.reduce((sum, frame) => sum + frame.ended - frame.started, 0));
+    }
+    return steps;
+  }, { middle, count: MOVING_FRAMES });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+  return summary(steps);
 }
 
 /** From the last zoom step until every photo on screen has all the pixels it can get. */
