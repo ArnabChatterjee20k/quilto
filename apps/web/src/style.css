@@ -343,6 +343,82 @@ h1 {
   outline-style: dashed;
 }
 
+/* The handles that resize and turn the picked photo in Freeform. The canvas gets their presses. */
+.ring i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  border: 2px solid var(--accent);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.ring:not([data-has-handles]) i {
+  display: none;
+}
+
+.ring i[data-handle^="n"] {
+  top: 0;
+}
+
+.ring i[data-handle^="s"] {
+  top: 100%;
+}
+
+.ring i[data-handle$="w"] {
+  left: 0;
+}
+
+.ring i[data-handle$="e"] {
+  left: 100%;
+}
+
+.ring i:is([data-handle="n"], [data-handle="s"]) {
+  width: 22px;
+  height: 8px;
+  margin: -4px -11px;
+}
+
+.ring i:is([data-handle="e"], [data-handle="w"]) {
+  width: 8px;
+  height: 22px;
+  margin: -11px -4px;
+}
+
+.ring i[data-handle="turn"] {
+  top: -30px;
+  width: 16px;
+  height: 16px;
+  margin: -8px;
+  border-radius: 8px;
+}
+
+.ring i[data-handle="turn"]::after {
+  position: absolute;
+  top: 14px;
+  left: 5px;
+  width: 2px;
+  height: 14px;
+  background: var(--accent);
+  content: "";
+}
+
+.ring[data-turns-from-below] i[data-handle="turn"] {
+  top: calc(100% + 30px);
+  rotate: 180deg;
+}
+
+.guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #ff4f8b;
+  pointer-events: none;
+}
+
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -371,6 +447,11 @@ h1 {
   box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
   white-space: nowrap;
   pointer-events: none;
+}
+
+#photo-toolbar {
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
@@ -559,6 +640,66 @@ aside > details > summary:focus-visible {
   display: grid;
   gap: 18px;
   padding: 4px 20px 22px;
+}
+
+#freeform-settings,
+#tile-shape {
+  display: grid;
+  gap: 18px;
+}
+
+#freeform-settings p {
+  margin: 0;
+  color: var(--quiet);
+}
+
+/* One is over the other, so nothing moves under a click that takes the focus from the collage. */
+#freeform-hints {
+  display: grid;
+}
+
+#freeform-hints p {
+  grid-area: 1 / 1;
+}
+
+/* Only for people who use the keyboard. */
+body:not(:has(#collage:focus-visible)) #key-hint,
+body:has(#collage:focus-visible) #freeform-hints:not(:has(+ #tile-shape[hidden])) p:first-child {
+  visibility: hidden;
+}
+
+#freeform-hints:has(+ #tile-shape[hidden]) #key-hint {
+  display: none;
+}
+
+#freeform-settings label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+ui-checkbox {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid #6b6b6e;
+  border-radius: 6px;
+}
+
+ui-checkbox[data-checked] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+ui-checkbox svg {
+  display: block;
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tiles {
@@ -770,10 +911,24 @@ ui-color-picker-input input {
 }
 
 /* Next to the zoom buttons there is less room for messages, and on a phone none. */
-@container (width < 880px) {
+@container (width < 1000px) {
   .message {
     max-width: calc(100% - 216px);
     margin: 0;
+  }
+}
+
+@container (width < 800px) {
+  #photo-toolbar {
+    column-gap: 0;
+  }
+
+  #photo-toolbar button {
+    padding: 0 9px;
+  }
+
+  [data-photo="arrange"] span {
+    display: none;
   }
 }
 

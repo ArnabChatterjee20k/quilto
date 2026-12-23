@@ -5,6 +5,7 @@ import type { Layout } from "@quilto/engine";
 import { gapFor, mostSpacing } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import type { Freeform } from "./freeform.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
 const MOST_ROWS_OR_COLUMNS = 60;
@@ -21,7 +22,13 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
 };
 
+export const layoutNames = Object.fromEntries(Object.entries(layouts).map(([kind, { name }]) => [kind, name])) as Record<LayoutKind, string>;
+
+/** Joins a slider to `editing`: everything between pressing it and letting go is one undo step with this label. */
+export type SliderChanges = (control: Slider, label: string, changed: (value: number) => Partial<CollageChoices>) => void;
+
 export interface Settings {
+  readonly changesInDrags: SliderChanges;
   /**
    * Puts the choices in the controls. `drawnCount` is the rows or columns in the picture. Every slider stops
    * where a bigger number would no longer change it.
@@ -30,7 +37,7 @@ export interface Settings {
 }
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
-export function createSettings(editing: Editing): Settings {
+export function createSettings(editing: Editing, freeform: Freeform): Settings {
   const [layout, size] = ["layout", "size"].map((id) => document.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>(`#${id}`)!) as [SegmentedControl, SegmentedControl];
   const background = document.querySelector("ui-color-picker")!;
   const count = slider("count");
@@ -44,10 +51,13 @@ export function createSettings(editing: Editing): Settings {
   let shownCount = "";
   /** The key that began the current drag. */
   let heldKey: string | undefined;
+  /** The open drag is one of these controls'. Photo drags end by themselves. */
+  let isDragging = false;
 
   layout.addEventListener("valuechange", (event) => {
+    if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
-    editing.change(`${name} layout`, { layout: withCount("auto") });
+    editing.change(`${name} layout`, { layout: withCount("auto"), isFreeform: false, arrangement: freeform.kept });
   });
   size.addEventListener("valuechange", (event) => editing.change("Size", { size: String(event.detail.value) }));
 
@@ -64,32 +74,41 @@ export function createSettings(editing: Editing): Settings {
     control.addEventListener("valuechange", (event) => editing.change(label, changed(Number(event.detail.value))));
   }
 
+  function endDrag(): void {
+    if (isDragging) editing.endDrag();
+    isDragging = false;
+  }
+
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
   function joinDrags(control: HTMLElement, label: string): void {
-    control.addEventListener("pointerdown", () => {
-      heldKey = undefined;
+    const startDrag = (key?: string) => {
+      heldKey = key;
+      isDragging = true;
       editing.startDrag(label);
-    }, { capture: true });
+    };
+    control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
       if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [role=slider]")) return;
-      heldKey = event.key;
-      editing.startDrag(label);
+      startDrag(event.key);
     }, { capture: true });
   }
-  for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, () => editing.endDrag());
+  for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, endDrag);
   addEventListener("keyup", (event) => {
-    if (event.key === heldKey) editing.endDrag();
+    if (event.key === heldKey) endDrag();
   });
-  addEventListener("blur", () => setTimeout(() => editing.endDrag())); // The slider sends its last change on blur too.
+  addEventListener("blur", () => setTimeout(endDrag)); // The slider sends its last change on blur too.
 
   return {
+    changesInDrags,
     show(choices, photoCount, drawnCount) {
       const { name, counts } = layouts[choices.layout.kind];
-      if (layout.value !== choices.layout.kind) layout.value = choices.layout.kind;
+      const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
+      if (layout.value !== shownLayout) layout.value = shownLayout;
       if (size.value !== choices.size) size.value = choices.size;
       if (background.value.slice(0, 7).toLowerCase() !== choices.background) background.value = choices.background;
 
-      count.hidden = counts === undefined;
+      count.hidden = choices.isFreeform || counts === undefined;
+      gap.hidden = margin.hidden = choices.isFreeform;
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
         const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
@@ -108,7 +127,7 @@ export function createSettings(editing: Editing): Settings {
       showWithin(margin, choices.margin, margin.max ?? 140);
       showWithin(corners, choices.corners, most.corners);
 
-      summarize("layout", `${name}, gap ${drawnGap}`);
+      summarize("layout", choices.isFreeform ? "Freeform" : `${name}, gap ${drawnGap}`);
       summarize("size", choices.size);
       summarize("background", swatches.find((swatch) => swatch.value === choices.background)?.ariaLabel ?? choices.background);
       summarize("photo-style", `Corners ${Math.min(choices.corners, most.corners)}`);
@@ -117,7 +136,7 @@ export function createSettings(editing: Editing): Settings {
   };
 }
 
-type Slider = HTMLElementTagNameMap["ui-slider"];
+export type Slider = HTMLElementTagNameMap["ui-slider"];
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];
 
 function slider(id: string): Slider {
