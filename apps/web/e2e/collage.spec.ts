@@ -344,6 +344,26 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("photos get sharper after a tap on a slider and after a touch that is cut off", async ({ page }) => {
+    await page.goto("/?stats");
+    await sharpAfter(page, async () => {
+      await choose(page, await solidPhotos(page, [[1200, 1200]]));
+      await importFinished(page, "1 photo");
+    });
+    const slider = page.locator("#margin ui-slider-control");
+    await slider.scrollIntoViewIfNeeded();
+    const { x, y, height } = (await slider.boundingBox())!;
+    await sharpAfter(page, () => page.touchscreen.tap(x + 10, y + height / 2));
+    expect(await sharperCopyCount(page)).toBe(1);
+
+    const session = await page.context().newCDPSession(page);
+    const canvas = await wholeCanvas(page);
+    await sharpAfter(page, async () => {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: canvas.x + 20, y: canvas.y + 20 }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    });
+  });
+
   test("swiping up over the settings scrolls them and changes nothing, but sideways drags and taps move sliders", async ({ page }) => {
     await choose(page, await solidPhotos(page, colors.map(() => [200, 200])));
     await importFinished(page, "12 photos");
@@ -1450,7 +1470,7 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
 
 test("a photo shown large is drawn from the original's own pixels", async ({ page }) => {
   await page.goto("/?stats");
-  // The first loses no height, which would move its middle. Of a panorama only the middle is shown, so its thumbnail holds few of the pixels needed.
+  // Neither loses height, so the line between the colors stays in the middle. A panorama too: its thumbnail holds few of the pixels needed.
   for (const [width, height] of [[2400, 1500], [4000, 1000]] as const) {
     await choose(page, await generatePhotos(page, [{ name: "halves.jpg", width, height, color: "#2050d0", topColor: "#ffffff" }]));
     await importFinished(page, "1 photo");
@@ -1475,6 +1495,38 @@ test("photos don't get sharper during a drag, and do after it", async ({ page })
   expect(await sharperCopyCount(page)).toBe(0);
   await page.mouse.up();
   await expect.poll(() => sharperCopyCount(page)).toBe(4);
+});
+
+test("photos get sharper after zooming, panning, enlarging the window and losing the graphics context", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await page.goto("/?stats");
+  await sharpAfter(page, async () => {
+    await choose(page, await solidPhotos(page, Array(24).fill([1200, 1200])));
+    await importFinished(page, "24 photos");
+  });
+  expect(await sharperCopyCount(page)).toBe(0); // Small enough for the thumbnails.
+
+  await sharpAfter(page, async () => {
+    // With the keyboard, because letting go of a button makes photos sharper too.
+    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+  });
+  expect(await sharperCopyCount(page)).toBeGreaterThan(0);
+
+  await page.mouse.move(300, 300);
+  await sharpAfter(page, () => page.mouse.wheel(300, 0));
+  // Zoomed in, a larger window shows more photos at the same size.
+  await sharpAfter(page, () => page.setViewportSize({ width: 1400, height: 900 }));
+
+  await sharpAfter(page, () => page.evaluate(async () => {
+    const canvas = document.querySelector<HTMLCanvasElement>("#collage")!;
+    const context = canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    const lost = new Promise((resolve) => canvas.addEventListener("webglcontextlost", resolve, { once: true }));
+    context.loseContext();
+    await lost;
+    await new Promise((resolve) => setTimeout(resolve)); // It can't be restored during the event.
+    context.restoreContext();
+  }));
+  expect(await sharperCopyCount(page)).toBeGreaterThan(0);
 });
 
 test("a photo whose file is gone keeps its small picture", async ({ page }) => {
@@ -1660,6 +1712,13 @@ async function importFinished(page: Page, count: string): Promise<void> {
 async function previewsDrawn(page: Page): Promise<void> {
   await nextFrame(page);
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+}
+
+/** Waits until, after this change, the app has asked for sharper copies and nothing is missing. */
+async function sharpAfter(page: Page, change: () => Promise<unknown>): Promise<void> {
+  await page.evaluate(() => performance.clearMarks("photos-sharp"));
+  await change();
+  await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: 10_000 });
 }
 
 async function sharperCopyCount(page: Page): Promise<number> {
