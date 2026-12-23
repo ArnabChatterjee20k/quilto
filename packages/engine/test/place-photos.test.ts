@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import { placePhotos } from "../src/index.ts";
+import type { CanvasSize, Collage, Photo } from "../src/index.ts";
+
+interface Rect { x: number; y: number; width: number; height: number }
+
+const photos = (count: number): Photo[] =>
+  Array.from({ length: count }, (_, i) => ({ id: String(i), width: 4000, height: 3000 }));
+
+const collage = (canvas: CanvasSize, columns: number | "auto", gap = 0, margin = 0): Collage => ({
+  canvas, layout: { kind: "grid", columns }, gap, margin, cornerRadius: 0, background: [1, 1, 1, 1],
+});
+
+/** The placed photos, grouped into rows by their top edge. */
+function placedRows(count: number, input: Collage): Rect[][] {
+  const placements = placePhotos(photos(count), input);
+  expect(placements).toHaveLength(count * 4);
+  const rows: Rect[][] = [];
+  for (let i = 0; i < placements.length; i += 4) {
+    const [x, y, width, height] = placements.slice(i, i + 4) as unknown as [number, number, number, number];
+    const rect = { x, y, width, height };
+    const row = rows.at(-1);
+    if (row && row[0]!.y === y) row.push(rect);
+    else rows.push([rect]);
+  }
+  return rows;
+}
+
+const rowCounts = (count: number, input: Collage) => placedRows(count, input).map((row) => row.length);
+
+/** Reading order, one gap everywhere, no overlap, and filled to every margin. */
+function expectFilledGrid(rows: Rect[][], canvas: CanvasSize, gap: number, margin: number): void {
+  const tolerance = Math.max(canvas.width, canvas.height) * 1e-6;
+  // Plain checks: an expect() per rectangle makes this suite take seconds.
+  const near = (actual: number, expected: number) => {
+    if (!(Math.abs(actual - expected) <= tolerance)) expect.fail(`${actual} should be ${expected}`);
+  };
+  let bottom = margin - gap;
+  for (const row of rows) {
+    let right = margin - gap;
+    for (const rect of row) {
+      if (!(rect.width > 0 && rect.height > 0)) expect.fail(`empty rectangle ${JSON.stringify(rect)}`);
+      near(rect.x, right + gap);
+      near(rect.y, bottom + gap);
+      near(rect.width, row[0]!.width);
+      near(rect.height, rows[0]![0]!.height);
+      right = rect.x + rect.width;
+    }
+    near(right, canvas.width - margin);
+    bottom = row[0]!.y + row[0]!.height;
+  }
+  near(bottom, canvas.height - margin);
+}
+
+const counts = [1, 2, 3, 5, 7, 13, 97, 100, 1000, 5000];
+const canvases = [
+  { width: 1080, height: 1080 }, { width: 3840, height: 2160 }, { width: 1080, height: 1920 },
+  { width: 20000, height: 100 }, { width: 100, height: 20000 },
+];
+
+describe("placePhotos", () => {
+  it("returns nothing for no photos", () => {
+    expect(placePhotos([], collage({ width: 100, height: 100 }, "auto"))).toHaveLength(0);
+  });
+
+  it("fills the canvas inside the margin with exact gaps, in reading order", () => {
+    for (const canvas of canvases)
+      for (const count of counts)
+        for (const columns of ["auto", 1, 2, 3, 7, 32, 9999] as const) {
+          const input = collage(canvas, columns, 0.01, 5);
+          expectFilledGrid(placedRows(count, input), canvas, 0.01, 5);
+        }
+    const canvas = { width: 4000, height: 3000 };
+    for (const count of counts.filter((count) => count <= 1000))
+      expectFilledGrid(placedRows(count, collage(canvas, "auto", 12, 40)), canvas, 12, 40);
+  });
+
+  it("keeps full rows at the requested columns and never stretches a cell past about twice its width", () => {
+    for (let count = 1; count <= 150; count++)
+      for (let columns = 1; columns <= 20; columns++) {
+        const rows = rowCounts(count, collage({ width: 1000, height: 1000 }, columns));
+        const full = Math.min(columns, count);
+        expect(rows.reduce((sum, row) => sum + row, 0)).toBe(count);
+        expect(rows).toHaveLength(Math.ceil(count / columns));
+        rows.slice(0, -2).forEach((row) => expect(row).toBe(full));
+        rows.forEach((row) => expect(row * 2).toBeGreaterThanOrEqual(full));
+      }
+  });
+
+  it("stretches a nearly full last row, and shares a nearly empty one with the row above", () => {
+    const canvas = { width: 1000, height: 1000 };
+    expect(rowCounts(11, collage(canvas, 4))).toEqual([4, 4, 3]);
+    expect(rowCounts(21, collage(canvas, 10))).toEqual([10, 6, 5]);
+    expect(rowCounts(7, collage(canvas, 3))).toEqual([3, 2, 2]);
+  });
+
+  it("picks natural-looking auto grids", () => {
+    const square = { width: 1000, height: 1000 };
+    expect(rowCounts(3, collage(square, "auto"))).toEqual([2, 1]);
+    expect(rowCounts(4, collage(square, "auto"))).toEqual([2, 2]);
+    expect(rowCounts(5, collage(square, "auto"))).toEqual([3, 2]);
+    expect(rowCounts(9, collage(square, "auto"))).toEqual([3, 3, 3]);
+    expect(rowCounts(8, collage({ width: 2000, height: 1000 }, "auto"))).toEqual([4, 4]);
+    expect(rowCounts(5, collage({ width: 5000, height: 100 }, "auto"))).toEqual([5]);
+    expect(rowCounts(5, collage({ width: 100, height: 5000 }, "auto"))).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it("keeps auto cells close to square when there are enough photos", () => {
+    for (const canvas of canvases.slice(0, 3))
+      for (let count = 20; count <= 1000; count++) {
+        const first = placedRows(count, collage(canvas, "auto", 2, 10))[0]![0]!;
+        const ratio = first.width / first.height;
+        expect(Math.max(ratio, 1 / ratio), `${count} photos`).toBeLessThan(1.5);
+      }
+  });
+
+  it("rounds fractional columns down and treats unusable ones as auto", () => {
+    const place = (columns: number | "auto") => placePhotos(photos(50), collage({ width: 1600, height: 900 }, columns, 4, 8));
+    expect(place(6.9)).toEqual(place(6));
+    for (const columns of [0, -3, 0.5, NaN, -Infinity]) expect(place(columns)).toEqual(place("auto"));
+    expect(place(Infinity)).toEqual(place(50));
+  });
+
+  it("shrinks gaps and margins that do not fit", () => {
+    for (const canvas of canvases)
+      for (const count of counts)
+        for (const columns of ["auto", 1, 9999] as const)
+          for (const size of [30, 500, 1e6, Infinity]) {
+            const rows = placedRows(count, collage(canvas, columns, size, size));
+            const margin = Math.min(size, Math.min(canvas.width, canvas.height) * 0.45);
+            const cell = rows[0]![0]!;
+            const second = rows[0]![1] ?? rows[1]?.[0];
+            const gap = !second ? 0 : rows[0]!.length > 1 ? second.x - cell.x - cell.width : second.y - cell.y - cell.height;
+            const tolerance = Math.max(canvas.width, canvas.height) * 1e-6;
+            expect(gap).toBeLessThanOrEqual(Math.min(size, cell.width, cell.height) + tolerance);
+            expectFilledGrid(rows, canvas, gap, margin);
+          }
+  });
+
+  it("stays finite and non-negative for unusable lengths", () => {
+    for (const bad of [0, -10, NaN])
+      for (const input of [
+        collage({ width: 500, height: 500 }, "auto", bad, bad),
+        collage({ width: bad, height: 500 }, "auto", 5, 5),
+        collage({ width: bad, height: bad }, 3, 5, 5),
+      ]) expect(placePhotos(photos(10), input).every((value) => value >= 0 && Number.isFinite(value))).toBe(true);
+  });
+
+  it("places 1,000 photos far inside one frame", () => {
+    const input = photos(1000);
+    const times = Array.from({ length: 200 }, (_, i) => {
+      const settings = collage({ width: 4000, height: 3000 }, "auto", i / 20, 20);
+      const start = performance.now();
+      placePhotos(input, settings);
+      return performance.now() - start;
+    });
+    const sorted = [...times].sort((a, b) => a - b);
+    console.log(`1,000 photos: first ${times[0]!.toFixed(3)} ms, median ${sorted[100]!.toFixed(3)} ms, p95 ${sorted[190]!.toFixed(3)} ms`);
+    expect(sorted[100]).toBeLessThan(5);
+  });
+});

@@ -1,6 +1,80 @@
 import type { Collage, Photo, Placements } from "./collage.ts";
 
 /** Computes every photo's rectangle. Pure: the same input always gives the same result. */
-export function placePhotos(_photos: readonly Photo[], _collage: Collage): Placements {
-  throw new Error("not implemented");
+export function placePhotos(photos: readonly Photo[], collage: Collage): Placements {
+  const count = photos.length;
+  const placements = new Float32Array(count * 4);
+  if (count === 0) return placements;
+
+  const canvasWidth = lengthOrZero(collage.canvas.width);
+  const canvasHeight = lengthOrZero(collage.canvas.height);
+  // However large the margin, a tenth of the short side stays for photos.
+  const margin = Math.min(lengthOrZero(collage.margin), Math.min(canvasWidth, canvasHeight) * 0.45);
+  const width = canvasWidth - margin * 2;
+  const height = canvasHeight - margin * 2;
+  const requestedGap = lengthOrZero(collage.gap);
+
+  const requested = collage.layout.columns;
+  const columns =
+    typeof requested === "number" && requested >= 1
+      ? Math.min(Math.floor(requested), count)
+      : squarestColumns(count, width, height, requestedGap);
+
+  const rows = Math.ceil(count / columns);
+  const gap = fittingGap(requestedGap, width, height, columns, rows);
+  const cellHeight = (height - gap * (rows - 1)) / rows;
+  const lastRowCount = photosInLastRow(count, columns);
+
+  let index = 0;
+  for (let row = 0; row < rows; row++) {
+    const rowEnd =
+      row === rows - 1 ? count : row === rows - 2 ? count - lastRowCount : index + columns;
+    const rowCount = rowEnd - index;
+    const cellWidth = (width - gap * (rowCount - 1)) / rowCount;
+    const y = margin + row * (cellHeight + gap);
+    for (let column = 0; index < rowEnd; column++, index++) {
+      placements[index * 4] = margin + column * (cellWidth + gap);
+      placements[index * 4 + 1] = y;
+      placements[index * 4 + 2] = cellWidth;
+      placements[index * 4 + 3] = cellHeight;
+    }
+  }
+  return placements;
+}
+
+function lengthOrZero(length: number): number {
+  return length > 0 ? length : 0;
+}
+
+/** Shrinks a gap that would be wider or taller than the cells it separates. */
+function fittingGap(gap: number, width: number, height: number, columns: number, rows: number): number {
+  return Math.min(gap, width / (columns * 2 - 1), height / (rows * 2 - 1));
+}
+
+/**
+ * Rows are stretched to the full width, so a leftover photo never leaves a hole. When under half
+ * a row is left over, the last two rows share their photos, so no cell gets over about twice as wide.
+ */
+function photosInLastRow(count: number, columns: number): number {
+  const leftover = count % columns || columns;
+  return leftover * 2 < columns ? Math.floor((columns + leftover) / 2) : leftover;
+}
+
+/** Weighs how far cells are from square against how much the last row is stretched. */
+function squarestColumns(count: number, width: number, height: number, requestedGap: number): number {
+  let best = 1;
+  let bestCost = Infinity;
+  for (let columns = 1; columns <= count; columns++) {
+    const rows = Math.ceil(count / columns);
+    const gap = fittingGap(requestedGap, width, height, columns, rows);
+    const cellWidth = (width - gap * (columns - 1)) / columns;
+    const cellHeight = (height - gap * (rows - 1)) / rows;
+    const stretch = columns / photosInLastRow(count, columns);
+    const cost = Math.abs(Math.log(cellWidth / cellHeight)) + Math.log(stretch) / 2;
+    if (cost < bestCost) {
+      best = columns;
+      bestCost = cost;
+    }
+  }
+  return best;
 }
