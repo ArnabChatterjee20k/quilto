@@ -94,9 +94,7 @@ addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    let hasLetGo = editing.cancelDrag();
-    if (!hasLetGo) keepFocus(() => (hasLetGo = picking.stepBack()));
-    if (!hasLetGo) return;
+    if (!editing.cancelDrag() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
     if ((event.target as HTMLElement).closest("input:not([type=range])")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
@@ -253,6 +251,7 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   renderer.setView(view);
   renderer.draw();
+  // The photo toolbar can have gone since the last frame.
   keepFocus(() => picking.showMarks(drawn.cornerRadius * view.scale));
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals) requestFrame();
