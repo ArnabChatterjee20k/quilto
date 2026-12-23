@@ -7,8 +7,22 @@ export interface ViewCommands {
   fit(): void;
 }
 
+/** What pressing and dragging a photo does. Points are CSS pixels from the canvas element's top left. */
+export interface PhotoCommands {
+  press(at: Point): void;
+  /** What a drag that starts here does. `rested` is for a finger that waited on the photo, so it can't be meant for the view. */
+  pickUp(at: Point, rested: boolean): "carries photo" | "moves view" | "nothing";
+  carry(at: Point): void;
+  drop(): void;
+  putBack(): void;
+}
+
 const KEY_ZOOM = 1.25;
 const KEY_PAN = 80;
+/** Movement, in CSS pixels, that turns a press into a drag. */
+const DRAG_DISTANCE = 5;
+/** A finger that rests this long on a photo picks it up. One that moves first moves the view. */
+const HOLD_MS = 350;
 /** CSS pixels per wheel step, for mice that report lines or pages instead of pixels. */
 const WHEEL_UNIT = [1, 16, 400];
 /** Arrows move what you look at, so the picture moves the other way. */
@@ -19,8 +33,11 @@ const PAN_KEYS: Record<string, Point> = {
   ArrowDown: { x: 0, y: -KEY_PAN },
 };
 
-/** Turns wheel, trackpad, mouse, touch and keyboard input on the canvas element into view changes. */
-export function listenForViewInput(element: HTMLElement, view: ViewCommands): void {
+/**
+ * Turns wheel, trackpad, mouse, touch and keyboard input on the canvas element into view changes and photo drags.
+ * A mouse carries a photo, or pans from outside the photos, when zoomed in, with the middle button or while Space is down.
+ */
+export function listenForViewInput(element: HTMLElement, view: ViewCommands, photos: PhotoCommands): void {
   const pointAt = (event: MouseEvent): Point => {
     const box = element.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
@@ -41,37 +58,100 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands): vo
   );
 
   const pointers = new Map<number, Point>();
+  let pressedAt: Point | undefined;
+  let isCarrying = false;
+  let isPanning = false;
+  let isSpaceDown = false;
+  let holding: ReturnType<typeof setTimeout> | undefined;
+
+  const showCursor = () => element.toggleAttribute("data-dragging", isPanning || isCarrying);
+  const stopPressing = () => {
+    clearTimeout(holding);
+    pressedAt = undefined;
+  };
+  const putBack = () => {
+    if (isCarrying) photos.putBack();
+    isCarrying = false;
+  };
+
   element.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button > 1) return;
     element.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, pointAt(event));
-    element.toggleAttribute("data-panning", true);
+    const at = pointAt(event);
+    pointers.set(event.pointerId, at);
+    if (pointers.size > 1) {
+      stopPressing();
+      putBack();
+      isPanning = true;
+    } else if (event.button === 1) isPanning = true;
+    else {
+      pressedAt = at;
+      if (event.pointerType === "touch")
+        holding = setTimeout(() => {
+          isCarrying = photos.pickUp(at, true) === "carries photo";
+          if (isCarrying) stopPressing();
+        }, HOLD_MS);
+    }
+    showCursor();
   });
   element.addEventListener("pointermove", (event) => {
     if (!pointers.has(event.pointerId)) return;
+    const at = pointAt(event);
+    if (pressedAt) {
+      if (Math.hypot(at.x - pressedAt.x, at.y - pressedAt.y) < DRAG_DISTANCE) return;
+      const drag = event.pointerType === "touch" || isSpaceDown ? "moves view" : photos.pickUp(pressedAt, false);
+      isCarrying = drag === "carries photo";
+      isPanning = drag === "moves view";
+      stopPressing();
+      showCursor();
+    }
+    if (isCarrying) photos.carry(at);
     const before = middleAndSpread([...pointers.values()]);
-    pointers.set(event.pointerId, pointAt(event));
+    pointers.set(event.pointerId, at);
+    if (!isPanning) return;
     const after = middleAndSpread([...pointers.values()]);
     view.pan(after.x - before.x, after.y - before.y);
     if (before.spread > 0 && after.spread > 0) view.zoom(after.spread / before.spread, after);
   });
+  element.addEventListener("pointerup", (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    if (pressedAt) photos.press(pressedAt);
+    if (isCarrying) photos.drop();
+    isCarrying = false;
+    stopPressing();
+  });
   element.addEventListener("lostpointercapture", (event) => {
     pointers.delete(event.pointerId);
-    element.toggleAttribute("data-panning", pointers.size > 0);
+    if (pointers.size > 0) return;
+    stopPressing();
+    putBack();
+    isPanning = false;
+    showCursor();
+  });
+  // Holding a finger down also asks for a menu, which would end the touch.
+  element.addEventListener("contextmenu", (event) => {
+    if (pointers.size > 0) event.preventDefault();
   });
 
+  const isOnCanvas = (event: KeyboardEvent) => event.target === element || event.target === document.body;
   addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target as HTMLElement;
-    if (target.closest("input:not([type=range])")) return;
-    const pan = target === element || target === document.body ? PAN_KEYS[event.key] : undefined;
+    if ((event.target as HTMLElement).closest("input:not([type=range])")) return;
+    if (event.key === " ") isSpaceDown = true; // Wherever the focus is, even on a control that uses Space itself.
+    if (event.defaultPrevented) return;
+    const pan = isOnCanvas(event) ? PAN_KEYS[event.key] : undefined;
     if (pan) view.pan(pan.x, pan.y);
+    else if (event.key === "Escape" && isCarrying) putBack();
     else if (event.key === "+" || event.key === "=") view.zoom(KEY_ZOOM);
     else if (event.key === "-") view.zoom(1 / KEY_ZOOM);
     else if (event.key === "0") view.fit();
-    else return;
+    else if (event.key !== " " || !isOnCanvas(event)) return;
     event.preventDefault();
   });
+  addEventListener("keyup", (event) => {
+    if (event.key === " ") isSpaceDown = false;
+  });
+  addEventListener("blur", () => (isSpaceDown = false));
 
   for (const button of document.querySelectorAll<HTMLElement>("[data-zoom]"))
     button.addEventListener("click", () => {
