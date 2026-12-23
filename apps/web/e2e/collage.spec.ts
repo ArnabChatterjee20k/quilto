@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Dialog, Locator, Page } from "@playwright/test";
 import { fitView, placePhotos } from "@quilto/engine";
 import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
@@ -88,6 +88,38 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   await expect(page.getByText(brokenName)).toBeVisible();
   await expect(page.locator("#skipped li")).toHaveText([brokenName, "clip.mp4"]);
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
+});
+
+test("leaving asks first while there are photos to lose, and not on an empty start screen", async ({ page }) => {
+  const [photo] = await solidPhotos(page, [[60, 60]]);
+  await watchPictures(page); // Nothing is decoded until letFilesDecode().
+  const undo = page.getByRole("button", { name: "Undo", exact: true }).first();
+  const heading = page.getByRole("heading", { name: "Drop your photos here" });
+  await heading.click(); // Browsers only ask after the person has done something on the page.
+  expect(await asksBeforeReload(page)).toBe(false);
+
+  await heading.click();
+  await choose(page, [photo!]);
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  expect(await asksBeforeReload(page), "while adding").toBe(true);
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "1 photo"); // Staying keeps everything going.
+  expect(await asksBeforeReload(page), "with a collage").toBe(true);
+
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(heading).toBeVisible();
+  expect(await asksBeforeReload(page), "after Start over").toBe(true);
+  await undo.click();
+  await undo.click();
+  await expect(heading).toBeVisible();
+  expect(await asksBeforeReload(page), "while Redo can bring it back").toBe(true);
+});
+
+test("leaving doesn't ask after an import in which nothing opened", async ({ page }) => {
+  await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
+  await expect(page.locator("#skipped")).toBeVisible();
+  await page.getByRole("heading", { name: "Drop your photos here" }).click();
+  expect(await asksBeforeReload(page)).toBe(false);
 });
 
 test("only broken files leads back to the start", async ({ page }) => {
@@ -1447,6 +1479,23 @@ function countInPage({ processorCores, copyTakesMs }: { processorCores: number; 
 
 function pictures(page: Page): Promise<PictureCounts> {
   return page.evaluate(() => window.pictures);
+}
+
+/** Reloads the page and stays if the browser asks. Without a question, waits until it has loaded again. */
+async function asksBeforeReload(page: Page): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (asked: boolean) => {
+      page.off("dialog", stay).off("load", leave);
+      resolve(asked);
+    };
+    const stay = async (dialog: Dialog) => {
+      await dialog.dismiss();
+      finish(dialog.type() === "beforeunload");
+    };
+    const leave = () => finish(false);
+    page.on("dialog", stay).on("load", leave);
+    void page.evaluate(() => void setTimeout(() => location.reload()));
+  });
 }
 
 async function nextFrame(page: Page): Promise<void> {
