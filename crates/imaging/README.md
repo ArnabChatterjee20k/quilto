@@ -55,7 +55,5 @@ cargo run --release --example measure -- png /tmp                # native; or jp
 
 ## Using it in the apps
 
-It is not wired in yet.
-
-- **Browser**: build the wasm and copy it next to the app's assets. In the export worker, compile it once with `WebAssembly.compileStreaming(fetch(url))`, call `PictureEncoder.create(module, settings)` per export, then for each strip: draw it, `writeStrip(pixels)`, and write the returned bytes to the file stream. Pixels read from WebGL may be premultiplied and upside down; both must be undone first.
+- **Browser**: `apps/web/vite.config.ts` builds the wasm, and `apps/web/src/picture-worker.ts` draws each strip, passes it to `PictureEncoder` and writes the returned bytes to disk.
 - **Tauri**: depend on this crate, keep a `PictureEncoder` in the app state (it can move between threads), and write what `write_strip` returns to the open file.
