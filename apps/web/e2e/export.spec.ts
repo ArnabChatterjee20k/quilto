@@ -443,6 +443,9 @@ test("on a phone everything fits", async ({ page }) => {
 
 /** Saves a picture and compares it with the fitted collage in the window. */
 async function expectSavedAsShown(page: Page): Promise<void> {
+  // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+  await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
   await page.mouse.move(2, 2);
   await page.waitForTimeout(700); // Sharper copies have arrived.
   const screen = (await page.locator("#collage").screenshot()).toString("base64");
@@ -468,9 +471,6 @@ async function expectSavedAsShown(page: Page): Promise<void> {
     return different / (width * height);
   }, { screen, saved, place });
   expect(share).toBeLessThan(0.001); // Edges only.
-  // The collage is smaller while the message is up. It may have gone by itself already.
-  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
-  await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
 }
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
