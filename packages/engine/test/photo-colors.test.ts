@@ -50,6 +50,14 @@ describe("photoColors", () => {
     expect(new Set(colors.map(({ color }) => bytes(color).join())).size).toBe(colors.length);
   });
 
+  it("keeps six clearly different colors, and two that are a little apart", () => {
+    const six: Rgba[] = [[210, 40, 40, 255], [230, 200, 50, 255], [40, 150, 70, 255], [40, 80, 210, 255], [240, 240, 240, 255], [25, 25, 25, 255]];
+    expect(photoColors(six.map(flat))).toHaveLength(6);
+    // 0.12 apart in OKLab.
+    const [paler, stronger] = [0.03, 0.15].map((a) => srgbFromOklab([0.6, a, 0]).map((value) => Math.round(value * 255)) as [number, number, number]);
+    expect(photoColors([flat([...paler!, 255]), flat([...stronger!, 255])])).toHaveLength(2);
+  });
+
   it("gives the same result every time, in any photo order", () => {
     const expected = photoColors(mixed);
     expect(photoColors(mixed)).toEqual(expected);
@@ -123,6 +131,7 @@ describe("backgrounds from photos", () => {
     const clear = stops([220, 140, 40, 255], [40, 110, 220, 255]);
     expect(clear).toHaveLength(3);
     expect(chroma(clear[1]!.color)).toBeLessThan(0.004);
+    expect(stops([210, 40, 40, 255], [230, 200, 50, 255])).toHaveLength(2);
     expect(stops([186, 190, 193, 255], [92, 90, 88, 255])).toHaveLength(2);
   });
 
