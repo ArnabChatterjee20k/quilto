@@ -291,6 +291,14 @@ describe("snapping a move", () => {
     expect(moveTile(pickUp(far, "a"), far, 302, 0, 5)).toMatchObject({ arrangement: { tiles: [{ x: 302 }, {}] }, guides: [] });
   });
 
+  it("counts tiles up to its own length away as near", () => {
+    // Between the bottom of a and the top of b there is a little less, then a little more, than the height of a.
+    for (const [gap, x] of [[95, 300], [105, 302]] as const) {
+      const pair = arranged(tile("a", 0, -400, 150, 100), tile("b", 300, -350 + gap + 30, 80, 60));
+      expect(moveTile(pickUp(pair, "a"), pair, 302, 0, 5).arrangement.tiles[0]!.x).toBe(x);
+    }
+  });
+
   it("never moves a tile further than the snap distance, and guides lie on an edge or center", () => {
     const random = repeatable(5);
     const arrangement = scattered(300);
@@ -315,6 +323,19 @@ describe("snapping a move", () => {
       }
     }
     expect(snapped).toBeGreaterThan(100);
+  });
+
+  it("measures the margin, the snap distance and guides in canvas pixels", () => {
+    // Everything is twice as large here, and the canvas is 200 taller than the arrangement.
+    const size = { width: 3000, height: 2200 };
+    const pair = arranged(tile("a", 0, 0, 150, 100), tile("b", 300, 60, 80, 60));
+    const drag = pickUp(pair, "a", collageOn(size, 40));
+    const atMargin = moveTile(drag, pair, -1305, 0, 6);
+    expect(atMargin.arrangement.tiles[0]!.x).toBeCloseTo(-655, 9);
+    expect(atMargin.guides.find((guide) => guide.axis === "x")).toEqual({ axis: "x", at: 40, from: 0, to: 2200 });
+    expect(moveTile(drag, pair, -1305, 0, 3).arrangement.tiles[0]!.x).toBeCloseTo(-652.5, 9);
+    // From the top of a, moved up by 10, to the bottom of b.
+    expect(moveTile(drag, pair, 604, -10, 6).guides.find((guide) => guide.axis === "x")).toEqual({ axis: "x", at: 2100, from: 990, to: 1280 });
   });
 
   it("does not follow a line that would take the center off the canvas", () => {
@@ -393,6 +414,26 @@ describe("resizeTile", () => {
     expect(corner.arrangement.tiles[0]!.height).toBeCloseTo(110, 9);
     expect(corner.guides).toMatchObject([{ axis: "y", at: 560 }]);
     expect(resizeTile(drag, arrangement, "e", 147, 0, 0)).toMatchObject({ arrangement: { tiles: [{ width: 347 }, {}] }, guides: [] });
+  });
+
+  it("snaps a corner to the nearest of an upright and a level line", () => {
+    // The corner starts at (100, 100). It passes x = 150 and then y = 153, or the other way round.
+    for (const [linesAt, at] of [[[150, 153], "x"], [[153, 150], "y"]] as const) {
+      const pair = arranged(tile("a", 0, 0, 200, 200), tile("b", linesAt[0] + 40, linesAt[1] + 40, 80, 80));
+      const step = resizeTile(pickUp(pair, "a"), pair, "se", 50.5, 50.5, 6);
+      expect(step.guides).toMatchObject([{ axis: at }]);
+      expect(step.arrangement.tiles[0]!.width).toBeCloseTo(250, 9);
+    }
+  });
+
+  it("snaps the sides of a tile turned by 90 degrees", () => {
+    for (const angle of [90, -90, -180]) {
+      const picked = arranged(tile("a", 0, 0, 200, 100, angle));
+      const down = angle === -180 ? "n" : angle === 90 ? "e" : "w";
+      const step = resizeTile(pickUp(picked, "a"), picked, down, 0, angle === -180 ? 447 : 397, 6);
+      expect(step.guides).toMatchObject([{ axis: "y", at: 1000 }]);
+      expect(drawnPoint(step.arrangement, canvas, 0, ...direction(down)).y).toBeCloseTo(1000, 3);
+    }
   });
 
   it("does not snap a slanted side", () => {
@@ -554,6 +595,12 @@ describe("matchPhotos", () => {
     expect(matched.tiles.slice(0, 18)).toEqual(arrangement.tiles.filter((_, i) => i !== 3 && i !== 11));
     expect(new Set(matched.tiles.map((tile) => tile.photoId))).toEqual(new Set(next.map((photo) => photo.id)));
     expect(matched.tiles).toHaveLength(58);
+    // Drawn in the same place and size too, not only stored the same.
+    for (const size of [canvas, { width: 800, height: 900 }]) {
+      const before = placeTiles(matchPhotos(arrangement, photos(20).filter((_, i) => i !== 3 && i !== 11)), size);
+      expect(before.placements[2]).toBeCloseTo(placeTiles(arrangement, size).placements[2]!, 9);
+      expect(placeTiles(matched, size).placements.slice(0, 18 * 4)).toEqual(before.placements);
+    }
     for (const added of matched.tiles.slice(18)) {
       const photo = next.find((photo) => photo.id === added.photoId)!;
       expect(added.width / added.height).toBeCloseTo(photo.width / photo.height, 9);
