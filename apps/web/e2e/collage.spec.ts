@@ -1511,6 +1511,19 @@ test("a padlock is never beside the collage", async ({ page }) => {
   ]);
 });
 
+test("the padlock of a turned photo is in the first of its own corners that is on the collage", async ({ page }) => {
+  const { x, y, width, height } = await startWithOnePhoto(page);
+  const canvasBox = await wholeCanvas(page);
+  await dragHandle(page, "turn", { x: height / 2 + 30, y: height / 2 + 28 });
+  await expect(page.locator("#tile-angle ui-slider-value")).toHaveText("90°");
+  await page.getByText("Snap to edges and other photos").click();
+  // Both of its top corners are on the right now, outside the collage. The next one is at the bottom left.
+  const middle = { x: canvasBox.x + canvasBox.width + 14 + 17 - height / 2, y };
+  await drag(page, { x, y }, middle);
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await expectColors(page, [[{ x: middle.x - height / 2 + 17 - 2, y: y + width / 2 - 17 }, "#f4f3f1"]]);
+});
+
 test("Move and resize starts from what is on screen, unless a photo was moved by hand", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   await page.getByRole("radio", { name: "Grid" }).click();
