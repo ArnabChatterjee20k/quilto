@@ -79,11 +79,11 @@ void main() {
     // The spare pixels are not blurred away: this little shrinking needs no mipmap.
     vec2 perPx = sharperPixels.zw / (sharperPart.zw * sizePx);
     sharperPoint = (cellPoint - sharperPart.xy) / sharperPart.zw * sharperPixels.zw;
-    // Where the cell shows more than the copy holds, the copy fades into the thumbnail over a quarter of its length.
+    // Where the cell shows more than the copy holds, the copy fades into the thumbnail. The fade is twice as wide as what
+    // is missing, up to a quarter of the copy, so it comes in gradually while a photo is dragged.
     // Each side on its own (left, top, right, bottom), because a moved photo can run past the copy on one side only.
-    vec4 missing = max(vec4(sharperPart.xy, 1.0 - sharperPart.xy - sharperPart.zw), 0.0);
-    vec2 missingInAll = missing.xy + missing.zw;
-    sharperFade = 0.25 * sharperPixels.zwzw * vec4(greaterThan(missing, vec4(0.0001))) * vec4(greaterThan(missingInAll.xyxy, vec4(0.001)));
+    vec4 missing = vec4(sharperPart.xy, 1.0 - sharperPart.xy - sharperPart.zw) / sharperPart.zwzw;
+    sharperFade = min(vec4(0.25), 2.0 * missing) * sharperPixels.zwzw * vec4(greaterThan(missing, vec4(0.001)));
     sharperMipLevel = clamp(log2(max(perPx.x, perPx.y) / ${SPARE}), 0.0, ${SHARPER_MIP_LEVELS - 1}.0);
   } else {
     sharperPoint = vec2(0);

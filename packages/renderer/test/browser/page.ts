@@ -854,6 +854,37 @@ const checks: Record<string, () => Promise<void>> = {
     if (!(differenceAt(0.5) < blurry / 4)) throw new Error("the new copy should show the new part");
   },
 
+  async "a photo dragged past its sharper copy turns blurry little by little, not a wide strip at once"() {
+    const large = detailedOriginal(4000, 3000, 210);
+    for (const zoom of [1.5, 4]) {
+      const stage = openStage(400, 300);
+      await setOriginal(stage, "a", large);
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      const show = (dragged: number) => stage.renderer.setCollage(collageOf(400, 300), ["a"], Float32Array.of(0, 0, 400, 300), undefined,
+        [{ zoom, x: 0.45 + dragged / (400 * zoom), y: 0.45 }]);
+      const reference = new OffscreenCanvas(400, 300).getContext("2d", { willReadFrequently: true })!;
+      reference.imageSmoothingQuality = "high";
+      /** How far the 80 pixels at the right are from the original. */
+      const blurAt = (dragged: number) => {
+        show(dragged);
+        const width = 4000 / zoom, height = 3000 / zoom;
+        reference.drawImage(large, (0.45 + dragged / (400 * zoom)) * 4000 - width / 2, 0.45 * 3000 - height / 2, width, height, 0, 0, 400, 300);
+        const expected = reference.getImageData(0, 0, 400, 300).data;
+        const pixels = stage.pixels();
+        let total = 0;
+        for (let i = 0; i < pixels.length; i++) if (i % 1600 >= 1280) total += Math.abs(pixels[i]! - expected[i]!);
+        return total / (80 * 300 * 4);
+      };
+      show(0);
+      await sharpen(stage, () => large);
+      const blur = Array.from({ length: 60 }, (_, i) => blurAt(i * 2));
+      sharpness.push(`dragged at zoom ${zoom}, blur per 12 px: ${blur.filter((_, i) => i % 6 === 0).map((value) => value.toFixed(1)).join(", ")}`);
+      const largestStep = Math.max(...blur.slice(1).map((value, i) => value - blur[i]!));
+      if (!(blur[59]! > blur[0]! + 5)) throw new Error("the drag should run past the copy");
+      if (largestStep > (blur[59]! - blur[0]!) / 5) throw new Error(`zoom ${zoom}: one step adds ${largestStep} of ${blur[59]! - blur[0]!}`);
+    }
+  },
+
   async "turned tiles have smooth edges and keep their size, also without a gap"() {
     const stage = openStage(200, 200);
     await stage.set("a", photo(64, 64, () => WHITE));

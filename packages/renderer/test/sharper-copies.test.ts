@@ -126,8 +126,10 @@ test("a zoomed photo gets a copy of the part it shows, which stays good enough f
   expect(isSharpEnough(copy, shownAt({ zoom: 4, x: 0.505, y: 0.495 }), 512)).toBe(true);
   expect(isSharpEnough(copy, shownAt({ zoom: 4, x: 0.6, y: 0.5 }), 512)).toBe(false);
   // Twice in the collage, showing two parts: one copy holds both.
-  const both = shownAt({ zoom: 4, x: 0.2, y: 0.2 }, { zoom: 4, x: 0.8, y: 0.8 });
-  for (const point of [0.2, 0.8]) expect(isSharpEnough(copyToMake(1, "a", both, 1024), shownAt({ zoom: 4, x: point, y: point }), 256)).toBe(true);
+  for (const [first, second] of [[0.2, 0.8], [0.8, 0.2]] as const) {
+    const both = shownAt({ zoom: 4, x: first, y: first }, { zoom: 4, x: second, y: second });
+    for (const point of [0.2, 0.8]) expect(isSharpEnough(copyToMake(1, "a", both, 1024), shownAt({ zoom: 4, x: point, y: point }), 256)).toBe(true);
+  }
 });
 
 test("few photos on a dense screen all get at least one pixel per screen pixel", () => {
