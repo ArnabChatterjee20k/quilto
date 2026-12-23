@@ -1520,6 +1520,7 @@ test("Move and resize starts from what is on screen, unless a photo was moved by
   await expectPhotoColors(page, colors, grid);
   const [corner] = (await photoMiddles(page, 12, grid)) as [Point];
   await page.mouse.click(corner.x, corner.y);
+  await nextFrame(page);
   const before = (await page.locator("#picked-ring").boundingBox())!;
   await page.getByRole("button", { name: "Move and resize" }).click();
   await expect(page.locator("#picked-ring i:visible").first()).toBeVisible();
@@ -1601,10 +1602,12 @@ test("Shift during a held arrow key starts one new undo step, and the result is 
 test("a click on a handle picks the other photo that is seen there", async ({ page }) => {
   const [first, , third] = await startFreeform(page, 4);
   await page.mouse.click(third!.x, third!.y);
+  await nextFrame(page);
   const turn = (await page.locator("[data-handle=turn]").boundingBox())!;
   await page.mouse.click(turn.x + turn.width / 2, turn.y + turn.height / 2);
   await expect(page.locator("#status")).toContainText("Photo 1 of 4");
   // Where there is no other photo, nothing changes.
+  await nextFrame(page);
   const corner = (await page.locator("[data-handle=nw]").boundingBox())!;
   await page.mouse.click(corner.x + 3, corner.y + 3);
   await expect(page.locator("#picked-ring")).toBeVisible();
@@ -1676,8 +1679,10 @@ test("zoomed in, dragging in Freeform moves the view until a photo is picked", a
   await drag(page, first, { x: first.x + 60, y: first.y + 60 });
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Freeform layout");
   await page.mouse.click(first.x + 60, first.y + 60);
+  await nextFrame(page);
   const before = (await page.locator("#picked-ring").boundingBox())!;
   await drag(page, { x: first.x + 60, y: first.y + 60 }, { x: first.x + 160, y: first.y + 60 });
+  await nextFrame(page);
   const after = (await page.locator("#picked-ring").boundingBox())!;
   expect(Math.abs(after.x - before.x - 100)).toBeLessThan(8);
   await page.keyboard.press("0");
