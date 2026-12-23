@@ -87,9 +87,12 @@ impl PictureEncoder {
             });
         }
         // The png crate counts all bytes of the picture in a usize, which is 32 bits in wasm.
+        // JPEG never counts them.
         let row_bytes = (width as usize)
             .checked_mul(BYTES_PER_PIXEL)
-            .filter(|row_bytes| row_bytes.checked_mul(height as usize).is_some())
+            .filter(|row_bytes| {
+                format != Format::Png || row_bytes.checked_mul(height as usize).is_some()
+            })
             .ok_or(ImagingError::TooManyPixels { width, height })?;
         if dpi == 0 || dpi > MAX_DPI {
             return Err(ImagingError::InvalidDpi(dpi));

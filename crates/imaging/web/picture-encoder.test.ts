@@ -80,6 +80,13 @@ test("JPEG has the right size, resolution and ending, whatever the strips", asyn
   assert.equal(file.readUInt16BE(file.length - 2), 0xffd9);
 });
 
+test("the pixel limit of PNG does not stop a JPEG", async () => {
+  for (const [width, height] of [[40_000, 30_000], [65_535, 65_535]] as const) {
+    const encoder = await PictureEncoder.create(module, { width, height, dpi: 300, format: "jpeg", quality: 90, background: 0 });
+    assert.ok(encoder.writeStrip(new Uint8Array(width * 4 * 8)).length > 0);
+  }
+});
+
 test("bad settings are refused with a clear message", async () => {
   const png = { width: 5, height: 5, dpi: 300, format: "png" } as const;
   const jpeg = { ...png, format: "jpeg", quality: 90, background: 0 } as const;
