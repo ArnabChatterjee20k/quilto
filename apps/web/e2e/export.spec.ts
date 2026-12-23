@@ -247,6 +247,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "A4 print" }).click();
   const zoom = page.locator("#zoom-level");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const fitted = await zoom.textContent();
   await exportPicture(page, "PNG", "Quick share");
   const message = page.locator("#saving-result");
@@ -434,6 +435,7 @@ async function expectSavedAsShown(page: Page): Promise<void> {
     return different / (width * height);
   }, { screen, saved, place });
   expect(share).toBeLessThan(0.001); // Edges only.
+  await page.getByRole("button", { name: "Dismiss" }).click(); // The collage is smaller until then.
 }
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
