@@ -1,5 +1,15 @@
 export type * from "./collage.ts";
 export { placePhotos } from "./place-photos.ts";
+export type * from "./background.ts";
+export { backgroundLimits } from "./background.ts";
+export { parseBackground, parseBackgroundText } from "./parse-background.ts";
+export type { ParsedBackground } from "./parse-background.ts";
+export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms } from "./background-colors.ts";
+export type { GradientExtent } from "./background-colors.ts";
+export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
+export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
+export { photoColors, photoGradient, photoMesh } from "./photo-colors.ts";
+export type { PhotoColor, Thumbnail } from "./photo-colors.ts";
 export { arrangementFrom, matchPhotos, minTileShare, placeTiles, restackTile, setTileLocked, setTileShape, tileAt } from "./arrangement.ts";
 export { moveTile, resizeTile, startTileDrag, turnTile } from "./tile-drag.ts";
 export type { SnapGuide, TileDrag, TileDragStep, TileHandle } from "./tile-drag.ts";
