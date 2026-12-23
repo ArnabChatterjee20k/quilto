@@ -1,0 +1,544 @@
+import { gradientPresets, meshPresets, placePhotos, placeTiles } from "@quilto/engine";
+import type { Arrangement, Background, Collage } from "@quilto/engine";
+import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
+import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
+import { pictureSize } from "../../src/picture.ts";
+import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
+import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
+
+const CANVAS = { width: 1200, height: 800 };
+
+export interface CheckResult {
+  readonly name: string;
+  /** Empty when the check passed. */
+  readonly problem: string;
+}
+declare global {
+  interface Window {
+    /** Those with `only` in their name. */
+    runChecks(only: string): Promise<CheckResult[]>;
+    /** Stops the browser's graphics process. From the runner. */
+    stopGraphics(): Promise<void>;
+    /** Draws a background while the graphics process stops, and returns what it says. */
+    drawWithoutGraphics(): Promise<string>;
+    save(choices: PictureChoices): Promise<unknown>;
+    /** Saves a photo with nothing behind it. */
+    saveOnClear(format: "png" | "jpeg"): Promise<unknown>;
+    /** The color of the first pixel. */
+    cornerOf(base64: string): Promise<string>;
+    /** Compares a saved file with the same picture drawn at once. */
+    compareSaved(base64: string, choices: PictureChoices): Promise<string>;
+  }
+}
+
+/** Colors change with the place in the photo, so a wrong crop, turn or stretch shows. */
+async function photo(name: string, width: number, height: number, opacity = 1): Promise<PhotoToDraw> {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d")!;
+  const pixels = context.createImageData(width, height);
+  for (let i = 0, y = 0; y < height; y++)
+    for (let x = 0; x < width; x++, i += 4)
+      pixels.data.set([(x / width) * 255, (y / height) * 255, 255 - (x / width) * 200, (x + y) / (width + height) < 0.5 ? 255 : opacity * 255], i);
+  context.putImageData(pixels, 0, 0);
+  return { file: new File([await canvas.convertToBlob()], name), width, height };
+}
+
+/** Every original that is decoded and not closed yet. */
+const open = new Map<ImageBitmap, number>();
+const mostOpen = { photos: 0, pixels: 0 };
+const { createImageBitmap: create } = window;
+window.createImageBitmap = (async (...source: Parameters<typeof create>) => {
+  const bitmap = await create(...source);
+  if (!(source[0] instanceof Blob)) return bitmap;
+  open.set(bitmap, bitmap.width * bitmap.height);
+  mostOpen.photos = Math.max(mostOpen.photos, open.size);
+  mostOpen.pixels = Math.max(mostOpen.pixels, [...open.values()].reduce((sum, pixels) => sum + pixels, 0));
+  return bitmap;
+}) as typeof create;
+const { transferToImageBitmap } = OffscreenCanvas.prototype;
+OffscreenCanvas.prototype.transferToImageBitmap = function () {
+  const bitmap = transferToImageBitmap.call(this);
+  open.set(bitmap, bitmap.width * bitmap.height);
+  return bitmap;
+};
+const { close } = ImageBitmap.prototype;
+ImageBitmap.prototype.close = function () {
+  open.delete(this);
+  close.call(this);
+};
+
+/** Large blocks and a dark border: it moves or gets thinner when a photo is enlarged a little or cut off. */
+async function borderedPhoto(name: string, width: number, height: number): Promise<PhotoToDraw> {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#e8dcc0";
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = "#28405a";
+  for (let y = 0; y < height; y += 200) for (let x = 0; x < width; x += 200) context.fillRect(x, y, 100, 100);
+  context.lineWidth = 24;
+  context.strokeStyle = "#101010";
+  context.strokeRect(12, 12, width - 24, height - 24);
+  return { file: new File([await canvas.convertToBlob()], name), width, height };
+}
+const borderedPhotos = Promise.all([[900, 600], [600, 900], [800, 800]].map(([width, height], i) => borderedPhoto(`bordered-${i}.png`, width!, height!)));
+
+const shapes = [[900, 600], [600, 900], [1000, 400], [300, 300], [200, 1100], [1600, 1200], [640, 480]] as const;
+const photos = Promise.all(shapes.map(([width, height], i) => photo(`photo-${i}.png`, width, height, i === 3 ? 0.4 : 1)));
+
+async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
+  const collage: Collage = {
+    canvas: CANVAS, layout: { kind: "justified", rows: "auto" },
+    margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
+  };
+  const all = await photos;
+  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage) };
+}
+
+/** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
+async function freeformPicture(changes: Partial<Collage> = {}): Promise<Picture> {
+  const all = await photos;
+  const tile = (i: number, x: number, y: number, width: number, height: number, angle: number) => ({ photoId: `${i}`, x, y, width, height, angle, locked: false });
+  const arrangement: Arrangement = { ...CANVAS, tiles: [
+    tile(5, -300, -150, 620, 470, 0), tile(1, 180, 60, 260, 520, -24.5), tile(0, -120, 120, 480, 180, 12), tile(3, 60, -40, 210, 200, 45),
+    tile(6, 560, 300, 330, 240, 170), tile(2, 420, -250, 380, 300, 90), tile(4, -520, 260, 300, 330, -90),
+  ] };
+  const { photoIds, placements, angles } = placeTiles(arrangement, CANVAS);
+  return { ...(await pictureOf(changes)), photos: photoIds.map((id) => all[Number(id)]!), placements, angles };
+}
+
+const PHOTO_BACKGROUND: Background = { kind: "photo", photoId: "behind", blur: 0, color: [0, 0, 1, 1], grain: 0 };
+const IMAGE_BACKGROUND: Background = { kind: "image", imageId: "behind", fit: "cover", blur: 0, color: [0, 0, 1, 1], grain: 0 };
+/** Every kind, plain ones and ones that let something through. */
+const backgrounds: Record<string, Background> = {
+  "plain color with grain": { kind: "solid", color: [0.3, 0.5, 0.4, 1], grain: 1 },
+  "linear gradient": { ...gradientPresets[0]!.background, grain: 0.3 } as Background,
+  "linear gradient that fades out": { kind: "linear-gradient", angle: 37, grain: 0, stops: [{ position: 0.1, color: [1, 0, 0, 1] }, { position: 0.8, color: [0, 0.4, 1, 0] }] },
+  "radial gradient": { kind: "radial-gradient", x: 0.2, y: 0.9, radius: 0.6, grain: 0, stops: [{ position: 0, color: [1, 1, 0, 0.3] }, { position: 1, color: [0, 0.5, 0.2, 1] }] },
+  mesh: meshPresets[0]!.background,
+  dots: { kind: "pattern", shape: "dots", spacing: 37, size: 0.6, angle: 20, shapeColor: [1, 1, 1, 1], color: [0.1, 0.2, 0.3, 1], grain: 0 },
+  lines: { kind: "pattern", shape: "lines", spacing: 23, size: 0.4, angle: -33, shapeColor: [1, 0.8, 0, 1], color: [0.1, 0.2, 0.3, 0.5], grain: 0 },
+  checks: { kind: "pattern", shape: "checks", spacing: 51, size: 1, angle: 10, shapeColor: [0.8, 0.2, 0.2, 1], color: [1, 1, 1, 1], grain: 0 },
+  photo: PHOTO_BACKGROUND,
+  "blurred photo": { ...PHOTO_BACKGROUND, blur: 0.4 },
+  "image that fits inside": { ...IMAGE_BACKGROUND, fit: "contain", color: [0, 0, 1, 0.4] },
+  "repeated image": { ...IMAGE_BACKGROUND, fit: "tile", grain: 0.2 },
+  "blurred image": { ...IMAGE_BACKGROUND, blur: 0.1 },
+  clear: { kind: "transparent" },
+};
+const hasPicture = (background: Background) => background.kind === "photo" || background.kind === "image";
+
+async function onlyBackground(background: Background): Promise<Picture> {
+  const { collage } = await pictureOf({ background });
+  return { collage, photos: [], placements: new Float32Array(), backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+}
+
+async function drawn(picture: Picture, scale: number, bandPixels?: number): Promise<Uint8ClampedArray> {
+  const size = pictureSize(picture.collage, scale);
+  const pixels = new Uint8ClampedArray(size.width * size.height * 4);
+  let at = 0;
+  let progress = 0;
+  await drawPicture(picture, size, (rgba) => {
+    pixels.set(rgba, at);
+    at += rgba.length;
+  }, (part) => {
+    if (part < progress || part > 1) throw new Error(`progress went from ${progress} to ${part}`);
+    progress = part;
+  }, bandPixels);
+  if (at !== pixels.length || progress !== 1) throw new Error(`${at} of ${pixels.length} bytes drawn, progress ${progress}`);
+  return pixels;
+}
+
+/** What the app shows, with one screen pixel for each pixel of the file. */
+async function preview({ collage, photos: all, placements, angles, backgroundPhoto }: Picture, scale: number): Promise<Uint8ClampedArray> {
+  const { width, height } = pictureSize(collage, scale);
+  const element = document.createElement("canvas");
+  const renderer = createRenderer(element, { onRestored() {} });
+  renderer.resize(width, height, 1);
+  const originals = await Promise.all(all.map(({ file }) => create(file)));
+  for (const [i, original] of originals.entries()) {
+    const shrink = 128 / Math.max(original.width, original.height);
+    const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "high" });
+    renderer.setThumbnail(`${i}`, small, original);
+  }
+  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles);
+  const { background } = collage;
+  if (backgroundPhoto && "kind" in background && (background.kind === "photo" || background.kind === "image")) {
+    const bitmap = await create(backgroundPhoto.file);
+    expect(Math.max(bitmap.width, bitmap.height) <= BACKGROUND_PICTURE_SIZE, "the app would shrink this first");
+    const isTaken = renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: "behind", bitmap, width: bitmap.width, height: bitmap.height });
+    expect(isTaken, "the preview has no background picture");
+  }
+  renderer.setView({ scale: width / collage.canvas.width, offsetX: 0, offsetY: 0 });
+  for (const copy of renderer.updateSharperCopies()) {
+    const canvas = new OffscreenCanvas(copy.copyWidth, copy.copyHeight);
+    const part = canvas.getContext("2d")!;
+    part.imageSmoothingQuality = "high";
+    part.drawImage(originals[Number(copy.photoId)]!, copy.x, copy.y, copy.width, copy.height, 0, 0, copy.copyWidth, copy.copyHeight);
+    renderer.setSharperCopy(copy, canvas.transferToImageBitmap());
+  }
+  renderer.draw();
+  for (const original of originals) original.close();
+  const context = new OffscreenCanvas(width, height).getContext("2d")!;
+  context.drawImage(element, 0, 0);
+  renderer.dispose();
+  return context.getImageData(0, 0, width, height).data;
+}
+
+/** Colors as strong as they look: a nearly clear pixel can have any color. */
+function premultiplied(pixels: Uint8ClampedArray): Uint8ClampedArray {
+  return pixels.map((value, i) => (i % 4 === 3 ? value : (value * pixels[i | 3]!) / 255));
+}
+
+/** How many pixels are more than `tolerance` apart, and the most any is. */
+function compare(a: Uint8ClampedArray, b: Uint8ClampedArray, tolerance: number): { count: number; most: number; at: number } {
+  if (a.length !== b.length) throw new Error(`sizes differ: ${a.length} and ${b.length}`);
+  const result = { count: 0, most: 0, at: -1 };
+  for (let i = 0; i < a.length; i += 4) {
+    const off = Math.max(...[0, 1, 2, 3].map((channel) => Math.abs(a[i + channel]! - b[i + channel]!)));
+    if (off > tolerance) result.count++;
+    if (off > result.most) [result.most, result.at] = [off, i / 4];
+  }
+  return result;
+}
+
+function expect(holds: boolean, what: string): void {
+  if (!holds) throw new Error(what);
+}
+
+const checks: Record<string, () => Promise<void>> = {
+  "never lets the background through between photos that touch": async () => {
+    for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 3 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 5 }] as const) {
+      const all = Array.from({ length: 11 }, (_, i) => i);
+      const opaque = (await photos)[0]!;
+      const collage: Collage = { canvas: { width: 1201, height: 807 }, layout, margin: 0, gap: 0, cornerRadius: 0, background: [0, 1, 0, 0] };
+      const picture = { collage, photos: all.map(() => opaque), placements: placePhotos(all.map((i) => ({ id: `${i}`, width: 900, height: 600 })), collage) };
+      for (const scale of [0.5, 1, 1.37]) {
+        const pixels = await drawn(picture, scale);
+        const clear = pixels.findIndex((value, i) => i % 4 === 3 && value < 255);
+        expect(clear < 0, `${layout.kind} at ${scale}: pixel ${(clear - 3) / 4} is see-through`);
+      }
+    }
+  },
+  "draws photos that touch without a line between them, wherever they touch": async () => {
+    // One photo on each side of an edge, which is just before another 128th of a pixel in every row. The second photo
+    // starts where the first ends, but stored as a slightly larger number. In half of the rows they are turned.
+    const [opaque] = await borderedPhotos;
+    const collage: Collage = { canvas: { width: 40, height: 1024 }, layout: { kind: "grid", columns: 2 }, margin: 0, gap: 0, cornerRadius: 0, background: [0, 1, 0, 0] };
+    const rows = Array.from({ length: 256 }, (_, row) => ({ top: row * 4, edge: 20 + (row % 128) / 128 - 0.0001, turned: row >= 128 }));
+    const place = (x: number, y: number, width: number, height: number, turned: boolean) =>
+      turned ? [x + width / 2 - height / 2, y + height / 2 - width / 2, height, width] : [x, y, width, height];
+    const sideways = rows.flatMap(({ top, edge, turned }) => [...place(0, top, edge, 4, turned), ...place(edge + 0.0002, top, 40 - edge, 4, turned)]);
+    const angles = Float32Array.from(rows.flatMap(({ turned }) => (turned ? [90, -90] : [0, 180])));
+    for (const isUpright of [false, true]) {
+      // The same turned by a quarter: the edges are above each other.
+      const placements = Float32Array.from(isUpright ? sideways.flatMap((_, i) => (i % 4 === 0 ? [sideways[i + 1]!, sideways[i]!, sideways[i + 3]!, sideways[i + 2]!] : [])) : sideways);
+      const canvas = isUpright ? { width: 1024, height: 40 } : collage.canvas;
+      const pixels = await drawn({ collage: { ...collage, canvas }, photos: rows.flatMap(() => [opaque!, opaque!]), placements, angles }, 1);
+      const clear = pixels.findIndex((value, i) => i % 4 === 3 && value < 255);
+      expect(clear < 0, `pixel ${((clear - 3) / 4) % canvas.width},${Math.floor(clear / 4 / canvas.width)} is see-through`);
+    }
+  },
+  "holds few photos decoded, and closes them all": async () => {
+    for (const [width, height, count, mostPhotos] of [[4000, 3000, 12, 4], [6000, 5000, 3, 1]] as const) {
+      const canvas = new OffscreenCanvas(width, height);
+      canvas.getContext("2d")!.fillRect(0, 0, width, height);
+      const large = { file: new File([await canvas.convertToBlob({ type: "image/jpeg" })], "large.jpg"), width, height };
+      const collage: Collage = { canvas: CANVAS, layout: { kind: "grid", columns: 4 }, margin: 0, gap: 10, cornerRadius: 0, background: [1, 1, 1, 1] };
+      const placements = placePhotos(Array.from({ length: count }, (_, i) => ({ id: `${i}`, width, height })), collage);
+      expect(open.size === 0, `${open.size} photos are still open from earlier checks`);
+      mostOpen.photos = mostOpen.pixels = 0;
+      await drawn({ collage, photos: Array(count).fill(large), placements }, 0.5);
+      expect(open.size === 0, `${open.size} photos were not closed`);
+      expect(mostOpen.photos <= mostPhotos && mostOpen.pixels <= 50_000_000, `${mostOpen.photos} photos and ${mostOpen.pixels} pixels were open at once`);
+    }
+  },
+  "closes the picture behind the collage, also when it is shrunk": async () => {
+    for (const [width, height] of [[900, 600], [5000, 4000]] as const) {
+      const canvas = new OffscreenCanvas(width, height);
+      canvas.getContext("2d")!.fillRect(0, 0, width, height);
+      const backgroundPhoto = { file: new File([await canvas.convertToBlob({ type: "image/jpeg" })], "behind.jpg"), width, height };
+      expect(open.size === 0, `${open.size} pictures are still open from earlier checks`);
+      await drawn({ ...(await onlyBackground(PHOTO_BACKGROUND)), backgroundPhoto }, 0.5);
+      expect(open.size === 0, `${open.size} pictures were not closed`);
+    }
+  },
+  "removes pictures of an earlier visit, and no newer ones": async () => {
+    const folder = await navigator.storage.getDirectory();
+    const exists = () => folder.getFileHandle("picture-1").then(() => true, () => false);
+    await folder.getFileHandle("picture-1", { create: true });
+    await removeSavedPictures();
+    expect(await exists(), "a new picture is gone");
+    const { now } = Date;
+    Date.now = () => now() + 61 * 60 * 1000;
+    await removeSavedPictures().finally(() => (Date.now = now));
+    expect(!(await exists()), "an old picture is still there");
+  },
+  "removes what a stopped worker left, but not what another tab is writing": async () => {
+    const folder = await navigator.storage.getDirectory();
+    const exists = (name: string) => folder.getFileHandle(name).then(() => true, () => false);
+    const script = `onmessage = async () => {
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle("unfinished-other", { create: true });
+      self.file = await handle.createSyncAccessHandle();
+      postMessage("");
+    }`;
+    const otherTab = new Worker(URL.createObjectURL(new Blob([script], { type: "text/javascript" })));
+    await new Promise((resolve) => {
+      otherTab.onmessage = resolve;
+      otherTab.postMessage("");
+    });
+    await folder.getFileHandle("unfinished-left", { create: true });
+    await removeSavedPictures();
+    expect(!(await exists("unfinished-left")), "the one that was left is still there");
+    expect(await exists("unfinished-other"), "the other tab's is gone");
+    otherTab.terminate();
+    while (await exists("unfinished-other")) await removeSavedPictures();
+  },
+  "leaves nothing behind after Cancel just before the end": async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const names = async () => {
+      const found: string[] = [];
+      for await (const name of folder.keys()) found.push(name);
+      return found.sort().join();
+    };
+    const before = await names();
+    const picture = await pictureOf();
+    for (let i = 0; i < 5; i++) {
+      await new Promise<void>((resolve) => {
+        const saving = savePicture(picture, { format: "jpeg", scale: 0.5 }, 300, (part) => {
+          if (part < 1) return;
+          saving.cancel();
+          resolve();
+        });
+      });
+    }
+    for (let i = 0; i < 40 && (await names()) !== before; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await names()) === before, `${await names()} are there, and ${before} before`);
+  },
+  "leaves nothing behind after Cancel at any moment, also when the browser is slow to let go": async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const unfinished = async () => {
+      let count = 0;
+      for await (const name of folder.keys()) if (name.startsWith("unfinished-")) count++;
+      return count;
+    };
+    const picture = await pictureOf({ cornerRadius: 20 });
+    const { removeEntry } = FileSystemDirectoryHandle.prototype;
+    let refusals = 0;
+    FileSystemDirectoryHandle.prototype.removeEntry = async function (name) {
+      if (refusals-- > 0) throw new DOMException("In use", "NoModificationAllowedError");
+      return removeEntry.call(this, name);
+    };
+    try {
+      for (const wait of [0, 30, 60, 100, 200, 400]) {
+        refusals = 6;
+        const saving = savePicture({ ...picture, photos: Array(200).fill(picture.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, () => {});
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        saving.cancel();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      for (let i = 0; i < 40 && (await unfinished()) > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await unfinished()) === 0, `${await unfinished()} files are left`);
+    } finally {
+      FileSystemDirectoryHandle.prototype.removeEntry = removeEntry;
+    }
+  },
+  "removes only the canceled picture, not one that another tab just saved": async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const names = async () => {
+      const found: string[] = [];
+      for await (const name of folder.keys()) found.push(name);
+      return found.sort();
+    };
+    for (const name of await names()) await folder.removeEntry(name);
+    const long = await pictureOf({ cornerRadius: 20 });
+    const canceled = savePicture({ ...long, photos: Array(200).fill(long.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, () => {});
+    while ((await names()).length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+    const [first] = await names();
+    expect((await savePicture(long, { format: "jpeg", scale: 0.5 }, 300, () => {}).result) === "saved", "the other picture was not saved");
+    expect((await names()).length === 2, `there are ${await names()} before Cancel`);
+    canceled.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const left = await names();
+    expect(left.length === 1 && left[0] !== first, `${left} are left, and ${first} was canceled`);
+  },
+  "is the same whatever the height of the bands": async () => {
+    for (const [changes, angles] of [[{ cornerRadius: 30 }, []], [{ gap: 0 }, []], [{ cornerRadius: 30 }, [0, 20, 0, -35, 0, 90, 0]]] as const) {
+      const picture = { ...(await pictureOf(changes)), angles: Float32Array.from(angles) };
+      const whole = await drawn(picture, 1);
+      for (const rows of [64, 101, 400]) {
+        // Chromium rounds some colors one step differently at another height, and smooths a few pixels of a curved or turned edge differently.
+        const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
+        const problem = `bands of ${rows} rows, ${angles.length} turned: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`;
+        expect("gap" in changes ? count === 0 : count <= (angles.length > 0 ? 1000 : 60) && most <= 24, problem);
+      }
+    }
+  },
+  "leaves what no photo covers as see-through as the background": async () => {
+    const pixels = await drawn(await pictureOf({ background: [1, 0, 0, 0.5] }), 1);
+    expect(`${pixels.slice(0, 4)}` === "255,0,0,128", `the corner is ${pixels.slice(0, 4)}`);
+  },
+  "turns photos around their center": async () => {
+    const [first] = await photos;
+    const collage: Collage = { canvas: { width: 300, height: 300 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: [1, 1, 1, 1] };
+    const picture = { collage, photos: [first!], placements: Float32Array.of(50, 100, 200, 100), angles: Float32Array.of(90) };
+    const pixels = await drawn(picture, 1);
+    const at = (x: number, y: number) => [...pixels.slice((y * 300 + x) * 4, (y * 300 + x) * 4 + 3)];
+    // A quarter turn clockwise: the photo's left side is on top, and it covers 100 to 200 by 50 to 250.
+    expect(at(150, 55)[0]! < 15 && at(150, 245)[0]! > 240, `top is ${at(150, 55)}, bottom is ${at(150, 245)}`);
+    expect(at(105, 150)[1]! > at(195, 150)[1]!, `left is ${at(105, 150)}, right is ${at(195, 150)}`);
+    expect(at(95, 150).every((value) => value === 255), `beside it is ${at(95, 150)}`);
+  },
+  "names every photo that is not the one that was added": async () => {
+    const picture = await pictureOf();
+    const changed = picture.photos.map((entry, i) => i === 1 ? { ...entry, width: 601 } : i === 4 ? { ...entry, file: new File(["not a photo"], "broken.png") } : entry);
+    const error = await drawn({ ...picture, photos: changed }, 1).catch((reason: unknown) => reason);
+    expect(error instanceof UnreadablePhotos, `it ended with ${error}`);
+    expect((error as UnreadablePhotos).names.includes("photo-1.png"), `it names ${(error as UnreadablePhotos).names}`);
+  },
+};
+for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 3 }] as const)
+  for (const scale of [0.5, 1])
+    checks[`looks like the preview: ${layout.kind} at ${scale}`] = async () => {
+      for (const [gap, cornerRadius] of [[13.3, 0], [13.3, 45], [0, 0], [0, 45]] as const) {
+        const picture = await pictureOf({ layout, gap, cornerRadius });
+        const { width } = pictureSize(picture.collage, scale);
+        const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
+        const problem = (name: string, { count, most, at }: ReturnType<typeof compare>) =>
+          `gap ${gap}, corners ${cornerRadius}: ${count} ${name}, most ${most} at ${at % width},${Math.floor(at / width)}`;
+        // Only smoothed edges may differ in color. A crop that is a few percent off would change whole photos.
+        const colors = compare(saved, shown, 6);
+        expect(colors.count <= saved.length / 4 * 0.015, problem("pixels have another color", colors));
+        // A hard edge that ends halfway in a pixel can go to either side.
+        const edges = compare(saved, shown, 40);
+        expect(edges.count <= (gap === 0 ? 2 * width : 60), problem("pixels are far off", edges));
+      }
+    };
+
+for (const [name, background] of Object.entries(backgrounds))
+  checks[`has the background of the preview: ${name}`] = async () => {
+    const picture = await onlyBackground(background);
+    // At 2 the picture is wider than what the graphics card draws at once.
+    for (const [scale, rows] of [[0.5, 400], [1, 101], [2, 700]] as const) {
+      const saved = await drawn(picture, scale, CANVAS.width * scale * rows);
+      const { most, at } = compare(premultiplied(saved), premultiplied(await preview(picture, scale)), 0);
+      const width = CANVAS.width * scale;
+      const colorAt = (pixels: Uint8ClampedArray) => [...pixels.slice(at * 4, at * 4 + 4)];
+      expect(most <= 3, `at ${scale} in bands of ${rows} rows: off by ${most} at ${at % width},${Math.floor(at / width)}, saved ${colorAt(saved)}`);
+      if (background.kind === "transparent") expect(saved.every((value) => value === 0), "something was drawn");
+    }
+  };
+
+checks["covers the last pixels of sides that were rounded"] = async () => {
+  const picture = await onlyBackground(backgrounds.mesh!);
+  for (const canvas of [{ width: 4961, height: 3508 }, { width: 1001, height: 333 }]) {
+    const pixels = await drawn({ ...picture, collage: { ...picture.collage, canvas } }, 0.5);
+    const clear = pixels.findIndex((value, i) => i % 4 === 3 && value < 255);
+    expect(clear < 0, `${canvas.width} x ${canvas.height}: pixel ${(clear - 3) / 4} is see-through`);
+  }
+};
+checks["draws a photo background from the whole original"] = async () => {
+  // Lines of one pixel. The copy for the screen is half as large, which would make them grey.
+  const canvas = new OffscreenCanvas(4096, 2730);
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, 4096, 2730);
+  context.fillStyle = "#000";
+  for (let x = 0; x < 4096; x += 2) context.fillRect(x, 0, 1, 2730);
+  const lines = { file: new File([await canvas.convertToBlob()], "lines.png"), width: 4096, height: 2730 };
+  const picture = { ...(await onlyBackground(PHOTO_BACKGROUND)), backgroundPhoto: lines };
+  const pixels = await drawn({ ...picture, collage: { ...picture.collage, canvas: { width: 4096, height: 2730 } } }, 1);
+  const row = [...pixels.slice(1000 * 4096 * 4, 1000 * 4096 * 4 + 32)].filter((_, i) => i % 4 === 0);
+  expect(row.every((value, x) => Math.abs(value - (x % 2) * 255) < 3), `the lines are ${row}`);
+};
+checks["names a background photo that can't be read, and shows the color without one"] = async () => {
+  const picture = await onlyBackground(PHOTO_BACKGROUND);
+  const broken = { file: new File(["not a photo"], "behind.jpg"), width: 10, height: 10 };
+  const error = await drawn({ ...picture, backgroundPhoto: broken }, 1).catch((reason: unknown) => reason);
+  expect(error instanceof UnreadablePhotos && `${error.names}` === "behind.jpg", `it ended with ${error}`);
+  const pixels = await drawn({ ...picture, backgroundPhoto: undefined }, 1);
+  expect(`${pixels.slice(0, 4)}` === "0,0,255,255", `without a file it is ${pixels.slice(0, 4)}`);
+};
+for (const [name, changes] of Object.entries({
+  "on a plain color": {}, "with round corners": { cornerRadius: 40 }, "without spacing": { gap: 0 }, "on a clear background": { background: { kind: "transparent" } },
+} satisfies Record<string, Partial<Collage>>))
+  checks[`looks like the preview: Freeform ${name}`] = async () => {
+    const picture = await freeformPicture(changes);
+    for (const scale of [0.5, 1]) {
+      const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
+      const { width } = pictureSize(picture.collage, scale);
+      // As for the other layouts, but Chromium draws round corners of turned photos up to about a third of a pixel smaller.
+      for (const [tolerance, allowed] of [[6, (saved.length / 4) * 0.015], [40, picture.collage.gap === 0 ? 2 * width : 150]] as const) {
+        const { count, most, at } = compare(premultiplied(saved), premultiplied(shown), tolerance);
+        expect(count <= allowed, `at ${scale}: ${count} pixels are off by over ${tolerance}, most ${most} at ${at % width},${Math.floor(at / width)}`);
+      }
+    }
+  };
+
+for (const [count, scale, cornerRadius] of [[6, 1, 0], [60, 0.5, 0], [60, 1, 6], [400, 1, 0]] as const)
+  checks[`shows the borders of ${count} photos as wide as the preview, at ${scale} with corners ${cornerRadius}`] = async () => {
+    const bordered = await borderedPhotos;
+    const all = Array.from({ length: count }, (_, i) => bordered[i % bordered.length]!);
+    const collage: Collage = { canvas: CANVAS, layout: { kind: "justified", rows: "auto" }, margin: 20, gap: 3, cornerRadius, background: [1, 1, 1, 1] };
+    const picture = { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage) };
+    const saved = await drawn(picture, scale);
+    const { count: off, most } = compare(saved, await preview(picture, scale), 40);
+    expect(off <= (saved.length / 4) * 0.015, `${off} pixels are off, most ${most}`);
+  };
+
+checks["shrinks thin lines to an even grey"] = async () => {
+  // Black and white lines of 4 pixels, 16 times smaller. A quick way of shrinking skips some and leaves stripes.
+  const canvas = new OffscreenCanvas(3200, 3200);
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, 3200, 3200);
+  context.fillStyle = "#000";
+  for (let x = 0; x < 3200; x += 8) context.fillRect(x, 0, 4, 3200);
+  const lines = { file: new File([await canvas.convertToBlob()], "lines.png"), width: 3200, height: 3200 };
+  for (const [size, cornerRadius] of [[200, 0], [203.4, 20]] as const) {
+    const collage: Collage = { canvas: { width: 240, height: 240 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 1, cornerRadius, background: [1, 1, 1, 1] };
+    const pixels = await drawn({ collage, photos: [lines], placements: Float32Array.of(20, 20, size, size) }, 1);
+    const row = [...pixels.slice((120 * 240 + 24) * 4, (120 * 240 + 200) * 4)].filter((_, i) => i % 4 === 0);
+    expect(Math.max(...row) - Math.min(...row) < 24, `at ${size} the greys go from ${Math.min(...row)} to ${Math.max(...row)}`);
+  }
+};
+
+window.drawWithoutGraphics = async () => {
+  const picture = await onlyBackground(backgrounds.mesh!);
+  await drawn(picture, 0.5);
+  // The process stops after the background is drawn and before it is copied. The page is busy meanwhile, so it hears of it later.
+  const { drawImage } = OffscreenCanvasRenderingContext2D.prototype;
+  OffscreenCanvasRenderingContext2D.prototype.drawImage = function (...parameters: unknown[]) {
+    OffscreenCanvasRenderingContext2D.prototype.drawImage = drawImage;
+    void window.stopGraphics();
+    for (const until = performance.now() + 2000; performance.now() < until; );
+    (drawImage as (...parameters: unknown[]) => void).apply(this, parameters);
+  };
+  try {
+    const pixels = await drawn(picture, 0.5);
+    return `drawn, first pixel ${pixels.slice(0, 4)}`;
+  } catch (error) {
+    return String(error);
+  }
+};
+
+window.runChecks = async (only) => {
+  const results: CheckResult[] = [];
+  for (const [name, check] of Object.entries(checks).filter(([name]) => name.includes(only)))
+    results.push({ name, problem: await check().then(() => "", (error: unknown) => String(error)) });
+  return results;
+};
+window.save = async (choices) => savePicture(await pictureOf({ cornerRadius: 20 }), choices, 300, () => {}).result;
+window.saveOnClear = async (format) => savePicture(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 }, 300, () => {}).result;
+window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;
+window.compareSaved = async (base64, choices) => {
+  const { data: saved } = await openSaved(base64);
+  const { most } = compare(saved, await drawn(await pictureOf({ cornerRadius: 20 }), choices.scale), 0);
+  return most <= (choices.format === "png" ? 0 : 60) ? "" : `off by ${most}`;
+};
+
+async function openSaved(base64: string): Promise<ImageData> {
+  const bitmap = await createImageBitmap(await (await fetch(`data:application/octet-stream;base64,${base64}`)).blob());
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  return context.getImageData(0, 0, bitmap.width, bitmap.height);
+}

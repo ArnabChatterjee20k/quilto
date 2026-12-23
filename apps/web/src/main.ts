@@ -5,7 +5,8 @@ import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { listenForFiles } from "./chosen-files.ts";
 import { collageFrom, startingChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
+import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
@@ -102,6 +103,18 @@ const picking = createPhotoPicking(canvas, editing, freeform, {
   reveal,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
+
+const exporting = createExporting({
+  picture() {
+    if (library.isImporting || library.hasArrivals) return undefined;
+    if (layoutChanged) placeAll();
+    const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
+    return { collage: collageNow(), photos, placements: drawn.placements, ...(drawn.angles && { angles: drawn.angles }) };
+  },
+  get sizeName() {
+    return editing.choices.size;
+  },
+}, announce);
 
 listenForFiles(async (files) => {
   const timesBefore = timesStartedOver;
@@ -347,9 +360,17 @@ function showScreen(): void {
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
+  exporting.allow(count > 0 && !library.isImporting);
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
+  // Only while it is needed, because browsers may keep a page without it ready for the back button.
+  if (hasPhotosToLose(editing.history)) addEventListener("beforeunload", askBeforeLeaving);
+  else removeEventListener("beforeunload", askBeforeLeaving);
+}
+
+function askBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
 }
 
 function showStep(button: HTMLButtonElement, name: string, isPossible: boolean, label: string | undefined): void {
