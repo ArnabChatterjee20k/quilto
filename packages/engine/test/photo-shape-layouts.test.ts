@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos } from "../src/index.ts";
 import type { CanvasSize, Collage, Layout, Photo } from "../src/index.ts";
+import { partOfAllowedTime } from "./timing.ts";
 
 interface Rect { x: number; y: number; width: number; height: number }
 
@@ -209,15 +210,8 @@ describe.each(["justified", "masonry", "mosaic"] as const)("%s", (kind) => {
 
   it("places 1,000 photos far inside one frame", () => {
     const input = photos(1000);
-    const times = Array.from({ length: 60 }, (_, i) => {
-      const settings = collage({ width: 4000, height: 3000 }, auto, 4, 20 + i);
-      const start = performance.now();
-      placePhotos(input, settings);
-      return performance.now() - start;
-    });
-    const sorted = [...times].sort((a, b) => a - b);
-    console.log(`${kind}, 1,000 photos: first ${times[0]!.toFixed(1)} ms, median ${sorted[30]!.toFixed(2)} ms, p95 ${sorted[57]!.toFixed(2)} ms`);
-    expect(sorted[30]).toBeLessThan(20);
+    const part = partOfAllowedTime(10, 40, (run) => placePhotos(input, collage({ width: 4000, height: 3000 }, auto, 4, 20 + run)));
+    expect(part).toBeLessThan(1);
   });
 });
 

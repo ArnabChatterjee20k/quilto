@@ -4,6 +4,7 @@ import {
   startTileDrag, tileAt, turnTile,
 } from "../src/index.ts";
 import type { Arrangement, CanvasSize, Collage, Layout, Photo, Point, Tile, TileDrag, TileHandle } from "../src/index.ts";
+import { partOfAllowedTime } from "./timing.ts";
 
 const canvas = { width: 1500, height: 1000 };
 const layouts: Layout[] = [
@@ -12,7 +13,7 @@ const layouts: Layout[] = [
 ];
 const handles: TileHandle[] = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
 
-const collageOn = (canvas: CanvasSize, margin = 0, layout = layouts[0]!): Collage => ({
+const collageOn = (canvas: CanvasSize, margin = 0, layout: Layout = { kind: "grid", columns: 3 }): Collage => ({
   canvas, layout, margin, gap: 8, cornerRadius: 0, background: [1, 1, 1, 1],
 });
 
@@ -652,21 +653,12 @@ it("moves, resizes and places 1,000 tiles well inside one frame", () => {
   const collage = collageOn(canvas, 20);
   const input = photos(1000);
   for (const arrangement of [scattered(1000), arrangementFrom(input, placePhotos(input, collage), canvas)]) {
-    const median = (times: number[]) => times.sort((a, b) => a - b)[times.length >> 1]!;
-    const pickUpMs = median(Array.from({ length: 20 }, () => {
-      const startedAt = performance.now();
-      pickUp(arrangement, "p500", collage);
-      return performance.now() - startedAt;
-    }));
+    expect(partOfAllowedTime(5, 20, () => pickUp(arrangement, "p500", collage)), "pick up").toBeLessThan(1);
     const drag = pickUp(arrangement, "p500", collage);
-    const stepMs = median(Array.from({ length: 300 }, (_, i) => {
-      const startedAt = performance.now();
-      const step = i % 2 ? moveTile(drag, arrangement, i, -i, 8) : resizeTile(drag, arrangement, "se", i, i, 8);
-      placeTiles(step.arrangement, canvas);
-      return performance.now() - startedAt;
-    }));
-    console.log(`1,000 tiles, medians: pick up ${pickUpMs.toFixed(2)} ms, drag step with placements ${stepMs.toFixed(3)} ms`);
-    expect(pickUpMs).toBeLessThan(16);
-    expect(stepMs).toBeLessThan(4);
+    const step = (i: number) => {
+      const { arrangement: moved } = i % 2 ? moveTile(drag, arrangement, i, -i, 8) : resizeTile(drag, arrangement, "se", i, i, 8);
+      placeTiles(moved, canvas);
+    };
+    expect(partOfAllowedTime(2, 100, (run) => { step(run * 2); step(run * 2 + 1); }), "move and resize").toBeLessThan(1);
   }
 });
