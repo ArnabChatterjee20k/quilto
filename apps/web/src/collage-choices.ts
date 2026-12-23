@@ -22,6 +22,7 @@ export interface CollageChoices {
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
   readonly gap: number | "auto";
   readonly margin: number;
+  /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
   readonly corners: number;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
@@ -67,24 +68,37 @@ export function mostSpacing({ size, margin }: CollageChoices, photoCount: number
   };
 }
 
+/** Photos get smaller as there are more of them, so from 24 on, spacing shrinks along with their sides. */
+function shrinkFor(photoCount: number): number {
+  return Math.min(1, Math.sqrt(24 / photoCount));
+}
+
 /** The space between photos that is drawn. */
 export function gapFor(choices: CollageChoices, photoCount: number): number {
-  // Photos get smaller as there are more of them, so from 24 on the space shrinks along with their sides.
-  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * Math.min(1, Math.sqrt(24 / photoCount)))) : choices.gap;
+  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * shrinkFor(photoCount))) : choices.gap;
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
+}
+
+/** How round the corners are drawn. */
+export function cornersFor(choices: CollageChoices, photoCount: number): number {
+  return Math.min(Math.round(choices.corners * shrinkFor(photoCount)), mostSpacing(choices, photoCount).corners);
+}
+
+/** The choice that draws corners this round with this many photos. */
+export function cornersChoice(drawn: number, photoCount: number): number {
+  return drawn / shrinkFor(photoCount);
 }
 
 /** The choices in canvas pixels, for the engine and the renderer. */
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = canvasSizes[choices.size]!;
-  const most = mostSpacing(choices, photoCount);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
   return {
     canvas,
     layout: choices.layout,
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
-    cornerRadius: pixels(Math.min(choices.corners, most.corners)),
+    cornerRadius: pixels(cornersFor(choices, photoCount)),
     background: inCanvasPixels(choices.background, canvas),
   };
 }
