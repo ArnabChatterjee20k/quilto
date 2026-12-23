@@ -11,6 +11,8 @@ export interface PictureRequest extends PictureChoices {
 }
 
 export type PictureNews =
+  /** The file on disk that has to go if this worker is stopped. */
+  | { readonly writing: string }
   /** 0 to 1. */
   | { readonly progress: number }
   | { readonly file: Blob }
@@ -39,6 +41,7 @@ async function writePicture({ picture, format, scale, dpi }: PictureRequest): Pr
   // JPEG can't be see-through: a clear background comes out white.
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
   const file = await openPictureFile();
+  if (file.name) tell({ writing: file.name });
   try {
     await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }));
     file.write(encoder.finish());

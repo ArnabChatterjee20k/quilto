@@ -1,4 +1,4 @@
-import { removePictures } from "./picture-file.ts";
+import { removePicture, removePictures } from "./picture-file.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 import type { PictureNews, PictureProblem, PictureRequest } from "./picture-worker.ts";
 
@@ -18,7 +18,7 @@ export function removeSavedPictures(): Promise<void> {
 
 /** Draws the picture in a worker and gives it to the browser as a download. */
 export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, onProgress: (part: number) => void): PictureSaving {
-  const startedAt = Date.now();
+  let unfinished: string | undefined;
   const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
   const result = new Promise<"saved" | PictureProblem>((resolve) => {
     const finish = (outcome: "saved" | PictureProblem) => {
@@ -26,22 +26,29 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
       resolve(outcome);
     };
     worker.onmessage = ({ data }: MessageEvent<PictureNews>) => {
-      if ("progress" in data) onProgress(data.progress);
+      if ("writing" in data) unfinished = data.writing;
+      else if ("progress" in data) onProgress(data.progress);
       else if ("file" in data) {
         download(data.file, `collage.${choices.format === "png" ? "png" : "jpg"}`);
         finish("saved");
       } else finish(data.problem);
     };
-    worker.onerror = () => finish({ kind: "unknown" }); // It crashed or did not start.
+    worker.onerror = () => { // It crashed or did not start.
+      finish({ kind: "unknown" });
+      removeUnfinished();
+    };
   });
+  // The browser takes a moment to let go of the file. If it takes longer, a later visit removes it.
+  const removeUnfinished = () => setTimeout(() => {
+    if (unfinished) void removePicture(unfinished);
+  }, 500);
   const request: PictureRequest = { picture, ...choices, dpi };
   worker.postMessage(request);
   return {
     result,
     cancel() {
       worker.terminate();
-      // The browser takes a moment to let go of the unfinished file. If it takes longer, the next visit removes it.
-      setTimeout(() => void removePictures((writtenAt) => writtenAt >= startedAt), 500);
+      removeUnfinished();
     },
   };
 }
