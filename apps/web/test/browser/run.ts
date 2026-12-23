@@ -21,6 +21,11 @@ try {
     const problem = outcome === "saved" ? await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen), [base64, choices] as const) : JSON.stringify(outcome);
     results.push({ name: `saves ${download.suggestedFilename()} at ${choices.scale} with the drawn pixels`, problem });
   }
+  for (const [format, expected] of [["png", "0,0,0,0"], ["jpeg", "255,255,255,255"]] as const) {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.saveOnClear(chosen), format)]);
+    const corner = await page.evaluate((file) => window.cornerOf(file), (await readFile(await download.path())).toString("base64"));
+    results.push({ name: `a clear background is ${format === "png" ? "clear" : "white"} in a ${format}`, problem: corner === expected ? "" : `it is ${corner}` });
+  }
   // The browser may still be copying a picture when the next ones are saved.
   const kept = await page.evaluate(async () => {
     const written = async () => {

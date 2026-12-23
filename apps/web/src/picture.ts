@@ -13,6 +13,8 @@ export interface Picture {
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
   readonly placements: Placements;
+  /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */
+  readonly backgroundPhoto?: PhotoToDraw;
   /** Clockwise degrees for each photo, in the freeform layout. */
   readonly angles?: Float32Array;
 }
