@@ -129,7 +129,10 @@ const exporting = createExporting({
     if (library.isImporting || library.hasArrivals) return undefined;
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
-    return { collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles };
+    return {
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles,
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
+    };
   },
   get sizeName() {
     return editing.choices.size;

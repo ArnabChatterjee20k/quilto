@@ -1,4 +1,4 @@
-import type { Background, CanvasSize, PhotoColor, Thumbnail } from "@quilto/engine";
+import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, SwatchPicture } from "./background-worker.ts";
 
@@ -14,6 +14,8 @@ export interface BackgroundPictures {
   /** Reads an image the person picked. Returns its id, or undefined when it can't be read. */
   addImage(file: File): Promise<string | undefined>;
   imageName(imageId: string): string;
+  /** The whole original and its size, for a saved picture. Undefined for backgrounds without a picture. */
+  originalOf(background: Background): { readonly file: File; readonly width: number; readonly height: number } | undefined;
   /** Whether the color behind the image shows through it. */
   hasClearParts(imageId: string): boolean;
   /** Gives the renderer the picture its background needs. Set the background there first: a request belongs to the one it has. */
@@ -128,6 +130,12 @@ export function createBackgroundPictures(
       justRead?.decoded.bitmap.close();
       justRead = { id, decoded };
       return id;
+    },
+    originalOf(background) {
+      const picture = pictureOf(background);
+      if (!picture) return undefined;
+      const file = background.kind === "photo" ? photos.fileOf(background.photoId) : images.get((background as ImageBackground).imageId)!.file;
+      return { file, width: picture.width, height: picture.height };
     },
     imageName: (imageId) => images.get(imageId)!.file.name,
     hasClearParts: (imageId) => images.get(imageId)!.sample.pixels.some((value, i) => i % 4 === 3 && value < 255),

@@ -87,6 +87,57 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
+test("saved backgrounds are what is on screen", async ({ page }) => {
+  test.slow(); // Four pictures.
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  const tab = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+  const pick = (name: string) => page.locator("aside label", { has: page.getByRole("radio", { name, exact: true }) }).first().click();
+  const summary = page.locator("#background-summary");
+
+  await tab("Gradient");
+  await pick("Lagoon");
+  await expect(summary).toHaveText("Lagoon");
+  await expectSavedAsShown(page);
+  await tab("Pattern");
+  await expectSavedAsShown(page);
+  await tab("Photo");
+  await pick("a.jpg");
+  await expectSavedAsShown(page);
+  await tab("Image");
+  const [image] = await generatePhotos(page, [{ name: "wide.jpg", width: 3000, height: 1200, color: "#20a040", topColor: "#f0e020" }]);
+  await page.locator("#background-file").setInputFiles(image!);
+  await expect(summary).toHaveText("Your image");
+  await page.getByRole("radio", { name: "Whole image" }).click();
+  await expectSavedAsShown(page);
+});
+
+test("a clear background is saved without the checkerboard", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "None", exact: true }).click();
+  await page.locator("aside label", { has: page.getByRole("radio", { name: "Transparent", exact: true }) }).click();
+  await expect(page.locator("#background-summary")).toHaveText("Transparent");
+  for (const [type, expected] of [["PNG", [0, 0, 0, 0]], ["JPEG", [255, 255, 255, 255]]] as const) {
+    const saved = await openSaved(page, await exportPicture(page, type, "Quick share"));
+    expect(await saved.colorsAt([[2, 2], [14, 2], [saved.width - 2, saved.height - 2]])).toEqual([expected, expected, expected]);
+  }
+});
+
+test("a background image whose file is gone is named", async ({ page }, testInfo) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  const [image] = await generatePhotos(page, [{ name: "gone.jpg", width: 300, height: 200, color: "#20a040" }]);
+  const path = testInfo.outputPath("gone.jpg");
+  await writeFile(path, image!.buffer);
+  await page.locator("#background-file").setInputFiles(path);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await rm(path);
+  await startExport(page, "PNG", "Quick share");
+  await expect(page.locator("#saving-result-text")).toContainText("The file gone.jpg was moved, deleted or changed.");
+});
+
 test("Quick share is never too small for a post", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   const notes = page.locator("#export-scale .note");
@@ -332,6 +383,7 @@ async function openSaved(page: Page, file: Buffer) {
   return {
     width, height,
     dpi: density > 0 ? Math.round(file.readUInt32BE(density + 4) * 0.0254) : file.readUInt16BE(14),
+    colorsAt: async (points: readonly (readonly [number, number])[]) => (await look(points.map(([x, y]) => [x, y, ""]))).colors,
     async wrongColors(expected: readonly (readonly [number, number, string])[]) {
       const { colors } = await look(expected);
       return expected.flatMap(([x, y, hex], i) => {
