@@ -17,6 +17,10 @@ declare global {
   interface Window {
     /** Those with `only` in their name. */
     runChecks(only: string): Promise<CheckResult[]>;
+    /** Stops the browser's graphics process. From the runner. */
+    stopGraphics(): Promise<void>;
+    /** Draws a background while the graphics process stops, and returns what it says. */
+    drawWithoutGraphics(): Promise<string>;
     save(choices: PictureChoices): Promise<unknown>;
     /** Saves a photo with nothing behind it. */
     saveOnClear(format: "png" | "jpeg"): Promise<unknown>;
@@ -51,6 +55,12 @@ window.createImageBitmap = (async (...source: Parameters<typeof create>) => {
   mostOpen.pixels = Math.max(mostOpen.pixels, [...open.values()].reduce((sum, pixels) => sum + pixels, 0));
   return bitmap;
 }) as typeof create;
+const { transferToImageBitmap } = OffscreenCanvas.prototype;
+OffscreenCanvas.prototype.transferToImageBitmap = function () {
+  const bitmap = transferToImageBitmap.call(this);
+  open.set(bitmap, bitmap.width * bitmap.height);
+  return bitmap;
+};
 const { close } = ImageBitmap.prototype;
 ImageBitmap.prototype.close = function () {
   open.delete(this);
@@ -242,6 +252,16 @@ const checks: Record<string, () => Promise<void>> = {
       expect(mostOpen.photos <= mostPhotos && mostOpen.pixels <= 50_000_000, `${mostOpen.photos} photos and ${mostOpen.pixels} pixels were open at once`);
     }
   },
+  "closes the picture behind the collage, also when it is shrunk": async () => {
+    for (const [width, height] of [[900, 600], [5000, 4000]] as const) {
+      const canvas = new OffscreenCanvas(width, height);
+      canvas.getContext("2d")!.fillRect(0, 0, width, height);
+      const backgroundPhoto = { file: new File([await canvas.convertToBlob({ type: "image/jpeg" })], "behind.jpg"), width, height };
+      expect(open.size === 0, `${open.size} pictures are still open from earlier checks`);
+      await drawn({ ...(await onlyBackground(PHOTO_BACKGROUND)), backgroundPhoto }, 0.5);
+      expect(open.size === 0, `${open.size} pictures were not closed`);
+    }
+  },
   "removes pictures of an earlier visit, and no newer ones": async () => {
     const folder = await navigator.storage.getDirectory();
     const exists = () => folder.getFileHandle("picture-1").then(() => true, () => false);
@@ -252,6 +272,54 @@ const checks: Record<string, () => Promise<void>> = {
     Date.now = () => now() + 61 * 60 * 1000;
     await removeSavedPictures().finally(() => (Date.now = now));
     expect(!(await exists()), "an old picture is still there");
+  },
+  "removes what a stopped worker left, but not what another tab is writing": async () => {
+    const folder = await navigator.storage.getDirectory();
+    const exists = (name: string) => folder.getFileHandle(name).then(() => true, () => false);
+    const script = `onmessage = async () => {
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle("unfinished-other", { create: true });
+      self.file = await handle.createSyncAccessHandle();
+      postMessage("");
+    }`;
+    const otherTab = new Worker(URL.createObjectURL(new Blob([script], { type: "text/javascript" })));
+    await new Promise((resolve) => {
+      otherTab.onmessage = resolve;
+      otherTab.postMessage("");
+    });
+    await folder.getFileHandle("unfinished-left", { create: true });
+    await removeSavedPictures();
+    expect(!(await exists("unfinished-left")), "the one that was left is still there");
+    expect(await exists("unfinished-other"), "the other tab's is gone");
+    otherTab.terminate();
+    while (await exists("unfinished-other")) await removeSavedPictures();
+  },
+  "leaves nothing behind after Cancel at any moment, also when the browser is slow to let go": async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const unfinished = async () => {
+      let count = 0;
+      for await (const name of folder.keys()) if (name.startsWith("unfinished-")) count++;
+      return count;
+    };
+    const picture = await pictureOf({ cornerRadius: 20 });
+    const { removeEntry } = FileSystemDirectoryHandle.prototype;
+    let refusals = 0;
+    FileSystemDirectoryHandle.prototype.removeEntry = async function (name) {
+      if (refusals-- > 0) throw new DOMException("In use", "NoModificationAllowedError");
+      return removeEntry.call(this, name);
+    };
+    try {
+      for (const wait of [0, 30, 60, 100, 200, 400]) {
+        refusals = 6;
+        const saving = savePicture({ ...picture, photos: Array(200).fill(picture.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, () => {});
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        saving.cancel();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      for (let i = 0; i < 40 && (await unfinished()) > 0; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await unfinished()) === 0, `${await unfinished()} files are left`);
+    } finally {
+      FileSystemDirectoryHandle.prototype.removeEntry = removeEntry;
+    }
   },
   "removes only the canceled picture, not one that another tab just saved": async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
@@ -410,6 +478,25 @@ checks["shrinks thin lines to an even grey"] = async () => {
     const pixels = await drawn({ collage, photos: [lines], placements: Float32Array.of(20, 20, size, size) }, 1);
     const row = [...pixels.slice((120 * 240 + 24) * 4, (120 * 240 + 200) * 4)].filter((_, i) => i % 4 === 0);
     expect(Math.max(...row) - Math.min(...row) < 24, `at ${size} the greys go from ${Math.min(...row)} to ${Math.max(...row)}`);
+  }
+};
+
+window.drawWithoutGraphics = async () => {
+  const picture = await onlyBackground(backgrounds.mesh!);
+  await drawn(picture, 0.5);
+  // The process stops after the background is drawn and before it is copied. The page is busy meanwhile, so it hears of it later.
+  const { drawImage } = OffscreenCanvasRenderingContext2D.prototype;
+  OffscreenCanvasRenderingContext2D.prototype.drawImage = function (...parameters: unknown[]) {
+    OffscreenCanvasRenderingContext2D.prototype.drawImage = drawImage;
+    void window.stopGraphics();
+    for (const until = performance.now() + 2000; performance.now() < until; );
+    (drawImage as (...parameters: unknown[]) => void).apply(this, parameters);
+  };
+  try {
+    const pixels = await drawn(picture, 0.5);
+    return `drawn, first pixel ${pixels.slice(0, 4)}`;
+  } catch (error) {
+    return String(error);
   }
 };
 
