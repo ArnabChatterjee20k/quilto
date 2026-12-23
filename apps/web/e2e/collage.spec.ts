@@ -1976,6 +1976,263 @@ test.describe("on a phone", () => {
   });
 });
 
+test("a photo is moved and zoomed inside its frame, each time as one undo step", async ({ page }) => {
+  await startWithTallPhotos(page, 1);
+  const undo = page.getByRole("button", { name: "Undo" });
+  const zoom = page.getByRole("slider", { name: "Photo zoom" });
+  const { frame, whole } = await startCropping(page);
+  await expectColors(page, [[middleOf(frame), TOP]]);
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await expect(page.locator("#picked-ring")).toBeHidden();
+  // The hidden rest is seen too, but dimmed.
+  expect(whole.height).toBeGreaterThan(frame.height * 3);
+
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await nextFrame(page);
+  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+  const moved = await boxOf(page, "#crop-whole");
+  expect(moved.y).toBeCloseTo(whole.y - frame.height + 10, 0);
+  await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
+
+  // The wheel keeps what is under the pointer in place.
+  const at = { x: frame.x + frame.width / 4, y: frame.y + frame.height / 4 };
+  await page.mouse.move(at.x, at.y);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
+  await nextFrame(page);
+  const zoomed = await boxOf(page, "#crop-whole");
+  expect(zoomed.width / moved.width).toBeCloseTo(Math.exp(0.6), 1);
+  expect((at.y - zoomed.y) / zoomed.height).toBeCloseTo((at.y - moved.y) / moved.height, 2);
+  expect(await zoomLevel(page)).toBe(Math.round((await wholeCanvas(page)).scale * 100));
+
+  await page.keyboard.down("ArrowRight");
+  for (let i = 0; i < 4; i++) await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  await nextFrame(page);
+  const nudged = await boxOf(page, "#crop-whole");
+  expect(nudged.x - zoomed.x).toBeCloseTo(frame.height * 0.1, 0);
+  await page.keyboard.press("+");
+  await nextFrame(page);
+  expect((await boxOf(page, "#crop-whole")).width / nudged.width).toBeCloseTo(1.1, 2);
+  await zoom.press("End");
+  await nextFrame(page);
+  expect((await boxOf(page, "#crop-whole")).width / frame.width).toBeCloseTo(8, 1);
+  await expect(zoom).toHaveAttribute("aria-valuetext", "800 %");
+
+  // End, plus, the held arrow, the wheel, the drag. Undo stays in the crop.
+  for (const width of [nudged.width * 1.1, nudged.width, zoomed.width, moved.width, whole.width]) {
+    await page.keyboard.press("Control+z");
+    await nextFrame(page);
+    expect((await boxOf(page, "#crop-whole")).width).toBeCloseTo(width, 0);
+  }
+  expect(await boxOf(page, "#crop-whole")).toEqual(whole);
+  await expect(undo).toHaveAttribute("title", "Undo: Add 1 photo");
+  await expect(page.locator("#reset-crop")).toBeDisabled();
+
+  await page.keyboard.press("Control+Shift+z");
+  await page.getByRole("button", { name: "Reset" }).click();
+  await nextFrame(page);
+  expect(await boxOf(page, "#crop-whole")).toEqual(whole);
+  await expect(undo).toHaveAttribute("title", "Undo: Reset crop");
+  await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("a click, or a drag that Escape takes back, leaves no crop, and cropping ends in every usual way", async ({ page }) => {
+  await startWithTallPhotos(page, 2);
+  const undo = page.getByRole("button", { name: "Undo" });
+  const [frame, toolbar] = [page.locator("#crop-frame"), page.locator("#photo-toolbar")];
+  const { frame: box, whole } = await startCropping(page);
+  const middle = middleOf(box);
+  await page.mouse.click(middle.x, middle.y);
+  await nextFrame(page);
+  await expect(frame).toBeVisible();
+  await expect(undo).toHaveAttribute("title", "Undo: Add 2 photos");
+
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await page.mouse.move(middle.x, middle.y - 60, { steps: 4 });
+  await nextFrame(page);
+  expect((await boxOf(page, "#crop-whole")).y).toBeCloseTo(whole.y - 60, 0);
+  await page.keyboard.press("Escape");
+  await page.mouse.move(middle.x, middle.y - 90);
+  await page.mouse.up();
+  await nextFrame(page);
+  expect(await boxOf(page, "#crop-whole")).toEqual(whole);
+  await expect(undo).toHaveAttribute("title", "Undo: Add 2 photos");
+
+  await page.keyboard.press("Escape");
+  await expect(frame).toBeHidden();
+  await expect(toolbar).toBeVisible();
+  for (const end of [
+    () => page.locator("#crop-done").click(),
+    () => page.keyboard.press("Enter"),
+    // On the other photo, which must not be picked by it.
+    () => page.mouse.click(box.x + box.width * 1.5, middle.y),
+  ]) {
+    await page.mouse.dblclick(middle.x, middle.y);
+    await expect(frame).toBeVisible();
+    await end();
+    await nextFrame(page);
+    await expect(frame).toBeHidden();
+    await expect(toolbar).toBeVisible();
+    expect((await boxOf(page, "#picked-ring")).x).toBeLessThan(box.x);
+    await expect(page.locator("#collage")).toBeFocused();
+  }
+});
+
+test("a crop goes with its photo through swaps, layouts and Freeform, also when its place is locked", async ({ page }) => {
+  await startWithTallPhotos(page, 2);
+  const canvas = page.locator("#collage");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Lock place" }).click();
+  const { frame } = await startCropping(page);
+  await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 });
+  await page.getByRole("button", { name: "Done" }).click();
+  await nextFrame(page);
+  const middles = async () => {
+    const all = [];
+    for (let i = 0; i < 2; i++) {
+      await canvas.focus();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Enter");
+      if (i === 1) await page.keyboard.press(await page.getByRole("radio", { name: "Freeform" }).isChecked() ? "Enter" : "ArrowRight");
+      await nextFrame(page);
+      all.push(middleOf(await boxOf(page, "#picked-ring")));
+    }
+    return all as [Point, Point];
+  };
+  let [first, second] = await middles();
+  await expectColors(page, [[first, BOTTOM], [second, TOP]]);
+  await page.mouse.click(first.x, first.y);
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await page.keyboard.press("Escape");
+  await drag(page, first, second);
+  await expectColors(page, [[first, TOP], [second, BOTTOM]]);
+  for (const layout of ["Rows", "Freeform", "Grid"]) {
+    await page.getByRole("radio", { name: layout }).click();
+    await nextFrame(page);
+    [first, second] = await middles();
+    if (layout === "Rows") continue; // Rows show nearly all of a photo.
+    await expectColors(page, [[first, TOP], [second, BOTTOM]]);
+  }
+  // Another layout moves the frame, so it ends the crop. It must not start again by itself.
+  await startCropping(page);
+  await page.getByRole("radio", { name: "Rows" }).click();
+  await nextFrame(page);
+  await expect(page.locator("#crop-frame")).toBeHidden();
+});
+
+test("a small photo is shown larger while it is cropped, and the view is as before afterwards", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(12).fill([200, 600])));
+  await importFinished(page, "12 photos");
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await page.getByRole("slider", { name: "Columns" }).press("End");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await nextFrame(page);
+  const before = [await zoomLevel(page), await boxOf(page, "#picked-ring")];
+  const { frame } = await startCropping(page);
+  const stage = await boxOf(page, "#stage");
+  expect(Math.max(frame.width / stage.width, frame.height / stage.height)).toBeGreaterThan(0.4);
+  await page.keyboard.press("+");
+  await page.keyboard.press("Escape");
+  await nextFrame(page);
+  expect([await zoomLevel(page), await boxOf(page, "#picked-ring")]).toEqual(before);
+});
+
+test("on a phone the photo's buttons fit in one row, and two fingers zoom the photo instead of the view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startWithTallPhotos(page, 2);
+  await page.keyboard.press("Enter");
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 740 });
+    await nextFrame(page);
+    expect((await boxOf(page, "#photo-toolbar")).height).toBeLessThan(64);
+  }
+  const { frame, whole } = await startCropping(page);
+  const toolbar = await boxOf(page, "#crop-toolbar");
+  expect(toolbar.x).toBeGreaterThanOrEqual(0);
+  expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(360);
+  const level = await zoomLevel(page);
+  const { x, y } = middleOf(frame);
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: Point[]) =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, id) => ({ ...point, id })) });
+  // One finger moves the photo first, then a second one joins, then the first goes on alone.
+  await touch("touchStart", { x, y });
+  await touch("touchMove", { x, y: y - 20 });
+  await touch("touchMove", { x, y: y - 30 });
+  await touch("touchStart", { x, y: y - 30 }, { x: x + 40, y: y - 30 });
+  await touch("touchMove", { x: x - 40, y: y - 30 }, { x: x + 40, y: y - 30 });
+  await touch("touchEnd", { x: x - 40, y: y - 30 });
+  await touch("touchMove", { x: x - 40, y: y - 50 });
+  await touch("touchEnd");
+  await nextFrame(page);
+  const zoomed = await boxOf(page, "#crop-whole");
+  expect(zoomed.width / whole.width).toBeCloseTo(2, 1);
+  // 30 pixels up, then twice as large around the fingers, then 20 up.
+  expect(zoomed.y).toBeCloseTo(y - 30 + (whole.y - y) * 2 - 20, -1);
+  expect(await zoomLevel(page)).toBe(level);
+  await page.keyboard.press("Control+z");
+  await nextFrame(page);
+  expect(await boxOf(page, "#crop-whole")).toEqual(whole);
+});
+
+test("cropping decodes nothing until the drag rests", async ({ page }) => {
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, [[1200, 3600]]));
+  await importFinished(page, "1 photo");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const { frame } = await startCropping(page);
+  await expect.poll(() => sharperCopyCount(page)).toBe(1);
+  await page.waitForTimeout(400);
+  // `updateSharperCopies` is what asks for pictures, so the drag must not reach it.
+  await page.evaluate(() => {
+    const { renderer } = window as unknown as { renderer: { updateSharperCopies(): unknown } };
+    const update = renderer.updateSharperCopies;
+    Object.assign(window, { asked: 0 });
+    renderer.updateSharperCopies = () => {
+      (window as unknown as { asked: number }).asked++;
+      return update();
+    };
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { asked: number }).asked);
+  const { x, y } = middleOf(frame);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) {
+    await page.mouse.move(x, y - i * 8);
+    await nextFrame(page);
+  }
+  expect(await asked()).toBe(0);
+  await page.mouse.up();
+  await expect.poll(asked).toBeGreaterThan(0);
+});
+
+const [TOP, BOTTOM] = ["#d02020", "#2050d0"] as const;
+
+/** Photos three times as high as wide, of which every frame shows only the top color at first. */
+async function startWithTallPhotos(page: Page, count: number): Promise<void> {
+  await choose(page, await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `tall ${i}.jpg`, width: 400, height: 2400, color: BOTTOM, topColor: TOP }))));
+  await importFinished(page, count === 1 ? "1 photo" : `${count} photos`);
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await page.locator("#collage").focus();
+}
+
+/** Crops the picked photo, or the first one. */
+async function startCropping(page: Page): Promise<{ frame: Box; whole: Box }> {
+  if (await page.locator("#photo-toolbar").isHidden()) await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Crop" }).click();
+  await nextFrame(page);
+  return { frame: await boxOf(page, "#crop-frame"), whole: await boxOf(page, "#crop-whole") };
+}
+
+async function boxOf(page: Page, selector: string): Promise<Box> {
+  return (await page.locator(selector).boundingBox())!;
+}
+
+const middleOf = ({ x, y, width, height }: Box): Point => ({ x: x + width / 2, y: y + height / 2 });
+
 async function solidPhotos(page: Page, sizes: readonly (readonly number[])[]): Promise<PhotoFile[]> {
   return generatePhotos(page, sizes.map(([width, height], i): PhotoSpec => ({
     name: `photo ${i}.jpg`, width: width!, height: height!, color: colors[i]!,

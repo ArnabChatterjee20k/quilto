@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { startingChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, reachablePhotoIds } from "../src/editing.ts";
 
 const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
 
@@ -42,6 +42,16 @@ test("removed photos stay reachable as long as undo or redo can bring them back"
   expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b", "c"]));
   editing.change("Gap", { gap: 20 });
   expect(reachablePhotoIds(editing.history)).toEqual(new Set(["a", "b"]));
+});
+
+test("crops are told apart from other changes, and equal ones are no step", () => {
+  const editing = startEditing();
+  const { choices } = editing;
+  editing.change("Crop photo", { crops: { a: { zoom: 2 } } });
+  expect(differsOnlyInCrops(editing.choices, choices)).toBe(true);
+  expect(differsOnlyInCrops({ ...editing.choices, gap: 20 }, choices)).toBe(false);
+  expect(differsOnlyInCrops({ ...choices, gap: 20 }, choices)).toBe(false);
+  expect(editing.history.undoSteps).toHaveLength(1);
 });
 
 test("the photo behind the collage stays reachable without being in it", () => {

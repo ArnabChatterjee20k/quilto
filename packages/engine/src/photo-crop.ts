@@ -1,5 +1,5 @@
 import { clamp, turned } from "./arrangement.ts";
-import type { Photo, PhotoCrop, View } from "./collage.ts";
+import type { Photo, PhotoCrop, Point, View } from "./collage.ts";
 
 /** Most of the photo's details are gone at 8 times: a 12 MP photo then shows a part of about 500 x 380 pixels. */
 export const photoZoomLimits = { min: 1, max: 8 };
@@ -67,4 +67,37 @@ export function movePhotoInFrame(
     ...(nextX == null ? {} : { x: nextX }),
     ...(nextY == null ? {} : { y: nextY }),
   };
+}
+
+/**
+ * The crop after zooming a photo by `factor`, so what is at `at` stays there until an edge of the photo is in the way.
+ * `at` is where the pointer is from the middle of the frame, in CSS pixels on screen.
+ * It gives a crop also when nothing changed, like `movePhotoInFrame`.
+ */
+export function zoomPhotoInFrame(
+  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, factor: number, at: Point,
+): PhotoCrop {
+  const zoom = usablePhotoZoom({ zoom: usablePhotoZoom(photo.crop) * factor });
+  const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop);
+  const zoomed: Photo = { ...photo, crop: { ...photo.crop, zoom } };
+  const [zoomedX, zoomedY, zoomedWidth, zoomedHeight] = coverCrop(photo.width, photo.height, frame.width, frame.height, zoomed.crop);
+  // How far the zoom alone takes that place away, along the photo's own directions. Moving the photo takes it back.
+  const perPixel = (frame.width * view.scale) / zoomedWidth;
+  const place = turned(at.x, at.y, -angle || 0);
+  const [partX, partY] = [place.x / (frame.width * view.scale) + 1 / 2, place.y / (frame.height * view.scale) + 1 / 2];
+  const back = turned(
+    (zoomedX + partX * zoomedWidth - (x + partX * width)) * perPixel,
+    (zoomedY + partY * zoomedHeight - (y + partY * height)) * perPixel, angle,
+  );
+  return movePhotoInFrame(zoomed, frame, angle, view, back.x, back.y);
+}
+
+/** Where all of the photo is, also what the frame at `placement` cuts off, before turning around its own center. */
+export function wholePhotoPlacement(photo: Photo, placement: ArrayLike<number>, angle: number): [number, number, number, number] {
+  const [frameX, frameY, frameWidth, frameHeight] = Array.from(placement) as [number, number, number, number];
+  const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, frameWidth, frameHeight, photo.crop);
+  const scale = frameWidth / partWidth;
+  const [width, height] = [photo.width * scale, photo.height * scale];
+  const fromFrame = turned((photo.width / 2 - x - partWidth / 2) * scale, (photo.height / 2 - y - partHeight / 2) * scale, angle);
+  return [frameX + frameWidth / 2 + fromFrame.x - width / 2, frameY + frameHeight / 2 + fromFrame.y - height / 2, width, height];
 }

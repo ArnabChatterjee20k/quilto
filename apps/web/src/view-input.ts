@@ -19,6 +19,11 @@ export interface PhotoCommands {
   drop(): void;
   /** The drag was interrupted: everything is as it was before. */
   putBack(): void;
+  /** One photo is being cropped, so the wheel and two fingers are for it instead of the view. */
+  readonly isCropping: boolean;
+  /** What two fingers did since the last time. `drop` ends it. */
+  pinch(dx: number, dy: number, factor: number, at: Point): void;
+  wheel(factor: number, at: Point): void;
 }
 
 const KEY_ZOOM = 1.25;
@@ -52,6 +57,11 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     (event) => {
       event.preventDefault();
       const unit = WHEEL_UNIT[event.deltaMode] ?? 1;
+      if (photos.isCropping) {
+        // A mouse notch enlarges by about a seventh, and a trackpad pinch by as much as for the view.
+        const [most, speed] = event.ctrlKey || event.metaKey ? [25, 0.01] : [100, 0.0015];
+        return photos.wheel(Math.exp(-Math.max(-most, Math.min(most, event.deltaY * unit)) * speed), pointAt(event));
+      }
       if (event.ctrlKey || event.metaKey) {
         // A trackpad pinch arrives as small ctrl+wheel steps. A mouse notch is about 100, so cap it.
         const distance = Math.max(-25, Math.min(25, event.deltaY * unit));
@@ -65,17 +75,18 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   let pressedAt: Point | undefined;
   let isCarrying = false;
   let isPanning = false;
+  let isPinchingPhoto = false;
   let isSpaceDown = false;
   let holding: ReturnType<typeof setTimeout> | undefined;
 
-  const showCursor = () => element.toggleAttribute("data-dragging", isPanning || isCarrying);
+  const showCursor = () => element.toggleAttribute("data-dragging", isPanning || isCarrying || isPinchingPhoto);
   const stopPressing = () => {
     clearTimeout(holding);
     pressedAt = undefined;
   };
   const putBack = () => {
-    if (isCarrying) photos.putBack();
-    isCarrying = false;
+    if (isCarrying || isPinchingPhoto) photos.putBack();
+    isCarrying = isPinchingPhoto = false;
   };
 
   element.addEventListener("pointerdown", (event) => {
@@ -85,8 +96,13 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     pointers.set(event.pointerId, at);
     if (pointers.size > 1) {
       stopPressing();
-      putBack();
-      isPanning = true;
+      if (photos.isCropping) {
+        isPinchingPhoto = true; // What one finger did before belongs to it.
+        isCarrying = isPanning = false;
+      } else {
+        putBack();
+        isPanning = true;
+      }
     } else if (event.button === 1) isPanning = true;
     else {
       pressedAt = at;
@@ -112,16 +128,22 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     if (isCarrying) photos.carry(at);
     const before = middleAndSpread([...pointers.values()]);
     pointers.set(event.pointerId, at);
-    if (!isPanning) return;
+    if (!isPanning && !isPinchingPhoto) return;
     const after = middleAndSpread([...pointers.values()]);
+    const factor = before.spread > 0 && after.spread > 0 ? after.spread / before.spread : 1;
+    if (isPinchingPhoto) return photos.pinch(after.x - before.x, after.y - before.y, factor, after);
     view.pan(after.x - before.x, after.y - before.y);
-    if (before.spread > 0 && after.spread > 0) view.zoom(after.spread / before.spread, after);
+    if (factor !== 1) view.zoom(factor, after);
   });
   element.addEventListener("pointerup", (event) => {
     if (!pointers.has(event.pointerId)) return;
     if (pressedAt) photos.press(pressedAt);
     if (isCarrying) photos.drop();
     isCarrying = false;
+    if (isPinchingPhoto && pointers.size === 1) {
+      photos.drop();
+      isPinchingPhoto = false;
+    }
     stopPressing();
   });
   // Another window or a dialog came up, and the button may be let go there.

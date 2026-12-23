@@ -40,10 +40,11 @@ export interface Renderer {
    * `photoIds[i]` is drawn at `placements` index i, later photos on top. Photos without a thumbnail draw as a placeholder.
    * `angles[i]` turns it around its center, in clockwise degrees. The placement is where it is before turning.
    * `crops[i]` is that photo's `crop`. Changing one needs no new thumbnail, so this can follow a drag or a slider.
+   * `showsOutside` also draws what hangs over the canvas's edge, for choosing which part of a photo shows.
    */
   setCollage(
     collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
-    crops?: readonly (PhotoCrop | undefined)[],
+    crops?: readonly (PhotoCrop | undefined)[], showsOutside?: boolean,
   ): void;
   /**
    * Changes only the background of the last `setCollage`. The photos are not touched, so it can follow a slider.
@@ -143,6 +144,7 @@ export function createRenderer(
   let pixelRatio = 1;
   let placementsChanged = false;
   let cropsChanged = false;
+  let showsOutside = false;
   let drawCalls = 0;
   let drawMs = 0;
   let disposed = false;
@@ -357,7 +359,7 @@ export function createRenderer(
       cropsChanged = true;
     },
 
-    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops) {
+    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops, nextShowsOutside = false) {
       if (disposed) return;
       collage = nextCollage;
       background = asBackground(nextCollage.background);
@@ -365,6 +367,7 @@ export function createRenderer(
       placements = nextPlacements;
       angles = nextAngles;
       photoCrops = nextCrops;
+      showsOutside = nextShowsOutside;
       placementsChanged = cropsChanged = true;
     },
 
@@ -496,6 +499,7 @@ export function createRenderer(
         }
 
         const photoCount = Math.min(photoIds.length, placements.length / 4);
+        if (showsOutside) gl.disable(gl.SCISSOR_TEST);
         if (photoCount > 0) {
           if (placementsChanged) uploadPlacements();
           if (cropsChanged) uploadCrops();
@@ -515,12 +519,13 @@ export function createRenderer(
         }
 
         // Fading the finished picture once, not each photo, keeps what is covered from showing through.
-        for (const { at, covered } of partlyCovered(offsetX, right)) {
+        // It would fade what hangs over the edge as well.
+        for (const { at, covered } of showsOutside ? [] : partlyCovered(offsetX, right)) {
           gl.scissor(at, 0, 1, element.height);
           backgroundDrawing.fade(covered);
           drawCalls++;
         }
-        for (const { at, covered } of partlyCovered(offsetY, bottom)) {
+        for (const { at, covered } of showsOutside ? [] : partlyCovered(offsetY, bottom)) {
           gl.scissor(0, element.height - at - 1, element.width, 1);
           backgroundDrawing.fade(covered);
           drawCalls++;

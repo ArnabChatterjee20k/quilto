@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -77,7 +77,30 @@ describe("photosSwapped", () => {
   });
 });
 
+describe("withCrop", () => {
+  const crops = { a: { zoom: 2, x: 0.3, y: 0.4 }, b: { zoom: 3 } };
+
+  it("changes one photo's crop and keeps the others", () => {
+    expect(withCrop(crops, "a", { zoom: 4 })).toEqual({ a: { zoom: 4 }, b: { zoom: 3 } });
+    expect(withCrop(crops, "c", { zoom: 2 })).toEqual({ ...crops, c: { zoom: 2 } });
+    expect(withCrop(crops, "b", undefined)).toEqual({ a: crops.a });
+    expect(crops).toEqual({ a: { zoom: 2, x: 0.3, y: 0.4 }, b: { zoom: 3 } });
+  });
+
+  it("returns the same crops when nothing changes, so a click is no undo step", () => {
+    expect(withCrop(crops, "a", { ...crops.a })).toBe(crops);
+    expect(withCrop(crops, "c", undefined)).toBe(crops);
+  });
+});
+
 describe("withoutPhotos", () => {
+  it("forgets the crops of photos that are gone", () => {
+    const crops = { a: { zoom: 2 }, b: { zoom: 3 } };
+    const from = { ...startingChoices, photoIds: ["a", "b", "c"], crops };
+    expect(withoutPhotos(from, new Set(["a"])).crops).toEqual({ b: { zoom: 3 } });
+    expect(withoutPhotos(from, new Set(["c"])).crops ?? crops).toBe(crops);
+  });
+
   const without = (photoIds: string, lockedPhotoIds: string, gone: string) =>
     withoutPhotos({ ...startingChoices, photoIds: [...photoIds], lockedPhotoIds: [...lockedPhotoIds] }, new Set(gone)).photoIds.join("");
 

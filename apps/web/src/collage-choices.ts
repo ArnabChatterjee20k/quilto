@@ -1,4 +1,4 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout, PhotoCrop } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -7,6 +7,8 @@ export interface CollageChoices {
   readonly photoIds: readonly string[];
   /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
+  /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
+  readonly crops: Readonly<Record<string, PhotoCrop>>;
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -42,6 +44,7 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
 export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
+  crops: {},
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -105,7 +108,18 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  return { ...choices, photoIds: left, lockedPhotoIds };
+  const crops = Object.entries(choices.crops);
+  const leftCrops = crops.filter(([id]) => !goneIds.has(id));
+  return { ...choices, photoIds: left, lockedPhotoIds, crops: leftCrops.length < crops.length ? Object.fromEntries(leftCrops) : choices.crops };
+}
+
+/** The crops with this one, or without the photo's own when it shows the usual part. The same object if nothing changes. */
+export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: PhotoCrop | undefined): CollageChoices["crops"] {
+  const before = crops[photoId];
+  const isUsual = !crop || (crop.zoom <= 1 && crop.x == null && crop.y == null);
+  if (isUsual ? !before : before?.zoom === crop.zoom && before.x === crop.x && before.y === crop.y) return crops;
+  const { [photoId]: _, ...others } = crops;
+  return isUsual ? others : { ...others, [photoId]: crop };
 }
 
 export function photosSwapped({ photoIds, lockedPhotoIds }: CollageChoices, first: string, second: string): readonly string[] {

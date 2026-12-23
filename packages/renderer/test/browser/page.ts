@@ -854,6 +854,23 @@ const checks: Record<string, () => Promise<void>> = {
     if (!(differenceAt(0.5) < blurry / 4)) throw new Error("the new copy should show the new part");
   },
 
+  async "what hangs over the canvas shows only while asked for, also at an edge between two pixels"() {
+    const stage = openStage(100, 100);
+    await stage.set("a", photo(64, 64, () => RED));
+    stage.renderer.setView({ scale: 1, offsetX: 20.5, offsetY: 20.5 });
+    const show = (showsOutside?: boolean) => {
+      stage.renderer.setCollage(collageOf(50, 50), ["a"], Float32Array.of(-15, 10, 80, 20), undefined, undefined, showsOutside);
+      return stage.pixels();
+    };
+    const clipped = show();
+    expectPixel(stage, clipped, 45, 40, RED);
+    for (const x of [10, 80]) expectPixel(stage, clipped, x, 40, [0, 0, 0, 0]);
+    const whole = show(true);
+    for (const x of [10, 20, 45, 70, 80]) expectPixel(stage, whole, x, 40, RED);
+    expectPixel(stage, whole, 10, 25, [0, 0, 0, 0]); // The background stays on the canvas.
+    expectSame(show(), clipped);
+  },
+
   async "a photo dragged past its sharper copy turns blurry little by little, not a wide strip at once"() {
     const large = detailedOriginal(4000, 3000, 210);
     for (const zoom of [1.5, 4]) {

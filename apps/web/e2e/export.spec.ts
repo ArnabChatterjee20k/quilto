@@ -84,6 +84,14 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Angle in degrees" })).not.toHaveValue("0°");
   await page.keyboard.press("Escape");
   await expect(ring).toBeHidden();
+  // Another part of the turned photo, seen closer.
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Crop" }).click();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+  await drag(await middle(page.locator("#crop-frame")), { x: 40, y: -70 });
+  await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+  await expect(ring).toBeHidden();
   await expectSavedAsShown(page);
 });
 
