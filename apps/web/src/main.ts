@@ -117,6 +117,7 @@ function startRenderer(): Renderer {
 
 function addPhotos(files: readonly File[]): void {
   skipped.hidden = true;
+  if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)] });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(reachablePhotoIds(editing.history));
