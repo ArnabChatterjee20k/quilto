@@ -1237,7 +1237,7 @@ test("dropped files and folders that can't be read are listed by name", async ({
 
 test("a photo shown large is drawn from the original's own pixels", async ({ page }) => {
   await page.goto("/?stats");
-  // The first loses no height, which would move its middle. Of a panorama only the middle is shown, so its thumbnail holds few of the pixels needed.
+  // Neither loses height, so the line between the colors stays in the middle. A panorama too: its thumbnail holds few of the pixels needed.
   for (const [width, height] of [[2400, 1500], [4000, 1000]] as const) {
     await choose(page, await generatePhotos(page, [{ name: "halves.jpg", width, height, color: "#2050d0", topColor: "#ffffff" }]));
     await importFinished(page, "1 photo");
