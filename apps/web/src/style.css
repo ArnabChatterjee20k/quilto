@@ -588,6 +588,11 @@ h1 {
   height: 44px;
 }
 
+/* What it says about the arrow keys isn't so while a photo is cropped. */
+body:has(#crop-frame:not([hidden])) #freeform-settings > p {
+  visibility: hidden;
+}
+
 #stage:has(#crop-frame:not([hidden])) #collage {
   cursor: move;
 }
@@ -1296,7 +1301,11 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 
 @container (width < 400px) {
   #photo-toolbar button {
-    padding: 0 7px;
+    padding: 0 6px;
+  }
+
+  #crop-toolbar ui-slider-control {
+    width: 120px;
   }
 }
 

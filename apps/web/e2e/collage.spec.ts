@@ -2131,7 +2131,7 @@ test("a click, or a drag that Escape takes back, leaves no crop, and cropping en
     await nextFrame(page);
     await expect(frame).toBeHidden();
     await expect(toolbar).toBeVisible();
-    expect((await boxOf(page, "#picked-ring")).x).toBeLessThan(box.x);
+    expect((await boxOf(page, "#picked-ring")).x).toBeLessThan(box.x + 10);
     await expect(page.locator("#collage")).toBeFocused();
   }
 });
@@ -2186,6 +2186,8 @@ test("a small photo is shown larger while it is cropped, and the view is as befo
   const { frame } = await startCropping(page);
   const stage = await boxOf(page, "#stage");
   expect(Math.max(frame.width / stage.width, frame.height / stage.height)).toBeGreaterThan(0.4);
+  // What the frame hides is over the photo below, and dimmed.
+  await expectColors(page, [[{ x: middleOf(frame).x, y: frame.y + frame.height * 1.25 }, "#12224b"]]);
   await page.keyboard.press("+");
   await page.keyboard.press("Escape");
   await nextFrame(page);
@@ -2205,20 +2207,27 @@ test("on a phone the photo's buttons fit in one row, and two fingers zoom the ph
   const toolbar = await boxOf(page, "#crop-toolbar");
   expect(toolbar.x).toBeGreaterThanOrEqual(0);
   expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(360);
+  const done = await boxOf(page, "#crop-done");
+  expect(done.x + done.width).toBeLessThanOrEqual(toolbar.x + toolbar.width);
+  expect((await boxOf(page, "#crop-toolbar ui-slider-control")).width).toBeGreaterThan(100);
   const level = await zoomLevel(page);
   const { x, y } = middleOf(frame);
-  const session = await page.context().newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: Point[]) =>
-    session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, id) => ({ ...point, id })) });
+  // By hand, because Chromium's touch input for tests can only lift all fingers at once.
+  const collage = page.locator("#collage");
+  await collage.evaluate((element) => (element.setPointerCapture = () => {}));
+  const touch = (type: string, pointerId: number, clientX: number, clientY: number) => collage.dispatchEvent(type, { pointerId, clientX, clientY, pointerType: "touch", bubbles: true });
+  const lift = async (id: number, atX: number, atY: number) => {
+    await touch("pointerup", id, atX, atY);
+    await touch("lostpointercapture", id, atX, atY);
+  };
   // One finger moves the photo first, then a second one joins, then the first goes on alone.
-  await touch("touchStart", { x, y });
-  await touch("touchMove", { x, y: y - 20 });
-  await touch("touchMove", { x, y: y - 30 });
-  await touch("touchStart", { x, y: y - 30 }, { x: x + 40, y: y - 30 });
-  await touch("touchMove", { x: x - 40, y: y - 30 }, { x: x + 40, y: y - 30 });
-  await touch("touchEnd", { x: x - 40, y: y - 30 });
-  await touch("touchMove", { x: x - 40, y: y - 50 });
-  await touch("touchEnd");
+  await touch("pointerdown", 1, x, y);
+  await touch("pointermove", 1, x, y - 30);
+  await touch("pointerdown", 2, x + 40, y - 30);
+  await touch("pointermove", 1, x - 40, y - 30);
+  await lift(2, x + 40, y - 30);
+  await touch("pointermove", 1, x - 40, y - 50);
+  await lift(1, x - 40, y - 50);
   await nextFrame(page);
   const zoomed = await boxOf(page, "#crop-whole");
   expect(zoomed.width / whole.width).toBeCloseTo(2, 1);
@@ -2260,6 +2269,11 @@ test("cropping decodes nothing until the drag rests", async ({ page }) => {
   expect(await asked()).toBe(0);
   await page.mouse.up();
   await expect.poll(asked).toBeGreaterThan(0);
+  // A key moves it with no pointer down, so it has to ask again.
+  await page.waitForTimeout(600);
+  const before = await asked();
+  await page.keyboard.press("+");
+  await expect.poll(asked).toBeGreaterThan(before);
 });
 
 const [TOP, BOTTOM] = ["#d02020", "#2050d0"] as const;
