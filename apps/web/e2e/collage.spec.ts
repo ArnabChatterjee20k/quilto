@@ -897,7 +897,7 @@ test("a removed photo comes back with undo", async ({ page }) => {
 test("an import in which nothing opens leaves an open slider drag and later steps alone", async ({ page }) => {
   await watchPictures(page);
   await page.evaluate(() => window.letFilesDecode());
-  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await choose(page, await solidPhotos(page, Array(4).fill([100, 100]))); // Too small to get sharper copies, which would be received too.
   await importFinished(page, "4 photos");
   const undo = page.getByRole("button", { name: "Undo" });
   const gap = page.locator("#gap ui-slider-value");

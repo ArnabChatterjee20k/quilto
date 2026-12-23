@@ -79,7 +79,7 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   await expect(summary(page)).toHaveText("Linen");
   await page.keyboard.press("ArrowRight");
   await expect(summary(page)).toHaveText("Paper");
-  const paper = page.getByRole("radio", { name: "Paper" });
+  const paper = page.getByRole("radio", { name: "Paper", exact: true });
   await expect(paper).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("slider", { name: "Angle" })).toBeFocused();
@@ -93,7 +93,7 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   // A choice below the sliders that stay at the bottom comes into view.
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
-  const last = page.getByRole("radio", { name: "Carnival" });
+  const last = page.locator("aside").getByRole("radio", { name: "Carnival" });
   await expect(last).toBeFocused();
   const [choice, sliders] = [(await last.boundingBox())!, (await page.locator("#background-adjustments").boundingBox())!];
   expect(choice.y + choice.height).toBeLessThanOrEqual(sliders.y);
