@@ -60,7 +60,6 @@ uniform vec2 patternTurn; // cosine and sine
 uniform float spacing;
 uniform float shapeSize;
 out vec4 result;
-${LINEAR_LIGHT}
 ${PICTURE}
 // Hash by Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering" (pcg3d). Integers, so it never drifts.
 uvec3 hash(uvec3 v) {

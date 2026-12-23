@@ -531,6 +531,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     await givePicture(stage, image());
     const before = show(stage, blurred, 60, 60);
     const gradient = show(stage, presetNamed("sundown"), 60, 60);
+    show(stage, blurred, 60, 60);
     await loseAndRestore(stage, async () => { await givePicture(stage, image()); });
     expectSame(show(stage, presetNamed("sundown"), 60, 60), gradient);
     expectPixel(stage, show(stage, blurred, 60, 60), 30, 30, BLUE);
