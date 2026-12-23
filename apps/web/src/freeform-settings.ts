@@ -2,7 +2,7 @@ import "@ui-sdk/web/checkbox";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
 import { layoutNames } from "./settings.ts";
-import type { Slider, SliderChanges } from "./settings.ts";
+import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
 
@@ -12,7 +12,7 @@ export interface FreeformSettings {
 }
 
 /** What the Layout section has in Freeform instead of rows, columns and spaces. */
-export function createFreeformSettings(editing: Editing, freeform: Freeform, changesInDrags: SliderChanges): FreeformSettings {
+export function createFreeformSettings(editing: Editing, freeform: Freeform, changesInDrags: SliderChanges, joinDrags: JoinDrags): FreeformSettings {
   const section = document.querySelector<HTMLElement>("#freeform-settings")!;
   const hint = section.querySelector("p")!;
   const pickedSliders = section.querySelector<HTMLElement>("#tile-shape")!;
@@ -31,9 +31,16 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
 
   /** The slider and the field above it change the same number. */
   function joinNumber(slider: Slider, format: Intl.NumberFormatOptions, label: string, shape: (value: number) => Partial<TileShape>): void {
-    changesInDrags(slider, label, (value) => ({ arrangement: freeform.reshaped(shownPicked!, shape(value)) }));
-    createTypedNumber(fieldOf(slider), format, (value) => {
-      const arrangement = freeform.reshaped(shownPicked!, shape(value));
+    const reshaped = (value: number) => {
+      shownChoices = undefined; // The control moved by itself, so undo has to put it back even before the next frame.
+      return freeform.reshaped(shownPicked!, shape(value));
+    };
+    const field = fieldOf(slider);
+    slider.format = format; // For screen readers.
+    changesInDrags(slider, label, (value) => ({ arrangement: reshaped(value) }));
+    joinDrags(field, label);
+    createTypedNumber(field, format, (value) => {
+      const arrangement = reshaped(value);
       const [before, after] = [freeform.arrangement, arrangement].map(({ tiles }) => tiles.find(({ photoId }) => photoId === shownPicked));
       const isSame = before?.width === after?.width && before?.height === after?.height && before?.angle === after?.angle;
       if (!isSame) editing.change(label, { arrangement });
