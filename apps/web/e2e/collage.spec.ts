@@ -311,19 +311,24 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
       await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
       await page.getByRole("radio", { name }).click();
       for (const box of ["skipped", "import-progress", "photo-toolbar", "removed"]) {
-        // Two boxes are never shown together, so each is checked on its own.
-        await page.evaluate((shown) => {
+        // Two boxes are never shown together, so each is checked on its own. Measured right away, because the app's
+        // next frame hides it again.
+        const { stage, zoom, message } = await page.evaluate((shown) => {
           for (const element of document.querySelectorAll<HTMLElement>(".message")) element.hidden = element.id !== shown;
+          const [stage, zoom, message] = ["stage", "zoom", shown].map((id) => {
+            const { x, y, width, height } = document.getElementById(id)!.getBoundingClientRect();
+            return { x, y, width, height };
+          });
+          return { stage: stage!, zoom: zoom!, message: message! };
         }, box);
+        expect(message.width, `${box} is shown`).toBeGreaterThan(0);
         const canvas = await wholeCanvas(page, { size: name });
-        const stage = (await page.locator("#stage").boundingBox())!;
         expect(canvas.x).toBeGreaterThanOrEqual(stage.x);
-        const covered = (await Promise.all(["#zoom", ".message:not([hidden])"].map((selector) => page.locator(selector).boundingBox())))
-          .filter((shape) => shape !== null)
+        const covered = [zoom, message]
+          .filter((shape) => shape.width > 0)
           .filter((shape) => shape.y < canvas.y + canvas.height && shape.x < canvas.x + canvas.width && shape.x + shape.width > canvas.x);
         expect(covered, `${name}, ${box}`).toEqual([]);
-        const [zoom, message] = await Promise.all(["#zoom", ".message:not([hidden])"].map((selector) => page.locator(selector).boundingBox({ timeout: 500 }).catch(() => null)));
-        if (zoom && message) expect(message.x + message.width).toBeLessThanOrEqual(zoom.x);
+        if (zoom.width > 0) expect(message.x + message.width).toBeLessThanOrEqual(zoom.x);
       }
       const corners = await wholeCanvas(page, { size: name });
       await expectColors(page, [1, 3].flatMap((i) => [1, 3].map((j) => [
