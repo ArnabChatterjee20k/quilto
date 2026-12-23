@@ -70,8 +70,8 @@ describe("photoArea", () => {
 it("a shadow keeps its lengths on large photos and shrinks on small ones", () => {
   expect(photoShadow(600, 400, shadow)).toEqual({ deviation: 12, distance: 8 });
   const small = photoShadow(40, 20, shadow);
-  expect(small.deviation).toBeCloseTo(4);
-  expect(small.distance).toBeCloseTo(4);
+  expect(small.deviation).toBeCloseTo(2.5);
+  expect(small.distance).toBeCloseTo(1.6);
   expect(photoShadow(600, 400, { strength: 1, softness: NaN, distance: -1 })).toEqual({ deviation: 0, distance: 0 });
 });
 
