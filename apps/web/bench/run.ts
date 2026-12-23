@@ -21,9 +21,10 @@ const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
 const CAMERA_PHOTO_COUNT = 24;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
+/** Even, so a slider ends where it began and every press changes the picture. */
+const SLIDER_PRESSES = 16;
 /** Photos with different contents. The rest are the same files under other names, decoded just the same. */
 const DISTINCT_PHOTOS = 8;
-const SLIDER_PRESSES = 15;
 /** The targets in AGENTS.md. */
 const LAYOUT_TARGET_MS = 50;
 const TASK_TARGET_MS = 50;
@@ -84,6 +85,7 @@ try {
   }
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
+  const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
   const pixelsDrawn = await page.locator("#collage").evaluate((canvas: HTMLCanvasElement) => `${canvas.width}x${canvas.height}`);
   await page.close();
@@ -114,6 +116,7 @@ try {
     layoutChangeMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     mainThreadMsPerFrame: summary([...panning.ms, ...zooming.ms]),
+    zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
     drawCalls: stats.drawCalls,
     thumbnails: stats.thumbnailCount,
     textureMb: round(stats.textureBytes / 1e6),
@@ -355,6 +358,16 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
     ms: frames.map((frame) => frame.ended - frame.started),
     perSecond: round(((times.length - 1) * 1000) / (times.at(-1)! - times[0]!)),
   };
+}
+
+/** From the last zoom step until every photo on screen has all the pixels it can get. */
+async function zoomInUntilSharp(page: Page): Promise<number> {
+  await page.waitForTimeout(500); // Lets what came before finish.
+  await page.getByRole("button", { name: "Fit" }).click();
+  for (let i = 0; i < 9; i++) await page.getByRole("button", { name: "Zoom in" }).click();
+  const zoomedAt = await page.evaluate(() => (performance.clearMarks("photos-sharp"), performance.now()));
+  await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0, undefined, { polling: 50, timeout: 60_000 });
+  return round((await page.evaluate(() => performance.getEntriesByName("photos-sharp")[0]!.startTime)) - zoomedAt);
 }
 
 function summary(values: readonly number[]) {

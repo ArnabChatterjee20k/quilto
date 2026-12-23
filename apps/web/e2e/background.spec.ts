@@ -1,0 +1,506 @@
+import { rm, writeFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { fitView, gradientExtent, gradientRamp } from "@quilto/engine";
+import type { Background, GradientBackground } from "@quilto/engine";
+import type { Renderer } from "@quilto/renderer";
+import { gradientChoices, patternChoices, suggestedChoices } from "../src/background-choices.ts";
+import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import { generatePhotos } from "./generated-photos.ts";
+import type { PhotoFile } from "./generated-photos.ts";
+
+/** Canvas points in the margin, where only the background shows, as parts of its width and height. */
+const MARGIN_POINTS = [[0.02, 0.03], [0.5, 0.03], [0.98, 0.03], [0.02, 0.5], [0.98, 0.5], [0.02, 0.97], [0.5, 0.97], [0.98, 0.97]] as const;
+const { canvas } = collageFrom(startingChoices, 1);
+
+let pageErrors: Error[];
+
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  await page.goto("/");
+});
+
+test.afterEach(() => {
+  expect(pageErrors).toEqual([]);
+});
+
+test("suggested backgrounds are drawn as their swatches show them, and undo step by step", async ({ page }) => {
+  await start(page, ["#d02020", "#2050d0"]);
+  const [linen, fog] = suggestedChoices as [typeof suggestedChoices[number], typeof suggestedChoices[number]];
+  for (const { name, background } of [linen, fog]) {
+    await choose(page, name);
+    await expect(summary(page)).toHaveText(name);
+    await expectMargin(page, gradientColors(background as GradientBackground));
+    await expect(page.getByRole("radio", { name: "Gradient", exact: true })).toBeChecked();
+  }
+  // The swatch is a small square canvas with the same gradient.
+  const middle = await swatchPixel(page, fog.name);
+  const ramp = gradientRamp((fog.background as GradientBackground).stops);
+  expectNear(middle, [...ramp.slice(128 * 4, 128 * 4 + 3)].map((value) => value * 255), 4);
+
+  await page.keyboard.press("Control+z");
+  await expect(summary(page)).toHaveText(linen.name);
+  await expectMargin(page, gradientColors(linen.background as GradientBackground));
+  await page.keyboard.press("Control+z");
+  await expect(summary(page)).toHaveText("White");
+  await expect(page.getByRole("radio", { name: "Color", exact: true })).toBeChecked();
+  await expectMargin(page, MARGIN_POINTS.map(() => [255, 255, 255]));
+});
+
+test("dragging the angle turns the gradient, as one undo step", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Gradient");
+  await choose(page, "Lagoon");
+  const lagoon = gradientChoices.flatMap(([, choices]) => choices).find(({ name }) => name === "Lagoon")!.background as GradientBackground;
+  const track = (await page.locator("#background-angle ui-slider-control").boundingBox())!;
+  await page.mouse.move(track.x + track.width * 0.4, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * 0.8, track.y + track.height / 2, { steps: 12 });
+  await page.mouse.up();
+  const angle = parseInt((await page.locator("#background-angle ui-slider-value").textContent())!);
+  expect(angle).toBeGreaterThan(250);
+  await expectMargin(page, gradientColors({ ...lagoon, angle } as GradientBackground));
+  await expect(summary(page)).toHaveText("Lagoon");
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Background angle");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expectMargin(page, gradientColors(lagoon));
+  await expect(page.locator("#background-angle ui-slider-value")).toHaveText("150°");
+});
+
+test("everything can be chosen with the keyboard, and one Tab passes a whole group", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await page.locator("#background-tab [value=color]").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "Gradient", exact: true })).toBeChecked();
+  await expect(summary(page)).toHaveText("White");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  await expect(summary(page)).toHaveText("Linen");
+  await page.keyboard.press("ArrowRight");
+  await expect(summary(page)).toHaveText("Paper");
+  const paper = page.getByRole("radio", { name: "Paper" });
+  await expect(paper).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("slider", { name: "Angle" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#background-angle ui-slider-value")).toHaveText("181°");
+  await page.keyboard.press("Shift+Tab");
+  await expect(paper).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect(summary(page)).toHaveText("Linen");
+  // A choice below the sliders that stay at the bottom comes into view.
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  const last = page.getByRole("radio", { name: "Carnival" });
+  await expect(last).toBeFocused();
+  const [choice, sliders] = [(await last.boundingBox())!, (await page.locator("#background-adjustments").boundingBox())!];
+  expect(choice.y + choice.height).toBeLessThanOrEqual(sliders.y);
+});
+
+test("a color that the picker already has replaces another kind of background", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await choose(page, "Charcoal");
+  await openTab(page, "Color");
+  await expect(summary(page)).toHaveText("Charcoal");
+  await page.getByRole("option", { name: "White" }).click();
+  await expect(summary(page)).toHaveText("White");
+  await expectMargin(page, MARGIN_POINTS.map(() => [255, 255, 255]));
+});
+
+test("patterns take the person's colors and size", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Pattern");
+  const picnic = patternChoices.find(({ name }) => name === "Picnic")!;
+  await choose(page, picnic.name);
+  await expect(summary(page)).toHaveText("Picnic");
+  await page.getByRole("option", { name: "Navy" }).click();
+  await page.getByRole("radio", { name: "Color behind" }).click();
+  await page.getByRole("option", { name: "Sky" }).click();
+  await expect(summary(page)).toHaveText("Checks");
+  const seen = async () => {
+    const pixels = await marginPixels(page, Array.from({ length: 200 }, (_, i) => [0.1 + i * 0.004, 0.04] as const));
+    const isNear = (pixel: readonly number[], color: readonly number[]) => pixel.every((value, i) => Math.abs(value - color[i]!) <= 6);
+    return { navy: pixels.filter((pixel) => isNear(pixel, [0x26, 0x3b, 0x5e])).length, sky: pixels.filter((pixel) => isNear(pixel, [0xa9, 0xcf, 0xe6])).length };
+  };
+  await expect.poll(async () => Math.min(...Object.values(await seen()))).toBeGreaterThan(70);
+  await page.getByRole("slider", { name: "Size" }).press("Home");
+  await expect.poll(async () => (await seen()).navy).toBeLessThan(20);
+});
+
+test("a background from the photos stays the same when photos come, and new ones are offered", async ({ page }) => {
+  await start(page, ["#d02020", "#d02020"]);
+  await openTab(page, "From your photos");
+  await expect(page.locator("#background-choices input")).toHaveCount(3);
+  const red = page.getByRole("radio", { name: "Gradient from your photos" });
+  await red.check();
+  await expect(summary(page)).toHaveText("From your photos");
+  const before = await marginPixels(page, MARGIN_POINTS);
+  for (const [r, g, b] of before) expect(r!).toBeGreaterThan(Math.max(g!, b!));
+
+  await addPhotos(page, Array(6).fill("#2050d0"), "8 photos");
+  await expect(page.getByRole("radio", { name: "Chosen earlier, from other photos" })).toBeChecked();
+  expect(await marginPixels(page, MARGIN_POINTS)).toEqual(before);
+  await red.check();
+  await expect.poll(async () => (await marginPixels(page, MARGIN_POINTS)).some(([r, , b]) => b! > r!)).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => marginPixels(page, MARGIN_POINTS)).toEqual(before);
+
+  // A plain color from the photos keeps this tab open.
+  await page.getByRole("radio", { name: /^#.* from your photos$/ }).first().check();
+  await expect(page.getByRole("radio", { name: "From your photos", exact: true })).toBeChecked();
+});
+
+test("photos without visible pixels offer no colors", async ({ page }) => {
+  const clear = await clearImage(page, "clear.png", false);
+  await page.locator("#choose-photos").setInputFiles([clear]);
+  await expect(page.locator("#status")).toContainText("Added");
+  await openBackground(page);
+  await expect(page.getByRole("radio", { name: "Photo", exact: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "From your photos", exact: true })).toBeHidden();
+});
+
+test("a photo fills the background, stays when it is removed, and the picked photo comes first", async ({ page }) => {
+  await start(page, ["#d02020", ...Array<string>(13).fill("#20a040"), "#2050d0"]);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await openTab(page, "Photo");
+  const first = page.locator("#background-choices input").first();
+  await expect(first).toHaveAccessibleName("photo 0.jpg, the picked photo");
+  await first.check();
+  await expect(summary(page)).toHaveText("Blurred photo");
+  const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
+  await expectMargin(page, red, 6);
+  await page.locator("#photo-toolbar [data-photo=remove]").click();
+  await expect(page.locator("#photo-count")).toHaveText("14 photos");
+  await expectMargin(page, red, 6);
+  // Adding photos drops the ones that undo can't reach. This one is still behind the collage.
+  await addPhotos(page, ["#d0a020"], "15 photos");
+  await expectMargin(page, red, 6);
+  await expect(page.getByRole("radio", { name: "Chosen earlier, no longer in the collage" })).toBeChecked();
+});
+
+test("an image of the person's own fills, fits and repeats, with a color behind it", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Image");
+  const [wide] = await generatePhotos(page, [{ name: "wide.jpg", width: 3000, height: 500, color: "#20a040" }]);
+  await page.locator("#background-file").setInputFiles(wide!);
+  await expect(summary(page)).toHaveText("Your image");
+  const [green, white] = [[0x20, 0xa0, 0x40], [255, 255, 255]];
+  await expectMargin(page, MARGIN_POINTS.map(() => green), 4);
+  await expect(page.locator("ui-color-picker")).toBeHidden();
+  await page.getByRole("radio", { name: "Whole image" }).click();
+  // Six times as wide as high, it leaves bands above and below.
+  await expectMargin(page, MARGIN_POINTS.map(([, y]) => (y === 0.5 ? green : white)), 4);
+  await page.getByRole("option", { name: "Navy" }).click();
+  await expectMargin(page, MARGIN_POINTS.map(([, y]) => (y === 0.5 ? green : [0x26, 0x3b, 0x5e])), 4);
+  await page.getByRole("radio", { name: "Repeat" }).click();
+  await expectMargin(page, MARGIN_POINTS.map(() => green), 4);
+
+  // The next image keeps the color, which shows through its clear half.
+  await page.getByRole("radio", { name: "Fill" }).click();
+  await page.locator("#background-file").setInputFiles(await clearImage(page, "half.png", true));
+  await expectMargin(page, MARGIN_POINTS.map(([x]) => (x < 0.5 ? [0, 0, 0] : x === 0.5 ? undefined : [0x26, 0x3b, 0x5e])), 4);
+  await expect(page.locator("ui-color-picker")).toBeVisible();
+  await expect(page.locator("#background-choices input")).toHaveCount(2);
+  await choose(page, "wide.jpg");
+  await expectMargin(page, MARGIN_POINTS.map(() => green), 4);
+});
+
+test("an image that can't be opened says so and changes nothing", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Image");
+  const name = "<img src=x onerror=alert(1)>.png";
+  for (const mimeType of ["image/png", "video/mp4"]) {
+    await page.locator("#background-file").setInputFiles({ name, mimeType, buffer: Buffer.from("not a picture") });
+    await expect(page.getByRole("alert")).toHaveText(`“${name}” couldn’t be opened. Choose a picture such as a JPEG, PNG or WebP file.`);
+    await expect(summary(page)).toHaveText("White");
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 1 photo");
+  }
+  await choose(page, "Linen");
+  await expect(page.getByRole("alert")).toBeHidden();
+});
+
+test("an image that is gone when undo brings it back keeps a small copy", async ({ page }, testInfo) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "Image");
+  const [image] = await generatePhotos(page, [{ name: "gone.jpg", width: 300, height: 200, color: "#20a040" }]);
+  const path = testInfo.outputPath("gone.jpg");
+  await writeFile(path, image!.buffer);
+  await page.locator("#background-file").setInputFiles(path);
+  await expect(summary(page)).toHaveText("Your image");
+  await choose(page, "Linen");
+  await rm(path);
+  await page.keyboard.press("Control+z");
+  await expect(page.getByRole("alert")).toHaveText("“gone.jpg” can’t be read any more, so a small copy is shown.");
+  await expectMargin(page, MARGIN_POINTS.map(() => [0x20, 0xa0, 0x40]), 4);
+});
+
+test("an image that opens late doesn't replace a newer choice, and every picture is closed", async ({ page }) => {
+  await watchPictures(page);
+  await start(page, ["#d02020", "#2050d0"]);
+  await openTab(page, "Image");
+  const images = await generatePhotos(page, ["first.jpg", "second.jpg"].map((name) => ({ name, width: 3000, height: 2000, color: "#20a040" })));
+  await page.locator("#background-file").setInputFiles(images[0]!);
+  await expect(page.locator("#background-problem")).toHaveText("Opening “first.jpg”…");
+  await choose(page, "Linen");
+  await allowDecoding(page);
+  await openTab(page, "Image");
+  await expect(page.getByRole("radio", { name: "first.jpg" })).not.toBeChecked();
+  await expect(summary(page)).toHaveText("Linen");
+
+  // Quick changes between pictures, so some are too late to be shown.
+  await page.locator("#background-file").setInputFiles(images[1]!);
+  await expect(page.getByRole("radio", { name: "second.jpg" })).toBeChecked();
+  await page.evaluate(() => {
+    for (let i = 0; i < 6; i++) document.querySelectorAll<HTMLInputElement>("#background-choices input")[i % 2]!.click();
+  });
+  await openTab(page, "Photo");
+  await page.locator("#background-choices input").first().check();
+  await expectMargin(page, MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]), 6);
+  await choose(page, "Linen");
+  await expect.poll(async () => {
+    const { opened, closed } = await pictureCounts(page);
+    return opened > 20 ? opened - closed : "too few";
+  }).toBe(0);
+  expect((await pictureCounts(page)).largest).toBe(2048);
+});
+
+for (const removal of ["Remove photo", "Start over"]) {
+  test(`the photo behind the collage still gets sharp after ${removal} while it is being read`, async ({ page }) => {
+    await watchPictures(page);
+    // White above the middle and red below: the small copy mixes them there.
+    const photos = await generatePhotos(page, [
+      { name: "halves.jpg", width: 3000, height: 2000, color: "#d02020", topColor: "#ffffff" }, { name: "other.jpg", width: 300, height: 200, color: "#2050d0" },
+    ]);
+    await page.locator("#choose-photos").setInputFiles(photos);
+    await expect(page.locator("#status")).toContainText("Added");
+    await openBackground(page);
+    await openTab(page, "Photo");
+    await recordPictureSteps(page);
+    await page.locator("#background-choices input").first().check();
+    // In any other order, a photo removed in between could come back.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { steps: string[] }).steps)).toEqual(["set photo", "request", "small picture", "read file"]);
+    await page.getByRole("slider", { name: "Blur" }).press("Home");
+    await expect(summary(page)).toHaveText("Photo");
+    const edge = async () => (await marginPixels(page, [[0.02, 0.495], [0.02, 0.505]])).map(([, green]) => green!);
+    await expect.poll(async () => { const [above, below] = await edge(); return above! < 250 && below! > 40; }).toBe(true);
+
+    if (removal === "Start over") await page.getByRole("button", { name: removal }).click();
+    else {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.locator("#photo-toolbar [data-photo=remove]").click();
+      await expect(page.locator("#photo-count")).toHaveText("1 photo");
+    }
+    await allowDecoding(page);
+    if (removal === "Start over") await page.locator("#undo").click();
+    await expect.poll(async () => { const [above, below] = await edge(); return above! >= 250 && below! <= 40; }).toBe(true);
+    await expect(summary(page)).toHaveText("Photo");
+    await expect(page.getByRole("alert")).toBeHidden();
+  });
+}
+
+test("a transparent background shows a checkerboard, and a lost context brings pictures back", async ({ page }) => {
+  await start(page, ["#d02020"]);
+  await openTab(page, "None");
+  await choose(page, "Transparent");
+  await expect(page.locator("#background-adjustments")).toBeHidden();
+  await expect.poll(async () => new Set((await marginPixels(page, Array.from({ length: 60 }, (_, i) => [0.1 + i * 0.005, 0.04] as const))).map(String)).size).toBeGreaterThan(1);
+
+  await openTab(page, "Photo");
+  await page.locator("#background-choices input").first().check();
+  const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
+  await expectMargin(page, red, 6);
+  await page.evaluate(async () => {
+    const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    lost.loseContext();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    lost.restoreContext();
+  });
+  await expectMargin(page, red, 6);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("every kind of background can be reached and tapped", async ({ page }) => {
+    await start(page, ["#d02020", "#2050d0"]);
+    for (const [tab, name] of [["Gradient", "Carnival"], ["Pattern", "Slate tiles"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"], ["Pattern", "Picnic"]] as const) {
+      await page.getByRole("radio", { name: tab, exact: true }).tap();
+      const choice = page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
+      await choice.scrollIntoViewIfNeeded();
+      await choice.tap();
+      await expect(choice.getByRole("radio")).toBeChecked();
+    }
+    await openTab(page, "Image");
+    await page.locator("#background-file").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not a picture") });
+    await expect(page.getByRole("alert")).toContainText("couldn’t be opened");
+    const [message, sliders] = [(await page.getByRole("alert").boundingBox())!, page.locator("#background-adjustments")];
+    expect(message.y + message.height).toBeLessThanOrEqual((await sliders.boundingBox())!.y);
+    await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.querySelector("aside")!.scrollWidth <= document.querySelector("aside")!.clientWidth)).toBe(true);
+  });
+});
+
+async function start(page: Page, colors: readonly string[]): Promise<void> {
+  await addPhotos(page, colors, colors.length === 1 ? "1 photo" : `${colors.length} photos`);
+  await openBackground(page);
+}
+
+async function openBackground(page: Page): Promise<void> {
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+}
+
+async function addPhotos(page: Page, colors: readonly string[], count: string): Promise<void> {
+  const files: PhotoFile[] = await generatePhotos(page, colors.map((color, i) => ({ name: `photo ${i}.jpg`, width: 300, height: 200, color })));
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#photo-count")).toHaveText(count);
+  await expect(page.locator("#status")).toContainText("Added");
+}
+
+/** A PNG that is clear, except for a black left half if `hasBlackHalf`. */
+async function clearImage(page: Page, name: string, hasBlackHalf: boolean): Promise<PhotoFile> {
+  const base64 = await page.evaluate((hasBlackHalf) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 300, height: 200 });
+    const context = canvas.getContext("2d")!;
+    if (hasBlackHalf) context.fillRect(0, 0, 150, 200);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  }, hasBlackHalf);
+  return { name, mimeType: "image/png", buffer: Buffer.from(base64, "base64") };
+}
+
+const summary = (page: Page) => page.locator("#background-summary");
+
+async function openTab(page: Page, name: string): Promise<void> {
+  await page.getByRole("radio", { name, exact: true }).click();
+}
+
+async function choose(page: Page, name: string): Promise<void> {
+  await page.locator("aside label", { has: page.getByRole("radio", { name, exact: true }) }).first().click();
+}
+
+/** What the engine says the gradient looks like at MARGIN_POINTS. */
+function gradientColors(gradient: GradientBackground & Background): number[][] {
+  const ramp = gradientRamp(gradient.stops);
+  const extent = gradientExtent(gradient, canvas);
+  if (extent.kind !== "line") throw new Error("Only linear gradients are checked here");
+  const [dx, dy] = [extent.end.x - extent.start.x, extent.end.y - extent.start.y];
+  return MARGIN_POINTS.map(([x, y]) => {
+    const position = ((x * canvas.width - extent.start.x) * dx + (y * canvas.height - extent.start.y) * dy) / (dx * dx + dy * dy);
+    const texel = Math.max(0, Math.min(255, Math.floor(position * 256)));
+    return [...ramp.slice(texel * 4, texel * 4 + 3)].map((value) => value * 255);
+  });
+}
+
+/** Undefined leaves a point out. */
+async function expectMargin(page: Page, expected: readonly (readonly number[] | undefined)[], tolerance = 4): Promise<void> {
+  await expect(async () => {
+    const seen = await marginPixels(page, MARGIN_POINTS);
+    expected.forEach((color, i) => color && expectNear(seen[i]!, color, tolerance));
+  }).toPass({ timeout: 4_000 });
+}
+
+function expectNear(seen: readonly number[], expected: readonly number[], tolerance: number): void {
+  const off = Math.max(...expected.map((value, i) => Math.abs(value - seen[i]!)));
+  expect(off, `${seen} should be ${expected.map(Math.round)}`).toBeLessThanOrEqual(tolerance);
+}
+
+/** Reads a screenshot of the fitted canvas, so it checks what a person sees. */
+async function marginPixels(page: Page, points: readonly (readonly [number, number])[]): Promise<number[][]> {
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const view = fitView(canvas, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  const screenshot = (await page.screenshot()).toString("base64");
+  return page.evaluate(async ({ screenshot, points }) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${screenshot}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data.slice(0, 3)]);
+  }, { screenshot, points: points.map(([x, y]) => [stage.x + 28 + view.offsetX + x * canvas.width * view.scale, stage.y + 28 + view.offsetY + y * canvas.height * view.scale] as const) });
+}
+
+async function swatchPixel(page: Page, name: string): Promise<number[]> {
+  return page.locator("aside label", { has: page.getByRole("radio", { name, exact: true }) }).first().locator("canvas")
+    .evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data.slice(0, 3)]);
+}
+
+async function watchPictures(page: Page): Promise<void> {
+  await page.route(/(background|photo)-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `(${countPictures})(true, ${route.request().url().includes("background-worker")});\n${await response.text()}` });
+  });
+  await page.addInitScript(countPictures, false);
+  await page.goto("/?stats");
+}
+
+/** Lists what the page does to show another background picture, in order. */
+async function recordPictureSteps(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const steps: string[] = [];
+    const { renderer } = window as unknown as { renderer: Renderer };
+    const { setBackground, requestBackgroundPicture, setBackgroundPicture } = renderer;
+    Object.assign(window, { steps });
+    Object.assign(renderer, {
+      setBackground(background: Background) {
+        steps.push(`set ${background.kind}`);
+        setBackground(background);
+      },
+      requestBackgroundPicture() {
+        steps.push("request");
+        return requestBackgroundPicture();
+      },
+      setBackgroundPicture(picture: Parameters<Renderer["setBackgroundPicture"]>[0]) {
+        steps.push(picture!.bitmap.width < 100 ? "small picture" : "picture");
+        return setBackgroundPicture(picture);
+      },
+    } satisfies Partial<Renderer>);
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
+      if (message.request?.task === "decode") steps.push("read file");
+      post.call(this, message, ...rest);
+    };
+  });
+}
+
+async function allowDecoding(page: Page): Promise<void> {
+  await page.evaluate(() => new BroadcastChannel("background pictures").postMessage("decode"));
+}
+
+async function pictureCounts(page: Page): Promise<{ opened: number; closed: number; largest: number }> {
+  return page.evaluate(() => (window as unknown as { pictures: { opened: number; closed: number; largest: number } }).pictures);
+}
+
+/** Counts the pictures that are opened and closed on the page and in workers. In the background worker, decoding waits to be allowed. */
+function countPictures(isWorker: boolean, mustWait = false): void {
+  const channel = new BroadcastChannel("background pictures");
+  const pictures = { opened: 0, closed: 0, largest: 0 };
+  const count = (name: "opened" | "closed", width = 0) => {
+    pictures[name]++;
+    pictures.largest = Math.max(pictures.largest, width);
+    if (isWorker) channel.postMessage({ name, width });
+  };
+  const mayDecode = new Promise<void>((resolve) => channel.addEventListener("message", ({ data }) => {
+    if (data === "decode") resolve();
+    else if (!isWorker) count(data.name, data.width);
+  }));
+  if (!isWorker) Object.assign(window, { pictures });
+  const create = createImageBitmap;
+  globalThis.createImageBitmap = (async (source: ImageBitmapSource, options?: ImageBitmapOptions) => {
+    if (mustWait && source instanceof File) await mayDecode;
+    const picture = await create(source, options);
+    count("opened", source instanceof File ? 0 : picture.width);
+    return picture;
+  }) as typeof createImageBitmap;
+  const transfer = OffscreenCanvas.prototype.transferToImageBitmap;
+  OffscreenCanvas.prototype.transferToImageBitmap = function () {
+    count("opened");
+    return transfer.call(this);
+  };
+  const close = ImageBitmap.prototype.close;
+  ImageBitmap.prototype.close = function () {
+    if (this.width > 0) count("closed");
+    close.call(this);
+  };
+}

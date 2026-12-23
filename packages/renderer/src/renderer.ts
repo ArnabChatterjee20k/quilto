@@ -47,12 +47,19 @@ export interface Renderer {
    */
   setBackground(background: Collage["background"]): void;
   /**
-   * The pixels for the current image or photo background. The caller still owns the bitmap and closes it. Ignored when
-   * the background shows another picture, so a late one does no harm. Until it arrives, the
-   * background's color shows. Undefined frees it. Removing or replacing that photo's thumbnail also frees it, and so
-   * does a lost context: pass it again then.
+   * Call it before reading the picture of the current image or photo background, and give the number along with the
+   * picture. Only the latest request counts. It ends when that photo's thumbnail is removed or replaced, so a picture
+   * that was read before can't bring the old photo back.
    */
-  setBackgroundPicture(picture: BackgroundPicture | undefined): void;
+  requestBackgroundPicture(): number;
+  /**
+   * The pixels for the current image or photo background. Returns whether they were taken: not when the request has
+   * ended or the background shows another picture. One request can give several, such as a small one first. The caller
+   * still owns the bitmap and closes it. Until a picture arrives, the background's color shows. Undefined frees it and
+   * ends the request. Removing or replacing that photo's thumbnail also frees it, and so does a lost context: request
+   * it again then.
+   */
+  setBackgroundPicture(picture: BackgroundPicture | undefined): boolean;
   setView(view: View): void;
   /**
    * The sharper copies missing at the current view, the largest first. Lets go of the ones no longer needed.
@@ -126,6 +133,9 @@ export function createRenderer(
 
   let collage: Collage | undefined;
   let background: Background = { kind: "transparent" };
+  /** The background picture asked for last. Undefined once it has ended. */
+  let requestedPicture: { readonly request: number; readonly photoId: string | undefined } | undefined;
+  let pictureRequestCount = 0;
   let photoIds: readonly string[] = [];
   let placements: Placements = new Float32Array();
   let angles: Float32Array | undefined;
@@ -151,6 +161,12 @@ export function createRenderer(
   let requestCount = 0;
   let sharper: SharperTexture | undefined;
   let hasRoomForSharper = true;
+
+  /** The photo is gone or looks different now. */
+  function dropBackgroundPhoto(photoId: string): void {
+    if (requestedPicture?.photoId === photoId) requestedPicture = undefined;
+    backgroundDrawing.releasePictureOf("photo", photoId);
+  }
 
   function releaseSharperTexture(): void {
     sharperCopies.clear();
@@ -319,7 +335,7 @@ export function createRenderer(
       pixelReader.clearRect(0, 0, SLOT_SIZE, SLOT_SIZE);
       pixelReader.drawImage(bitmap, 0, 0, width, height);
       const pixels = pixelReader.getImageData(0, 0, width, height).data;
-      if (thumbnails.has(photoId)) backgroundDrawing.releasePictureOf("photo", photoId);
+      if (thumbnails.has(photoId)) dropBackgroundPhoto(photoId);
       const slot = thumbnails.get(photoId)?.slot ?? takeSlot();
       if (!slot) return;
       const thumbnail = { slot, width, height, pixels, photoSize };
@@ -331,7 +347,7 @@ export function createRenderer(
     },
 
     removeThumbnail(photoId) {
-      backgroundDrawing.releasePictureOf("photo", photoId);
+      dropBackgroundPhoto(photoId);
       const thumbnail = thumbnails.get(photoId);
       if (!thumbnail) return;
       thumbnails.delete(photoId);
@@ -355,10 +371,19 @@ export function createRenderer(
       background = asBackground(nextBackground);
     },
 
+    requestBackgroundPicture() {
+      const request = ++pictureRequestCount;
+      requestedPicture = { request, photoId: background.kind === "photo" ? background.photoId : undefined };
+      return request;
+    },
+
     setBackgroundPicture(picture) {
-      if (disposed || gl.isContextLost()) return;
-      if (picture && (picture.kind !== background.kind || picture.id !== pictureIdOf(background))) return;
+      if (!picture) requestedPicture = undefined;
+      if (disposed || gl.isContextLost()) return false;
+      if (picture && (picture.request !== requestedPicture?.request || picture.kind !== background.kind
+        || picture.id !== pictureIdOf(background))) return false;
       backgroundDrawing.setPicture(picture);
+      return true;
     },
 
     setView(nextView) {

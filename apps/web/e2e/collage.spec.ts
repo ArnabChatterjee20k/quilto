@@ -315,19 +315,24 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
       await page.getByRole("radio", { name }).click();
       await previewsDrawn(page); // Every frame until then hides the progress again.
       for (const box of ["skipped", "import-progress", "photo-toolbar", "removed"]) {
-        // Two boxes are never shown together, so each is checked on its own.
-        await page.evaluate((shown) => {
+        // Two boxes are never shown together, so each is checked on its own. Measured right away, because the app's
+        // next frame hides it again.
+        const { stage, zoom, message } = await page.evaluate((shown) => {
           for (const element of document.querySelectorAll<HTMLElement>(".message")) element.hidden = element.id !== shown;
+          const [stage, zoom, message] = ["stage", "zoom", shown].map((id) => {
+            const { x, y, width, height } = document.getElementById(id)!.getBoundingClientRect();
+            return { x, y, width, height };
+          });
+          return { stage: stage!, zoom: zoom!, message: message! };
         }, box);
+        expect(message.width, `${box} is shown`).toBeGreaterThan(0);
         const canvas = await wholeCanvas(page, { size: name });
-        const stage = (await page.locator("#stage").boundingBox())!;
         expect(canvas.x).toBeGreaterThanOrEqual(stage.x);
-        const covered = (await Promise.all(["#zoom", ".message:not([hidden])"].map((selector) => page.locator(selector).boundingBox())))
-          .filter((shape) => shape !== null)
+        const covered = [zoom, message]
+          .filter((shape) => shape.width > 0)
           .filter((shape) => shape.y < canvas.y + canvas.height && shape.x < canvas.x + canvas.width && shape.x + shape.width > canvas.x);
         expect(covered, `${name}, ${box}`).toEqual([]);
-        const [zoom, message] = await Promise.all(["#zoom", ".message:not([hidden])"].map((selector) => page.locator(selector).boundingBox({ timeout: 500 }).catch(() => null)));
-        if (zoom && message) expect(message.x + message.width).toBeLessThanOrEqual(zoom.x);
+        if (zoom.width > 0) expect(message.x + message.width).toBeLessThanOrEqual(zoom.x);
       }
       const corners = await wholeCanvas(page, { size: name });
       await expectColors(page, [1, 3].flatMap((i) => [1, 3].map((j) => [
@@ -383,7 +388,7 @@ test.describe("on a phone", () => {
         checked++;
       }
     }
-    expect(checked).toBe(5);
+    expect(checked).toBe(6);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 12 photos");
 
     const gap = page.locator("#gap ui-slider-control");
@@ -493,7 +498,7 @@ test("starting over during an import cancels it", async ({ page }) => {
 
 test("at most six photos are decoded at once, and every picture is closed", async ({ page }) => {
   await watchPictures(page, { processorCores: 16 });
-  await choose(page, await solidPhotos(page, colors.map(() => [300, 200])));
+  await choose(page, await solidPhotos(page, colors.map(() => [120, 80])));
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(6);
   await page.waitForTimeout(300); // Long enough for one more to start.
   expect((await pictures(page)).decoding).toBe(6);
@@ -504,9 +509,33 @@ test("at most six photos are decoded at once, and every picture is closed", asyn
   await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 24, closed: 24 });
 });
 
+test("starting over closes the pictures waiting to be drawn, and photos that undo can no longer reach free their space", async ({ page }) => {
+  await watchPictures(page);
+  const photos = await solidPhotos(page, colors.map(() => [120, 80]));
+  await page.evaluate(() => window.letFilesDecode());
+  await choose(page, photos.slice(0, 3));
+  await importFinished(page, "3 photos");
+  expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(3);
+
+  // Four decoded and waiting for the next frame.
+  await page.evaluate(() => window.holdFrames());
+  await choose(page, photos.slice(0, 4));
+  await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(7);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.evaluate(() => window.drawHeldFrames());
+  await expect.poll(() => pictures(page)).toMatchObject({ opened: 14, closed: 14 });
+  expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(3); // For undo.
+
+  // Back to the start, and on with another photo: nothing leads to the earlier ones any more.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  await choose(page, photos.slice(0, 1));
+  await importFinished(page, "1 photo");
+  await expect.poll(async () => (await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(1);
+});
+
 test("starting over closes the pictures that are on their way", async ({ page }) => {
   await watchPictures(page, { processorCores: 7 });
-  await choose(page, await solidPhotos(page, colors.map(() => [300, 200])));
+  await choose(page, await solidPhotos(page, colors.map(() => [120, 80])));
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(6);
   await page.getByRole("button", { name: "Start over" }).click();
   await page.evaluate(() => window.letFilesDecode());
@@ -520,7 +549,7 @@ test("one frame copies only a few thumbnails, however many are waiting", async (
     window.letFilesDecode();
     window.holdFrames();
   });
-  await choose(page, await solidPhotos(page, colors.map(() => [300, 200])));
+  await choose(page, await solidPhotos(page, colors.map(() => [120, 80])));
   await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(12);
   await page.evaluate(() => window.drawHeldFrames());
   await importFinished(page, "12 photos");
@@ -539,6 +568,16 @@ test("a photo that crashes its worker is listed, and the rest still import", asy
   await importFinished(page, "3 photos");
   await expect(page.locator("#skipped li")).toHaveText(["crash.jpg"]);
   await expectPhotoColors(page, colors.slice(0, 3));
+});
+
+test("originals decoded for sharper copies are closed, and so are the copies", async ({ page }) => {
+  await watchPictures(page);
+  await page.evaluate(() => window.letFilesDecode());
+  await choose(page, await solidPhotos(page, [[1200, 1200]]));
+  await importFinished(page, "1 photo");
+  await expect.poll(() => sharperCopyCount(page)).toBe(1);
+  // Opened: the original twice and the thumbnail. The copy comes from a canvas and is only counted when it closes.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 3, closed: 4 });
 });
 
 test("photos added during an import go after the earlier ones", async ({ page }) => {
@@ -660,6 +699,7 @@ test("pasting adds photos", async ({ page }) => {
 });
 
 test("settings change the picture without decoding again", async ({ page }) => {
+  await page.evaluate(() => performance.clearResourceTimings());
   await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
   await importFinished(page, "4 photos");
   await page.evaluate(() => performance.clearMarks());
@@ -694,7 +734,7 @@ test("settings change the picture without decoding again", async ({ page }) => {
   const middle = (await photoMiddles(page, 4, wide))[0]!;
   const placements = placePhotos(Array.from({ length: 4 }, (_, i) => ({ id: `${i}`, width: 1, height: 1 })), collageFrom({ ...startingChoices, ...wide }, 4));
   await expectColors(page, [[{ x: corner.x + placements[0]! * corner.scale + 4, y: corner.y + placements[1]! * corner.scale + 4 }, "#b9472f"], [middle, colors[0]!]]);
-  expect(await page.evaluate(() => performance.getEntriesByType("mark").length)).toBe(0);
+  expect(await page.evaluate(() => performance.getEntriesByName("import-started").length)).toBe(0);
 });
 
 test("one settings section is open at a time", async ({ page }) => {
@@ -1252,7 +1292,7 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
   await watchPictures(page);
   await page.evaluate(() => window.letFilesDecode());
-  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await choose(page, await solidPhotos(page, [[100, 100]])); // So small that the collage needs no sharper copy.
   await importFinished(page, "1 photo");
   const drawn = await countPreviews(page);
   expect(await previewColor(page, "Gallery", 0.5, 0.5)).toBe(colors[0]);
@@ -1272,11 +1312,12 @@ test("previews show the person's own photos, and only change when choosing one w
   expect((await pictures(page)).opened).toBe(opened);
 
   // Colors from the photos follow the photos.
-  const before = await previewColor(page, "Color mix", 0.02, 0.02);
+  const picture = () => preset(page, "Color mix").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, 8).data].join());
+  const before = await picture(); // Only its upper edge, where no photo is.
   await choose(page, (await solidPhotos(page, [[200, 200], [200, 200], [200, 200]])).slice(1));
   await importFinished(page, "3 photos");
   await previewsDrawn(page);
-  expect(await previewColor(page, "Color mix", 0.02, 0.02)).not.toBe(before);
+  expect(await picture()).not.toBe(before);
 });
 
 test("the colors from the photos come from all of them once an import is done", async ({ page }) => {
@@ -1342,6 +1383,27 @@ test("Keep layout and Keep background hold for presets, their previews and Shuff
   expect(await drawn()).toBe(before + collagePresets.length);
 });
 
+test("previews with a kept photo background show that photo once it has arrived", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[600, 600]]));
+  await importFinished(page, "1 photo");
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  await previewsDrawn(page);
+  expect(await previewColor(page, "Sunshine", 0.01, 0.01)).toBe("#ffffff");
+  await openSection(page, "Background");
+  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.evaluate(() => { // The picture arrives when all previews are drawn.
+    const create = createImageBitmap;
+    window.createImageBitmap = (async (source: ImageBitmapSource) => {
+      do await new Promise((resolve) => setTimeout(resolve, 50)); while (document.querySelector("#preset-strip")!.ariaBusy === "true");
+      return create(source);
+    }) as typeof createImageBitmap;
+  });
+  await page.locator("#background-choices input").first().click();
+  for (const name of ["Gallery", "Night forest"]) await expect.poll(() => previewColor(page, name, 0.01, 0.01)).toBe(colors[0]);
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
+});
+
 test("Shuffle changes the order and the look in one undo step, except for a locked photo", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
   await importFinished(page, "3 photos");
@@ -1386,6 +1448,55 @@ test("presets work with the keyboard, and wait while the view moves", async ({ p
   expect(await drawn()).toBe(collagePresets.length - 1); // Sunshine already looks like this.
 });
 
+test("a photo shown large is drawn from the original's own pixels", async ({ page }) => {
+  await page.goto("/?stats");
+  // The first loses no height, which would move its middle. Of a panorama only the middle is shown, so its thumbnail holds few of the pixels needed.
+  for (const [width, height] of [[2400, 1500], [4000, 1000]] as const) {
+    await choose(page, await generatePhotos(page, [{ name: "halves.jpg", width, height, color: "#2050d0", topColor: "#ffffff" }]));
+    await importFinished(page, "1 photo");
+    const { x, y, width: canvasWidth, height: canvasHeight } = await wholeCanvas(page);
+    const middle = { x: x + canvasWidth / 2, y: y + canvasHeight / 2 };
+    // From the thumbnail, these two would be a mix of both colors.
+    await expectColors(page, [[{ x: middle.x, y: middle.y - 2 }, "#ffffff"], [{ x: middle.x, y: middle.y + 2 }, "#2050d0"]]);
+    expect(await sharperCopyCount(page)).toBe(1);
+    await page.getByRole("button", { name: "Start over" }).click();
+    await expect.poll(() => sharperCopyCount(page)).toBe(0);
+  }
+});
+
+test("photos don't get sharper during a drag, and do after it", async ({ page }) => {
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, Array(4).fill([1200, 1200])));
+  const { x, y, width, height } = (await page.locator("#gap ui-slider-control").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await importFinished(page, "4 photos");
+  await page.waitForTimeout(600);
+  expect(await sharperCopyCount(page)).toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => sharperCopyCount(page)).toBe(4);
+});
+
+test("a photo whose file is gone keeps its small picture", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [photo] = await solidPhotos(page, [[1200, 1200]]);
+    const path = join(folder, "gone.jpg");
+    await writeFile(path, photo!.buffer);
+    const { x, y } = (await page.locator("#stage").boundingBox())!;
+    await page.locator("#choose-photos").setInputFiles(path);
+    await page.mouse.move(x + 100, y + 100);
+    await page.mouse.down(); // Holds the sharper copy back until the file is gone.
+    await importFinished(page, "1 photo");
+    await rm(path);
+    await page.mouse.up();
+    await page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null);
+    await expectPhotoColors(page, [colors[0]!]);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
 async function solidPhotos(page: Page, sizes: readonly (readonly number[])[]): Promise<PhotoFile[]> {
   return generatePhotos(page, sizes.map(([width, height], i): PhotoSpec => ({
     name: `photo ${i}.jpg`, width: width!, height: height!, color: colors[i]!,
@@ -1420,7 +1531,7 @@ async function drop(page: Page, paths: string[]): Promise<void> {
 /** Opens the app again, counting pictures. Files aren't decoded until `letFilesDecode()`; "crash.jpg" crashes its worker. */
 async function watchPictures(page: Page, { processorCores = 4, copyTakesMs = 0 } = {}): Promise<void> {
   await page.unrouteAll();
-  await page.route(/thumbnail-worker/, async (route) => {
+  await page.route(/photo-worker/, async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, body: `(${countInWorker})();\n${await response.text()}` });
   });
@@ -1489,7 +1600,7 @@ function countInPage({ processorCores, copyTakesMs }: { processorCores: number; 
     constructor(url: string | URL, options?: WorkerOptions) {
       super(url, options);
       this.addEventListener("message", ({ data }) => {
-        if ("thumbnail" in data) window.pictures.received++;
+        if ("bitmap" in data) window.pictures.received++;
       });
     }
   };
@@ -1549,6 +1660,10 @@ async function importFinished(page: Page, count: string): Promise<void> {
 async function previewsDrawn(page: Page): Promise<void> {
   await nextFrame(page);
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+}
+
+async function sharperCopyCount(page: Page): Promise<number> {
+  return page.evaluate(() => window.rendererStats().sharperCopyCount);
 }
 
 async function zoomLevel(page: Page): Promise<number> {

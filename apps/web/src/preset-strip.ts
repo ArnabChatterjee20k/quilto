@@ -1,9 +1,10 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, lookOf, photoColors, placePhotos, shuffledLook, shuffledPhotos } from "@quilto/engine";
-import type { CanvasSize, Collage, CollageLook, Photo, PhotoColor } from "@quilto/engine";
+import { collagePresets, lookOf, placePhotos, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import type { Collage, CollageLook, Photo, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
-import { collageFrom } from "./collage-choices.ts";
+import type { BackgroundPictures } from "./background-pictures.ts";
+import { collageFrom, gapFor } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
@@ -12,13 +13,12 @@ import type { PhotoLibrary } from "./photo-library.ts";
 const PREVIEW_HEIGHT = 84;
 /** Enough to show what a preset does. More would be too small to see. */
 const PHOTOS_IN_PREVIEW = 12;
-/** Photos that the colors come from, spread over the collage, and the side of the square they are drawn in. */
-const PHOTOS_FOR_COLORS = 100;
-const COLORS_SIZE = 160;
 
 export interface PresetStrip {
   /** Marks the preset in use, and looks whether the previews still show what choosing one does. Call it after every change. */
   show(choices: CollageChoices): void;
+  /** The picture of the current background has arrived or got sharper. */
+  noteBackgroundPicture(): void;
   /**
    * Draws one outdated preview, with the thumbnails already on the GPU. Returns whether it did: the renderer then needs
    * its collage and view back. Only right before drawing the collage, so that nobody sees it.
@@ -30,7 +30,8 @@ export interface PresetStrip {
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. */
 export function createPresetStrip(
-  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, library: PhotoLibrary, announce: (text: string) => void, requestFrame: () => void,
+  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
+  requestFrame: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -56,10 +57,8 @@ export function createPresetStrip(
   let colors: readonly PhotoColor[] = [];
   let colorsOf: ReadonlySet<string> = new Set();
   let isOutdated = false;
-  /** Drawn, but still on their way from the graphics card. */
-  let readsUnderway = 0;
-
-  const lookNow = ({ layout, gap, margin, corners, background }: CollageChoices): CollageLook => ({ layout, gap, margin, corners, background });
+  /** Previews on their way from the graphics card, and colors from the worker. */
+  let underway = 0;
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, corners, background }: CollageLook): Partial<CollageLook> {
@@ -78,7 +77,7 @@ export function createPresetStrip(
     const count = library.photosOf(choices.photoIds).length;
     const keep = { layout: keepLayout.checked === true, background: keepBackground.checked === true };
     editing.change("Shuffle", {
-      ...shuffledLook(lookNow(choices), count, colors, keep, Math.random),
+      ...chosenPart(shuffledLook({ ...choices, gap: gapFor(choices, count) }, count, colors, keep, Math.random)),
       photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random),
     });
     announce("Shuffled");
@@ -111,21 +110,22 @@ export function createPresetStrip(
     if (photos.length === 0) return false;
     sample = sampleOf(photos, sample);
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return false;
-    const loaded = photos.filter(({ id }) => library.hasThumbnail(id));
+    const samples = new Map(photos.flatMap(({ id }) => {
+      const picture = library.pictureOf(id);
+      return picture ? [[id, picture.sample]] : [];
+    }));
     // While photos are still arriving, the first ones have to do.
-    const hasColors = isImporting ? loaded.some(({ id }) => colorsOf.has(id)) : loaded.length === colorsOf.size && loaded.every(({ id }) => colorsOf.has(id));
+    const hasColors = isImporting ? [...samples.keys()].some((id) => colorsOf.has(id)) : samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id));
     if (!hasColors) {
-      colorsOf = new Set(loaded.map(({ id }) => id));
-      findColors(loaded);
-      requestFrame();
-      return true;
+      void findColors(samples);
+      return false;
     }
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, sample.length, colors)) };
-      const drawnFor = JSON.stringify([choices.size, lookNow(choices), sample, devicePixelRatio]);
+      const collage = collageFrom(choices, sample.length);
+      const drawnFor = JSON.stringify([collage, sample, devicePixelRatio]);
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
-      const collage = collageFrom(choices, sample.length);
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       drawAndRead(collage, sample, Math.round((height * collage.canvas.width) / collage.canvas.height), height, (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
@@ -155,39 +155,38 @@ export function createPresetStrip(
     renderer.setCollage(collage, photos.map(({ id }) => id), placePhotos(photos, collage));
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
-    readsUnderway++;
+    underway++;
     void renderer.readDrawing(Math.max(1, Math.floor(width * fit)), Math.max(1, Math.floor(height * fit))).then((image) => {
-      readsUnderway--;
+      underway--;
       onRead(image);
       showBusy();
     });
   }
 
-  function findColors(photos: readonly Photo[]): void {
-    const count = Math.min(PHOTOS_FOR_COLORS, photos.length);
-    const spreadOut = Array.from({ length: count }, (_, i) => photos[Math.floor((i * photos.length) / count)]!);
-    const size: CanvasSize = { width: COLORS_SIZE, height: COLORS_SIZE };
-    const collage: Collage = { canvas: size, layout: { kind: "grid", columns: "auto" }, margin: 0, gap: 0, cornerRadius: 0, background: { kind: "transparent" } };
-    const from = colorsOf;
-    drawAndRead(collage, spreadOut, COLORS_SIZE, COLORS_SIZE, (image) => {
+  async function findColors(samples: ReadonlyMap<string, Thumbnail>): Promise<void> {
+    const from = (colorsOf = new Set(samples.keys()));
+    if (samples.size > 0) {
+      underway++;
+      const found = await backgrounds.findColors([...samples.values()]);
+      underway--;
       if (colorsOf !== from) return;
-      if (!image) {
-        colorsOf = new Set();
-        isOutdated = true;
-        return;
-      }
-      colors = photoColors([{ width: image.width, height: image.height, pixels: image.data }]);
-      show(editing.choices);
-    });
+      colors = found;
+    }
+    show(editing.choices);
   }
 
   function showBusy(): void {
-    const isBusy = `${isOutdated || readsUnderway > 0}`;
+    const isBusy = `${isOutdated || underway > 0}`;
     if (strip.ariaBusy !== isBusy) strip.ariaBusy = isBusy;
   }
 
   return {
     show,
+    noteBackgroundPicture() {
+      if (!keepBackground.checked) return;
+      for (const preview of previews) preview.drawnFor = "";
+      show(editing.choices);
+    },
     drawNext,
     get isOutdated() {
       return isOutdated;

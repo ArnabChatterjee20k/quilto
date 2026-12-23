@@ -1,4 +1,5 @@
-import type { Background, CanvasSize, Collage, Color, Layout } from "@quilto/engine";
+import type { Background, CanvasSize, Collage, Layout } from "@quilto/engine";
+import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -9,11 +10,11 @@ export interface CollageChoices {
   readonly layout: Layout;
   /** A name in `canvasSizes`. */
   readonly size: string;
-  /** Lengths are in thousandths of the canvas width, so they look the same at every size. */
-  readonly gap: number;
+  /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
+  readonly gap: number | "auto";
   readonly margin: number;
   readonly corners: number;
-  /** A pattern's spacing is in thousandths too. Whole, also when it was made from the photos, so it stays the same when they change. */
+  /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
 }
 
@@ -34,7 +35,7 @@ export const startingChoices: CollageChoices = {
   lockedPhotoIds: [],
   layout: { kind: "justified", rows: "auto" },
   size: "Photo 3:2",
-  gap: 14,
+  gap: "auto",
   margin: 56,
   corners: 0,
   background: solid("#ffffff"),
@@ -54,30 +55,26 @@ export function mostSpacing({ size, margin }: CollageChoices, photoCount: number
   };
 }
 
+/** The space between photos that is drawn. */
+export function gapFor(choices: CollageChoices, photoCount: number): number {
+  // Photos get smaller as there are more of them, so from 24 on the space shrinks along with their sides.
+  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * Math.min(1, Math.sqrt(24 / photoCount)))) : choices.gap;
+  return Math.min(chosen, mostSpacing(choices, photoCount).gap);
+}
+
 /** The choices in canvas pixels, for the engine and the renderer. */
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = canvasSizes[choices.size]!;
   const most = mostSpacing(choices, photoCount);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
-  const { background } = choices;
   return {
     canvas,
     layout: choices.layout,
-    gap: pixels(Math.min(choices.gap, most.gap)),
+    gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
     cornerRadius: pixels(Math.min(choices.corners, most.corners)),
-    background: background.kind === "pattern" ? { ...background, spacing: pixels(background.spacing) } : background,
+    background: inCanvasPixels(choices.background, canvas),
   };
-}
-
-/** From "#rrggbb". */
-export function solid(hex: string): Background {
-  const channel = (start: number) => parseInt(hex.slice(start, start + 2), 16) / 255;
-  return { kind: "solid", color: [channel(1), channel(3), channel(5), 1], grain: 0 };
-}
-
-export function hexOf([red, green, blue]: Color): string {
-  return `#${[red, green, blue].map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. */

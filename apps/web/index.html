@@ -186,9 +186,37 @@
       </details>
 
       <details name="settings">
-        <summary><span>Background</span><span class="summary"><span id="background-summary"></span><i id="background-swatch"></i></span></summary>
+        <summary><span>Background</span><span class="summary"><span id="background-summary"></span><canvas id="background-swatch" width="40" height="40"></canvas></span></summary>
         <div class="controls">
-          <ui-color-picker id="background" aria-label="Background color" default-value="#ffffff">
+          <div class="swatch-group">
+            <h2>Suggested</h2>
+            <div id="suggested-backgrounds" class="swatches" role="radiogroup" aria-label="Suggested backgrounds"></div>
+          </div>
+          <ui-segmented-control id="background-tab" class="tabs" aria-label="Kind of background" default-value="color">
+            <ui-segmented-control-item value="color">Color</ui-segmented-control-item>
+            <ui-segmented-control-item value="gradient">Gradient</ui-segmented-control-item>
+            <ui-segmented-control-item value="pattern">Pattern</ui-segmented-control-item>
+            <ui-segmented-control-item value="image">Image</ui-segmented-control-item>
+            <ui-segmented-control-item value="photo-colors">From your photos</ui-segmented-control-item>
+            <ui-segmented-control-item value="photo">Photo</ui-segmented-control-item>
+            <ui-segmented-control-item value="none">None</ui-segmented-control-item>
+          </ui-segmented-control>
+          <div id="background-choices" role="radiogroup" aria-label="Backgrounds"></div>
+          <div id="background-image" hidden>
+            <button type="button" id="choose-background">Choose an image</button>
+            <input type="file" id="background-file" accept="image/*" hidden />
+          </div>
+          <p id="background-problem" role="alert" hidden></p>
+          <ui-segmented-control id="background-fit" class="tabs" aria-label="How the image fits" default-value="cover">
+            <ui-segmented-control-item value="cover">Fill</ui-segmented-control-item>
+            <ui-segmented-control-item value="contain">Whole image</ui-segmented-control-item>
+            <ui-segmented-control-item value="tile">Repeat</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-segmented-control id="pattern-part" class="tabs" aria-label="Which color to change" default-value="shapeColor">
+            <ui-segmented-control-item value="shapeColor">Pattern color</ui-segmented-control-item>
+            <ui-segmented-control-item value="color">Color behind</ui-segmented-control-item>
+          </ui-segmented-control>
+          <ui-color-picker id="background-color" aria-label="Background color" default-value="#ffffff">
             <ui-color-picker-swatches aria-label="Colors">
               <ui-color-picker-swatch-item id="color-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
               <ui-color-picker-swatch-item id="color-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
@@ -210,6 +238,63 @@
               <ui-color-picker-input><input aria-label="Color code" spellcheck="false" /></ui-color-picker-input>
             </details>
           </ui-color-picker>
+          <p id="background-note"></p>
+          <div id="background-adjustments">
+            <ui-slider id="background-angle" min="0" max="360" default-value="0">
+              <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Angle"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="background-spread" min="20" max="200" default-value="100">
+              <div class="row"><span>Spread</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Spread"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="background-spacing" min="10" max="200" default-value="40">
+              <div class="row"><span>Spacing</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Spacing"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="background-shape-size" min="4" max="100" default-value="50">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="background-blur" min="0" max="100" default-value="35">
+              <div class="row"><span>Blur</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Blur"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="background-grain" min="0" max="100" default-value="0">
+              <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+          </div>
         </div>
       </details>
 

@@ -1,9 +1,10 @@
-import type { Photo } from "@quilto/engine";
+import type { Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
-import { createPhotoImport } from "./photo-import.ts";
+import type { SwatchPicture } from "./background-worker.ts";
+import type { PhotoDecoder } from "./photo-decoder.ts";
+import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
-import type { ThumbnailResult } from "./thumbnail-worker.ts";
 
 /** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
 const UPLOAD_BUDGET_MS = 4;
@@ -22,15 +23,18 @@ export interface FinishedImport {
 export interface PhotoLibrary {
   /** Returns the new photos' ids. An id is never used again. */
   add(files: readonly File[]): string[];
-  /** Makes sure these photos have thumbnails or are getting them. Others stop loading. */
-  show(photoIds: readonly string[]): void;
+  /** Makes sure these photos have thumbnails or are getting them. Others stop loading. The photo behind the collage keeps its own. */
+  show(photoIds: readonly string[], backgroundPhotoId?: string): void;
   /** Drops every photo that is not in here. */
   keepOnly(photoIds: ReadonlySet<string>): void;
   /** The photos that can be shown: all but the ones that could not be opened. Until its shape is known, a photo is square. */
   photosOf(photoIds: readonly string[]): Photo[];
-  fileName(photoId: string): string;
+  fileOf(photoId: string): File;
+  /** A very small copy and the original's size, once the photo is decoded. */
+  pictureOf(photoId: string): SwatchPicture | undefined;
   hasThumbnail(photoId: string): boolean;
   readonly progress: { readonly done: number; readonly total: number };
+  readonly isImporting: boolean;
   readonly hasArrivals: boolean;
   /** Copies decoded thumbnails to the GPU, for a few milliseconds. Returns what an import brought when it is complete. */
   takeArrivals(): FinishedImport | undefined;
@@ -42,23 +46,24 @@ interface LibraryPhoto {
   unreadable: boolean;
   /** Its size is known for certain. */
   isDecoded: boolean;
+  sample: Thumbnail | undefined;
 }
 
 /** `onShapes` runs when photos on their way turn out to have another shape than the guess. */
-export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, onShapes: () => void): PhotoLibrary {
+export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
   /** Shown photos that are still on their way. `importIds` has them and the ones that arrived with them. */
   const loading = new Set<string>();
   /** Decoded, waiting to be copied to the GPU. */
-  const arrivals: ThumbnailResult[] = [];
+  const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
   let everAdded = 0;
 
-  const photoImport = createPhotoImport((result) => {
-    arrivals.push(result);
+  function receive(decoded: DecodedPhoto): void {
+    arrivals.push(decoded);
     onArrival();
-  });
+  }
 
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
   const shapeless: ShapeRequest[] = [];
@@ -90,12 +95,12 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, on
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false });
+        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false, sample: undefined });
       shapeless.push(...added);
       if (!isReadingShapes) readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
-    show(photoIds) {
+    show(photoIds, backgroundPhotoId) {
       const shown = new Set(photoIds);
       for (const id of loading) if (!shown.has(id)) loading.delete(id);
       importIds = importIds.filter((id) => shown.has(id));
@@ -110,12 +115,12 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, on
         importIds.push(id);
         // Decoding a video as a photo would read all of it into memory first.
         const { type } = library.get(id)!.file;
-        if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, thumbnail: null });
+        if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
       const refused = new Set(arrivals.map((result) => result.photoId));
-      photoImport.decode(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })));
+      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
 
-      const spare = [...withThumbnail].filter((id) => !shown.has(id));
+      const spare = [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
       for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);
     },
     keepOnly(photoIds) {
@@ -126,10 +131,17 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, on
       }
     },
     photosOf: (photoIds) => photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo),
-    fileName: (photoId) => library.get(photoId)!.file.name,
+    fileOf: (photoId) => library.get(photoId)!.file,
+    pictureOf(photoId) {
+      const { photo, sample } = library.get(photoId)!;
+      return sample && { sample, width: photo.width, height: photo.height };
+    },
     hasThumbnail: (photoId) => withThumbnail.has(photoId),
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
+    },
+    get isImporting() {
+      return loading.size > 0;
     },
     get hasArrivals() {
       return arrivals.length > 0;
@@ -142,19 +154,21 @@ export function createPhotoLibrary(renderer: Renderer, onArrival: () => void, on
         const entry = library.get(result.photoId);
         // Removed while it was being decoded. If undo brings it back, it is decoded again.
         if (!entry || !loading.delete(result.photoId)) {
-          result.thumbnail?.close();
+          result.bitmap?.close();
           continue;
         }
-        if (result.thumbnail === null) {
+        if (result.bitmap === null) {
           entry.unreadable = true;
           continue;
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
-        renderer.setThumbnail(result.photoId, result.thumbnail);
-        result.thumbnail.close();
+        const { width, height } = result;
+        renderer.setThumbnail(result.photoId, result.bitmap, { width, height });
+        result.bitmap.close();
         withThumbnail.add(result.photoId);
-        entry.photo = { id: result.photoId, width: result.width, height: result.height };
+        entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
+        entry.sample = result.sample;
       }
       arrivals.splice(0, taken);
       // Taking the last loading photos out of the collage completes an import too.
