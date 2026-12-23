@@ -940,6 +940,7 @@ test("a locked photo has a mark, says why it won't move, and keeps its place", a
   const [first, second, third] = (await photoMiddles(page, 4, grid)) as [Point, Point, Point];
   const note = page.locator("#locked-note");
   await page.mouse.click(third.x, third.y);
+  await expect(page.locator("#picked-ring")).toBeVisible(); // From the next frame on.
   const photo = (await page.locator("#picked-ring").boundingBox())!;
   const mark = { x: photo.x + photo.width - 6 - 11, y: photo.y + 6 + 14 }; // Inside the padlock.
   await expectColors(page, [[mark, colors[2]!]]);
