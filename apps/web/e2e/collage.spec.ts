@@ -2459,6 +2459,38 @@ test("a drag goes no further once its crop has ended, also when an import ends i
     }
 });
 
+test("a crop drag shows no copy of the photo, however the last carry ended", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 100])));
+  await importFinished(page, "4 photos");
+  const [first, second] = (await photoMiddles(page, 4)) as [Point, Point];
+  const carried = page.locator("#carried-photo");
+  const endings: Record<string, () => Promise<void>> = {
+    "let go on another photo": () => page.mouse.up(),
+    Escape: () => page.keyboard.press("Escape"),
+    undo: () => page.keyboard.press("Control+z"),
+    "window lost": () => page.evaluate(() => void window.dispatchEvent(new Event("blur"))),
+  };
+  for (const [ending, end] of Object.entries(endings)) {
+    await page.mouse.move(first.x, first.y);
+    await page.mouse.down();
+    await page.mouse.move(second.x, second.y, { steps: 4 });
+    await expect(carried, ending).toBeVisible();
+    await end();
+    await page.mouse.up();
+    await expect(carried, ending).toBeHidden();
+    await page.mouse.dblclick(first.x, first.y);
+    await expect(page.locator("#crop-done"), ending).toBeVisible();
+    await page.mouse.move(first.x, first.y);
+    await page.mouse.down();
+    await page.mouse.move(first.x + 30, first.y, { steps: 4 });
+    await nextFrame(page);
+    await expect(carried, ending).toBeHidden();
+    await page.mouse.up();
+    await page.locator("#crop-done").click();
+    await page.locator("[data-photo=done]").click();
+  }
+});
+
 test("fingers on a photo do nothing more once its crop has ended", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 600])));
   await importFinished(page, "4 photos");

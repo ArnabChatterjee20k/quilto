@@ -87,6 +87,7 @@ export function createPhotoPicking(
   /** The person chose Swap, and the next photo they pick trades places with the picked one. */
   let isSwapping = false;
   let isCarrying = false;
+  /** Where the copy of a carried photo is. There is none while the photo itself moves, in Freeform or in its frame. */
   let carriedAt: Point | undefined;
   let swapTarget: string | undefined;
   /** The photo under the carried one, which can't be swapped. */
@@ -146,7 +147,6 @@ export function createPhotoPicking(
     endKeyDrag();
     isSwapping = false;
     isCarrying = true;
-    carriedAt = undefined; // The photo itself moves, so no copy does.
     show(id);
     freeform.startDrag(id, at, handle);
     return "carries photo";
@@ -163,6 +163,11 @@ export function createPhotoPicking(
       announce("Swapped");
     }
     show(first);
+  }
+
+  function endCarry(): void {
+    isCarrying = false;
+    carriedAt = lockedTarget = undefined;
   }
 
   function showCarried(): void {
@@ -234,7 +239,7 @@ export function createPhotoPicking(
   function endCrop(): void {
     endKeyDrag();
     cropping.stop();
-    isCarrying = false; // A drag that goes on must not carry the photo to another place.
+    endCarry(); // A drag that goes on must not carry the photo to another place.
   }
   function stopCropping(): void {
     endCrop();
@@ -368,8 +373,8 @@ export function createPhotoPicking(
       endKeyDrag();
       freeform.drop();
       cropping.endDrag();
-      isCarrying = isSwapping = false;
-      lockedTarget = undefined;
+      endCarry();
+      isSwapping = false;
       show(picked);
     },
     stepBack() {
@@ -437,27 +442,25 @@ export function createPhotoPicking(
     },
     drop() {
       if (cropping.photoId) {
-        isCarrying = false;
+        endCarry();
         cropping.endDrag();
         return;
       }
       freeform.drop();
       const target = swapTarget ?? lockedTarget;
-      isCarrying = false;
-      lockedTarget = undefined;
+      endCarry();
       if (picked && target) swap(picked, target);
       else show(picked);
     },
     putBack() {
       if (!isCarrying) return;
       if (cropping.photoId) {
-        isCarrying = false;
+        endCarry();
         cropping.putBack();
         return;
       }
       freeform.putBack();
-      isCarrying = false;
-      lockedTarget = undefined;
+      endCarry();
       show(freeform.isOn ? picked : undefined);
     },
     showMarks(cornerRadius, view) {
