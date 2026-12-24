@@ -1,5 +1,5 @@
 import { gradientPresets, meshPresets, placePhotos, placeTiles } from "@quilto/engine";
-import type { Arrangement, Background, Collage, PhotoCrop } from "@quilto/engine";
+import type { Arrangement, Background, Collage, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
 import { pictureSize } from "../../src/picture.ts";
@@ -20,14 +20,14 @@ declare global {
     /** Stops the browser's graphics process. From the runner. */
     stopGraphics(): Promise<void>;
     /** Draws a background while the graphics process stops, and returns what it says. */
-    drawWithoutGraphics(): Promise<string>;
-    save(choices: PictureChoices): Promise<unknown>;
+    drawWithoutGraphics(isStyled: boolean): Promise<string>;
+    save(choices: PictureChoices, isStyled?: boolean): Promise<unknown>;
     /** Saves a photo with nothing behind it. */
     saveOnClear(format: "png" | "jpeg"): Promise<unknown>;
     /** The color of the first pixel. */
     cornerOf(base64: string): Promise<string>;
     /** Compares a saved file with the same picture drawn at once. */
-    compareSaved(base64: string, choices: PictureChoices): Promise<string>;
+    compareSaved(base64: string, choices: PictureChoices, isStyled?: boolean): Promise<string>;
   }
 }
 
@@ -481,6 +481,91 @@ for (const [name, changes] of Object.entries({
     }
   };
 
+const SHADOW = { strength: 0.5, softness: 40, distance: 14 };
+const styles: Record<string, PhotoStyle> = {
+  "a shadow": { shadow: SHADOW },
+  "a sharp shadow and a border": { shadow: { ...SHADOW, softness: 0 }, frame: { kind: "border", width: 9, color: [0.9, 0.1, 0.4, 0.7] } },
+  "a print": { frame: { kind: "print", width: 12 } },
+  "a shadow and paper": { shadow: SHADOW, frame: { kind: "paper", width: 11.3 } },
+};
+/** How far each saved pixel is outside the colors that the preview has in and around it. */
+function compareAround(saved: Uint8ClampedArray, shown: Uint8ClampedArray, width: number, tolerance: number): { count: number; most: number; at: number } {
+  const result = { count: 0, most: 0, at: -1 };
+  for (let i = 0; i < saved.length; i += 4) {
+    let off = 0;
+    for (let channel = i; channel < i + 4; channel++) {
+      let least = 255, largest = 0;
+      for (const row of [-width * 4, 0, width * 4]) for (const column of [-4, 0, 4]) {
+        const value = shown[channel + row + column];
+        if (value !== undefined) [least, largest] = [Math.min(least, value), Math.max(largest, value)];
+      }
+      off = Math.max(off, least - saved[channel]!, saved[channel]! - largest);
+    }
+    if (off > tolerance) result.count++;
+    if (off > result.most) [result.most, result.at] = [off, i / 4];
+  }
+  return result;
+}
+for (const [name, photoStyle] of Object.entries(styles))
+  for (const layout of ["Grid", "Freeform"])
+    checks[`looks like the preview: ${layout} with ${name}`] = async () => {
+      for (const [cornerRadius, gap, scale, rows] of [[0, 13.3, 1, 301], [40, 0, 0.5, 400], [40, 13.3, 2, 700]] as const) {
+        const changes: Partial<Collage> = { photoStyle, cornerRadius, gap };
+        const picture = layout === "Grid" ? await pictureOf({ ...changes, layout: { kind: "grid", columns: 3 } }) : await freeformPicture(changes);
+        const { width } = pictureSize(picture.collage, scale);
+        const [saved, shown] = [premultiplied(await drawn(picture, scale, width * rows)), premultiplied(await preview(picture, scale))];
+        const where = ({ count, most, at }: ReturnType<typeof compare>) =>
+          `corners ${cornerRadius}, gap ${gap}, at ${scale}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
+        const colors = compare(saved, shown, 6);
+        expect(colors.count <= (saved.length / 4) * 0.015, where(colors));
+        // Chromium smooths edges a little differently, but nothing may be brighter or darker than what is around it. Under
+        // the smoothed edge of a see-through photo in a border, that border is a little stronger than on screen.
+        const around = compareAround(saved, shown, width, 6);
+        expect(around.count <= 0.3 * width && around.most <= 40, where(around));
+      }
+    };
+
+for (const [name, background] of Object.entries(backgrounds))
+  checks[`has shadows and frames on the background of the preview: ${name}`] = async () => {
+    const { shadow, frame } = { shadow: SHADOW, frame: styles["a print"]!.frame! };
+    const picture = { ...(await freeformPicture({ background, photoStyle: { shadow, frame }, cornerRadius: 20 })), backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+    const [saved, shown] = [premultiplied(await drawn(picture, 1, 1200 * 333)), premultiplied(await preview(picture, 1))];
+    const { count, most, at } = compareAround(saved, shown, 1200, 4);
+    expect(count <= 100 && most <= 40, `${count} pixels are off, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
+  };
+checks["shadows and frames are the same whatever the height of the bands"] = async () => {
+  const picture = await freeformPicture({ photoStyle: styles["a shadow and paper"]!, cornerRadius: 30 });
+  const whole = await drawn(picture, 1);
+  for (const rows of [64, 101, 400]) {
+    const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
+    expect(count <= 2000 && most <= 24, `bands of ${rows} rows: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
+  }
+};
+checks["a shadow goes on in a band that its photo doesn't reach"] = async () => {
+  // Rows 128 to 192 hold the lower photo and only the shadow of the upper one.
+  const [opaque] = await photos;
+  const collage: Collage = { canvas: { width: 200, height: 256 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 1, cornerRadius: 0, background: [1, 1, 1, 1], photoStyle: { shadow: { strength: 0.8, softness: 40, distance: 8 } } };
+  const picture = { collage, photos: [opaque!, opaque!], placements: Float32Array.of(10, 10, 180, 230, 40, 20, 120, 106) };
+  const [banded, whole] = [await drawn(picture, 1, 200 * 64), await drawn(picture, 1)];
+  const { count, most } = compare(banded, whole, 1);
+  expect(count === 0, `${count} pixels differ, most ${most}`);
+  const greenAt = (y: number) => whole[(y * 200 + 100) * 4 + 1]!;
+  expect(greenAt(130) < greenAt(165) * 0.6, `no shadow at row 130: ${greenAt(130)}, below it ${greenAt(165)}`);
+};
+checks["shadows and frames that don't show change nothing"] = async () => {
+  for (const make of [pictureOf, freeformPicture]) {
+    const plain = await drawn(await make({ cornerRadius: 20 }), 1);
+    const hidden = await drawn(await make({ cornerRadius: 20, photoStyle: { shadow: { ...SHADOW, strength: 0 }, frame: { kind: "print", width: 0 } } }), 1);
+    expect(compare(plain, hidden, 0).count === 0, "the pixels differ");
+  }
+};
+checks["photos in a frame that can't be read are named"] = async () => {
+  const picture = await freeformPicture({ photoStyle: styles["a shadow and paper"]! });
+  const broken = { ...picture, photos: picture.photos.map((photo, i) => (i === 3 ? { ...photo, file: new File(["not a photo"], "broken.png") } : photo)) };
+  const error = await drawn(broken, 1).catch((reason: unknown) => reason);
+  expect(error instanceof UnreadablePhotos && `${error.names}` === "broken.png", `it ended with ${error}`);
+};
+
 for (const [count, scale, cornerRadius] of [[6, 1, 0], [60, 0.5, 0], [60, 1, 6], [400, 1, 0]] as const)
   checks[`shows the borders of ${count} photos as wide as the preview, at ${scale} with corners ${cornerRadius}`] = async () => {
     const bordered = await borderedPhotos;
@@ -509,8 +594,8 @@ checks["shrinks thin lines to an even grey"] = async () => {
   }
 };
 
-window.drawWithoutGraphics = async () => {
-  const picture = await onlyBackground(backgrounds.mesh!);
+window.drawWithoutGraphics = async (isStyled) => {
+  const picture = await (isStyled ? styledPicture() : onlyBackground(backgrounds.mesh!));
   await drawn(picture, 0.5);
   // The process stops after the background is drawn and before it is copied. The page is busy meanwhile, so it hears of it later.
   const { drawImage } = OffscreenCanvasRenderingContext2D.prototype;
@@ -535,12 +620,14 @@ window.runChecks = async (only) => {
   return results;
 };
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });
-window.save = async (choices) => savePicture(await savedPicture(), choices, 300, () => {}).result;
+/** On a plain color, which needs no graphics card by itself. */
+const styledPicture = () => freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]! });
+window.save = async (choices, isStyled) => savePicture(await (isStyled ? styledPicture() : savedPicture()), choices, 300, () => {}).result;
 window.saveOnClear = async (format) => savePicture(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 }, 300, () => {}).result;
 window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;
-window.compareSaved = async (base64, choices) => {
+window.compareSaved = async (base64, choices, isStyled) => {
   const { data: saved } = await openSaved(base64);
-  const { most } = compare(saved, await drawn(await savedPicture(), choices.scale), 0);
+  const { most } = compare(saved, await drawn(await (isStyled ? styledPicture() : savedPicture()), choices.scale), 0);
   return most <= (choices.format === "png" ? 0 : 60) ? "" : `off by ${most}`;
 };
 

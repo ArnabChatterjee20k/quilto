@@ -38,6 +38,11 @@ export interface PhotoStyle {
   readonly frame?: PhotoFrame;
 }
 
+/** Leaves out what would not show, so that it costs nothing. */
+export function visiblePhotoStyle({ shadow, frame }: PhotoStyle = {}): PhotoStyle {
+  return { ...(shadow && shadow.strength > 0 ? { shadow } : {}), ...(frame && frame.width > 0 ? { frame } : {}) };
+}
+
 /** What parsePhotoStyle accepts. */
 export const photoStyleLimits = {
   maxShadowSoftness: 1000,

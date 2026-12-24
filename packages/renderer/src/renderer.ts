@@ -1,5 +1,6 @@
 import {
-  frameMaterial, photoArea, photoShadow, stackLevels, type Background, type Collage, type PhotoCrop, type PhotoStyle, type Placements, type View,
+  frameMaterial, photoArea, photoShadow, stackLevels, visiblePhotoStyle,
+  type Background, type Collage, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { buildProgram, premultiplied } from "./program.ts";
@@ -583,7 +584,7 @@ export function createRenderer(
       angles = nextAngles;
       photoCrops = nextCrops;
       whole = nextWhole;
-      photoStyle = visibleStyle(nextCollage.photoStyle);
+      photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
       photoPlacements = placementsOfPhotos(nextPlacements, nextCollage.cornerRadius, photoStyle.frame);
       placementsChanged = cropsChanged = true;
     },
@@ -767,11 +768,6 @@ function uprightImage(bottomUp: Uint8Array, width: number, height: number): Imag
     for (let channel = i; channel < i + 3; channel++) image.data[channel] = (image.data[channel]! * 255) / alpha;
   }
   return image;
-}
-
-/** Leaves out what would not show, so that it costs nothing. */
-function visibleStyle({ shadow, frame }: PhotoStyle = {}): PhotoStyle {
-  return { ...(shadow && shadow.strength > 0 ? { shadow } : {}), ...(frame && frame.width > 0 ? { frame } : {}) };
 }
 
 /** Each photo's size without its frame. The middle hardly differs from the tile's, and only the size decides what is cropped. */
