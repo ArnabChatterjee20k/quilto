@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
 import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Outline, Photo, PhotoCrop, Placements, Point, View } from "@quilto/engine";
+import type { Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -9,7 +9,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, withSpacesFor } from "./collage-choices.ts";
+import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -23,6 +23,7 @@ import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
+import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -39,6 +40,8 @@ import { createSharperPhotos } from "./sharper-photos.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
+import { areaOf, clearlyLargest } from "./text-place.ts";
+import type { Area } from "./text-place.ts";
 import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
@@ -88,6 +91,8 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
+/** What the photos were last told to leave free. */
+let titleRoom: TitleRoom | undefined;
 /** Since the last frame, all photos got other places, so that they can show other parts too. */
 let allPlacesAreNew = false;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -153,6 +158,7 @@ function showChange(before: CollageChoices): void {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
+    photoColorsPanel.show(picking.pickedId);
     presetStrip.show(choices);
     showScreen();
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
@@ -185,10 +191,10 @@ function showChange(before: CollageChoices): void {
   requestFrame();
 }
 
-/** Makes sure that all photos of the collage have thumbnails, and those that will come into it. */
+/** Makes sure that all photos of the collage have thumbnails, and those that will come into it. Those are first, because someone waits for that one photo. */
 function loadPhotos(): void {
   const { photoIds, background } = editing.choices;
-  library.show([...photoIds, ...replacements.keys()], background.kind === "photo" ? background.photoId : undefined);
+  library.show([...replacements.keys(), ...photoIds], background.kind === "photo" ? background.photoId : undefined);
 }
 
 const layoutPlaces = createLayoutPlaces();
@@ -232,13 +238,10 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-})), (photoIds) => {
-  for (const id of photoIds) {
-    const picture = library.pictureOf(id);
-    if (picture) return picture.sample;
-  }
-});
+})));
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
+const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
+  () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf: photoWith,
@@ -294,17 +297,29 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get windowWidth() {
     return stage.clientWidth;
   },
+  get margin() {
+    return collageNow().margin;
+  },
+  get arrangement() {
+    return freeform.arrangement;
+  },
+  get takenAreas() {
+    const largest = clearlyLargest(drawn.placements);
+    return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
+  },
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
 const exporting = createExporting({
   picture() {
     if (library.isImporting || library.hasArrivals) return undefined;
+    if (textPicking.waitingTitle) textPicking.pick(undefined); // Its strip would be empty in the picture.
+    makeRoomForTitle();
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: [],
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf),
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices),
     };
   },
   get size() {
@@ -314,6 +329,10 @@ const exporting = createExporting({
   pickPhoto(index) {
     textPicking.pick(undefined);
     picking.pick(drawn.ids[index]!);
+  },
+  pickText(id) {
+    picking.unpick();
+    textPicking.pick(id);
   },
 }, announce, () => {
   askBeforeLosing();
@@ -345,6 +364,7 @@ element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventL
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
+element("show-size").addEventListener("click", showSizes);
 undoButton.addEventListener("click", stepBack);
 redoButton.addEventListener("click", stepForward);
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
@@ -472,7 +492,11 @@ function startRenderer(): Renderer {
       },
     });
   } catch (error) {
-    element("empty").textContent = "Quilto needs WebGL 2, which isn’t available here or is turned off.";
+    // Nothing after this runs, so the last collage stays as it is.
+    // In the desktop app, another browser or its settings are no help.
+    for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
+    element("no-graphics").hidden = false;
+    element("try-graphics-again").addEventListener("click", () => location.reload());
     throw error;
   }
 }
@@ -505,13 +529,14 @@ function replacePhoto(photoId: string, file: File): void {
 
 /** Puts new photos that can be shown now in their places. */
 function finishReplacing(): void {
-  if (isPressed || editing.history.gesture) return; // The next frame after it tries again.
+  if (isPressed) return; // The next frame after it tries again.
   for (const [newId, goneId] of replacements) {
     if (!library.hasThumbnail(newId)) continue;
+    if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
     if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
-    const picture = library.pictureOf(goneId);
-    editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, picture && picture.width / picture.height));
+    const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
+    editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
     picking.noteReplaced(goneId, newId);
     announce("Photo replaced");
@@ -674,8 +699,14 @@ function findEdge(): void {
   element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
 }
 
+/** With the title that is about to be typed, so the photos don't move at its first letter. */
+function shownChoices(): CollageChoices {
+  const { waitingTitle } = textPicking;
+  return waitingTitle ? { ...editing.choices, texts: [...editing.choices.texts, waitingTitle] } : editing.choices;
+}
+
 function collageNow() {
-  return { ...collageFrom(editing.choices, drawn.ids.length), outline: drawn.outline };
+  return { ...collageFrom(shownChoices(), drawn.ids.length), outline: drawn.outline };
 }
 
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
@@ -705,6 +736,8 @@ function onScreen(placement: ArrayLike<number>, angle: number): ScreenBox {
 function photoOf(photoId: string) {
   return library.photosOf(editing.choices.photoIds).find(({ id }) => id === photoId);
 }
+
+const ownAdjustmentsOf = (photoId: string) => editing.choices.ownAdjustments[photoId];
 
 /** What the person chose, and only without that where the faces are. So faces that are found later never move it. */
 function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | undefined {
@@ -745,6 +778,27 @@ function wholePlacementOf(photoId: string): [number, number, number, number] | u
   return wholePhotoPlacement(photo, photoPlacementOf(index).placement, drawn.angles[index]!, drawn.outline);
 }
 
+function tileArea(index: number): Area {
+  const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+  return areaOf(x + width / 2, y + height / 2, width, height, drawn.angles[index]!);
+}
+
+/** Where found faces can be seen, in canvas pixels. */
+function facesOnCollage(): Area[] {
+  return drawn.ids.flatMap((id, index) => {
+    const [faces, whole, tile] = [library.facesOf(id), wholePlacementOf(id), tileArea(index)];
+    if (!faces || !whole) return [];
+    const [x, y, width, height] = whole;
+    const turn = (drawn.angles[index]! * Math.PI) / 180;
+    return faces.flatMap((face) => {
+      const [across, down] = [(face.x + face.width / 2 - 0.5) * width, (face.y + face.height / 2 - 0.5) * height];
+      const [middleX, middleY] = [x + width / 2 + across * Math.cos(turn) - down * Math.sin(turn), y + height / 2 + across * Math.sin(turn) + down * Math.cos(turn)];
+      const isSeen = middleX > tile.left && middleX < tile.right && middleY > tile.top && middleY < tile.bottom;
+      return isSeen ? [areaOf(middleX, middleY, face.width * width, face.height * height, drawn.angles[index]!)] : [];
+    });
+  });
+}
+
 function reveal(photoId: string): void {
   const box = boxOf(photoId)!;
   const radians = (box.angle * Math.PI) / 180;
@@ -763,6 +817,15 @@ function showPanel(name: string): void {
   if (choice.value !== name) choice.value = name;
   textPanel.noteShown(name);
   requestFrame(); // Previews are only drawn while they show.
+}
+
+/** Opens the Size section and brings it to the top of the settings. */
+function showSizes(): void {
+  showPanel("settings");
+  const section = element<HTMLDetailsElement>("size-section");
+  section.open = true;
+  section.parentElement!.scrollTop += section.getBoundingClientRect().top - section.parentElement!.getBoundingClientRect().top;
+  section.querySelector("summary")!.focus({ preventScroll: true });
 }
 
 function revealWhole(photoId: string): void {
@@ -805,6 +868,17 @@ function drawFrame(): void {
   viewMoved = false;
 }
 
+/** The title needs other room after typing, and also when its font arrives. */
+function makeRoomForTitle(): void {
+  const room = titleIn(shownChoices())?.room;
+  const isSameRoom = room?.side === titleRoom?.side && room?.height === titleRoom?.height;
+  titleRoom = room;
+  if (isSameRoom) return;
+  if (layoutChanged) return;
+  picking.stopCropping(); // Its frame is about to be somewhere else.
+  layoutChanged = true;
+}
+
 function drawCollageFrame(): void {
   isCollageDue = false;
   const finished = library.takeArrivals(isComingBack);
@@ -812,6 +886,7 @@ function drawCollageFrame(): void {
   finishReplacing();
   showProgress();
   letSkippedGiveWay();
+  makeRoomForTitle();
   const withNewFaces = mayUseFaces() ? library.takeFaces() : [];
   if (withNewFaces.length > 0) {
     cropsChanged = true;
@@ -849,6 +924,7 @@ function drawCollageFrame(): void {
   keepFocus(() => {
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
+    photoColorsPanel.show(picking.pickedId);
     textPicking.show(view);
     textPanel.show();
   });
@@ -891,10 +967,10 @@ function placeAll(): void {
   allPlacesAreNew = false;
   const photos = photosNow();
   const arrangement = editing.choices.isFreeform ? freeform.arrangement : undefined;
-  const collage = collageFrom(editing.choices, photos.length);
+  const collage = collageFrom(shownChoices(), photos.length);
   // An arrangement can have started from another layout than the one that is chosen now.
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
-  const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : layoutPlaces.place(photos, editing.choices);
+  const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : layoutPlaces.place(photos, shownChoices());
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
@@ -912,7 +988,7 @@ function sendCollage(): void {
   cropsChanged = false;
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
-  renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole });
+  renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf));
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */
@@ -941,7 +1017,7 @@ function showScreen(): void {
   document.body.toggleAttribute("data-empty", count === 0);
   element("empty").hidden = count > 0;
   canvas.hidden = count === 0;
-  element("photo-count").hidden = count === 0;
+  element("collage-facts").hidden = count === 0;
   const [number, word] = photoCountText(count).split(" ") as [string, string];
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;

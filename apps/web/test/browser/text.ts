@@ -88,7 +88,7 @@ export const textChecks: Record<string, () => Promise<void>> = {
     expect(different(pixelsNow(text), pixelsNow({ ...text, words: `${text.words} ` }), 8) === 0, "the lines are still those of the device's font");
     window.FontFace = RealFont;
     expect(failed, "it went on without the font");
-    const nextTry = loadTextFonts([{ font: "caveat", words: "Żółć" }]);
+    const nextTry = loadTextFonts([{ font: "caveat", words: "Żółć" }, text], true); // The later checks need both fonts.
     expect(document.fonts.check(cssFont("caveat"), "Hi"), "letters that were there are gone during the next try");
     await nextTry;
     expect(document.fonts.check(cssFont("caveat"), "Żółć"), "the letters are still missing");

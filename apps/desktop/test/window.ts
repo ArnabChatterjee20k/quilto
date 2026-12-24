@@ -4,6 +4,7 @@
  * With `debug` it opens the debug app, which must have been built with test/reach-network.js in apps/web/dist.
  */
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomBytes } from "node:crypto";
@@ -13,7 +14,7 @@ import { join, resolve } from "node:path";
 
 const PROFILE = process.argv[2] ?? "release";
 const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
-const PORT = 4478;
+let port = await freePort();
 const MARK_BYTES = 100;
 /** Easy to tell apart, also after JPEG changed them a little. */
 const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
@@ -25,10 +26,11 @@ declare global {
 }
 
 const folder = await mkdtemp(join(tmpdir(), "quilto-window-"));
-const driver = spawn("WebKitWebDriver", [`--port=${PORT}`], {
+const startDriver = (graphics = {}) => spawn("WebKitWebDriver", [`--port=${port}`], {
   stdio: "ignore",
-  env: { ...process.env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder },
+  env: { ...process.env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder, ...graphics },
 });
+let driver = startDriver();
 /** Counts who reaches it. A real site could also be out of reach because this computer is offline. */
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
@@ -44,7 +46,7 @@ const problems: string[] = [];
 const expect = (isRight: boolean, problem: string) => void (isRight || problems.push(problem));
 
 try {
-  await until(() => ask("GET", "/status").then(() => true, () => false), "WebKitWebDriver doesn't answer");
+  await driverAnswers();
   await open();
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
@@ -171,6 +173,20 @@ try {
   await until(() => inPage(() => false).catch(() => true), "the window asks after deleting the collage, or doesn't close");
   const left = await filesWith(marks);
   expect(left.length === 0, `after deleting the collage and closing, photos are still in ${left}`);
+
+  // With graphics from before WebGL2, a message comes instead of the start screen.
+  await ask("DELETE", session).catch(() => {}); // Its window is closed already.
+  session = "";
+  await new Promise((done) => setTimeout(done, 1000));
+  driver.kill();
+  port = await freePort();
+  driver = startDriver({ MESA_GL_VERSION_OVERRIDE: "2.1", MESA_GLES_VERSION_OVERRIDE: "2.0" });
+  await driverAnswers();
+  await open();
+  await until(() => inPage(() => document.querySelector("#no-graphics")!.checkVisibility()), "without WebGL2 there is no message");
+  expect(await inPage(() => document.createElement("canvas").getContext("webgl2") === null), "there still is WebGL2, so the message wasn't tested");
+  const words = await inPage(() => document.querySelector("#no-graphics")!.textContent!);
+  expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
@@ -183,7 +199,7 @@ console.log(problems.length === 0 ? "The window works" : `${problems.length} pro
 process.exitCode = problems.length === 0 ? 0 : 1;
 
 async function ask(method: string, path: string, body?: object): Promise<any> {
-  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { method, body: body && JSON.stringify(body) });
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, body: body && JSON.stringify(body) });
   const { value } = (await response.json()) as { value: any };
   if (value?.error) throw new Error(`${value.error}: ${value.message}`);
   return value;
@@ -269,6 +285,19 @@ async function inPage<Answer, Input = undefined>(run: (input: Input) => Answer |
   const { answer, error } = await ask("POST", `${session}/execute/async`, { script, args: [input ?? null] });
   if (error) throw new Error(error);
   return answer;
+}
+
+async function driverAnswers(): Promise<void> {
+  await until(() => ask("GET", "/status").then(() => true, () => false), "WebKitWebDriver doesn't answer");
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, "close");
+  return port;
 }
 
 async function until(isTrue: () => Promise<boolean>, problem: string): Promise<void> {

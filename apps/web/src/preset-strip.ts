@@ -4,14 +4,17 @@ import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow,
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor, photosInPlaces } from "./collage-choices.ts";
+import { collageFrom, gapFor, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { isTyping } from "./text-panel.ts";
+import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
+import { drawTexts } from "./text-drawing.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
 
@@ -203,7 +206,8 @@ export function createPresetStrip(
 
   function drawNext(): void {
     // With Keep layout on, previews follow the sliders, but only once they are let go.
-    if (!isOutdated || editing.history.gesture) return;
+    const { gesture } = editing.history;
+    if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
     if (!strip.checkVisibility()) {
       findColorsForTexts();
@@ -228,13 +232,14 @@ export function createPresetStrip(
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return;
-    const sampleNow = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => cropOf(id, shown.crops))]);
+    const sampleNow = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previews) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, keepsPlaces);
-      const drawnFor = JSON.stringify([collage, devicePixelRatio]) + sampleNow;
+      const title = textsOf(choices).filter(({ titleAt }) => titleAt); // Without its words, the strip would look like a mistake.
+      const drawnFor = JSON.stringify([collage, title, devicePixelRatio, title.length > 0 && loadedFileCount()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
@@ -255,6 +260,7 @@ export function createPresetStrip(
         preview.picture.getContext("2d")!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
+        if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 });
       });
       requestFrame();
       return;
@@ -266,7 +272,7 @@ export function createPresetStrip(
   /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
   function drawAndRead(collage: Collage, { photoIds, placements, angles }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     underway++;
-    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops))).then(onRead).finally(() => {
+    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id])).then(onRead).finally(() => {
       underway--;
       showBusy();
     });

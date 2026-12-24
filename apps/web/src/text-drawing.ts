@@ -36,10 +36,41 @@ const MOST_KEPT = textLimits.texts + 10;
 const keptLines = new Map<string, readonly TextLine[]>();
 const keptShadows = new Map<string, OffscreenCanvas>();
 
-const measuring = new OffscreenCanvas(1, 1).getContext("2d")!;
+let measuring: OffscreenCanvasRenderingContext2D | undefined;
+/** Only made when there is a text. */
+const toMeasure = () => (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
 
 export function textFrame(text: CollageText, canvas: CanvasSize): TextFrame {
   return frameOf(text, canvas, linesOf(text).length);
+}
+
+/** Where something of a text can be seen: its box, or else its letters. Its frame can be larger. */
+export function seenFrame(text: CollageText, canvas: CanvasSize): TextFrame {
+  const lines = linesOf(text);
+  const frame = frameOf(text, canvas, lines.length);
+  const perEm = (text.size * canvas.width) / EM;
+  const context = toMeasure();
+  prepare(context, text);
+  const { lineHeight, baseline } = fontShapes[text.font];
+  const widest = Math.max(...lines.map(({ width }) => width));
+  const outline = text.backing.kind === "outline" ? OUTLINE_WIDTH / 2 : 0;
+  const isBox = text.backing.kind === "box";
+  // From the middle of the frame, before it is turned.
+  const [left, right] = text.align === "center" ? [-widest / 2, widest / 2]
+    : text.align === "left" ? [PADDING_X - frame.width / perEm / 2, PADDING_X - frame.width / perEm / 2 + widest]
+      : [frame.width / perEm / 2 - PADDING_X - widest, frame.width / perEm / 2 - PADDING_X];
+  const beside = isBox ? PADDING_X : outline;
+  const half = frame.height / perEm / 2;
+  const baselineOf = (line: number) => PADDING_Y - half + ((line + 0.5) * lineHeight + baseline) * EM;
+  const [first, last] = [lines[0]!, lines.at(-1)!].map(({ words }) => context.measureText(words)) as [TextMetrics, TextMetrics];
+  const top = isBox ? -half : baselineOf(0) - first.actualBoundingBoxAscent - outline;
+  const bottom = isBox ? half : baselineOf(lines.length - 1) + last.actualBoundingBoxDescent + outline;
+  const turn = (text.angle * Math.PI) / 180;
+  const [x, y] = [((left + right) / 2) * perEm, ((top + bottom) / 2) * perEm];
+  return {
+    x: frame.x + x * Math.cos(turn) - y * Math.sin(turn), y: frame.y + x * Math.sin(turn) + y * Math.cos(turn),
+    width: (right - left + beside * 2) * perEm, height: (bottom - top) * perEm, angle: text.angle,
+  };
 }
 
 /** How a text fills its frame. Widths are shares of the canvas's width, with the space beside the letters. */
@@ -56,8 +87,9 @@ export interface TextFit {
 
 export function textFit(text: CollageText): TextFit {
   const lines = linesOf(text);
-  prepare(measuring, text);
-  const needed = widthsNeeded(text.words, (words) => measuring.measureText(words).width);
+  const context = toMeasure();
+  prepare(context, text);
+  const needed = widthsNeeded(text.words, (words) => context.measureText(words).width);
   const share = (width: number) => ((width + PADDING_X * 2 + ROOM_STEP) * text.size) / EM; // `roomOf` can round it down.
   return {
     lineCount: lines.length, isBroken: lines.length > text.words.split("\n").length,
@@ -166,8 +198,9 @@ function shadowOf(
 
 function linesOf(text: CollageText): readonly TextLine[] {
   return kept(keptLines, shapeOf(text), () => {
-    prepare(measuring, text);
-    return breakLines(text.words, roomOf(text), (words) => measuring.measureText(words).width);
+    const context = toMeasure();
+    prepare(context, text);
+    return breakLines(text.words, roomOf(text), (words) => context.measureText(words).width);
   });
 }
 

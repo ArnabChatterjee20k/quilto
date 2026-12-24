@@ -1,0 +1,40 @@
+import type { CollageText } from "@quilto/engine";
+import { sizeName } from "./collage-choices.ts";
+import type { ChosenSize } from "./collage-choices.ts";
+
+/** A system allows 255 bytes for a whole name. */
+const MOST_TITLE_BYTES = 120;
+/** Not allowed in a file name on every system, or without a meaning there. */
+const NOT_IN_NAMES = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}<>:"/\\|?*]+/gu;
+/** They turn the direction of what follows, so a name could end up looking like another one. */
+const DIRECTION_MARKS = /[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/gu;
+
+/** Something that can be seen. */
+const VISIBLE = /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** Windows keeps these for its devices, also with an ending. */
+const DEVICE_NAMES = /^(con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]) ?\. ?/iu;
+
+const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const bytes = new TextEncoder();
+
+/** The name of a saved picture, without the ending: the title or else the first text, and the size, or the size and the day, such as "Quilto story 2026-12-24". */
+export function pictureName(size: ChosenSize, texts: readonly CollageText[], now: Date): string {
+  const sizeInName = sizeName(size).replace(/ \d+:\d+$/, "").replace("×", "x").replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
+  const titleFirst = [...texts.filter(({ titleAt }) => titleAt), ...texts.filter(({ titleAt }) => !titleAt)];
+  const title = titleFirst.map(({ words }) => titleFrom(words)).find((title) => title !== "");
+  if (title) return `${title}, ${sizeInName}`;
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => `${part}`.padStart(2, "0")).join("-");
+  return `Quilto ${sizeInName} ${day}`;
+}
+
+function titleFrom(words: string): string {
+  const usable = words.normalize("NFC").replace(DIRECTION_MARKS, "").replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").replace(/^[. ]+/, "").trim().replace(DEVICE_NAMES, "$1 ").trim();
+  if (!VISIBLE.test(usable)) return "";
+  let [title, size] = ["", 0];
+  for (const { segment } of letters.segment(usable)) {
+    size += bytes.encode(segment).length;
+    if (size > MOST_TITLE_BYTES) return title.replace(/(?<=.{20}) [^ ]*$/u, "").trim(); // Not in the middle of a word.
+    title += segment;
+  }
+  return title;
+}

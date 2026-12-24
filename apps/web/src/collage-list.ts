@@ -85,7 +85,7 @@ function explainOnce(): void {
   element("kept-collages-hint").hidden = false;
 }
 
-/** It has no name of its own: its first text, or else the day it was last changed. */
+/** It has no name of its own: its title or first text, or else the day it was last changed. */
 export function describe({ words, photoCount, changedAt }: Pick<OtherCollage, "words" | "photoCount" | "changedAt">, now: Date): { name: string; line: string } {
   const changed = new Date(changedAt);
   const day = (changed.getFullYear() === now.getFullYear() ? dayOf : dayAndYearOf).format(changed);

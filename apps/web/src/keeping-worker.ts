@@ -69,7 +69,7 @@ export interface OtherCollage {
   readonly id: string;
   readonly changedAt: number;
   readonly photoCount: number;
-  /** The words of its first text. */
+  /** The words of its title, or else of its first text. */
   readonly words: string | undefined;
   /** Small copies of its first photos. */
   readonly firstPhotos: readonly Blob[];
@@ -428,7 +428,7 @@ async function otherCollages(): Promise<OtherCollage[]> {
     const read = readCollage(other.value, new Set());
     const { photoIds, texts } = read.kind === "collage" ? read.choices : { photoIds: [], texts: [] };
     others.push({
-      id, changedAt: other.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), words: texts[0]?.words,
+      id, changedAt: other.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), words: (texts.find(({ titleAt }) => titleAt) ?? texts[0])?.words,
       firstPhotos: await smallCopiesOf(id, photoIds.slice(0, LISTED_PHOTOS)), isOpen: open.has(id), isDeleted: other.isDeleted,
     });
   }
