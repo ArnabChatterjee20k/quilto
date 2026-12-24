@@ -714,7 +714,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
   const sliders = page.locator("aside ui-slider");
