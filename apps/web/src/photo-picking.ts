@@ -154,7 +154,7 @@ export function createPhotoPicking(
     isSwapping = false;
     if (isLocked(second)) sayLocked(second);
     else {
-      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : { photoIds: photosSwapped(editing.choices, first, second) });
+      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : photosSwapped(editing.choices, first, second));
       announce("Swapped");
     }
     show(first);

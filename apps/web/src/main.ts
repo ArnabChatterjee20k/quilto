@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
 import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, zoomViewAt } from "@quilto/engine";
-import type { Placements, Point, View } from "@quilto/engine";
+import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -8,7 +8,8 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
@@ -98,9 +99,20 @@ const editing = createEditing(startingChoices, (before) => {
   layoutChanged = true;
   requestFrame();
 });
+let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
+
+/** The readable photos as the engine should arrange them. The same list until something changes. */
+function photosNow(): readonly Photo[] {
+  const { choices } = editing;
+  const readable = library.photosOf(choices.photoIds);
+  if (inPlaces?.readable !== readable || inPlaces.choices.placesTaken !== choices.placesTaken)
+    inPlaces = { choices, readable, photos: photosInPlaces(readable, choices) };
+  return inPlaces.photos;
+}
+
 const freeform = createFreeform(editing, {
   get photos() {
-    return library.photosOf(editing.choices.photoIds);
+    return photosNow();
   },
   get collage() {
     return collageNow();
@@ -428,7 +440,7 @@ function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
 
 function placeAll(): void {
   layoutChanged = false;
-  const photos = library.photosOf(editing.choices.photoIds);
+  const photos = photosNow();
   const collage = collageFrom(editing.choices, photos.length);
   const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
   const placements = tiles?.placements ?? placePhotos(photos, collage);
