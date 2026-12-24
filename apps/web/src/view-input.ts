@@ -34,6 +34,9 @@ const KEY_PAN = 80;
 const DRAG_DISTANCE = 5;
 /** A finger that rests this long on a photo picks it up. One that moves first moves the view. */
 const HOLD_MS = 350;
+/** A timer that runs this much too late says that the page was busy. After it, the page gets time to hear of what came meanwhile. */
+const LATE_MS = 30;
+const CATCH_UP_MS = 60;
 /** CSS pixels per wheel step, for mice that report lines or pages instead of pixels. */
 const WHEEL_UNIT = [1, 16, 400];
 /** Arrows move what you look at, so the picture moves the other way. */
@@ -104,6 +107,11 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     isCarrying = photos.pickUp(at, "rested finger") === "carries photo";
     if (isCarrying) stopPressing();
   };
+  /** On a busy page the timer can run before the page hears of a move that came first. Then it waits a little more: the move ends that. */
+  const pickUpOnTime = (at: Point, due: number) => {
+    if (performance.now() - due < LATE_MS) pickUpRested(at);
+    else holding = setTimeout(pickUpRested, CATCH_UP_MS, at);
+  };
   /** Each part of a move has its own time, so a finger that moved at once didn't rest, however late the page hears of it. */
   const hasRested = (event: PointerEvent, from: Point) => {
     const firstPart = event.getCoalescedEvents?.().find((part) => isDrag(from, pointAt(part)));
@@ -135,7 +143,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     else {
       pressedAt = at;
       pressedTime = event.timeStamp;
-      if (event.pointerType === "touch") holding = setTimeout(pickUpRested, HOLD_MS, at);
+      if (event.pointerType === "touch") holding = setTimeout(pickUpOnTime, HOLD_MS, at, performance.now() + HOLD_MS);
     }
     showCursor();
   });

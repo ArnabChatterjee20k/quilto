@@ -378,9 +378,9 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
   await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
   await page.getByRole("button", { name: "Export" }).click();
-  await expect(dialog.locator("#print-note")).toHaveText("Prints 40 × 30 cm at 300 dpi, enough to look sharp up close.");
+  await expect(dialog.locator("#print-note")).toHaveText("Prints 40 × 30 cm at 300 dpi. 3 photos are too small to look sharp at this size.");
   await dialog.getByRole("radio", { name: "Quick share" }).click();
-  await expect(dialog.locator("#print-note")).toHaveText("Prints 40 × 30 cm at 150 dpi, a little soft up close, good on a wall.");
+  await expect(dialog.locator("#print-note")).toHaveText("Prints 40 × 30 cm at 150 dpi. 3 photos are too small to look sharp at this size.");
   await page.keyboard.press("Escape");
   const saved = await openSaved(page, await exportPicture(page, "JPEG", "Full quality"));
   expect([saved.width, saved.height, saved.dpi]).toEqual([4724, 3543, 300]);
@@ -388,8 +388,28 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
   await typeSide(page, "Width", "300");
   await typeSide(page, "Height", "200");
   await page.getByRole("button", { name: "Export" }).click();
-  await expect(dialog.locator("#print-note")).toHaveText("Prints 300 × 200 cm at 103 dpi, soft up close, good from a few steps away.");
+  await expect(dialog.locator("#print-note")).toHaveText("Prints 300 × 200 cm at 103 dpi. 4 photos are too small to look sharp at this size.");
   await expect(dialog.getByRole("radio", { name: "Large print" })).toBeHidden(); // It would have no more pixels.
+});
+
+test("Export says which photo is too small for its place in print, and shows it", async ({ page }) => {
+  await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  const [exportButton, dialog] = [page.getByRole("button", { name: "Export" }), page.getByRole("dialog", { name: "Export your collage" })];
+  const note = dialog.locator("#print-note");
+  await exportButton.click();
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. 1 photo is too small to look sharp at this size.");
+  await dialog.getByRole("button", { name: "Show the photo" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#status")).toHaveText("Photo 2 of 2: small.jpg");
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Remove" }).click();
+  await exportButton.click();
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi, enough to look sharp up close.");
+  await expect(dialog.getByRole("button", { name: /^Show/ })).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(exportButton).toBeFocused();
 });
 
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {

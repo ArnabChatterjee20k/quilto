@@ -832,6 +832,33 @@ test.describe("on a phone", () => {
     await expect(page.locator("#photo-toolbar")).toBeHidden();
   });
 
+  test("a finger that moved early pans, also when a busy page notices the time before the move", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+    await importFinished(page, "4 photos");
+    const [first] = (await photoMiddles(page, 4)) as [Point, Point];
+    const { lift } = await fingers(page);
+    /** Then the page is busy for longer than a rest takes, and hears of the move right after its timers. */
+    const press = (move: Point | undefined) =>
+      page.locator("#collage").evaluate((collage, { from, move }) => {
+        const send = (type: string, { x, y }: Point) => collage.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true }));
+        send("pointerdown", from);
+        if (move) setTimeout(() => send("pointermove", move), 351);
+        for (const start = performance.now(); performance.now() - start < 500; );
+      }, { from: first, move });
+    const carried = page.locator("#carried-photo");
+    await press(undefined);
+    await expect(carried).toBeVisible();
+    await lift(1, first.x, first.y);
+    await expect(carried).toBeHidden();
+    await page.getByRole("button", { name: "Done" }).click();
+
+    await press({ x: first.x + 60, y: first.y });
+    await expectColors(page, [[{ x: first.x + 60, y: first.y }, colors[0]!]]);
+    await expect(carried).toBeHidden();
+    await lift(1, first.x + 60, first.y);
+    await expect(page.locator("#photo-toolbar")).toBeHidden();
+  });
+
   test("presets scroll sideways and a tap chooses one", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
     await importFinished(page, "4 photos");
