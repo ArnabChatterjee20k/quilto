@@ -1,6 +1,6 @@
 import { isSame, placeLayout } from "@quilto/engine";
-import type { Photo, TilePlacements } from "@quilto/engine";
-import { canvasOf, collageFrom, gapFor } from "./collage-choices.ts";
+import type { Photo, TilePlacements, TitleRoom } from "@quilto/engine";
+import { canvasOf, collageFrom, gapFor, titleIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
@@ -50,8 +50,9 @@ export function createLayoutPlaces(): LayoutPlaces {
       if (kept) return kept;
       const { placements, angles } = placeLayout(photos, collageFrom(choices, photos.length));
       const { layout, gap, margin } = choices;
+      const titleRoom = titleIn(choices)?.room;
       return {
-        canvas: canvasOf(choices.size), layout, gap, margin, shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
+        canvas: canvasOf(choices.size), layout, gap, margin, ...(titleRoom && { titleRoom }), shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
         ...(angles.some((angle) => angle !== 0) && { angles: Array.from(angles, shortest) }),
       };
     },
@@ -61,13 +62,21 @@ export function createLayoutPlaces(): LayoutPlaces {
 /** What the layout arranges the photo as. */
 const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / height;
 
-const goneBy = ({ photoIds, placesTaken, replacedShapes, layout, size, gap, margin }: CollageChoices) => [photoIds, placesTaken, replacedShapes, layout, size, gap, margin];
+const goneBy = (choices: CollageChoices) => {
+  const { photoIds, placesTaken, replacedShapes, layout, size, gap, margin } = choices;
+  return [photoIds, placesTaken, replacedShapes, layout, size, gap, margin, titleIn(choices)?.room];
+};
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
+    && isSameRoom(places.titleRoom, titleIn(choices)?.room)
     && isSame([places.canvas, places.layout], [canvasOf(choices.size), choices.layout])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
+}
+
+function isSameRoom(one: TitleRoom | undefined, other: TitleRoom | undefined): boolean {
+  return one?.side === other?.side && Math.abs((one?.height ?? 0) - (other?.height ?? 0)) < UNSEEN;
 }
 
 function isAsPlaced(kept: KeptPlaces, { placements, angles }: TilePlacements): boolean {

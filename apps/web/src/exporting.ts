@@ -8,10 +8,12 @@ import { removeOldPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-problem.ts";
-import { printNote } from "./print-note.ts";
+import { cutNote, printNote } from "./print-note.ts";
 import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
 import { softPhotos } from "./soft-photos.ts";
+import { isCutOff } from "./text-dragging.ts";
+import { seenFrame } from "./text-drawing.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
@@ -23,6 +25,8 @@ export interface ExportedCollage {
   loadFonts(): void;
   /** Picks the photo at this index of the picture, and brings it into sight. */
   pickPhoto(index: number): void;
+  /** Picks the text with this id. */
+  pickText(id: string): void;
 }
 
 export interface Exporting {
@@ -88,6 +92,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const remakeButton = element<HTMLButtonElement>("remake-picture");
   const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
   let firstSoftPhoto: number | undefined;
+  const showCutButton = element<HTMLButtonElement>("show-cut-text");
+  let firstCutText: string | undefined;
   let isPossible = false;
   let current: PictureSaving | undefined;
   let photoIds: readonly string[] = [];
@@ -127,11 +133,22 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showSoftButton.hidden = firstSoftPhoto === undefined;
     showSoftButton.textContent = soft.length === 1 ? "Show the photo" : "Show the first";
   };
-  showSoftButton.addEventListener("click", () => {
+  const showCutNote = () => {
+    const picture = collage.picture();
+    if (!picture) return;
+    const cut = picture.texts.filter((text) => isCutOff(seenFrame(text, picture.collage.canvas), picture.collage.canvas));
+    firstCutText = cut[0]?.id;
+    element("cut-note").textContent = cutNote(cut.map(({ words }) => words));
+    showCutButton.hidden = firstCutText === undefined;
+    showCutButton.textContent = cut.length === 1 ? "Show the text" : "Show the first text";
+  };
+  const goBackTo = (pick: () => void) => {
     content.setAttribute("final-focus", "#collage");
     dialog.open = false;
-    collage.pickPhoto(firstSoftPhoto!);
-  });
+    pick();
+  };
+  showSoftButton.addEventListener("click", () => goBackTo(() => collage.pickPhoto(firstSoftPhoto!)));
+  showCutButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstCutText!)));
 
   dialog.addEventListener("openchange", ({ detail }) => {
     const picture = detail.value ? collage.picture() : undefined;
@@ -150,6 +167,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     scale.value = [quickShare, largePrint].some((item) => item.hidden && item.getAttribute("value") === chosenScale) ? "full-quality" : chosenScale;
     showForFormat();
     showPrintNote();
+    showCutNote();
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
     chosenScale = detail.value;

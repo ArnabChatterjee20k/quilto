@@ -1,5 +1,6 @@
 import { cornerRadiusOf, outlineOf, photoArea, photoShadow, stackLevels } from "@quilto/engine";
 import type { Background, Collage, Color, TilePlacements } from "@quilto/engine";
+import { colorsOf } from "./background-choices.ts";
 
 /** A collage and where its photos are. */
 export interface PlacedCollage {
@@ -33,7 +34,7 @@ export function looksDifferent(one: PlacedCollage, other: PlacedCollage): boolea
   if (placements.some((length, i) => Math.abs(length - other.tiles.placements[i]!) >= LEAST.move * unit)) return true;
   if (angles.some((angle, i) => Math.abs(angle - other.tiles.angles[i]!) >= 1)) return true;
 
-  const behind = "kind" in background ? colorsOf(background) : [background];
+  const behind = "kind" in background ? seenColors(background) : [background];
   const [before, after] = [edgesOf(one.collage, side), edgesOf(other.collage, side)];
   if (Math.abs(before.corner - after.corner) >= LEAST_CORNER * side) return true;
   if (Math.abs(before.frame - after.frame) >= LEAST.frame * unit || Math.abs(before.lowerFrame - after.lowerFrame) >= LEAST.frame * unit) return true;
@@ -80,18 +81,10 @@ function hasRoom(placements: ArrayLike<number>, outline: string, canvasArea: num
   return covered < canvasArea * (1 - LEAST_ROOM);
 }
 
-function colorsOf(background: Background): readonly Color[] {
-  switch (background.kind) {
-    case "solid": return [background.color];
-    case "linear-gradient":
-    case "radial-gradient": return background.stops.map(({ color }) => color);
-    case "mesh": return background.points.map(({ color }) => color);
-    case "pattern": return [background.color, background.shapeColor];
-    case "transparent": return [[1, 1, 1, 1]];
-    // What the picture shows isn't known here.
-    case "photo":
-    case "image": return [background.color, [0.5, 0.5, 0.5, 1]];
-  }
+/** What a picture shows isn't known here, so it counts as gray too. */
+function seenColors(background: Background): readonly Color[] {
+  const colors = colorsOf(background);
+  return background.kind === "photo" || background.kind === "image" ? [...colors, [0.5, 0.5, 0.5, 1]] : colors;
 }
 
 function hasNewColor(colors: readonly Color[], others: readonly Color[]): boolean {

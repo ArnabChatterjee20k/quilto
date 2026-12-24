@@ -6,6 +6,7 @@ const shapeOf = (...parts: string[]) => {
   return photoShape(new DataView(bytes.buffer));
 };
 const start = "ffd8";
+const picture = "ffda";
 const jfif = "ffe0 0010 4a46494600 0101 00 0001 0001 0000";
 const size4000x3000 = "ffc0 0011 08 0bb8 0fa0 03 012200 021101 031101";
 const exif = (orientation: number, littleEndian = false) => littleEndian
@@ -14,19 +15,34 @@ const exif = (orientation: number, littleEndian = false) => littleEndian
 
 describe("photoShape", () => {
   test("a JPEG, also a progressive one and with padding between the parts", () => {
-    expect(shapeOf(start, jfif, size4000x3000)).toEqual({ width: 4000, height: 3000 });
-    expect(shapeOf(start, jfif, "ffff", size4000x3000.replace("ffc0", "ffc2"))).toEqual({ width: 4000, height: 3000 });
+    expect(shapeOf(start, jfif, size4000x3000, picture)).toEqual({ width: 4000, height: 3000 });
+    expect(shapeOf(start, jfif, "ffff", size4000x3000.replace("ffc0", "ffc2"), picture)).toEqual({ width: 4000, height: 3000 });
   });
 
   test("a JPEG that is stored on its side", () => {
     for (const orientation of [1, 2, 3, 4, 5, 6, 7, 8])
       for (const littleEndian of [false, true])
-        expect(shapeOf(start, exif(orientation, littleEndian), size4000x3000))
+        expect(shapeOf(start, exif(orientation, littleEndian), size4000x3000, picture))
           .toEqual(orientation >= 5 ? { width: 3000, height: 4000 } : { width: 4000, height: 3000 });
   });
 
-  test("a PNG", () => {
-    expect(shapeOf("89504e470d0a1a0a 0000000d 49484452 00000280 000001e0 0806000000")).toEqual({ width: 640, height: 480 });
+  test("only the first Exif part counts, also after the size, and nothing is said when browsers may not follow it", () => {
+    const turned = { width: 3000, height: 4000 };
+    expect(shapeOf(start, exif(6), exif(1), size4000x3000, picture)).toEqual(turned);
+    expect(shapeOf(start, size4000x3000, exif(6), exif(1), picture)).toEqual(turned);
+    expect(shapeOf(start, exif(1), exif(6), size4000x3000, picture)).toEqual({ width: 4000, height: 3000 });
+    expect(shapeOf(start, exif(0), size4000x3000, picture)).toEqual({ width: 4000, height: 3000 });
+    const odd = [exif(9), exif(6).replace("002a", "002b"), exif(6).replace("0112 0003", "0112 0004"), exif(6).replace("00000001 0006", "00000002 0006"),
+      exif(6).replace("457869660000", "457869660001"), exif(6).replace("4d4d", "4d4e")];
+    for (const part of odd) expect(shapeOf(start, part, size4000x3000, picture)).toBeUndefined();
+  });
+
+  test("a PNG, but not one that some browsers turn", () => {
+    const png = "89504e470d0a1a0a 0000000d 49484452 00000280 000001e0 0806000000 00000000";
+    const gamma = "00000004 67414d41 0000b18f 00000000";
+    expect(shapeOf(png, gamma, "00000000 49444154")).toEqual({ width: 640, height: 480 });
+    expect(shapeOf(png, gamma, "00000000 65584966 00000000 00000000 49444154")).toBeUndefined();
+    expect(shapeOf(png, gamma)).toBeUndefined();
   });
 
   test("nothing for other files, empty photos, and files that end or break off early", () => {
@@ -36,8 +52,8 @@ describe("photoShape", () => {
     expect(shapeOf("89504e470d0a1a0a 0000000d 49484452 00000000 000001e0")).toBeUndefined();
     expect(shapeOf(start, "ffda 0008", size4000x3000)).toBeUndefined();
     expect(shapeOf(start, "ffe0 0000", "00000000")).toBeUndefined();
-    const whole = [start, exif(6), size4000x3000].join("").replaceAll(" ", "");
-    for (let length = 0; length < whole.length - 24; length += 2) expect(shapeOf(whole.slice(0, length)), `${length / 2} bytes`).toBeUndefined();
+    const whole = [start, exif(6), size4000x3000, picture].join("").replaceAll(" ", "");
+    for (let length = 0; length < whole.length; length += 2) expect(shapeOf(whole.slice(0, length)), `${length / 2} bytes`).toBeUndefined();
   });
 
   test("any bytes after a JPEG's start end without an error", () => {
