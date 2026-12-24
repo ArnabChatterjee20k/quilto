@@ -343,11 +343,13 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #print-note:empty,
+#faces-note:empty,
 #text-note:empty {
   display: none;
 }
 
 #print-note,
+#faces-note,
 #text-note {
   margin: 0;
   color: #b9b7b3;
@@ -355,6 +357,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #show-soft-photo,
+#show-cut-faces,
 #show-text {
   align-self: start;
 }
@@ -511,6 +514,21 @@ button.kept-collage:hover {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The whole collage, however wide or tall it is. */
+.collage-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+
+.collage-picture img {
+  max-width: 64px;
+  max-height: 64px;
+  border-radius: 4px;
 }
 
 /* Two by two. Fewer photos fill the square as well. */
@@ -778,6 +796,10 @@ button.kept-collage:hover {
   line-height: 18px;
 }
 
+#photo-list > div {
+  position: relative;
+}
+
 /* On the photo under the pointer, or the one that the keys are at. */
 #look-closer {
   position: absolute;
@@ -918,6 +940,23 @@ button.kept-collage:hover {
   left: 0;
   box-shadow: 0 0 0 1px #58585c;
   pointer-events: none;
+}
+
+/* Seen on dark and light photos, and gone as soon as nothing is dragged. */
+#covered-by-apps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: solid rgb(128 128 128 / 0.3);
+  border-width: var(--covered) 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+#covered-by-apps[data-shown] {
+  opacity: 1;
 }
 
 .ring {
@@ -1223,17 +1262,18 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
-#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note),
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note),
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room):not([hidden])) #everybody-note,
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
-#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #photo-round),
+#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #photo-round),
 #stage:is([data-photos-coming-back], :has(:is(#import-progress, #added-twice):not([hidden]))) #kept-note {
   display: none;
 }
@@ -1345,7 +1385,8 @@ ui-progress-indicator {
 #skipped,
 #added-twice,
 #removed,
-#kept-note {
+#kept-note,
+#everybody-note {
   padding: 4px 4px 4px 16px;
 }
 
@@ -1737,9 +1778,28 @@ ui-checkbox svg {
   }
 }
 
+#size {
+  display: grid;
+  gap: 14px;
+}
+
+#size .tiles > span {
+  grid-column: 1 / -1;
+  color: var(--quiet);
+}
+
 #size ui-segmented-control-item {
-  min-height: 92px;
+  min-height: 80px;
   padding: 8px 4px;
+}
+
+#size #own-size ui-segmented-control-item {
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
 }
 
 #size-sides {
@@ -2394,6 +2454,7 @@ body[data-keyboard] {
 
   ui-dialog-content {
     padding: 26px 18px 0;
+    scroll-padding-bottom: 144px; /* The buttons can take two rows. */
   }
 
   .dialog-buttons {
@@ -2548,6 +2609,17 @@ body[data-keyboard] {
 
   body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
     display: none;
+  }
+
+  /* Its buttons take two lines rather than two rows, which leave no room for the photo. */
+  #photo-round {
+    flex-wrap: nowrap !important;
+    padding: 2px 4px;
+
+    & button {
+      line-height: 17px;
+      white-space: normal;
+    }
   }
 }
 
@@ -2813,21 +2885,27 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice) button,
+  :is(#saving-result, #added-twice, #everybody-note, #photo-round) button,
   #added-twice summary {
     padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice):not([hidden]) {
+  :is(#kept-note, #added-twice, #everybody-note):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice) > span {
+  :is(#kept-note, #added-twice, #everybody-note) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
+  }
+
+  #photo-round {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0;
   }
 
   .hint,
@@ -2853,7 +2931,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons fit from 346 pixels on. On narrower phones the row scrolls, and shows it by a button that is cut off. */
-@container (width < 440px) {
+@container (width < 460px) {
   #photo-toolbar {
     right: 6px;
     left: 6px;
@@ -2874,8 +2952,8 @@ body[data-keyboard] {
   }
 }
 
-/* Up to where Unlock, which is longer than Lock, fits too. */
-@container (345px <= width < 384px) {
+/* Up to where Unlock, which is longer than Lock, fits too, with some room because letters are a little wider on some devices. */
+@container (345px <= width < 390px) {
   #photo-toolbar button {
     min-width: 34px;
     padding: 0 1px;
@@ -2883,7 +2961,13 @@ body[data-keyboard] {
   }
 }
 
-@container (345px <= width < 352px) {
+@container (390px <= width < 400px) {
+  #photo-toolbar button {
+    padding: 0 1px;
+  }
+}
+
+@container (345px <= width < 360px) {
   #photo-toolbar button {
     min-width: 33px;
     padding: 0;
@@ -2922,6 +3006,16 @@ body[data-keyboard] {
     & [data-photo="done"] {
       right: -4px;
       box-shadow: none;
+    }
+  }
+}
+
+@container (width < 350px) {
+  #ticked-photos {
+    margin-left: -8px;
+
+    & button {
+      padding: 0 6px !important;
     }
   }
 }

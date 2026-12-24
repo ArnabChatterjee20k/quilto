@@ -108,6 +108,8 @@ export function createAllPhotos(
   let ticked = new Set<string>();
   /** With Shift, everything from here is ticked, on top of what was ticked before. */
   let range: { readonly from: string; readonly before: ReadonlySet<string> } | undefined;
+  /** Where Shift and a click begin. */
+  let lastTicked: string | undefined;
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
   let shortNames = new Map<string, string>();
@@ -205,6 +207,7 @@ export function createAllPhotos(
     currentId = photo.id;
     usesKeys = true;
     bringIntoSight(index);
+    placeLookButton(currentId); // The next key can lead to it.
     say(currentId);
     requestFrame();
   }
@@ -218,6 +221,7 @@ export function createAllPhotos(
   }
 
   function remove(photoIds: readonly string[]): void {
+    if (ticked.size > 0) marked = undefined; // The next Delete reads a photo out first, not the one that was looked at before.
     for (const id of photoIds) ticked.delete(id);
     range = undefined;
     saidRemoved = listed.remove(photoIds);
@@ -368,13 +372,14 @@ export function createAllPhotos(
     const { id } = photos[index]!;
     currentId = id;
     if (!ticked.delete(id)) ticked.add(id);
+    lastTicked = id;
     range = undefined;
     noteTicked(`${ticked.has(id) ? "Ticked" : "Not ticked"}: ${listed.fileOf(id).name}${locked.has(id) ? ", locked" : ""}. ${photoCountText(ticked.size)} ticked`);
   }
 
   /** Everything between where Shift began and this photo. Going back unticks again. */
-  function tickUpTo(index: number): void {
-    range ??= { from: currentId!, before: new Set(ticked) };
+  function tickUpTo(index: number, start: string): void {
+    range ??= { from: start, before: new Set(ticked) };
     const from = Math.max(0, indexOf(range.from));
     ticked = new Set([...range.before, ...photos.slice(Math.min(from, index), Math.max(from, index) + 1).map(({ id }) => id)]);
     currentId = photos[index]!.id;
@@ -428,7 +433,7 @@ export function createAllPhotos(
   scroller.addEventListener("click", (event) => {
     const photo = photoAt(event);
     if (!photo || wasHeld) return;
-    if (event.shiftKey && ticked.size > 0) tickUpTo(photo.index);
+    if (event.shiftKey && ticked.size > 0) tickUpTo(photo.index, lastTicked !== undefined && ticked.has(lastTicked) ? lastTicked : currentId!);
     else if (photo.isOnTick || event.shiftKey || event.ctrlKey || event.metaKey || ticked.size > 0) tick(photo.index); // Once one is ticked, all of a photo is the target.
     else close(marked = currentId = photo.id);
   });
@@ -467,7 +472,7 @@ export function createAllPhotos(
       else if (event.shiftKey && photos[to]) {
         usesKeys = true;
         bringIntoSight(to);
-        tickUpTo(to);
+        tickUpTo(to, currentId!);
       } else {
         range = undefined;
         goTo(to);
