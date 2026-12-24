@@ -1,6 +1,6 @@
 import { breakLines, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, TextLine, View } from "@quilto/engine";
-import { cssFont, fontShapes, fontsLoaded } from "./text-fonts.ts";
+import { cssFont, fontShapes, loadedFileCount } from "./text-fonts.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -150,7 +150,7 @@ function linesOf(text: CollageText): readonly TextLine[] {
 const roomOf = ({ width, size }: CollageText) => (width / size) * EM - PADDING_X * 2;
 
 /** Everything that decides where its letters are. Loaded fonts change it too. */
-const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, roomOf(text), fontsLoaded]);
+const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, roomOf(text), loadedFileCount()]);
 
 function kept<T>(all: Map<string, T>, key: string, make: () => T): T {
   const known = all.get(key);

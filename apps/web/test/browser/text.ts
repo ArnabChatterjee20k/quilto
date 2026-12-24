@@ -74,7 +74,18 @@ export const textChecks: Record<string, () => Promise<void>> = {
       }
     } as typeof FontFace;
     await loadTextFonts([{ font: "caveat", words: "Hi" }]);
-    const failed = await loadTextFonts([{ font: "caveat", words: "Żółć" }]).then(() => false, () => true);
+    const text = { ...plain, font: "shantell-sans", words: "Łódź and a week by the sea with everyone", backing: backings[3]! } as const;
+    const canvas = () => new OffscreenCanvas(CANVAS.width, CANVAS.height).getContext("2d", { willReadFrequently: true })!;
+    const pixelsNow = (text: CollageText) => {
+      const context = canvas();
+      drawTexts(context, [text], CANVAS, { scale: 1, offsetX: 0, offsetY: 0 });
+      return context.getImageData(0, 0, CANVAS.width, CANVAS.height).data;
+    };
+    pixelsNow(text);
+    const failed = await loadTextFonts([{ font: "caveat", words: "Żółć" }, text]).then(() => false, () => true);
+    await document.fonts.load(cssFont("shantell-sans"), "sea"); // The file that can be read.
+    // The space can't be seen, but nothing is kept for these words.
+    expect(different(pixelsNow(text), pixelsNow({ ...text, words: `${text.words} ` }), 8) === 0, "the lines are still those of the device's font");
     window.FontFace = RealFont;
     expect(failed, "it went on without the font");
     const nextTry = loadTextFonts([{ font: "caveat", words: "Żółć" }]);
@@ -171,7 +182,25 @@ export const textChecks: Record<string, () => Promise<void>> = {
       const [shadow, letters] = [inkOf(await drawn([{ ...text, backing: { kind: "shadow", color: [0, 0, 0, 1] } }])), inkOf(await drawn([text]))];
       const reach = (letters.left - shadow.left) / (size * CANVAS.width);
       expect(reach > 0.32 && reach < 0.5, `at size ${size} it reaches ${reach} times the text's size`);
+      const shadowPixels = await drawn([{ ...text, backing: { kind: "shadow", color: [0, 0, 0, 1] } }]);
+      const darkest = Array.from({ length: CANVAS.width }, (_, x) => Math.max(...Array.from({ length: CANVAS.height }, (_, y) => shadowPixels[(y * CANVAS.width + x) * 4 + 3]!)));
+      const outermost = darkest.find((opacity) => opacity > 0)!;
+      expect(outermost <= 4, `at size ${size} it ends at an edge, ${outermost} of 255 dark`);
     }
+  },
+  "texts: another shadow color or alignment, or the turn, gets a shadow of its own": async () => {
+    const text = { ...plain, id: "changed", words: "One long line and then some", width: 0.5, backing: backings[1]! } as const;
+    const never = (text: CollageText) => ({ ...text, words: `${text.words} ` }); // The space can't be seen, but nothing is kept for these words.
+    await drawn([text]);
+    for (const change of [{ align: "left" }, { align: "right" }, { backing: { kind: "shadow", color: [1, 0, 0, 1] } }] as const) {
+      const changed = { ...text, ...change };
+      expect(different(await drawn([changed]), await drawn([never(changed)]), 8) === 0, `the old shadow stays after ${JSON.stringify(change)}`);
+    }
+    // Upside down, "OXO" looks the same, so its shadow has to as well.
+    const [upright, turned] = [inkOf(await drawn([{ ...text, words: "OXO" }])), inkOf(await drawn([{ ...text, words: "OXO", angle: 180 }]))];
+    const [letters, turnedLetters] = [inkOf(await drawn([{ ...plain, words: "OXO" }])), inkOf(await drawn([{ ...plain, words: "OXO", angle: 180 }]))];
+    const fall = (shadow: typeof upright, letters: typeof upright) => shadow.top + shadow.bottom - letters.top - letters.bottom;
+    expect(fall(upright, letters) > 0 && Math.abs(fall(upright, letters) - fall(turned, turnedLetters)) <= 2, `it falls ${fall(upright, letters)}, turned ${fall(turned, turnedLetters)}`);
   },
   "texts: Hebrew and Arabic are written from right to left": async () => {
     // The mark after the last word is on the left, so the letters stay where they are without one.

@@ -23,7 +23,7 @@ export const fontShapes: Readonly<Record<TextFont, FontShape>> = {
   "cormorant-garamond": { name: "Cormorant Garamond", weight: 700, fallback: "serif", size: 1.22, lineHeight: 1.2, baseline: 0.33, bolder: 0.03 },
   "shantell-sans": { name: "Shantell Sans", weight: 700, fallback: "sans-serif", size: 0.96, lineHeight: 1.16, baseline: 0.32, bolder: 0 },
   caveat: { name: "Caveat", weight: 700, fallback: "sans-serif", size: 1.25, lineHeight: 1.18, baseline: 0.32, bolder: 0.03 },
-  pacifico: { name: "Pacifico", weight: 400, fallback: "sans-serif", size: 0.98, lineHeight: 1.4, baseline: 0.29, bolder: 0 },
+  pacifico: { name: "Pacifico", weight: 400, fallback: "sans-serif", size: 0.98, lineHeight: 1.4, baseline: 0.29, bolder: 0.03 },
   "courier-prime": { name: "Courier Prime", weight: 700, fallback: "monospace", size: 1.08, lineHeight: 1.16, baseline: 0.29, bolder: 0 },
 };
 
@@ -43,8 +43,8 @@ const known: FontFaceSet = "document" in globalThis ? document.fonts : (globalTh
 /** By font and by letters, as in `LETTERS`. */
 const faces = new Map<string, FontFace>();
 
-/** Goes up when letters that were drawn with the device's fonts can be drawn with ours. */
-export let fontsLoaded = 0;
+/** Goes up when letters that were drawn with the device's fonts can be drawn with ours, also when another file fails. */
+export const loadedFileCount = () => Array.from(faces.values()).filter(({ status }) => status === "loaded").length;
 
 /** The CSS font for a text size of 100 pixels. The family name is our own, so a font of that name on the device is never used instead. */
 export function cssFont(font: TextFont): string {
@@ -63,9 +63,7 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
   await Promise.all(Array.from(words, async ([font, words]) => {
     addFaces(font);
-    if (known.check(cssFont(font), words)) return;
     await known.load(cssFont(font), words);
-    fontsLoaded++;
   }));
 }
 
