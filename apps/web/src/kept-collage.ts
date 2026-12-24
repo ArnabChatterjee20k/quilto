@@ -240,7 +240,7 @@ function layout(value: unknown): Layout {
     case "feature":
       if (at !== "corner" && at !== "center") throw new Unreadable();
       return { kind, at };
-    case "scatter": return { kind };
+    case "scatter": case "honeycomb": case "circles": return { kind };
     default: throw new Unreadable();
   }
 }

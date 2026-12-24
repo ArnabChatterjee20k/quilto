@@ -1,4 +1,4 @@
-import { coverCrop, usablePhotoZoom, type Collage, type PhotoCrop, type Placements, type View } from "@quilto/engine";
+import { coverCrop, outlineOf, usablePhotoZoom, type Collage, type PhotoCrop, type Placements, type View } from "@quilto/engine";
 import { turnOf } from "./turn.ts";
 import { SLOT_SIZE } from "./thumbnail-atlas.ts";
 
@@ -61,6 +61,7 @@ export function photosNeedingMore(
   const right = Math.min(collage.canvas.width, (element.width / pixelRatio - view.offsetX) / view.scale);
   const bottom = Math.min(collage.canvas.height, (element.height / pixelRatio - view.offsetY) / view.scale);
   const count = Math.min(photoIds.length, Math.floor(placements.length / 4));
+  const outline = outlineOf(collage);
   for (let i = 0; i < count; i++) {
     const x = placements[i * 4]!, y = placements[i * 4 + 1]!;
     const width = placements[i * 4 + 2]!, height = placements[i * 4 + 3]!;
@@ -70,7 +71,7 @@ export function photosNeedingMore(
     const longestSide = Math.max(photo.width, photo.height);
     const scale = Math.max(width / photo.width, height / photo.height) * usablePhotoZoom(crops?.[i]) * canvasScale;
     if (longestSide <= SLOT_SIZE || !(longestSide * scale > SLOT_SIZE * THUMBNAIL_STRETCH)) continue;
-    const [shownX, shownY, shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height, crops?.[i]);
+    const [shownX, shownY, shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height, crops?.[i], outline);
     // How much of the box around the turned tile is on screen stands for how much of the tile is.
     const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
     const reachX = (width * cos + height * sin) / 2, reachY = (width * sin + height * cos) / 2;

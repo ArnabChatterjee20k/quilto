@@ -1,6 +1,7 @@
 import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
 import type { Collage, Layout, Photo, Placements, TilePlacements } from "./collage.ts";
 import { featureSlices } from "./feature.ts";
+import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicBlocks } from "./mosaic.ts";
@@ -32,6 +33,9 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const requestedGap = lengthOrZero(collage.gap);
 
   const { layout } = collage;
+  if (layout.kind === "honeycomb" || layout.kind === "circles") {
+    return { placements: honeycomb(count, layout.kind, margin, margin, width, height, requestedGap) };
+  }
   if (layout.kind !== "grid") {
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
     if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
@@ -65,7 +69,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   return { placements };
 }
 
-function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "scatter" }>, shape: number): Slice {
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "scatter" | "honeycomb" | "circles" }>, shape: number): Slice {
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);
