@@ -259,6 +259,10 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   loadFonts: () => textPicking.loadFonts(),
+  pickPhoto(index) {
+    textPicking.pick(undefined);
+    picking.pick(drawn.ids[index]!);
+  },
 }, announce, () => askBeforeLosing());
 
 listenForFiles(async (files) => {
