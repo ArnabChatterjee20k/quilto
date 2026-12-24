@@ -331,7 +331,8 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const timesBefore = timesStartedOver;
   const chosen = await files;
   await comeBack;
-  if (chosen.length === 0 || document.body.inert || timesStartedOver !== timesBefore) return;
+  if (document.body.inert) return; // Quilto is closing.
+  if (chosen.length === 0 || timesStartedOver !== timesBefore) return;
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
@@ -942,11 +943,7 @@ function showScreen(): void {
 /** Nothing can be changed or undone after this, so the removed photos go at once. */
 async function prepareToClose(): Promise<void> {
   document.body.inert = true;
-  // It doesn't stop these, which don't need a focused element.
-  for (const type of ["keydown", "keyup", "paste", "dragover", "drop"]) addEventListener(type, (event) => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  }, { capture: true });
+  addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true }); // The page listens for some everywhere.
   if (exporting.isSaving) element("cancel-saving").click();
   const timer = setTimeout(() => {
     removed.hidden = true;
