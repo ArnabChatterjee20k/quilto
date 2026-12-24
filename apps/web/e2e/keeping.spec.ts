@@ -476,9 +476,17 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await expect(page.locator("#collage")).toBeHidden();
   await expectPhotos(third, 4);
 
+  // One more tab opens nothing by itself, also when the latest one is free.
+  await third.close();
+  await listed.nth(1).locator(".kept-collage").click();
+  await expectPhotos(page, 2);
+  const fourth = await openTab(context);
+  await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"]);
+  await expect(fourth.locator("#collage")).toBeHidden();
+  await fourth.close();
+
   // The next visit gets the latest one.
   await page.close();
-  await third.close();
   const later = await openTab(context);
   await expectPhotos(later, 4);
   await expect(later.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device. “New” leads to the others.");
@@ -508,7 +516,7 @@ test("only a collage that is as it was listed is deleted", async ({ page, contex
   await listed.getByRole("button", { name: /^Delete/ }).click();
   await expect(listed.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
   await page.waitForTimeout(500);
-  expect(await read(page, `(await ask(stores("pictures").getAllKeys())).filter(([, id]) => id === "deleted").length`)).toBe(0);
+  expect(await read(page, `(await ask(stores("pictures").getAllKeys())).filter(([owner]) => owner === "deleted").length`)).toBe(0);
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 3, originals: 3 });
 });
 

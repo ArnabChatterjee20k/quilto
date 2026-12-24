@@ -438,7 +438,7 @@ function finishPhotos(completedIds: readonly string[]): void {
 async function whenKept(): Promise<void> {
   for (;;) {
     await keeping.whenKept();
-    if (choicesBeingRead === 0 && !library.isImporting) return;
+    if (choicesBeingRead === 0 && (isComingBack || !library.isImporting)) return; // What comes back is stored already.
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }

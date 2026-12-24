@@ -114,7 +114,10 @@ const FACES_WAIT_MS = 1000;
 const MOST_ROOM_LEFT = 500_000_000;
 /** How long a deleted collage can be brought back. */
 const BRING_BACK_MS = 10_000;
-/** The key, next to those of its pictures, under which it says when a collage was deleted. So deleting it doesn't write it once more. */
+/**
+ * Among the pictures, `[DELETED, id]` says when a collage was deleted. Apart from the collage, so that isn't written once
+ * more, and all together, so a start finds them fast.
+ */
 const DELETED = "deleted";
 const LISTED_PHOTOS = 4;
 /** After a reload, the page before can hold on to its collage for a moment. */
@@ -320,8 +323,8 @@ async function openCollage(wantedId: string | undefined): Promise<OpenedCollage>
 async function keptCollages(): Promise<{ id: string; isNewer: boolean }[]> {
   const ids = await stored<string[]>("collages", (collages) => collages.getAllKeys());
   const all = await stored<Partial<PackedCollage>[]>("collages", (collages) => collages.getAll());
-  const deletedAt = await Promise.all(ids.map(deletedAtOf));
-  return ids.map((id, i) => ({ id, ...headOf(all[i]) })).filter((_, i) => deletedAt[i] === undefined).sort((a, b) => b.changedAt - a.changedAt);
+  const deletedAt = await deletionTimes();
+  return ids.map((id, i) => ({ id, ...headOf(all[i]) })).filter(({ id }) => !deletedAt.has(id)).sort((a, b) => b.changedAt - a.changedAt);
 }
 
 /** Of a stored collage, without its data. */
@@ -330,7 +333,12 @@ function headOf(packed: Partial<PackedCollage> | undefined): { isNewer: boolean;
   return { isNewer: typeof format === "number" && format > KEPT_FORMAT, changedAt: Number.isFinite(changedAt) ? changedAt! : 0 };
 }
 
-const deletedAtOf = (id: string) => stored<number | undefined>("pictures", (pictures) => pictures.get([id, DELETED]));
+/** Of the deleted collages that can still be brought back. */
+async function deletionTimes(): Promise<ReadonlyMap<string, number>> {
+  const ids = (await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(DELETED)))).map(([, id]) => id);
+  const times = await stored<number[]>("pictures", (pictures) => pictures.getAll(ofCollage(DELETED)));
+  return new Map(ids.map((id, i) => [id, times[i]!]));
+}
 
 interface StoredCollage {
   readonly id: string;
@@ -344,7 +352,7 @@ interface StoredCollage {
 /** Undefined when it is gone. */
 async function lookAt(id: string): Promise<StoredCollage | undefined> {
   const packed = await stored<Partial<PackedCollage> | undefined>("collages", (collages) => collages.get(id));
-  return packed && { id, value: await unpackCollage(packed).catch(() => undefined), isDeleted: (await deletedAtOf(id)) !== undefined, ...headOf(packed) };
+  return packed && { id, value: await unpackCollage(packed).catch(() => undefined), isDeleted: (await deletionTimes()).has(id), ...headOf(packed) };
 }
 
 async function storedPhotoCount(id: string): Promise<number> {
@@ -392,7 +400,7 @@ async function removeOrphans(): Promise<void> {
   // The lock only for these, or a collage would seem open to a tab that looks for one now.
   const withOwner = (await listed()).add(collageId);
   for (const id of new Set(keys.map(([owner]) => owner)))
-    if (!withOwner.has(id)) await whileFree(id, async () => {
+    if (!withOwner.has(id) && id !== DELETED) await whileFree(id, async () => {
       if (!(await listed()).has(id)) await removeCollage(id);
     });
 }
@@ -432,23 +440,22 @@ async function deleteOther({ id, changedAt }: OtherCollage): Promise<void> {
     const packed = await stored<PackedCollage | undefined>("collages", (collages) => collages.get(id));
     if (!packed || id === collageId || packed.changedAt !== changedAt) return;
     // Without room for that it goes at once, because it may be deleted to make room.
-    await write(["pictures"], (stores) => stores("pictures").put(Date.now(), [id, DELETED])).catch(() => removeCollage(id));
+    await write(["pictures"], (stores) => stores("pictures").put(Date.now(), [DELETED, id])).catch(() => removeCollage(id));
   });
   await removeDeleted();
 }
 
 function bringBackOther(id: string): Promise<void> {
-  return whileFree(id, () => write(["pictures"], (stores) => stores("pictures").delete([id, DELETED])));
+  return whileFree(id, () => write(["pictures"], (stores) => stores("pictures").delete([DELETED, id])));
 }
 
 /** Removes what was deleted that long ago, and comes back for the rest. */
 async function removeDeleted(afterMs = BRING_BACK_MS): Promise<void> {
   clearTimeout(deleteTimer);
-  const ids = await stored<string[]>("collages", (collages) => collages.getAllKeys());
   let next = Infinity;
-  for (const id of ids) {
+  for (const id of (await deletionTimes()).keys()) {
     const timeLeft = async () => {
-      const deletedAt = await deletedAtOf(id);
+      const deletedAt = (await deletionTimes()).get(id);
       return deletedAt === undefined ? Infinity : Math.min(afterMs, deletedAt + afterMs - Date.now()); // The clock can have been set back.
     };
     const left = await timeLeft();
@@ -495,6 +502,7 @@ function removeCollage(id: string): Promise<void> {
   return write(["collages", "pictures", "originals"], (stores) => {
     stores("collages").delete(id);
     stores("pictures").delete(ofCollage(id));
+    stores("pictures").delete([DELETED, id]);
     stores("originals").delete(ofCollage(id));
   });
 }
