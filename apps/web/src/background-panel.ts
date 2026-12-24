@@ -34,6 +34,8 @@ export interface BackgroundPanel {
   show(choices: CollageChoices): void;
   /** An image that is still opening only joins the list, because the person went on with something else. */
   stopOpening(): void;
+  /** Whether an image is about to be the background. */
+  readonly isOpening: boolean;
   /** Offers the photo that is picked in the collage. */
   showPicked(photoId: string | undefined): void;
   /** The picture behind the collage was fine once but can't be read any more. */
@@ -72,6 +74,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let choosingFrom: BackgroundTab | undefined;
   /** Which image is being read, so that a slow one doesn't replace what was chosen after it. */
   let imagesChosen = 0;
+  let turnOpening: number | undefined;
   let swatches: { readonly input: HTMLInputElement; readonly canvas: HTMLCanvasElement; readonly background: Background }[] = [];
   let suggested: typeof swatches = [];
   const addedImages: BackgroundChoice[] = [];
@@ -357,12 +360,14 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     if (!chosen) return;
     const turn = ++imagesChosen;
     sayProblem(`Opening “${chosen.name}”…`);
+    turnOpening = turn;
     const imageId = await pictures.addImage(chosen);
     if (imageId) {
       addedImages.push({ name: chosen.name, background: { kind: "image", imageId, fit: "cover", blur: 0, color: colorOf(lastColor), grain: 0 } });
       builtFor = undefined;
     }
     if (turn !== imagesChosen) return showControls();
+    turnOpening = undefined;
     if (imageId) choose(addedImages.at(-1)!.background, "image");
     else sayProblem(`“${chosen.name}” couldn’t be opened. Choose a picture such as a JPEG, PNG or WebP file.`);
   });
@@ -386,6 +391,9 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     stopOpening() {
       imagesChosen++;
       sayProblem("");
+    },
+    get isOpening() {
+      return turnOpening === imagesChosen;
     },
     showPicked(photoId) {
       if (photoId === pickedId) return;

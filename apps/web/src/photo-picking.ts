@@ -50,7 +50,7 @@ export interface ShownPhotos {
   /** Moves the view, and zooms out if it has to, until all of the photo is in sight. Also right after a change to the choices. */
   revealWhole(photoId: string): void;
   describe(photoId: string): string;
-  onRemoved(): void;
+  onRemoved(photoId: string): void;
   /** The person chose a file to put in the place of this photo. */
   onReplace(photoId: string, file: File): void;
 }
@@ -65,6 +65,8 @@ export interface PhotoPicking extends PhotoCommands {
   /** As if it was pressed, and moves the view until all of it is in sight. */
   pick(photoId: string): void;
   unpick(): void;
+  /** Also one that isn't picked. */
+  remove(photoId: string): void;
   /** Gives what picks again what is picked now. */
   rememberPick(): () => void;
   /** The photo stays picked. */
@@ -299,14 +301,13 @@ export function createPhotoPicking(
     else show(id);
   }
 
-  function remove(): void {
-    const id = picked!;
+  function remove(id: string): void {
     show(undefined);
     const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
     editing.change("Remove photo", clearedIfEmpty(left));
     announce("Photo removed");
-    shown.onRemoved();
     canvas.focus({ preventScroll: true });
+    shown.onRemoved(id);
   }
 
   swapButton.addEventListener("click", () => {
@@ -407,7 +408,7 @@ export function createPhotoPicking(
     replacement.value = ""; // So choosing the same file again counts as a change.
     if (file) shown.onReplace(toReplace, file);
   });
-  button("remove").addEventListener("click", remove);
+  button("remove").addEventListener("click", () => remove(picked!));
   button("done").addEventListener("click", () => {
     show(undefined);
     canvas.focus({ preventScroll: true });
@@ -431,7 +432,7 @@ export function createPhotoPicking(
         requestFrame();
       } else if (next) show(next);
       if (next) shown.reveal(next);
-    } else if (event.key === "Delete" || event.key === "Backspace") remove();
+    } else if (event.key === "Delete" || event.key === "Backspace") remove(picked);
     else return;
     event.preventDefault();
   });
@@ -508,9 +509,12 @@ export function createPhotoPicking(
   }
 
   function rememberPick(): () => void {
-    const [id, wasSwapping] = [picked, isSwapping];
+    const [id, wasSwapping, noted, noteText, wasNoteAtBottom] = [picked, isSwapping, notedPhoto, photoNote.textContent, isNoteAtBottom];
     return () => {
       isSwapping = wasSwapping;
+      notedPhoto = noted;
+      photoNote.textContent = noteText;
+      isNoteAtBottom = wasNoteAtBottom;
       show(id);
     };
   }
@@ -531,6 +535,7 @@ export function createPhotoPicking(
       show(photoId);
       shown.revealWhole(photoId);
     },
+    remove,
     unpick() {
       freeform.drop();
       show(undefined);

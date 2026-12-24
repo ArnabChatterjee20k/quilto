@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
 
 /** As a program around the page would, but in memory. */
 async function withStore(page: Page): Promise<void> {
@@ -51,14 +52,14 @@ test("photos that were added before come from their small copies, and a broken c
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await expect.poll(() => page.evaluate(() => window.copies.size)).toBe(3);
   expect(await page.evaluate(() => window.found)).toEqual([]);
-  await expect(note(page)).toContainText("Small copies of 3 photos are kept on this device, also after you start over, so the same photos open faster. They take 3.8 MB.");
+  await expect(note(page)).toContainText("Small copies of 3 photos are kept on this device, also after you delete the collage, so the same photos open faster. They take 3.8 MB.");
 
   const broken = await page.evaluate(() => {
     const [key, copy] = [...window.copies][0]!;
     window.copies.set(key, copy.slice(0, 40));
     return key;
   });
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   await choose(page, files);
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await expect(page.locator("#status")).toContainText("Added 3 photos");
@@ -86,7 +87,7 @@ test("faces are also found in a photo that comes from its small copy", async ({ 
   const searches = () => page.evaluate(() => (window as unknown as { searches: number[] }).searches);
   await choose(page, [path]);
   await expect.poll(searches, { timeout: 20_000 }).toEqual([1]);
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   await choose(page, [path]);
   await expect.poll(searches, { timeout: 20_000 }).toEqual([1, 1]);
   expect(await page.evaluate(() => window.found.length)).toBe(1); // The second time it came from its small copy.
@@ -97,8 +98,7 @@ test("the small copies are removed on request, also from the start screen", asyn
   await expect(note(page)).toBeHidden();
   await choose(page, await photosOnDisk(page));
   await expect(note(page)).toBeVisible();
-  await page.getByRole("button", { name: "Start over" }).click();
-  await expect(page.locator("#empty")).toBeVisible();
+  await removeAllPhotos(page);
   await note(page).getByRole("button", { name: "Remove them" }).click();
   await expect(note(page)).toBeHidden();
   await expect(page.locator("#status")).toHaveText("Small copies removed");

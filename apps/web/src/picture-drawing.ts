@@ -1,6 +1,8 @@
-import { adjustmentAmounts, adjustPixels, cornerRadiusOf, hexagonCorners, outlineOf, photoArea, visiblePhotoStyle } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, hexagonCorners, outlineOf, photoArea, visiblePhotoStyle } from "@quilto/engine";
 import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
+import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
+import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
@@ -22,7 +24,7 @@ const SPARE_ROWS = 8;
  */
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
-  openTiles?: OpenTiles,
+  openTiles?: OpenTiles, adjustingWorkers = adjustingWorkersFor(size),
 ): Promise<void> {
   await checkFiles(picture.backgroundPhoto ? [...picture.photos, picture.backgroundPhoto] : picture.photos);
   const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(bandPixels / size.width)));
@@ -45,6 +47,7 @@ export async function drawPicture(
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
   }, openTiles);
+  const adjusting = createPhotoAdjusting(adjustingWorkers);
   const { levels } = background;
   const highestLevel = levels.reduce((highest, level) => Math.max(highest, level), 0);
   try {
@@ -59,7 +62,7 @@ export async function drawPicture(
         await drawUpTo(levels[indexes[at]!]!);
         // Whole rows only, so a photo comes out the same in every band.
         context.setTransform(1, 0, 0, 1, 0, -top);
-        drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[indexes[at]!]), top, bottom);
+        await drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[indexes[at]!]), adjusting, top, bottom);
         context.resetTransform();
         advance(photoSteps);
       });
@@ -72,6 +75,7 @@ export async function drawPicture(
       await background.checkDrawn();
     }
   } finally {
+    adjusting.dispose();
     background.dispose();
   }
 }
@@ -138,7 +142,7 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
 }
 
 /** Draws the rows of a photo that are in the band from `bandTop` to `bandBottom`. */
-function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, bandTop: number, bandBottom: number): void {
+async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, adjusting: PhotoAdjusting, bandTop: number, bandBottom: number): Promise<void> {
   const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, photoCrop, box.outline);
   const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
   if (!amounts && radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
@@ -172,13 +176,7 @@ function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitm
   shape.drawImage(bitmap, ...crop, -width / 2, -height / 2, width, height);
   shape.restore();
   // At the file's size, as the screen does it after shrinking the photo.
-  if (amounts) {
-    for (let row = 0; row < cutOut.height; row += STRIP_ROWS) {
-      const strip = shape.getImageData(0, row, cutOut.width, Math.min(STRIP_ROWS, cutOut.height - row));
-      adjustPixels(strip.data, cutOut.width, left, top + row, amounts);
-      shape.putImageData(strip, 0, row);
-    }
-  }
+  if (amounts) await adjusting.adjust(shape, left, top, amounts);
   shape.globalCompositeOperation = "destination-in";
   shape.beginPath();
   if (outline === "hexagon") {
