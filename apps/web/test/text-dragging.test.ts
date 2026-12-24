@@ -1,0 +1,89 @@
+import type { CollageText } from "@quilto/engine";
+import { describe, expect, it } from "vitest";
+import { movedText, placeOnCanvas, resizedText, SMALLEST_TEXT, turnedText } from "../src/text-dragging.ts";
+
+const canvas = { width: 1000, height: 500 };
+const text: CollageText = {
+  id: "a", words: "Hi", x: 0.4, y: 0.6, width: 0.3, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "left", backing: { kind: "none" },
+};
+const frameAt = (angle: number) => ({ x: 400, y: 300, width: 300, height: 100, angle });
+
+describe("dragging a text", () => {
+  it("moves it by canvas pixels, and to the middle when it is near", () => {
+    expect(movedText(text, canvas, 50, -100, 0)).toEqual({ place: { x: 0.45, y: 0.4 }, guides: [] });
+    const { place, guides } = movedText(text, canvas, 94, -45, 7);
+    expect(place).toEqual({ x: 0.5, y: 0.5 });
+    expect(guides.map(({ axis, at }) => [axis, at])).toEqual([["x", 500], ["y", 250]]);
+  });
+
+  it("keeps the opposite corner in place at every angle and size", () => {
+    for (const angle of [0, 30, 90, -135])
+      for (const [handle, sideX, sideY] of [["nw", -1, -1], ["ne", 1, -1], ["se", 1, 1], ["sw", -1, 1]] as const)
+        for (const by of [-1000, -40, 25, 3000]) {
+          const turn = (angle * Math.PI) / 180;
+          const cornerOf = (x: number, y: number, scale: number) => {
+            const [right, down] = [(-sideX * 300 * scale) / 2, (-sideY * 100 * scale) / 2];
+            return [x + right * Math.cos(turn) - down * Math.sin(turn), y + right * Math.sin(turn) + down * Math.cos(turn)];
+          };
+          const place = resizedText(text, frameAt(angle), canvas, handle, sideX * by, sideY * by, 0.1);
+          const scale = place.size! / text.size;
+          expect(scale).toBeGreaterThanOrEqual(SMALLEST_TEXT / text.size);
+          expect(place.size).toBeLessThanOrEqual(0.5);
+          expect(place.width! / text.width).toBeCloseTo(scale, 9); // So no line breaks elsewhere.
+          const [x, y] = cornerOf(place.x! * canvas.width, place.y! * canvas.height, scale);
+          const [beforeX, beforeY] = cornerOf(400, 300, 1);
+          expect(x).toBeCloseTo(beforeX!, 6);
+          expect(y).toBeCloseTo(beforeY!, 6);
+        }
+  });
+
+  it("makes the frame wider from a side, never narrower than its longest word", () => {
+    expect(resizedText(text, frameAt(0), canvas, "e", 100, 40, 0.1)).toEqual({ x: 0.45, y: 0.6, width: 0.4 });
+    const narrowest = resizedText(text, frameAt(0), canvas, "w", 900, 0, 0.12);
+    expect(narrowest.width).toBeCloseTo(0.12);
+    expect(narrowest.x! + narrowest.width! / 2).toBeCloseTo(0.55); // The right side stays.
+  });
+
+  it("jumps to straight and halfway angles", () => {
+    expect(turnedText(text, 3)).toEqual({ angle: 0 });
+    expect(turnedText(text, 48)).toEqual({ angle: 45 });
+    expect(turnedText(text, 60)).toEqual({ angle: 60 });
+    expect(turnedText({ ...text, angle: 170 }, 8)).toEqual({ angle: 180 });
+  });
+});
+
+describe("a text that grew", () => {
+  const margin = 15; // Canvas pixels, for this canvas.
+  const at = (x: number, y: number, width: number, height: number, angle = 0) => ({ x, y, width, height, angle });
+  const placed = (before: ReturnType<typeof at>, after: ReturnType<typeof at>, canvasBefore = canvas, now = canvas) => {
+    const { x, y } = placeOnCanvas(before, canvasBefore, after, now);
+    return [x * now.width, y * now.height].map((length) => Math.round(length * 1000) / 1000);
+  };
+
+  it("moves only as far as it has to, at every edge", () => {
+    expect(placed(at(500, 60, 200, 60), at(500, 60, 200, 160))).toEqual([500, 80 + margin]);
+    expect(placed(at(500, 450, 200, 60), at(500, 450, 200, 160))).toEqual([500, 500 - 80 - margin]);
+    expect(placed(at(120, 250, 200, 60), at(120, 250, 400, 60))).toEqual([200 + margin, 250]);
+    expect(placed(at(900, 250, 100, 60), at(900, 250, 400, 60))).toEqual([1000 - 200 - margin, 250]);
+    expect(placed(at(500, 250, 200, 60), at(500, 250, 400, 160))).toEqual([500, 250]);
+  });
+
+  it("counts with its turned box", () => {
+    expect(placed(at(500, 120, 200, 60, 90), at(500, 120, 400, 60, 90))).toEqual([500, 200 + margin]);
+    const [x, y] = placed(at(40, 250, 100, 40, 30), at(40, 250, 300, 100, 30));
+    expect(x).toBeCloseTo(150 * Math.cos(Math.PI / 6) + 50 * Math.sin(Math.PI / 6) + margin, 2);
+    expect(y).toBe(250);
+  });
+
+  it("goes to the middle in a direction it doesn't fit in", () => {
+    expect(placed(at(300, 60, 200, 60), at(300, 60, 200, 700))).toEqual([300, 250]);
+    expect(placed(at(300, 60, 200, 60), at(300, 60, 1200, 60))).toEqual([500, 60]);
+  });
+
+  it("stays over the edge where someone put it until it grows, also on a canvas that leaves it as much room", () => {
+    expect(placed(at(0, 10, 200, 60), at(0, 10, 200, 60))).toEqual([0, 10]);
+    expect(placed(at(0, 10, 200, 60), at(0, 10, 150, 60))).toEqual([0, 10]);
+    expect(placed(at(0, 10, 200, 60), at(0, 40, 200, 60), canvas, { width: 1000, height: 2000 })).toEqual([0, 40]);
+    expect(placed(at(500, 40, 200, 60), at(500, 20, 200, 60), canvas, { width: 1000, height: 250 })).toEqual([500, 30 + margin]);
+  });
+});

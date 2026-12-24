@@ -46,6 +46,31 @@ const faces = new Map<string, FontFace>();
 /** Goes up when letters that were drawn with the device's fonts can be drawn with ours, also when another file fails. */
 export const loadedFileCount = () => Array.from(faces.values()).filter(({ status }) => status === "loaded").length;
 
+/** Whether these texts are drawn with our fonts now, as far as those have their letters. */
+export function hasTextFonts(texts: readonly Pick<CollageText, "font" | "words">[]): boolean {
+  return texts.every(({ font, words }) => faces.has(`${font} latin`) && known.check(cssFont(font), words));
+}
+
+/** The files that these texts can be drawn with now, for `readFontFiles`. */
+export function loadedFontFiles(texts: readonly Pick<CollageText, "font">[]): readonly string[] {
+  const fonts = new Set<string>(texts.map(({ font }) => font));
+  return Array.from(faces).filter(([name, { status }]) => status === "loaded" && fonts.has(name.split(" ")[0]!)).map(([name]) => name);
+}
+
+/**
+ * For the worker that saves: reads exactly the files that the page has, so texts come out as on screen, also those whose
+ * font could not be loaded there. An old copy that the browser kept will do, so this works without a connection.
+ */
+export async function readFontFiles(names: readonly string[]): Promise<void> {
+  await Promise.all(names.map(async (name) => {
+    const [font, letters] = name.split(" ") as [TextFont, string];
+    const response = await fetch(files[`./fonts/text/${font}-${letters}.woff2`]!, { cache: "force-cache" });
+    if (!response.ok) throw new Error("A font file could not be read");
+    const face = new FontFace(familyOf(font), await response.arrayBuffer(), { weight: `${fontShapes[font].weight}`, unicodeRange: LETTERS[letters]! });
+    known.add(await face.load());
+  }));
+}
+
 /** The CSS font for a text size of 100 pixels. The family name is our own, so a font of that name on the device is never used instead. */
 export function cssFont(font: TextFont): string {
   const { weight, fallback, size } = fontShapes[font];
