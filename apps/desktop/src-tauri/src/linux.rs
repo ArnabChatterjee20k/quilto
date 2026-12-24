@@ -9,8 +9,9 @@ use gtk::{FileChooserAction, FileChooserNative, ResponseType, Window};
 use tauri::{DragDropEvent, WindowEvent};
 use webkit2gtk::{FileChooserRequest, FileChooserRequestExt, Settings, WebView, WebViewExt};
 
-/// What the app needs from WebKitGTK that is still off by default there.
-const NEEDED: [&CStr; 3] = [c"AllowWebGLInWorkers", c"FileSystem", c"StorageAPI"];
+/// The private storage of the page, which is still off by default in WebKitGTK. WebGL in workers is off too and has to
+/// stay so: in 2.52 it can empty the page's own canvas.
+const NEEDED: [&CStr; 2] = [c"FileSystem", c"StorageAPI"];
 
 pub fn prepare(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     // WebKitGTK tells the page of dropped files only as links. So a drop opens the page's own chooser for a folder,

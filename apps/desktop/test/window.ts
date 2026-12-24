@@ -49,8 +49,6 @@ try {
 
   const stored = await inPage(async () => (await navigator.storage.getDirectory()).kind);
   expect(stored === "directory", "there is no private storage");
-  const backgroundsWork = await inPage(() => new OffscreenCanvas(1, 1).getContext("webgl2") !== null);
-  expect(backgroundsWork, "a canvas away from the page has no WebGL2");
 
   // What the page must not be able to do.
   const reached = await inPage(() => fetch("https://example.com/", { mode: "no-cors" }).then(() => true, () => false));
