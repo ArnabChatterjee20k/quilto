@@ -127,6 +127,25 @@ describe.each(kinds)("%s", (kind) => {
   });
 });
 
+describe("honeycomb", () => {
+  it("has the chosen gap across the slanted sides, as across the upright ones", () => {
+    for (const count of [5, 12, 60, 200]) {
+      for (const [width, height] of canvases.slice(0, 4)) {
+        const placements = placePhotos(photos(count), collage("honeycomb", { canvas: { width, height }, gap: 20 }));
+        const [left, top, photoWidth, photoHeight] = placements as unknown as [number, number, number, number];
+        const inFirstRow = rowsOf(placements)[0]!;
+        const slope = Math.hypot(photoHeight / 2, photoWidth);
+        const between = Array.from({ length: count - inFirstRow }, (_, i) => {
+          const [across, down] = [Math.abs(placements[(inFirstRow + i) * 4]! - left), placements[(inFirstRow + i) * 4 + 1]! - top];
+          return ((across * photoHeight) / 2 + down * photoWidth - photoWidth * photoHeight) / slope;
+        });
+        const gaps = [Math.min(...between), ...(inFirstRow > 1 ? [placements[4]! - left - photoWidth] : [])];
+        for (const gap of gaps) expect(Math.abs(gap - 20), `${count} on ${width} x ${height}: ${gaps}`).toBeLessThan(0.5);
+      }
+    }
+  });
+});
+
 describe("outlines", () => {
   it("come from the layout unless one is given", () => {
     expect(outlineOf(collage("honeycomb"))).toBe("hexagon");
@@ -177,10 +196,10 @@ describe("outlines", () => {
   });
 
   it("lose less of the photo's top, unless a point was chosen", () => {
-    expect(coverCrop(100, 180, 100, 100)[1]).toBeCloseTo(80 / 3);
+    expect(coverCrop(100, 180, 100, 100, undefined, "rectangle")[1]).toBeCloseTo(80 / 3);
     for (const shape of ["hexagon", "circle"] as const) {
       expect(coverCrop(100, 180, 100, 100, undefined, shape)[1]).toBeCloseTo(10);
-      expect(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }, shape)).toEqual(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }));
+      expect(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }, shape)).toEqual(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }, "rectangle"));
     }
   });
 });
