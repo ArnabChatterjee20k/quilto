@@ -319,7 +319,7 @@ export function createPhotoPicking(
   // Also with the focus on the slider or a button. Before the view's own keys, which leave alone what was used here.
   addEventListener("keydown", (event) => {
     if (!cropping.photoId || isCarrying || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!/^[+=-]$/.test(event.key) || (event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return;
+    if (!/^[+=-]$/.test(event.key) || (event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio])")) return;
     if (pressToCrop(event.key)) event.preventDefault();
   });
 

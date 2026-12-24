@@ -104,6 +104,23 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
+test("texts are saved as they are on screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
+  await page.locator("#text-section > summary").click();
+  for (const [words, backing, font] of [["Mia is 7!", "Box", "Montserrat"], ["Kraków, 14 July, with everyone 🎉", "Shadow", "Caveat"], ["Ваш текст", "Outline", "Oswald"]] as const) {
+    await page.locator("#add-text").click();
+    await page.keyboard.type(words);
+    await page.getByRole("radio", { name: font }).click();
+    await page.getByRole("radio", { name: backing }).click();
+  }
+  await page.getByRole("slider", { name: "Text angle" }).focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Done", exact: true }).last().click();
+  await expect(page.locator("#text-toolbar")).toBeHidden();
+  await expectSavedAsShown(page, 0.004);
+});
+
 test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.getByRole("radio", { name: "Freeform" }).click();

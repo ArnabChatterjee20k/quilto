@@ -7,12 +7,12 @@ import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { textFit } from "./text-drawing.ts";
-import { withFont, withSize, withWords } from "./text-fitting.ts";
+import { withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { fontShapes, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
-  ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"], ["Navy", "#263b5e"],
+  ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
 /** Below this contrast ratio, letters and what is behind them are too alike to read. */
 const READABLE_CONTRAST = 2.5;
@@ -113,7 +113,7 @@ export function createTextPanel(
   });
   function fitWords(label: string): void {
     fittedFiles = loadedFileCount();
-    changeFromStart(label, (text) => withWords(text, words.value, canvasSize()));
+    changeFromStart(label, (text) => (text.words === "" ? withFirstWords : withWords)(text, words.value, canvasSize()));
   }
   words.addEventListener("blur", stopTyping);
   words.addEventListener("keydown", (event) => {

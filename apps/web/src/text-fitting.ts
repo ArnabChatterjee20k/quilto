@@ -4,6 +4,8 @@ import { textFit } from "./text-drawing.ts";
 
 /** As wide as a text gets by itself, as a share of the canvas's width. Only the person makes it wider. */
 export const WIDEST = 0.92;
+const MOST_FIRST_LINES = 2;
+const SMALLEST_FIRST_SIZE = 0.035;
 
 /**
  * The text with other words. `before` is the text as it was when typing began, so nothing that was typed and taken back
@@ -14,6 +16,17 @@ export function withWords(before: CollageText, words: string, canvas: CanvasSize
   const widest = Math.max(WIDEST, before.width);
   const { widthForLines } = textFit(text);
   return snug(withWholeWords(textFit(before).isBroken ? text : { ...text, width: Math.min(widest, widthForLines) }, widest), canvas);
+}
+
+/** Words for a new text. A long one gets smaller, so that it doesn't cover the whole collage. */
+export function withFirstWords(empty: CollageText, words: string, canvas: CanvasSize): CollageText {
+  const mostLines = Math.max(MOST_FIRST_LINES, words.split("\n").length);
+  let text = withWords(empty, words, canvas);
+  for (let { size } = empty; textFit(text).lineCount > mostLines && size > SMALLEST_FIRST_SIZE; ) {
+    size = Math.max(SMALLEST_FIRST_SIZE, size * 0.9);
+    text = withWords({ ...empty, size }, words, canvas);
+  }
+  return text;
 }
 
 /** The text in another font, with as many lines as before if they fit on the canvas. */

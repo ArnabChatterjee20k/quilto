@@ -26,6 +26,9 @@ const startingText: Omit<CollageText, "id"> = {
   backing: { kind: "box", color: [1, 1, 1, 1] }, // The only one that is readable on every photo.
 };
 
+/** The first text is mostly a title, and later ones say more. */
+const NEXT_SIZE = 0.06;
+
 /** The collage as it is on screen. */
 export interface ShownCollage {
   readonly canvas: CanvasSize;
@@ -71,6 +74,8 @@ export function createTextPicking(
   let heldKey: string | undefined;
   /** A press beside a text that was being typed only ends the typing. */
   let wasTyping = false;
+  /** A press on the picked text starts typing on the click that follows, because a tap first moves the focus to the canvas. */
+  let typesOnClick = false;
   let drawnFor: readonly unknown[] = [];
   let fontsFor: readonly CollageText[] = [];
 
@@ -220,7 +225,14 @@ export function createTextPicking(
     }
     event.preventDefault();
   });
-  canvas.addEventListener("pointerdown", () => (wasTyping = document.activeElement?.id === "text-words"), { capture: true });
+  canvas.addEventListener("pointerdown", () => {
+    wasTyping = document.activeElement?.id === "text-words";
+    typesOnClick = false;
+  }, { capture: true });
+  canvas.addEventListener("click", () => {
+    if (typesOnClick && pickedId !== undefined) startTyping();
+    typesOnClick = false;
+  });
   canvas.addEventListener("pointermove", (event) => {
     if (event.buttons !== 0 || photos.needsPress) return;
     const { left, top } = canvas.getBoundingClientRect();
@@ -280,11 +292,11 @@ export function createTextPicking(
       const { texts } = editing.choices;
       pick(undefined);
       photos.unpick();
-      const { font, color, backing, size } = { ...startingText, ...texts.at(-1) };
+      const { font, color, backing } = texts.at(-1) ?? startingText;
       // Below the others, so it isn't on top of one.
       let y = startingText.y;
       while (y < 0.9 && texts.some((text) => Math.abs(text.x - startingText.x) < 0.2 && Math.abs(text.y - y) < 0.1)) y += 0.12;
-      draft = { ...startingText, id: crypto.randomUUID(), y, font, color, backing, size };
+      draft = { ...startingText, id: crypto.randomUUID(), y, font, color, backing, size: texts.length > 0 ? NEXT_SIZE : startingText.size };
       fitDraft();
       pickedId = draft.id;
       requestFrame();
@@ -304,7 +316,7 @@ export function createTextPicking(
     press(at) {
       const id = photos.needsPress ? undefined : idAt(at);
       if (id === undefined && handleOfPicked(at, HANDLE_REACH)) return;
-      if (id !== undefined && id === pickedId) startTyping();
+      if (id !== undefined && id === pickedId) typesOnClick = true;
       else if (id !== undefined) pick(id);
       else {
         const endsTyping = wasTyping && pickedId !== undefined;

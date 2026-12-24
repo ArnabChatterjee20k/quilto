@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
+import type { CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, reachablePhotoIds } from "../src/editing.ts";
 
+const title: CollageText = {
+  id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
+};
 const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
 
 test("a cancelled drag leaves no step, and the rest of it is ignored until it ends", () => {
@@ -68,6 +72,19 @@ test("crops are told apart from other changes, and equal ones are no step", () =
   expect(differsOnlyInCrops({ ...editing.choices, gap: 20 }, choices)).toBe(false);
   expect(differsOnlyInCrops({ ...choices, gap: 20 }, choices)).toBe(false);
   expect(editing.history.undoSteps).toHaveLength(1);
+});
+
+test("a text change is told from others, and stays when an unreadable photo is forgotten", () => {
+  const editing = startEditing();
+  const { choices } = editing;
+  editing.change("Add text", { texts: [title] });
+  expect(differsOnlyInTexts(editing.choices, choices)).toBe(true);
+  expect(differsOnlyInTexts({ ...editing.choices, gap: 20 }, choices)).toBe(false);
+  expect(differsOnlyInTexts({ ...choices, gap: 20 }, choices)).toBe(false);
+  editing.forgetPhotos(["b"]);
+  expect(editing.choices.texts).toEqual([title]);
+  editing.undo();
+  expect(editing.choices.texts).toEqual([]);
 });
 
 test("the photo behind the collage stays reachable without being in it", () => {

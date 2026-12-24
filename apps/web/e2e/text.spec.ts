@@ -1,0 +1,295 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+
+let pageErrors: Error[];
+
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(
+    await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"].map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))),
+  );
+  await expect(page.locator("#status")).toContainText("Added");
+});
+
+test.afterEach(() => {
+  expect(pageErrors).toEqual([]);
+});
+
+test("a typed text is one undo step, and presets, layouts, sizes and Shuffle leave it", async ({ page }) => {
+  await addText(page, "Mia is 7! 100+ - 0");
+  await expect(page.locator("#text-words")).toHaveValue("Mia is 7! 100+ - 0");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-ring")).toBeHidden();
+  await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
+  await page.locator("#shuffle").click();
+  await page.locator("summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.locator("summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
+  expect(await ink(page)).toBeTruthy();
+  for (let i = 0; i < 4; i++) await page.locator("#undo").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-summary")).toHaveText("None");
+  await expect(page.locator("#texts")).toBeHidden();
+  await page.locator("#redo").click();
+  await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
+});
+
+test("a text without words is never added, and one that loses its words is gone", async ({ page }) => {
+  await addText(page, "   ");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-summary")).toHaveText("None");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 6 photos");
+  await expect(page.locator("#texts")).toBeHidden();
+
+  await addText(page, "Gone soon");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter"); // Back to the field.
+  await expect(page.locator("#text-words")).toBeFocused();
+  await page.locator("#text-words").fill("");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-summary")).toHaveText("None");
+  await expect(page.locator("#text-ring")).toBeHidden();
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-summary")).toHaveText("Gone soon");
+});
+
+test("a mouse moves, resizes and turns a text, each as one step, in every layout", async ({ page }) => {
+  await addText(page, "Summer");
+  await page.keyboard.press("Escape");
+  const [start, collage] = [await ring(page), await edge(page)];
+  expect(start.x).toBeCloseTo(collage.x + collage.width / 2, 0);
+
+  await drag(page, start, { x: start.x - 150, y: start.y + 90 });
+  const moved = await ring(page);
+  expect(moved.x).toBeCloseTo(start.x - 150, 0);
+  expect(moved.y).toBeCloseTo(start.y + 90, 0);
+  // It jumps to the middle from a few pixels away.
+  await drag(page, moved, { x: start.x + 4, y: start.y + 70 });
+  expect((await ring(page)).x).toBeCloseTo(start.x, 0);
+
+  const before = await ring(page);
+  const corner = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await drag(page, corner, { x: corner.x + before.width / 2, y: corner.y + before.height / 2 });
+  const larger = await ring(page);
+  expect(larger.width / before.width).toBeCloseTo(1.5, 1);
+  expect(larger.height / before.height).toBeCloseTo(1.5, 1);
+  expect(larger.x - larger.width / 2).toBeCloseTo(before.x - before.width / 2, 0); // The other corner stays.
+  expect(larger.y - larger.height / 2).toBeCloseTo(before.y - before.height / 2, 0);
+
+  const top = { x: larger.x, y: larger.y - larger.height / 2 - 30 };
+  await drag(page, top, { x: larger.x + 200, y: larger.y });
+  expect((await ring(page)).angle).toBe(90);
+  for (const label of ["Turn text", "Resize text", "Move text", "Move text", "Add text"]) {
+    await expect(page.locator("#undo")).toHaveAttribute("title", `Undo: ${label}`);
+    await page.locator("#undo").click();
+  }
+});
+
+test("a narrower text gets more lines but never cuts a word", async ({ page }) => {
+  await addText(page, "A day by the sea");
+  await page.keyboard.press("Escape");
+  const wide = await ring(page);
+  await drag(page, { x: wide.x + wide.width / 2, y: wide.y }, { x: wide.x - wide.width, y: wide.y });
+  const narrow = await ring(page);
+  expect(Math.round(narrow.height / wide.height)).toBeGreaterThanOrEqual(3);
+  expect(narrow.width).toBeGreaterThan(narrow.height / 8);
+  // A longer word makes the text smaller instead.
+  await page.keyboard.press("Enter");
+  await page.locator("#text-words").fill("Geburtstagsüberraschungsgästeliste");
+  await nextFrame(page);
+  const [long, collage] = [await ring(page), await edge(page)];
+  expect(long.width).toBeLessThan(collage.width);
+  expect(long.height).toBeLessThan(wide.height);
+});
+
+test("a text is picked, moved, resized and removed with the keyboard", async ({ page }) => {
+  await addText(page, "Kraków");
+  await page.keyboard.press("Escape");
+  const start = await ring(page);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowUp");
+  await nextFrame(page);
+  const moved = await ring(page);
+  expect(moved.x).toBeGreaterThan(start.x + 3);
+  expect(moved.y).toBeLessThan(start.y - 3);
+  await page.keyboard.press("Shift+ArrowUp");
+  await nextFrame(page);
+  expect((await ring(page)).height).toBeGreaterThan(start.height);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Resize text");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Kraków" }).press("Enter");
+  await expect(page.locator("#text-ring")).toBeVisible();
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.keyboard.type("!"); // Typing goes on in the field.
+  await expect(page.locator("#text-words")).toHaveValue("Kraków!");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#text-summary")).toHaveText("None");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Remove text");
+});
+
+test("fonts, sizes, colors and what is behind a text are one step each, and typing keeps them", async ({ page }) => {
+  await addText(page, "Hello");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.getByRole("radio", { name: "Outline" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Behind the text");
+  // White letters would have a white outline, so that gets dark.
+  await page.getByRole("radio", { name: "White", exact: true }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text color");
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toEqual(["#1b1b1c", "#ffffff"]);
+  const before = await ring(page);
+  await page.getByRole("slider", { name: "Text size" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await nextFrame(page);
+  expect((await ring(page)).height).toBeGreaterThan(before.height);
+  await page.locator("#text-words").focus();
+  await page.keyboard.type(" there");
+  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "White", exact: true })).toBeChecked();
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-words")).toHaveValue("Hello");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text size");
+});
+
+test("starting over takes texts away with the photos, and undo brings both back", async ({ page }) => {
+  await addText(page, "For Grandma");
+  await page.locator("#start-over").click();
+  await expect(page.locator("#texts")).toBeHidden();
+  await expect(page.locator("#text-toolbar")).toBeHidden();
+  await page.locator("#undo-removal").click();
+  await expect(page.locator("#text-summary")).toHaveText("For Grandma");
+  expect(await ink(page)).toBeTruthy();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+
+  test("a name is added with a few taps, and the collage is seen while typing", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await expect(page.locator("#text-words")).toBeFocused();
+    await openKeyboard(page, 290);
+    await page.keyboard.type("Mia");
+    const shown = [edge(page), page.locator("#text-words").boundingBox(), page.locator("#stop-typing").boundingBox()];
+    for (const box of (await Promise.all(shown)) as { y: number; height: number }[]) {
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(664 - 290);
+    }
+    await page.locator("#stop-typing").tap();
+    await openKeyboard(page, 0);
+    await expect(page.locator("header")).toBeVisible();
+    await expect(page.locator("#text-toolbar")).toBeInViewport({ ratio: 1 });
+    await page.locator("[data-text=done]").tap();
+    await expect(page.locator("#text-summary")).toHaveText("Mia");
+  });
+
+  test("a finger moves the picked text, and elsewhere it moves the view", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const start = await ring(page);
+    await swipe(page, start, { x: start.x, y: start.y + 60 });
+    expect((await ring(page)).y).toBeCloseTo(start.y + 60, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+    await page.locator("[data-text=done]").tap();
+    const [collage, middle] = [await edge(page), { x: start.x, y: start.y + 60 }];
+    await swipe(page, middle, { x: middle.x + 40, y: middle.y });
+    expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+    await page.touchscreen.tap(middle.x + 40, middle.y);
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await expect(page.locator("#text-words")).not.toBeFocused();
+    await page.touchscreen.tap(middle.x + 40, middle.y);
+    await expect(page.locator("#text-words")).toBeFocused();
+  });
+});
+
+async function addText(page: Page, words: string): Promise<void> {
+  if (!(await page.locator("#text-section").getAttribute("open").then((open) => open !== null))) await page.locator("#text-section > summary").click();
+  await page.locator("#add-text").click();
+  await expect(page.locator("#text-words")).toBeFocused();
+  await page.keyboard.type(words);
+  await nextFrame(page);
+}
+
+/** The middle and size of the frame around the picked text, in the window. */
+async function ring(page: Page) {
+  await nextFrame(page);
+  const { x, y } = (await page.locator("#stage").boundingBox())!;
+  const frame = await page.locator("#text-ring").evaluate((element: HTMLElement) => {
+    const [left, top, angle] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number, number];
+    const [width, height] = [element.style.width, element.style.height].map(parseFloat) as [number, number];
+    return { x: left + width / 2, y: top + height / 2, width, height, angle };
+  });
+  return { ...frame, x: frame.x + x, y: frame.y + y };
+}
+
+/** The whole collage in the window. */
+async function edge(page: Page) {
+  await nextFrame(page);
+  const { x, y } = (await page.locator("#stage").boundingBox())!;
+  const box = await page.locator("#collage-edge").evaluate((element: HTMLElement) => {
+    const [left, top] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number];
+    return { x: left, y: top, width: parseFloat(element.style.width), height: parseFloat(element.style.height) };
+  });
+  return { ...box, x: box.x + x, y: box.y + y };
+}
+
+/** The most common two colors of the texts, or nothing if there are none on screen. */
+function ink(page: Page): Promise<{ colors: string[] } | undefined> {
+  return page.locator("#texts").evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    if (canvas.hidden) return undefined;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    const counts = new Map<string, number>();
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] !== 255) continue;
+      const color = `#${[...data.subarray(i, i + 3)].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+      counts.set(color, (counts.get(color) ?? 0) + 1);
+    }
+    if (counts.size === 0) return undefined;
+    return { colors: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([color]) => color).sort() };
+  });
+}
+
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+async function swipe(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
+    client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+  await send("touchStart", from);
+  for (let i = 1; i <= 5; i++) await send("touchMove", { x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 });
+  await send("touchEnd");
+}
+
+/** Browsers for tests have no keyboard on the screen, so this only says that one covers the bottom. */
+async function openKeyboard(page: Page, height: number): Promise<void> {
+  await page.evaluate((height) => {
+    Object.defineProperty(visualViewport!, "height", { value: innerHeight - height, configurable: true });
+    visualViewport!.dispatchEvent(new Event("resize"));
+  }, height);
+  await nextFrame(page);
+}
+
+function nextFrame(page: Page): Promise<void> {
+  return page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
