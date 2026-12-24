@@ -391,7 +391,12 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await page.getByRole("radio", { name: "Banner 2:1" }).click();
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
     await expectWhole();
-    await page.locator("#undo").click();
+    // Also on the flattest that can be typed.
+    await page.getByRole("textbox", { name: "Height", exact: true }).fill("750");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#size-summary")).toHaveText("3000 × 750 px");
+    await expectWhole();
+    for (let i = 0; i < 2; i++) await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
   });
 
