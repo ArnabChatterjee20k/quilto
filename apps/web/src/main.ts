@@ -9,7 +9,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
-import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices, withSpacesFor } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
@@ -382,7 +382,7 @@ function addPhotos(files: readonly File[]): void {
   keepingNotes.hideOpened();
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.kept });
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...library.add(files)]), arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(reachablePhotoIds(editing.history));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -408,7 +408,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, background: backgroundWithoutPhotos(editing.choices) });
+  editing.change("Start over", { ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, placesTaken: {}, background: backgroundWithoutPhotos(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();

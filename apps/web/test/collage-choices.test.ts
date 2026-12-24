@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, placeLayout, placePhotos } from "@quilto/engine";
+import { collagePresets, lookOf, placeLayout, placePhotos, spacesOf } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -68,7 +68,7 @@ it("the spacing of presets shrinks once for the number of photos", () => {
       const choices = { ...startingChoices, ...lookOf(preset, { ids: Array<string>(count).fill(""), colors: [] }) };
       const { canvas, gap, cornerRadius } = collageFrom(choices, count);
       const drawn = [gap, cornerRadius].map((length) => Math.round((length / canvas.width) * 1000));
-      const once = [preset.gap, preset.corners].map((length) => (length === 0 ? 0 : Math.max(1, Math.round(length * smaller))));
+      const once = [choices.gap, choices.corners === 0 ? 0 : Math.max(1, Math.round(choices.corners * smaller))];
       expect(drawn, `${preset.name} with ${count} photos`).toEqual(once);
     }
   }
@@ -86,9 +86,8 @@ it("shadows and frames look the same at every canvas size", () => {
 
 describe("gapFor", () => {
   it("starts smaller with many photos, with room to go both ways", () => {
-    expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 11, 4, 2]);
+    expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 6, 2, 1]);
     for (const count of [24, 40, 300, 1000]) {
-      expect(gapFor(startingChoices, count)).toBeGreaterThan(1);
       expect(gapFor(startingChoices, count)).toBeLessThan(mostSpacing(startingChoices, count).gap / 2);
     }
   });
@@ -97,6 +96,34 @@ describe("gapFor", () => {
     const chosen = { ...startingChoices, gap: 6 };
     expect([1, 24, 1000].map((count) => gapFor(chosen, count))).toEqual([6, 6, 6]);
     expect(gapFor({ ...startingChoices, gap: 40 }, 1000)).toBe(mostSpacing(startingChoices, 1000).gap);
+  });
+});
+
+describe("withSpacesFor", () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, i) => `${i}`);
+  const looks = collagePresets.map((preset) => ({ preset, choices: { ...startingChoices, ...lookOf(preset, { ids: ids(12), colors: [] }), photoIds: ids(12) } }));
+
+  it("gives a preset the spaces it has with that many photos, and back", () => {
+    for (const { preset, choices } of looks) {
+      for (const count of [40, 200, 1000]) {
+        const more = withSpacesFor(choices, ids(count));
+        expect(more, preset.name).toEqual({ ...choices, photoIds: ids(count), ...spacesOf(preset, count) });
+        expect(withSpacesFor(more, ids(12)), preset.name).toEqual(choices);
+      }
+    }
+  });
+
+  it("does so for the first photos, and when all of them are gone", () => {
+    const many = withSpacesFor(startingChoices, ids(200));
+    expect(many).toMatchObject({ gap: "auto", margin: spacesOf(collagePresets[0]!, 200).margin });
+    expect(many.margin).toBeLessThan(startingChoices.margin);
+    expect(withSpacesFor(many, [])).toEqual(startingChoices);
+  });
+
+  it("leaves spaces alone that the person chose, and corners too", () => {
+    const { choices } = looks.find(({ preset }) => preset.id === "exhibition")!;
+    for (const own of [{ gap: 33 }, { margin: 75 }, { gap: 0, margin: 140 }]) expect(withSpacesFor({ ...choices, ...own }, ids(200))).toEqual({ ...choices, ...own, photoIds: ids(200) });
+    expect(withSpacesFor({ ...choices, corners: 60 }, ids(200))).toMatchObject({ corners: 60, margin: spacesOf(collagePresets.find(({ id }) => id === "exhibition")!, 200).margin });
   });
 });
 

@@ -4,7 +4,7 @@ import { collagePresets, cornerRadiusOf, lookOf, outlineOf, photoShadow, placeLa
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor, photosInPlaces } from "./collage-choices.ts";
+import { collageFrom, gapFor, photosInPlaces, withSpacesFor } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -68,7 +68,7 @@ export function createPresetStrip(
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
 
-  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), colors });
+  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, corners, photoStyle, background }: CollageLook): Partial<CollageChoices> {
@@ -118,7 +118,7 @@ export function createPresetStrip(
 
   function show(choices: CollageChoices): void {
     const name = presetOf.get(shown);
-    if (name && !presetOf.has(choices) && hasSameLook(choices, shown)) presetOf.set(choices, name);
+    if (name && !presetOf.has(choices) && hasSameLook(choices, withSpacesFor(shown, choices.photoIds))) presetOf.set(choices, name);
     shown = choices;
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     const current = previews.find(({ preset }) => preset.id === presetOf.get(choices));
@@ -162,7 +162,9 @@ export function createPresetStrip(
     if (pause !== undefined) return false;
     const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
-      const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
+      const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(photos))) };
+      // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
+      const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const fromChoices = collageFrom(choices, sample.length);
       const collage = keepsPlaces ? { ...fromChoices, outline: freeform.arrangement.outline ?? "rectangle" as const } : fromChoices;
       const drawnFor = JSON.stringify([collage, devicePixelRatio]) + places;

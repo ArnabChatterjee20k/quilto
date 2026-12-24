@@ -13,7 +13,7 @@ export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms 
 export type { GradientExtent } from "./background-colors.ts";
 export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
-export { collagePresets, lookOf } from "./collage-presets.ts";
+export { collagePresets, lookOf, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
 export { shuffledLook, shuffledPhotos } from "./shuffle.ts";
 export type { KeptParts, Random } from "./shuffle.ts";

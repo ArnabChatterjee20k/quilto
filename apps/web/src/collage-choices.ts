@@ -1,4 +1,5 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { collagePresets, spacesOf } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollagePreset, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -96,8 +97,27 @@ function shrinkFor(photoCount: number): number {
 
 /** The space between photos that is drawn. */
 export function gapFor(choices: CollageChoices, photoCount: number): number {
-  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * shrinkFor(photoCount))) : choices.gap;
+  const chosen = choices.gap === "auto" ? spacesOf(collagePresets[0]!, photoCount).gap : choices.gap;
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
+}
+
+/**
+ * What changes with the number of photos: while the spaces are still a preset's own, they become those it has for
+ * `photoIds`. Spaces that the person chose stay.
+ */
+export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[]): CollageChoices {
+  const { gap, margin, corners } = choices;
+  const [before, after] = [choices.photoIds.length, photoIds.length];
+  const isOwn = (spaces: ReturnType<typeof spacesOf>) => margin === spaces.margin && (gap === "auto" ? spacesOf(collagePresets[0]!, before).gap : gap) === spaces.gap;
+  const alike = collagePresets.filter((preset) => isOwn(spacesOf(preset, before)));
+  const isWhole = (preset: CollagePreset) => preset.layout.kind === choices.layout.kind && JSON.stringify(preset.photoStyle) === JSON.stringify(choices.photoStyle);
+  const preset = alike.find((candidate) => isWhole(candidate) && spacesOf(candidate, before).corners === corners) ?? alike.find(isWhole) ?? alike[0];
+  if (!preset) return { ...choices, photoIds };
+  const spaces = spacesOf(preset, after);
+  return {
+    ...choices, photoIds, margin: spaces.margin, gap: gap === "auto" ? gap : spaces.gap,
+    corners: corners === spacesOf(preset, before).corners ? spaces.corners : corners,
+  };
 }
 
 /** How round the corners are drawn. */
@@ -151,7 +171,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   const crops = Object.entries(choices.crops);
   const leftCrops = crops.filter(([id]) => !goneIds.has(id));
   return {
-    ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpacesFor(choices, left), lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: leftCrops.length < crops.length ? Object.fromEntries(leftCrops) : choices.crops,
   };
 }
