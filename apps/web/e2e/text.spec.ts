@@ -731,6 +731,36 @@ test("a text that undo just took away can't be removed, moved or typed in", asyn
   }
 });
 
+test("while a title is dragged in a story, the shaded parts say what they are", async ({ page }) => {
+  for (const [width, height] of [[1280, 720], [390, 780]] as const) {
+    await page.setViewportSize({ width, height });
+    if (width === 1280) {
+      await page.locator("summary", { hasText: "Size" }).click();
+      await page.getByRole("radio", { name: "Story 9:16" }).click();
+      await addText(page, "Mira & Jonas");
+      await page.keyboard.press("Escape");
+    }
+    await nextFrame(page);
+    const words = page.locator("#covered-by-apps span");
+    const [text, collage] = [await ring(page), await edge(page)];
+    await page.mouse.move(text.x, text.y);
+    await page.mouse.down();
+    await page.mouse.move(text.x + 5, text.y + 30, { steps: 5 });
+    await expect(page.locator("#covered-by-apps")).toHaveCSS("opacity", "1");
+    await expect(words).toHaveText(["Apps cover this", "Apps cover this"]);
+    const covered = (collage.height * 250) / 1920;
+    for (const [i, top] of [collage.y, collage.y + collage.height - covered].entries()) {
+      const box = (await words.nth(i).boundingBox())!;
+      expect(box.y, `${width}, ${i}`).toBeGreaterThanOrEqual(top - 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(top + covered + 1);
+      expect(box.x).toBeGreaterThanOrEqual(collage.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(collage.x + collage.width);
+    }
+    await page.mouse.up();
+    await expect(page.locator("#covered-by-apps")).toHaveCSS("opacity", "0");
+  }
+});
+
 test("a story shows what apps will cover, but only during a drag", async ({ page }) => {
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
