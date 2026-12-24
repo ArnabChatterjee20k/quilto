@@ -1,4 +1,4 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -7,6 +7,11 @@ export interface CollageChoices {
   readonly photoIds: readonly string[];
   /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
+  /**
+   * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
+   * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
+   */
+  readonly placesTaken: Readonly<Record<string, string>>;
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -22,6 +27,7 @@ export interface CollageChoices {
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
   readonly gap: number | "auto";
   readonly margin: number;
+  /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
   readonly corners: number;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
@@ -42,6 +48,7 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
 export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
+  placesTaken: {},
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -72,24 +79,37 @@ export function mostSpacing({ size, margin }: CollageChoices, photoCount: number
   };
 }
 
+/** Photos get smaller as there are more of them, so from 24 on, spacing shrinks along with their sides. */
+function shrinkFor(photoCount: number): number {
+  return Math.min(1, Math.sqrt(24 / photoCount));
+}
+
 /** The space between photos that is drawn. */
 export function gapFor(choices: CollageChoices, photoCount: number): number {
-  // Photos get smaller as there are more of them, so from 24 on the space shrinks along with their sides.
-  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * Math.min(1, Math.sqrt(24 / photoCount)))) : choices.gap;
+  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * shrinkFor(photoCount))) : choices.gap;
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
+}
+
+/** How round the corners are drawn. */
+export function cornersFor(choices: CollageChoices, photoCount: number): number {
+  return Math.min(Math.round(choices.corners * shrinkFor(photoCount)), mostSpacing(choices, photoCount).corners);
+}
+
+/** The choice that draws corners this round with this many photos. */
+export function cornersChoice(drawn: number, photoCount: number): number {
+  return drawn / shrinkFor(photoCount);
 }
 
 /** The choices in canvas pixels, for the engine and the renderer. */
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = canvasSizes[choices.size]!;
-  const most = mostSpacing(choices, photoCount);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
   return {
     canvas,
     layout: choices.layout,
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
-    cornerRadius: pixels(Math.min(choices.corners, most.corners)),
+    cornerRadius: pixels(cornersFor(choices, photoCount)),
     background: inCanvasPixels(choices.background, canvas),
   };
 }
@@ -110,10 +130,36 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  return { ...choices, photoIds: left, lockedPhotoIds };
+  return { ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds) };
 }
 
-export function photosSwapped({ photoIds, lockedPhotoIds }: CollageChoices, first: string, second: string): readonly string[] {
-  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return photoIds;
-  return photoIds.map((id) => (id === first ? second : id === second ? first : id));
+/** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own. */
+function withoutPlaces(placesTaken: CollageChoices["placesTaken"], goneIds: ReadonlySet<string>): CollageChoices["placesTaken"] {
+  const left: [string, string][] = [];
+  for (const id of Object.keys(placesTaken)) {
+    if (goneIds.has(id)) continue;
+    let place = placesTaken[id]!;
+    for (let i = 0; i < goneIds.size && goneIds.has(place); i++) place = placesTaken[place] ?? id;
+    if (place !== id && !goneIds.has(place)) left.push([id, place]);
+  }
+  return Object.fromEntries(left);
+}
+
+/** The photos as the engine should arrange them. The same list if none was swapped. */
+export function photosInPlaces(photos: readonly Photo[], { placesTaken }: CollageChoices): readonly Photo[] {
+  if (Object.keys(placesTaken).length === 0) return photos;
+  const byId = new Map(photos.map((photo) => [photo.id, photo]));
+  return photos.map((photo) => {
+    const place = byId.get(placesTaken[photo.id] ?? photo.id);
+    return place && place !== photo ? { ...photo, placeShape: place.width / place.height } : photo;
+  });
+}
+
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: CollageChoices, first: string, second: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
+  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken };
+  const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
+  return {
+    photoIds: photoIds.map((id) => (id === first ? second : id === second ? first : id)),
+    placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
+  };
 }
