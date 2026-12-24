@@ -145,10 +145,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size));
     const soft = softPhotos(picture, factor, dpi);
     const hasSoftBackground = isBackgroundSoft(picture, factor, dpi);
-    element("print-note").textContent = printNote(picture.collage, factor, collage.size, soft.length, hasSoftBackground);
+    const softCount = new Set(soft.map((index) => picture.photos[index]!.file)).size; // A photomosaic has them more than once.
+    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground);
     isPrintSoft = soft.length > 0 || hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
-    showSoftButton.textContent = soft.length === 1 ? "Show the photo" : "Show the first";
+    showSoftButton.textContent = softCount === 1 ? "Show the photo" : "Show the first";
     showNoteButton(); // The new text can take the same room.
   };
   const showTextNote = () => {

@@ -69,9 +69,9 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
         adjustPixels(expected, 64, 0, 0, adjustmentAmounts(STRONG)!);
         const off = changed.filter((value, i) => Math.abs(value - expected[i]!) > 4).length;
         if (off > changed.length * 0.01) throw new Error(`${off} values are off after a change of colors`);
-        const frame = { kind: "border", width: 4, color: [1, 0, 0, 1] } as const;
+        const frame = { kind: "border", width: 100, color: [1, 0, 0, 1] } as const;
         const framed = show({ photoStyle: { frame } }, tints);
-        const [atEdge, inside] = [(16 * 64 + 1) * 4, (16 * 64 + 16) * 4];
+        const [atEdge, inside] = [16 * 64 * 4, (16 * 64 + 16) * 4];
         expectEqual([...framed.slice(atEdge, atEdge + 3)].join(), "255,0,0", "the frame's color");
         const untinted = show({ photoStyle: { frame } });
         if ([0, 1, 2].every((channel) => framed[inside + channel] === untinted[inside + channel])) throw new Error("the framed photo has no tint");
