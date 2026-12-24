@@ -220,7 +220,7 @@ export function createTextPicking(
           guides = [];
           return change(label, stored);
         }
-        const step = movedText(text, shown.canvas, x - from.x, y - from.y, SNAP_DISTANCE / shown.view.scale);
+        const step = movedText(text, frame, shown.canvas, x - from.x, y - from.y, SNAP_DISTANCE / shown.view.scale);
         guides = step.guides;
         change(label, { ...(strip && onPhotos(text)), ...step.place });
       },
@@ -272,7 +272,7 @@ export function createTextPicking(
     }
     const { canvas } = shown;
     const step = KEY_STEP * Math.min(canvas.width, shown.windowWidth / shown.view.scale);
-    if (!resizes) return change(label, movedText(text, canvas, x * step, y * step, 0).place);
+    if (!resizes) return change(label, movedText(text, textFrame(seen(text), canvas), canvas, x * step, y * step, 0).place);
     if (y !== 0) {
       const size = Math.max(SMALLEST_TEXT, Math.min(textLimits.maxSize, text.size * KEY_SCALE ** -y));
       const width = (text.width * size) / text.size;

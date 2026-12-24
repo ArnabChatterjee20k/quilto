@@ -294,6 +294,10 @@ const exporting = createExporting({
     textPicking.pick(undefined);
     picking.pick(drawn.ids[index]!);
   },
+  pickText(id) {
+    picking.unpick();
+    textPicking.pick(id);
+  },
 }, announce, () => {
   askBeforeLosing();
   if (facesAreDue) requestFrame();

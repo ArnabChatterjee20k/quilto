@@ -660,6 +660,35 @@ test("a text goes onto one line as soon as it fits, and keeps a width that it wa
   expect(await lines()).toBeLessThan(1.8);
 });
 
+test("a dragged text catches at the edge, and Export names one that was pulled over it", async ({ page }) => {
+  const note = page.locator("#cut-note");
+  const openExport = async () => {
+    await page.locator("#export").click();
+    await expect(page.locator("#save-picture")).toBeVisible();
+  };
+  await addText(page, "Summer by the lake");
+  await page.keyboard.press("Escape");
+  const [start, collage] = [await ring(page), await edge(page)];
+  const bottom = collage.y + collage.height;
+  await drag(page, start, { x: start.x + 30, y: bottom - start.height / 2 + 18 }); // A little too far.
+  const caught = await ring(page);
+  expect(caught.y + caught.height / 2).toBeCloseTo(bottom, 0);
+  await openExport();
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await page.locator("#text-section > summary").scrollIntoViewIfNeeded();
+  await drag(page, caught, { x: caught.x, y: caught.y + 60 });
+  expect((await ring(page)).y).toBeCloseTo(caught.y + 60, 0);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await openExport();
+  await expect(note).toHaveText("“Summer by the lake” is cut off at the edge.");
+  await page.getByRole("button", { name: "Show the text" }).click();
+  await expect(page.locator("#text-ring")).toBeVisible();
+  await expect(page.locator("#collage")).toBeFocused();
+});
+
 test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {
   await addText(page, "Mia");
   const offered = () => page.locator("#text-colors [aria-label*=photos]").evaluateAll((colors) => colors.map((color) => color.outerHTML.match(/#[0-9a-f]{6}/i)?.[0]));
