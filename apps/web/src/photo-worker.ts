@@ -3,6 +3,8 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
+import { readPhotoShape } from "./photo-shape.ts";
+import type { PhotoShape } from "./photo-shape.ts";
 import { openCopy } from "./small-copies.ts";
 import type { KeptCopy } from "./small-copies.ts";
 
@@ -58,11 +60,17 @@ async function makeAnew(request: PhotoRequest): Promise<void> {
 async function decode({ photoId, file, copy }: PhotoRequest): Promise<DecodedPhoto> {
   let original: ImageBitmap | undefined;
   try {
+    const shape = copy ? undefined : await readPhotoShape(file);
+    if (shape) {
+      // Shrunk while it is decoded. WebKit on Linux would first send the whole photo to the graphics card and back.
+      const bitmap = await makeThumbnail(file, shape);
+      return { photoId, bitmap, ...shape, sample: sampleOf(bitmap) };
+    }
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     original = await createImageBitmap(file);
     const { width, height } = original;
     if (copy) return { photoId, bitmap: copyForGraphicsCard(original, copy, copy.copyWidth, copy.copyHeight), width, height };
-    const bitmap = await makeThumbnail(original);
+    const bitmap = await makeThumbnail(original, original);
     return { photoId, bitmap, width, height, sample: sampleOf(bitmap) };
   } catch {
     return { photoId, bitmap: null };
@@ -71,8 +79,7 @@ async function decode({ photoId, file, copy }: PhotoRequest): Promise<DecodedPho
   }
 }
 
-function makeThumbnail(original: ImageBitmap): Promise<ImageBitmap> {
-  const { width, height } = original;
+function makeThumbnail(original: ImageBitmap | File, { width, height }: PhotoShape): Promise<ImageBitmap> {
   const scale = Math.min(1, THUMBNAIL_SIZE / Math.max(width, height));
   // The default quality skips pixels when shrinking this much, which makes fine detail shimmer.
   return createImageBitmap(original, {
