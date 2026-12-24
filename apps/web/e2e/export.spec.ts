@@ -72,11 +72,13 @@ test("a collage with a shadow and paper frames is saved as it is on screen", asy
 test("a collage saved with a frame, a shadow and other colors is what is on screen", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
   await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
   await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
-  await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click();
+  await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click({ timeout: 20_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // It is drawn with the new shader by then.
   await expectSavedAsShown(page, 0.002);
 });
 
