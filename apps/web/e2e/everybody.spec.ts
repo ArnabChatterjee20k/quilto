@@ -56,14 +56,46 @@ test("a caption goes off a face as soon as that is found, on screen and in the s
   const before = (await captionInk(page))!;
 
   bringFaceFinder();
-  await expect.poll(async () => (await captionInk(page))!.y, FACE_WAIT).toBeLessThan(before.y - 50);
+  const moved = async () => {
+    const { x, y } = (await captionInk(page))!;
+    return Math.hypot(x - before.x, y - before.y);
+  };
+  await expect.poll(moved, FACE_WAIT).toBeGreaterThan(50);
   const [whole, saved] = [await mouthOnScreen(), await mouthIn(page, await savedPicture(page))];
   expect(whole).toBeGreaterThan(200);
 
   await page.getByRole("radio", { name: "Bottom" }).click();
-  await expect.poll(async () => (await captionInk(page))!.y).toBeCloseTo(before.y, 0);
+  await expect.poll(moved).toBeLessThan(1);
   expect(await mouthOnScreen()).toBeLessThan(whole * 0.9);
   expect(await mouthIn(page, await savedPicture(page))).toBeLessThan(saved * 0.9);
+});
+
+test("a caption stands beside a face that is as high as its photo, on screen and in the saved picture", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 900, height: 600, face: [0.45, 0.5, 0.42] }]));
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).click();
+  await page.keyboard.type("Mia");
+  await page.keyboard.press("Escape");
+  const before = (await captionInk(page))!;
+  bringFaceFinder();
+  const fromMiddle = async () => Math.abs((await captionInk(page))!.x - before.x);
+  await expect.poll(fromMiddle, FACE_WAIT).toBeGreaterThan(150);
+  expect((await captionInk(page))!.y).toBeCloseTo(before.y, 0);
+
+  // Below the middle of the photo is no white but that of the caption.
+  const whiteAt = await page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const [from, to, row] = [0.1, 0.9, 0.85].map((part, i) => Math.round(part * (i < 2 ? bitmap.width : bitmap.height))) as [number, number, number];
+    const { data } = context.getImageData(from, row, to - from, 1);
+    return Array.from({ length: to - from }, (_, x) => (x + from) / bitmap.width).filter((_, x) => Math.min(data[x * 4]!, data[x * 4 + 1]!, data[x * 4 + 2]!) > 250);
+  }, (await savedPicture(page)).toString("base64"));
+  expect(whiteAt.length).toBeGreaterThan(10);
+  expect(Math.min(...whiteAt.map((x) => Math.abs(x - 0.5)))).toBeGreaterThan(0.2);
 });
 
 /** How many pixels are as red as a mouth. */

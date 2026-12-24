@@ -994,7 +994,7 @@ function captionsNow() {
   const { captions } = editing.choices;
   return {
     captions: drawn.ids.map((id) => captions[id]?.words), captionSides: drawn.ids.map((id) => captions[id]?.side), captionFont: captionFont(textsOf(shownChoices())),
-    faces: drawn.ids.map((id, index) => (captions[id] ? [...facesAt(index), ...facesAt(index, EYES_TO_MOUTH)] : undefined)),
+    faces: drawn.ids.map((id, index) => (captions[id] ? [WHOLE_FACE, HEAD, EYES_TO_MOUTH].flatMap((part) => facesAt(index, part)) : undefined)),
   };
 }
 
@@ -1101,8 +1101,8 @@ function tileArea(index: number): Area {
 
 const facesOnCollage = (): Area[] => drawn.ids.flatMap((_, index) => facesAt(index));
 
-/** In a box around a face. */
-const [WHOLE_FACE, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
+/** In a box around a face. Hair and ears are outside. */
+const [WHOLE_FACE, HEAD, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: -0.15, y: -0.3, width: 1.3, height: 1.3 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
 
 /** Where found faces of the photo at this index can be seen, or this part of them, in canvas pixels. */
 function facesAt(index: number, part = WHOLE_FACE): Area[] {
