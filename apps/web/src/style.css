@@ -1475,6 +1475,38 @@ ui-slider,
   gap: 6px;
 }
 
+#keep-shape {
+  display: flex;
+  justify-self: start;
+  align-items: center;
+  gap: 8px;
+  margin: -10px; /* The lock lines up with the names. */
+  padding: 0 10px;
+  color: var(--quiet);
+}
+
+#keep-shape[aria-pressed="true"] {
+  background: none;
+  color: var(--text);
+}
+
+#keep-shape:hover {
+  background: #ffffff12;
+}
+
+#keep-shape svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+#keep-shape[aria-pressed="true"] .open,
+#keep-shape[aria-pressed="false"] .closed {
+  display: none;
+}
+
 .typed-slider .row {
   align-items: center;
 }
@@ -2159,13 +2191,29 @@ body[data-keyboard] {
     max-width: calc(100% - 216px);
     margin: 0;
   }
+}
 
+/* So that Done doesn't get a row of its own. */
+@container (width < 1400px) {
+  [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
+    display: none; /* The text is longer while the person picks the other photo. */
+  }
+}
+
+@container (width < 1160px) {
   #photo-toolbar {
     column-gap: 0;
   }
 
   #photo-toolbar button {
     padding: 0 9px;
+  }
+}
+
+@container (width < 1040px) {
+  #photo-toolbar {
+    max-width: calc(100% - 216px);
+    margin: 0;
   }
 }
 
@@ -2178,8 +2226,7 @@ body[data-keyboard] {
       padding: 0 9px;
     }
 
-    & [data-photo="arrange"] span,
-    & [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
+    & [data-photo="arrange"] span {
       display: none;
     }
   }
@@ -2215,7 +2262,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 880px) {
+@container (width < 925px) {
   :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
@@ -2223,13 +2270,9 @@ body[data-keyboard] {
   #photo-toolbar .more + span {
     text-transform: capitalize;
   }
-
-  [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
-    display: none; /* The text is longer while the person picks the other photo. */
-  }
 }
 
-@container (740px <= width < 880px) {
+@container (740px <= width < 925px) {
   #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) button {
     padding: 0 6px;
   }

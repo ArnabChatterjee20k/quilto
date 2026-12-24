@@ -512,6 +512,24 @@ describe("setTileShape", () => {
     expect(shape("a", { angle: 180 })).toMatchObject({ angle: -180 });
   });
 
+  it("keeps the shape when asked to, also at the smallest and largest size", () => {
+    const arrangement = arranged(tile("a", 740, 0, 200, 100, 30), tile("tall", 0, 0, 50, 400), tile("tiny", 0, 0, 10, 5), tile("flat", 0, 0, 30, 0));
+    const shape = (id: string, asked: { width?: number; height?: number; angle?: number }) =>
+      setTileShape(arrangement, canvas, id, { ...asked, keepsShape: true }).tiles.find((tile) => tile.photoId === id);
+    expect(shape("a", { width: 300 })).toEqual({ ...arrangement.tiles[0], width: 300, height: 150 });
+    expect(shape("tall", { height: 200 })).toMatchObject({ width: 25, height: 200 });
+    for (const small of [-5, 0, 3, -Infinity]) {
+      expect(shape("a", { width: small })).toMatchObject({ width: 40, height: 20 });
+      expect(shape("tall", { width: small })).toMatchObject({ width: 20, height: 160 });
+    }
+    expect(shape("tall", { width: Infinity })).toMatchObject({ width: 1875, height: 15000 });
+    expect(shape("tiny", { height: 3 })).toMatchObject({ width: 10, height: 5 });
+    expect(shape("tiny", { height: 10 })).toMatchObject({ width: 20, height: 10 });
+    expect(shape("flat", { width: 60 })).toMatchObject({ width: 60, height: 0 });
+    expect(shape("a", { angle: 45 })).toEqual({ ...arrangement.tiles[0], angle: 45 });
+    expect(shape("a", { width: NaN })).toEqual(arrangement.tiles[0]);
+  });
+
   it("leaves locked and missing tiles alone", () => {
     const locked = setTileLocked(arranged(tile("a", 0, 0, 200, 100)), "a", true);
     for (const id of ["a", "gone"]) expect(setTileShape(locked, canvas, id, { width: 300, angle: 5 })).toBe(locked);

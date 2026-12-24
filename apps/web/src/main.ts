@@ -156,7 +156,7 @@ function showChange(before: CollageChoices): void {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
-    photoColorsPanel.show(picking.pickedId);
+    photoColorsPanel.putBack();
     presetStrip.show(choices);
     showScreen();
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
