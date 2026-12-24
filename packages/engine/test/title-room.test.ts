@@ -4,7 +4,7 @@ import type { CanvasSize, Collage, Layout, Photo, TitleRoom } from "../src/index
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "grid", columns: 3 }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
-  { kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "scatter" }, { kind: "honeycomb" }, { kind: "circles" },
+  { kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "feature", at: "spread", large: 3, size: -40 }, { kind: "scatter" }, { kind: "honeycomb" }, { kind: "circles" },
 ];
 const canvases: CanvasSize[] = [{ width: 4724, height: 3543 }, { width: 1080, height: 1920 }, { width: 3000, height: 1500 }];
 const shapes = [[4000, 3000], [3000, 4000], [3000, 3000], [6000, 2000]] as const;

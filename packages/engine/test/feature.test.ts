@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placePhotos } from "../src/index.ts";
+import { largeSizeLimits, placePhotos } from "../src/index.ts";
 import type { CanvasSize, Layout, Photo } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -230,5 +230,142 @@ describe.each(["corner", "center"] as const)("feature with several large photos 
       const input = photos(count, 3 / 4);
       expect(partOfAllowedTime(25, 6, () => place(input, canvases[1]!, layoutOf(6))), `${count} photos`).toBeLessThan(1);
     }
+  });
+});
+
+/** Pairs of the first `large` photos that share a part of an edge, and not only a corner. */
+function touchingPairs(placed: readonly { x: number; y: number; width: number; height: number }[], large: number): number {
+  let pairs = 0;
+  for (let i = 0; i < large; i++)
+    for (let j = 0; j < i; j++) {
+      const [one, other] = [placed[i]!, placed[j]!];
+      const across = Math.min(one.x + one.width, other.x + other.width) - Math.max(one.x, other.x);
+      const down = Math.min(one.y + one.height, other.y + other.height) - Math.max(one.y, other.y);
+      if (Math.min(across, down) > -0.1 && Math.max(across, down) > 1) pairs++;
+    }
+  return pairs;
+}
+
+const sizes = [-100, -60, -31, 0, 31, 60, 100];
+const areaOf = (placed: readonly { area: number }[], large: number) => placed.slice(0, large).reduce((sum, { area }) => sum + area, 0);
+const contrastOf = (placed: readonly { area: number }[], large: number) =>
+  Math.min(...placed.slice(0, large).map(({ area }) => area)) / Math.max(...placed.slice(large).map(({ area }) => area));
+
+describe.each(["corner", "center", "spread"] as const)("size of the large photos, %s", (at) => {
+  const layoutOf = (large: number, size?: number): Layout => ({ kind: "feature", at, large, ...(size !== undefined && { size }) });
+
+  it("keeps every large photo clearly larger than every other one at every size", () => {
+    for (const canvas of canvases)
+      for (const count of [24, 60, 300])
+        for (const large of [1, 2, 6])
+          for (const size of sizes) {
+            const placed = place(photos(count, 3 / 4, count + large), canvas, layoutOf(large, size));
+            expect(contrastOf(placed, large), `${large} of ${count}, size ${size}, ${canvas.width}x${canvas.height}`).toBeGreaterThan(count < 40 ? 1.25 : 1.45);
+          }
+  });
+
+  it("makes them smaller and larger than usual", () => {
+    for (const canvas of canvases)
+      for (const count of [60, 300])
+        for (const large of [1, 3, 5]) {
+          const input = photos(count, 3 / 4, count + large);
+          const [least, usual, most] = [largeSizeLimits.min, 0, largeSizeLimits.max].map((size) => areaOf(place(input, canvas, layoutOf(large, size)), large)) as [number, number, number];
+          const label = `${large} of ${count}, ${canvas.width}x${canvas.height}`;
+          expect(least, label).toBeLessThan(usual * (count === 60 ? 0.95 : 0.8));
+          expect(most, label).toBeGreaterThan(usual * 0.98);
+        }
+  });
+
+  it("is the usual size with 0, and never beyond its ends", () => {
+    for (const count of [2, 7, 24, 90]) {
+      const at = (size?: number) => place(photos(count, 1), canvases[1]!, layoutOf(2, size));
+      for (const none of [0, -0, NaN]) expect(at(none)).toEqual(at());
+      for (const size of [1000, Infinity]) expect(at(size)).toEqual(at(largeSizeLimits.max));
+      for (const size of [-1000, -Infinity]) expect(at(size)).toEqual(at(largeSizeLimits.min));
+    }
+  });
+
+  it("places photos of any shape and size", () => {
+    const odd = [[1, 5000], [9000, 100], [0, 0], [NaN, 3], [1, 1], [5000, 1]].map(([width, height], i) => ({ id: String(i), width: width!, height: height! }));
+    for (const canvas of [canvases[0]!, { width: 4000, height: 100 }, { width: 100, height: 4000 }])
+      for (const large of [2, 6])
+        for (const size of [-100, 0, 100])
+          for (const input of [odd.slice(0, 1), odd.slice(0, 2), odd, [...odd, ...photos(12, 1)], [...odd, ...photos(90, 1)], [...odd, ...photos(300, 1)]]) {
+            const placed = place(input, canvas, layoutOf(large, size));
+            const label = `${input.length} photos, ${large} large, size ${size}, ${canvas.width}x${canvas.height}`;
+            expect(placed.reduce((sum, { area }) => sum + area, 0), label).toBeCloseTo(1, 3);
+            for (const { x, y, width, height } of placed) {
+              expect(Math.min(width, height), label).toBeGreaterThan(0);
+              expect(Math.min(x, y), label).toBeGreaterThanOrEqual(0);
+              expect(x + width, label).toBeLessThan(canvas.width + 0.1);
+              expect(y + height, label).toBeLessThan(canvas.height + 0.1);
+            }
+          }
+  });
+
+  it("follows the slider with any number of photos", () => {
+    for (const [count, large] of [[12, 4], [24, 6], [40, 6], [200, 6], [1000, 6], [1000, 1]] as const) {
+      const input = photos(count, 3 / 4);
+      const part = partOfAllowedTime(50, 6, (run) => place(input, canvases[run % 4]!, layoutOf(large, run % 2 ? 100 : -100)));
+      expect(part, `${large} of ${count}`).toBeLessThan(1);
+    }
+  });
+});
+
+it.each([["corner", 2.4], ["center", 2.4], ["spread", 2.1]] as const)("four large photos of 300 at the %s leave the others large enough on a poster of 50 x 70 cm", (at, least) => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const placements = placePhotos(photos(300, 3 / 4, seed * 77), { canvas: { width: 5000, height: 7000 }, layout: { kind: "feature", at, large: 4, size: largeSizeLimits.min }, gap: 10, margin: 160, cornerRadius: 0, background: [1, 1, 1, 1] });
+    const heights = Array.from({ length: 296 }, (_, i) => placements[(i + 4) * 4 + 3]! / 100).sort((one, other) => one - other);
+    expect(heights[0], `seed ${seed}`).toBeGreaterThan(least);
+    expect(heights[29], `nine of ten, seed ${seed}`).toBeGreaterThan(2.45);
+  }
+});
+
+describe("spread large photos", () => {
+  const layoutOf = (large: number, size = 0): Layout => ({ kind: "feature", at: "spread", large, size });
+
+  it("don't touch when there are others to put between them", () => {
+    for (const canvas of canvases)
+      for (const [count, larges] of [[8, [2]], [12, [2, 3]], [18, [2, 3, 4]], [24, [2, 3, 4, 5]], [40, [2, 4, 6]], [60, [2, 5, 6]], [300, [2, 3, 6]]] as const)
+        for (const large of larges)
+          for (const size of [-100, 0, 100])
+            expect(touchingPairs(place(photos(count, 3 / 4, count + large), canvas, layoutOf(large, size)), large), `${large} of ${count}, size ${size}, ${canvas.width}x${canvas.height}`).toBe(0);
+  });
+
+  it("are all over the canvas", () => {
+    for (const canvas of canvases)
+      for (const count of [24, 60, 300]) {
+        const placed = place(photos(count, 3 / 4, count), canvas, layoutOf(4)).slice(0, 4);
+        const parts = placed.map(({ x, y, width, height }) => `${x + width / 2 > canvas.width / 2} ${y + height / 2 > canvas.height / 2}`);
+        // One in each quarter, or in a row on a wide canvas.
+        const along = canvas.width >= canvas.height ? placed.map(({ x, width }) => (x + width / 2) / canvas.width) : placed.map(({ y, height }) => (y + height / 2) / canvas.height);
+        expect(new Set(parts).size === 4 || Math.max(...along) - Math.min(...along) > 0.55, `${count} photos, ${canvas.width}x${canvas.height}`).toBe(true);
+        for (const half of [along.filter((middle) => middle < 0.5), along.filter((middle) => middle >= 0.5)]) expect(half.length, `${count} photos`).toBe(2);
+      }
+  });
+
+  it("have others on all four sides among many", () => {
+    for (const canvas of canvases)
+      for (const { x, y, width, height } of place(photos(300, 3 / 4), canvas, layoutOf(4)).slice(0, 4)) {
+        expect(Math.min(x, y)).toBeGreaterThan(1);
+        expect(x + width).toBeLessThan(canvas.width - 1);
+        expect(y + height).toBeLessThan(canvas.height - 1);
+      }
+  });
+
+  it("are in the same places every time", () => {
+    for (const count of [9, 24, 90]) expect(place(photos(count, 1), canvases[1]!, layoutOf(3))).toEqual(place(photos(count, 1), canvases[1]!, layoutOf(3)));
+  });
+
+  it("are like in the middle when there is only one", () => {
+    for (const count of [1, 2, 5, 30]) expect(place(photos(count, 1), canvases[1]!, layoutOf(1))).toEqual(place(photos(count, 1), canvases[1]!, { kind: "feature", at: "center" }));
+  });
+
+  it("lose little, also among few", () => {
+    const lost: number[] = [];
+    for (const canvas of canvases)
+      for (const count of [9, 12, 18, 24, 40, 60])
+        for (const large of [2, 3]) lost.push(...place(photos(count, 3 / 4, count + large), canvas, layoutOf(large)).map(({ heightLost, widthLost }) => Math.max(heightLost, widthLost)));
+    expect(at90(lost)).toBeLessThan(0.4);
   });
 });
