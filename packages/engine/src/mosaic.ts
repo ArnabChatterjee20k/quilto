@@ -101,8 +101,9 @@ function oneOfTheBest(ratios: readonly number[], shape: number, seed: number): S
   return good[(seed >>> 0) % good.length]!.slice;
 }
 
-/** Evens out the cells no more than it takes to give each one its `SMALLEST_PART`. */
-function withoutTinyCells(slice: Slice, count: number): Slice {
+/** Evens out the cells of few photos, no more than it takes to give each one its `SMALLEST_PART`. */
+export function withoutTinyCells(slice: Slice, count: number): Slice {
+  if (count > FEW) return slice;
   for (let evenness = 0.1, evened = evenedOut(slice, 0); ; evenness += 0.1) {
     // Fully evened out, all cells are equally large.
     if (evenness > 1.05 || evened.smallest * count >= SMALLEST_PART) return evened.slice;

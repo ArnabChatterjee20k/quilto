@@ -349,7 +349,11 @@ it("mosaic makes none of two to five photos tiny, whatever their shapes, the see
   for (let i = 0; i < 600; i++) {
     const count = 2 + (i % 4);
     const input = Array.from({ length: count }, (_, k) => ({ id: String(k), width: 3000 * Math.exp(random() * 4 - 2), height: 3000 }));
-    check(input, { width: 2000 * Math.exp(random() * 3 - 1.5), height: 2000 }, Math.floor(random() * 1e6));
+    const canvas = { width: 2000 * Math.exp(random() * 3 - 1.5), height: 2000 };
+    check(input, canvas, i);
+    // The first and the last one have traded places.
+    const [first, last] = [input[0]!, input.at(-1)!];
+    check([{ ...last, placeShape: first.width / 3000 }, ...input.slice(1, -1), { ...first, placeShape: last.width / 3000 }], canvas, i);
   }
   for (let start = 0; start + 5 <= brokenPhotos.length; start++) for (const canvas of [square, ...extreme]) check(brokenPhotos.slice(start, start + 5), canvas, start);
 });

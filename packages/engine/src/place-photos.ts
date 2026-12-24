@@ -4,7 +4,7 @@ import { featureSlices } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
-import { mosaicBlocks } from "./mosaic.ts";
+import { mosaicBlocks, withoutTinyCells } from "./mosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
@@ -40,7 +40,9 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
     if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
     const slices = arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
-    return { placements: placeSlices(slices, count, margin, margin, width, height, requestedGap) };
+    // Fitting the cells to swapped photos can make some of them tiny again.
+    const evened = layout.kind === "mosaic" ? withoutTinyCells(slices, count) : slices;
+    return { placements: placeSlices(evened, count, margin, margin, width, height, requestedGap) };
   }
 
   const requested = layout.columns;
