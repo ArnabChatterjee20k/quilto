@@ -10,6 +10,8 @@ const MOST_FOR_TITLE = 0.4;
 /** Free above and below the title, as a part of the margin and at least as a share of the canvas's width. */
 const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
+/** What letters that are higher than their lines at least leave free, above and below together. */
+const LEAST_BESIDE_LETTERS = 0.004;
 
 export interface PlacedTitle {
   /** Where it is drawn, and in which size. */
@@ -34,9 +36,9 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
   const side = title.titleAt!;
   let text = withWholeWords({ ...title, x: 0.5, angle: 0, width: WIDEST }, WIDEST);
   const beside = Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE);
-  const highest = (canvas.height - margin * 2) * MOST_FOR_TITLE + margin - beside * 2;
-  while (heightOf(text, canvas) > highest && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
-  const strip = heightOf(text, canvas) + beside * 2;
+  const highest = (canvas.height - margin * 2) * MOST_FOR_TITLE + margin;
+  while (stripFor(text, canvas, beside) > highest && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
+  const strip = stripFor(text, canvas, beside);
   const middle = strip / 2 / canvas.height;
   return {
     text: { ...text, width: Math.max(textLimits.minWidth, Math.min(WIDEST, textFit(text).width)), y: side === "top" ? middle : 1 - middle },
@@ -44,10 +46,14 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
   };
 }
 
-/** Of its lines, or twice as far as its letters reach from the middle. In some fonts, a letter with two marks above it is higher than a line. */
-function heightOf(text: CollageText, canvas: CanvasSize): number {
+/**
+ * The height of its lines and what is free beside them. In some fonts, a letter with two marks above it needs more than that. Only then
+ * it is higher: with another height, the photos of a kept collage would move.
+ */
+function stripFor(text: CollageText, canvas: CanvasSize, beside: number): number {
   const { y, height } = textFrame(text, canvas);
-  return Math.max(height, ...wordFrames(text, canvas).map((word) => (Math.abs(word.y - y) + word.height / 2) * 2));
+  const reach = Math.max(0, ...wordFrames(text, canvas).map((word) => Math.abs(word.y - y) + word.height / 2));
+  return Math.max(height + beside * 2, reach * 2 + LEAST_BESIDE_LETTERS * canvas.width);
 }
 
 const colored = new WeakMap<CollageText, CollageText>();

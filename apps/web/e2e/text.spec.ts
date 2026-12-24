@@ -774,7 +774,14 @@ test("a text at the edge isn't called cut off when only its empty corner is, aft
   await expect(page.locator("#text-note")).toBeHidden();
 });
 
-test("a chosen font arrives also when something else changes while its file is loading", async ({ page }) => {
+for (const [what, meanwhile] of [
+  ["something else about the text changes", (page: Page) => page.getByRole("radio", { name: "Shadow", exact: true }).click()],
+  ["the text is let go", async (page: Page) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-controls")).toBeHidden();
+  }],
+] as const) test(`a chosen font arrives also when ${what} while its file is loading`, async ({ page }) => {
   let letIn = () => {};
   const isHeld = new Promise<void>((resolve) => (letIn = resolve));
   await page.route(/pacifico.*woff2/, async (route) => {
@@ -785,12 +792,14 @@ test("a chosen font arrives also when something else changes while its file is l
   await addText(page, "Seaside");
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await asked;
-  await page.getByRole("radio", { name: "Shadow", exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  const isShadow = what !== "the text is let go";
+  await meanwhile(page);
+  if (isShadow) await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
   letIn();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  if (!isShadow) await page.locator("#text-list button").click();
   await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Shadow", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: isShadow ? "Shadow" : "Box", exact: true })).toBeChecked();
 });
 
 test("a text after a title gets a box on the photos, in the title's font and color", async ({ page }) => {
