@@ -107,6 +107,63 @@ test("both numbers count together, so the collage never becomes a strip in betwe
   await expect(page.locator("#size-summary")).toHaveText("Square");
 });
 
+test("Ctrl+Z takes back a number that waits for the other side first, and then the size", async ({ page }) => {
+  const summary = page.locator("#size-summary");
+  const [width, height] = ["Width", "Height"].map((name) => page.getByRole("textbox", { name, exact: true })) as [Locator, Locator];
+  await page.getByRole("radio", { name: "Post 4:5" }).click();
+  await expectSides(page, "1080", "1350");
+  await width.fill("1700");
+  await width.press("Enter");
+  await expect(height).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "1080", "1350");
+  await expect(summary).toHaveText("Post 4:5");
+  await expect(height).toBeFocused();
+
+  // With two, the one that was typed last goes first.
+  await height.fill("1600");
+  await width.click();
+  await width.fill("1500");
+  await height.click();
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "1080", "1600");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "1080", "1350");
+  await expect(summary).toHaveText("Post 4:5");
+  await page.keyboard.press("Control+z");
+  await expect(summary).toHaveText("Photo 3:2");
+  await expectSides(page, "2400", "1600");
+  await page.locator("#size-section > summary").focus(); // Nothing is left that could still count.
+  await expect(summary).toHaveText("Photo 3:2");
+});
+
+test("two cells from a table fill both sides, and never become one number", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const summary = page.locator("#size-summary");
+  const [width, height] = ["Width", "Height"].map((name) => page.getByRole("textbox", { name, exact: true })) as [Locator, Locator];
+  const pasteIn = async (field: Locator, text: string) => {
+    await field.click();
+    await page.keyboard.press("Control+a");
+    await page.evaluate((text) => navigator.clipboard.writeText(text), text);
+    await page.keyboard.press("Control+v");
+  };
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await pasteIn(width, "21\t29,7\r\n");
+  await expect(summary).toHaveText("21 × 29.7 cm");
+  await expectSides(page, "21", "29.7");
+  await page.getByRole("button", { name: "Undo" }).click(); // One step.
+  await expect(summary).toHaveText("Photo 3:2");
+  await pasteIn(width, "300 mm\n8 1/2 in"); // One cell above the other.
+  await expect(summary).toHaveText("30 × 21.59 cm");
+
+  for (const [field, text] of [[width, "30\t400\t5"], [width, "210\tkg"], [height, "210\t297"], [height, "210\n297"]] as const) {
+    await pasteIn(field, text);
+    await page.locator("#size-section > summary").focus();
+    await expectSides(page, "30", "21.59");
+    await expect(summary).toHaveText("30 × 21.59 cm");
+  }
+});
+
 test("a size of one's own starts in the unit that is shown", async ({ page }) => {
   const tile = (name: string) => page.getByRole("radio", { name, exact: true });
   await tile("Centimeters").click();

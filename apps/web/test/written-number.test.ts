@@ -18,7 +18,7 @@ it("reads numbers, units, fractions and feet as people write them", () => {
 });
 
 it("doesn't read what it doesn't understand", () => {
-  for (const text of ["", ".", "10 kg", "10 px", "cm", "10 cm 5", "1 cm 2 mm", "abc", "8 12 in", "1 0", "8.5 1/2", "1/2/3", "1/0", "8 12/2", "1/", "/2", "10x15 cm", "10-12 cm", "1e1", "1.2.3", "4'-", "4'6 cm", "4 cm 6 in", "--5", "2 constructor", "4'\"", "½½"])
+  for (const text of ["", ".", "10 kg", "10 px", "cm", "10 cm 5", "1 cm 2 mm", "abc", "8 12 in", "1 0", "8.5 1/2", "1/2/3", "1/0", "8 12/2", "1/", "/2", "10x15 cm", "10-12 cm", "1e1", "1.2.3", "4'-", "4'6 cm", "4 cm 6 in", "--5", "2 constructor", "4'\"", "½½", "7\t000", "210\t297", "10\n000", "8\t1/2", "10\tcm"])
     expect(writtenNumber(text, cm), text).toBeUndefined();
   expect(writtenNumber("10 cm", unitsFor("px"))).toBeUndefined();
   expect(writtenNumber("4'6\"", unitsFor("px"))).toBeUndefined();

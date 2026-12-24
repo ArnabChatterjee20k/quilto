@@ -16,6 +16,7 @@ const WITH_UNIT = new RegExp(`^(.*[\\d.${SIGNS}])\\s*([^\\d.${SIGNS}]*)$`);
  * so that no other number comes out than the one that is written.
  */
 export function writtenNumber(text: string, units: Units): number | undefined {
+  if (/[\t\r\n]/.test(text.trim())) return undefined; // Cells of a table.
   const written = text.trim().toLowerCase()
     .replace(/[０-９．]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - 0xfee0)) // As Japanese keyboards write them.
     .replace(/[‘’′]/g, "'").replace(/''|[“”″]/g, '"')
