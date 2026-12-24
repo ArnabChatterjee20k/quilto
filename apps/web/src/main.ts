@@ -562,7 +562,6 @@ function startOver(): void {
   textPicking.pick(undefined);
   picking.unpick();
   skipped.hidden = true;
-  photosAddedTwice.hide();
   viewIsFitted = true;
   replacements.clear();
   editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], largePhotoIds: [], crops: {}, ownAdjustments: {}, placesTaken: {}, replacedShapes: {} }));
