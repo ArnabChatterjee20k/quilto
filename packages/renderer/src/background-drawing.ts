@@ -122,10 +122,11 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     /** Call it while a picture is still being read. */
     startBlur: blur.start,
 
-    /** Work that needs its own render targets. Call it before drawing to the element. */
-    prepare(background: Background, canvas: CanvasSize): void {
-      const isPicture = background.kind === "image" || background.kind === "photo";
-      if (isPicture && background.blur > 0 && isLoaded(background) && canvas.width > 0 && canvas.height > 0) {
+    /** Work that needs its own render targets. Call it before drawing. With `isApart`, the element's own blur stays if it can. */
+    prepare(background: Background, canvas: CanvasSize, isApart: boolean): void {
+      const hasPicture = (background.kind === "image" || background.kind === "photo") && isLoaded(background);
+      if (isApart && !hasPicture) return;
+      if (hasPicture && background.blur > 0 && canvas.width > 0 && canvas.height > 0) {
         gl.bindVertexArray(vertexArray);
         blur.update(background, canvas, picture!.texels);
       } else blur.release();
