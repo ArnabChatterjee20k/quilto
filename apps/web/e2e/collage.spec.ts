@@ -4295,7 +4295,8 @@ test("a photo's width and height count in cm or inches when the collage does, an
   const [first] = await startFreeform(page, 4);
   const openSection = (name: string) => page.locator("summary", { has: page.getByText(name, { exact: true }) }).click();
   await openSection("Size");
-  await page.locator("#size").getByRole("radio", { name: "40 × 30 cm" }).click();
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
+  await page.getByRole("button", { name: "Turn" }).click();
   await openSection("Layout");
   const canvasBox = await wholeCanvas(page, { size: "40 × 30 cm" });
   await page.mouse.click(first.x, first.y);
