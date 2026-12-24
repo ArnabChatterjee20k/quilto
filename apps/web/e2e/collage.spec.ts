@@ -354,7 +354,12 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
     for (const name of ["Square", "Photo 3:2", "Story 9:16"]) {
       await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
       await page.getByRole("radio", { name }).click();
-      await previewsDrawn(page); // Every frame until then hides the progress again.
+      // Every frame until then hides the progress again. On a phone the settings hide the strip, so only the frame after the pause comes.
+      if (await page.locator("#preset-strip").isVisible()) await previewsDrawn(page);
+      else {
+        await page.waitForTimeout(400);
+        await nextFrame(page);
+      }
       for (const box of ["skipped", "import-progress", "photo-toolbar", "removed"]) {
         // Two of these are never shown together, so each is checked on its own.
         const { stage, zoom, message } = await shownBoxes(page, box);
@@ -1749,6 +1754,39 @@ test("the colors from the photos come from all of them once an import is done", 
   const [grey, red] = (await generatePhotos(page, ["#808080", "#e02020"].map((color) => ({ name: "photo.jpg", width: 200, height: 200, color })))) as [PhotoFile, PhotoFile];
   await choose(page, [...Array(12).fill(grey), ...Array(60).fill(red)]);
   await importFinished(page, "72 photos");
+  await previewsDrawn(page);
+  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Color mix", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
+  expect(redness - blueness).toBeGreaterThan(25);
+});
+
+test("colors from the photos that are found late still reach the previews", async ({ page }) => {
+  const [grey, red] = (await generatePhotos(page, ["#808080", "#e02020"].map((color) => ({ name: "photo.jpg", width: 200, height: 200, color })))) as [PhotoFile, PhotoFile];
+  await choose(page, [grey]);
+  await importFinished(page, "1 photo");
+  await previewsDrawn(page);
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    const held: (() => void)[] = [];
+    Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
+      if (message.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
+      else post.call(this, message, ...rest);
+    };
+    (window as unknown as { findColors: () => number }).findColors = () => {
+      Worker.prototype.postMessage = post;
+      return held.splice(0).map((ask) => ask()).length;
+    };
+  });
+  const lastPreview = () => preset(page, "Color mix").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data].join());
+  const before = await lastPreview();
+  await choose(page, Array(8).fill(red));
+  await importFinished(page, "9 photos");
+  // Frames in the meantime, here from moving the view, draw the previews with the new photos but the old colors.
+  await page.waitForTimeout(400);
+  await page.locator("#collage").hover();
+  await page.mouse.wheel(0, 40);
+  await expect.poll(lastPreview).not.toBe(before);
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => (window as unknown as { findColors: () => number }).findColors())).toBeGreaterThan(0);
   await previewsDrawn(page);
   const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Color mix", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
   expect(redness - blueness).toBeGreaterThan(25);
@@ -3374,11 +3412,11 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
   // The hidden rest is seen too, but dimmed.
   expect(whole.height).toBeGreaterThan(frame.height * 3);
 
-  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y - 250 });
   await nextFrame(page);
-  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+  await expectColors(page, [[{ x: middleOf(frame).x, y: frame.y + frame.height * 0.9 }, BOTTOM]]); // The middle is close to where the colors meet.
   const moved = await boxOf(page, "#crop-whole");
-  expect(moved.y).toBeCloseTo(whole.y - frame.height + 10, 0);
+  expect(moved.y).toBeCloseTo(whole.y - frame.height - 245, 0);
   await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
 
   // The wheel keeps what is under the pointer in place.
@@ -3472,7 +3510,7 @@ test("a crop goes with its photo through swaps, layouts and Freeform, also when 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Lock place" }).click();
   const { frame } = await startCropping(page);
-  await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 });
+  for (let i = 0; i < 2; i++) await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 }); // The photo is far taller than its frame.
   await page.getByRole("button", { name: "Done" }).click();
   await nextFrame(page);
   const middles = async () => {
