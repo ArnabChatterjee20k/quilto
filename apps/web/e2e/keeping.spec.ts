@@ -834,7 +834,7 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await startExport(page);
   await expect(page.locator("#saving")).toBeVisible();
   await page.locator("#new-collage").click();
-  await expect(dialog).toContainText("Your picture is still being saved, and leaving stops that. Of 2 photos, only a small copy could be kept.");
+  await expect(dialog).toContainText("Your collage is still being saved as a file, and leaving stops that. Of 2 photos, only a small copy could be kept.");
   await dialog.getByRole("button", { name: "Leave anyway" }).click(); // The browser doesn't ask again, which would fail here.
   await page.locator("button.kept-collage").click();
   await expect(page.locator("#kept-note")).toContainText("Only a small copy of 2 photos was kept");
@@ -847,7 +847,7 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await startExport(page);
   await expect(page.locator("#saving")).toBeVisible();
   await page.locator("#new-collage").click();
-  await expect(dialog).toContainText("Your picture is still being saved, and leaving stops that.");
+  await expect(dialog).toContainText("Your collage is still being saved as a file, and leaving stops that.");
 });
 
 test("New asks where nothing can be kept", async ({ page }) => {

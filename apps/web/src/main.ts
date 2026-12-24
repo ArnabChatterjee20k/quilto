@@ -13,6 +13,7 @@ import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import { createCollageList } from "./collage-list.ts";
+import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
@@ -404,6 +405,7 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  asFile: () => keeping.packed(),
   loadFonts: () => textPicking.loadFonts(),
   showSoftPhotos(choice) {
     smallFor = choice;
@@ -450,6 +452,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
+  if (window.takeCollageFile && chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
@@ -530,6 +533,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
 });
 const comeBack = bringBack();
 window.prepareToClose = prepareToClose;
+const openCollageFile = createCollageOpening(() => keeping, comeBack, leave, goTo, announce);
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -719,7 +723,7 @@ function isMoreComing(): boolean {
 }
 
 function whatIsLost(): string {
-  const picture = exporting.isSaving ? "Your picture is still being saved, and leaving stops that." : "";
+  const picture = exporting.isSaving ? "Your collage is still being saved as a file, and leaving stops that." : "";
   const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
   return [picture, photos].filter(Boolean).join(" ");
 }

@@ -1,5 +1,6 @@
 import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
+import type { FileProblem } from "./collage-file.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import type { KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
@@ -47,6 +48,12 @@ export interface CollageKeeping {
   /** Only as it was when it was listed. For a moment it is still in the list, and can be brought back. */
   deleteOther(other: OtherCollage): void;
   bringBackOther(id: string): void;
+  /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
+  packed(): Promise<{ readonly file: Blob; readonly incomplete: readonly string[] } | undefined>;
+  /** Looks into a collage file, and gives the id of a kept collage that is the same. `read` gives nothing when it can't, or when it is canceled. */
+  checkFile(file: ReadableCollageFile): Promise<{ readonly problem: FileProblem } | { readonly keptId: string | undefined }>;
+  /** Puts the collage of the file that was checked last among the kept ones. */
+  keepFile(): Promise<{ readonly problem: FileProblem } | { readonly keptId: string }>;
   /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns how many are kept. */
   startAnew(): Promise<number>;
   /** Ends when everything is kept that can be, also what `isMoreComing` tells of. */
@@ -54,10 +61,18 @@ export interface CollageKeeping {
   /** Starts the page again with this kept collage, or with a new one. */
   leaveFor(collageId?: string): void;
   readonly state: KeepingState;
+  /** Of the collage in this tab. */
+  readonly collageId: string;
   /** Removes at once what Undo could still bring back. Then the program can close. */
   prepareToClose(): Promise<void>;
   /** Whether closing the page now would lose something. */
   readonly isUnkept: boolean;
+}
+
+/** A collage file, wherever it is. */
+export interface ReadableCollageFile {
+  readonly size: number;
+  read(start: number, end: number): Promise<ArrayBuffer | undefined>;
 }
 
 export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void): CollageKeeping {
@@ -78,7 +93,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
+  let onPacked = (_packed: Awaited<ReturnType<CollageKeeping["packed"]>>) => {};
+  let onChecked = (_checked: Awaited<ReturnType<CollageKeeping["checkFile"]>>) => {};
+  let onKeptFile = (_keptFile: Awaited<ReturnType<CollageKeeping["keepFile"]>>) => {};
+  let openFile: ReadableCollageFile | undefined;
   let hasGivenUp = false;
+  let ownId = "";
 
   function show(news: KeepingState): void {
     state = news;
@@ -128,6 +148,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         hasGivenUp = true;
         onKept();
         onReadyToClose();
+        onPacked(undefined);
+        onChecked({ problem: "not kept" });
+        onKeptFile({ problem: "not kept" });
         show({ kind: "not kept" });
         resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed, pictures: [] });
       };
@@ -140,14 +163,18 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         if ("isReading" in data) return;
         if ("isComing" in data) onComing();
         else if ("pictures" in data) pictures.push(...data.pictures);
-        else if ("collageId" in data) rememberId(data.collageId);
+        else if ("collageId" in data) rememberId(ownId = data.collageId);
         else if ("opened" in data) {
           clearTimeout(waiting);
-          if (data.opened.collageId) rememberId(data.opened.collageId);
+          if (data.opened.collageId) rememberId(ownId = data.opened.collageId);
           written = opened = data.opened.choices;
           resolve({ ...data.opened, pictures });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
+        else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((bytes) => worker.postMessage({ task: "tell part", bytes } satisfies KeepingRequest, bytes ? [bytes] : []));
+        else if ("packed" in data) onPacked(data.packed);
+        else if ("checked" in data) onChecked(data.checked);
+        else if ("keptFile" in data) onKeptFile(data.keptFile);
         else if ("others" in data) onOthers(data.others);
         else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
         else if ("settled" in data) onKept();
@@ -193,6 +220,21 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     listOthers: () => ask({ task: "list other collages" }),
     deleteOther: (other) => ask({ task: "delete other collage", other }),
     bringBackOther: (id) => ask({ task: "bring back other collage", id }),
+    packed() {
+      write();
+      ask({ task: "pack collage" });
+      return hasGivenUp ? Promise.resolve(undefined) : new Promise((resolve) => (onPacked = resolve));
+    },
+    checkFile(file) {
+      write(); // So that a file with this collage is known to be the same.
+      openFile = file;
+      ask({ task: "check file", size: file.size });
+      return hasGivenUp ? Promise.resolve({ problem: "not kept" }) : new Promise((resolve) => (onChecked = resolve));
+    },
+    keepFile() {
+      ask({ task: "keep file" });
+      return hasGivenUp ? Promise.resolve({ problem: "not kept" }) : new Promise((resolve) => (onKeptFile = resolve));
+    },
     startAnew() {
       write();
       written = opened = undefined;
@@ -204,6 +246,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     leaveFor(collageId = crypto.randomUUID()) {
       rememberId(collageId);
       location.reload();
+    },
+    get collageId() {
+      return ownId;
     },
     get state() {
       return state;
