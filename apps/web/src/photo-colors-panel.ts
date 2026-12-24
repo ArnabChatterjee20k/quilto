@@ -134,7 +134,8 @@ export function createPhotoColorsPanel(
       if (amounts) adjustPixels(colors, width, 0, 0, amounts);
       picture.width = width;
       picture.height = height;
-      picture.getContext("2d")!.putImageData(new ImageData(colors, width, height), 0, 0);
+      // Not on the graphics card, which can lose it.
+      picture.getContext("2d", { willReadFrequently: true })!.putImageData(new ImageData(colors, width, height), 0, 0);
     }
   }
 

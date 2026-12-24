@@ -34,7 +34,7 @@ export interface BackgroundAnswers {
 }
 
 let drawOnCanvas: ReturnType<typeof createSwatchDrawing> | undefined;
-const swatchCanvas = new OffscreenCanvas(1, 1);
+let swatchCanvas = new OffscreenCanvas(1, 1);
 
 addEventListener("message", async ({ data: { id, request } }: MessageEvent<{ id: number; request: BackgroundRequest }>) => {
   try {
@@ -70,8 +70,15 @@ async function decode(file: File): Promise<DecodedPicture> {
 
 function drawSwatch(swatch: Swatch): ImageBitmap | "no graphics" {
   if (!drawOnCanvas && !hasWebGL()) return "no graphics";
-  drawOnCanvas ??= createSwatchDrawing(swatchCanvas);
-  drawOnCanvas(swatch);
+  try {
+    drawOnCanvas ??= createSwatchDrawing(swatchCanvas);
+    drawOnCanvas(swatch);
+  } catch {
+    // They may only have stopped for a moment, and a new canvas doesn't have to wait until this one gets them back.
+    swatchCanvas = new OffscreenCanvas(1, 1);
+    drawOnCanvas = createSwatchDrawing(swatchCanvas);
+    drawOnCanvas(swatch);
+  }
   return swatchCanvas.transferToImageBitmap();
 }
 
