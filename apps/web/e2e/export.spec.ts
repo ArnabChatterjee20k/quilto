@@ -618,12 +618,29 @@ test("Export doesn't promise a sharp print when the picture in the background is
   await expect(page.locator("#background-summary")).toHaveText("Your image");
   const [exportButton, note] = [page.getByRole("button", { name: "Export" }), page.locator("#print-note")];
   await exportButton.click();
-  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. The picture in the background is too small to look sharp at this size.");
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. The picture in the background is too small to look sharp at this size. Blurring it hides that.");
   await expect(page.locator("#show-soft-photo")).toBeHidden();
+  const [blurButton, undo] = [page.getByRole("button", { name: "Blur the background" }), page.getByRole("button", { name: "Undo" })];
+  await blurButton.click();
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi, enough to look sharp up close.");
+  await expect(blurButton).toBeHidden();
+  await expect(page.getByRole("button", { name: "Save image" })).toBeFocused();
   await page.keyboard.press("Escape");
-  await page.locator("#background-blur").getByRole("slider").press("End");
+
+  // One percent less is not enough.
+  await expect(undo).toHaveAttribute("title", "Undo: Background blur");
+  const blur = page.locator("#background-blur").getByRole("slider");
+  await expect(blur).toHaveValue("5");
+  await blur.press("ArrowLeft");
+  await exportButton.click();
+  await expect(blurButton).toBeVisible();
+  await page.keyboard.press("Escape");
+  await blur.press("End");
   await exportButton.click();
   await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi, enough to look sharp up close.");
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < 3; i++) await undo.click();
+  await expect(blur).toHaveValue("0"); // Export's blur was one step.
 });
 
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
@@ -965,6 +982,27 @@ test("a worker that fails says so", async ({ page }) => {
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("graphics that stop during a save are told, and the picture can be made again in the same size", async ({ page }) => {
+  await beforePictureWorker(page, `{
+    const { getContext } = OffscreenCanvas.prototype;
+    OffscreenCanvas.prototype.getContext = function (kind, ...rest) {
+      const context = getContext.call(this, kind, ...rest);
+      if (kind === "webgl2" && this.width > 1) setTimeout(() => context.getExtension("WEBGL_lose_context")?.loseContext());
+      return context;
+    };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click(); // With shadows, which need them.
+  await startExport(page, "PNG", "Full quality");
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.");
+  expect(await storedPictures(page)).toBe(0);
+  await page.unroute(/picture-worker/);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Make the picture again" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage is now in Downloads");
 });
 
 test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
