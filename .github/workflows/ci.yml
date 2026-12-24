@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { shard: [1, 2, 3] }
+      matrix: { shard: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,6 +45,10 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          # The part of the tests that each machine gets. The last ones draw and save more, so fewer of them take as long.
+          # The log of each machine says how long its tests take. Without this setting, all machines get as many tests.
+          PWTEST_SHARD_WEIGHTS: "37:29:17:17"
   imaging:
     runs-on: ubuntu-latest
     timeout-minutes: 15
