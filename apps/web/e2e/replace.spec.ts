@@ -8,6 +8,7 @@ import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0"];
 const white = "#f8f8f8";
@@ -327,7 +328,7 @@ test("the buttons for a photo are in one row, and Replace is in sight at every w
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.getByRole("radio", { name: layout }).click();
     for (const [width, height] of [[320, 568], [390, 664], [600, 800], [700, 800], [760, 800], [1000, 800], [1024, 768], [1200, 800], [1220, 800], [1366, 768], [1440, 900], [1500, 900], [1920, 1080]] as const) {
-      await page.setViewportSize({ width, height });
+      await resizeWindow(page, { width, height });
       await page.locator("#collage").focus();
       if (await page.locator("#photo-toolbar").isHidden()) await page.keyboard.press("Enter");
       await ringBox(page); // The buttons are those of this layout and size.

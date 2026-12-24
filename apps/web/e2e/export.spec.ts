@@ -13,6 +13,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -464,6 +465,7 @@ test("Export says which photo is too small for its place in print, and shows it"
     for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Cancel" }).focus();
     await page.keyboard.press("Shift+Tab");
+    if (await dialog.locator("#go-to-note").evaluate((button) => button === document.activeElement)) await page.keyboard.press("Shift+Tab"); // It is there while the note is out of sight.
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();
     const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
@@ -480,6 +482,98 @@ test("Export says which photo is too small for its place in print, and shows it"
   await expect(dialog.getByRole("button", { name: /^Show/ })).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(exportButton).toBeFocused();
+});
+
+test("in a low window, Export says that there is a note below, and Tab keeps what has the focus in sight", async ({ page }) => {
+  await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
+  await page.setViewportSize({ width: 568, height: 320 });
+  const dialog = page.getByRole("dialog", { name: "Export your collage" });
+  const [note, goToNote] = [dialog.locator("#print-note"), dialog.getByRole("button", { name: "Note below" })];
+  for (const isFirst of [true, false]) { // It opens at its top again.
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(goToNote).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByText("Export your collage")).toBeInViewport({ ratio: 1 });
+    if (!isFirst) continue;
+    await dialog.evaluate((content) => content.scrollTo(0, 500));
+    await page.keyboard.press("Escape");
+  }
+  await expect(dialog.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
+  const { x, y, width, height } = (await goToNote.boundingBox())!;
+  await page.mouse.click(x + width / 2, y + height / 2); // A click by its name scrolls first.
+  await expect(note).toBeFocused();
+  await expect(note).toBeInViewport({ ratio: 1 });
+  await expect(goToNote).toBeHidden();
+  const { y: noteTop, height: noteHeight } = (await note.boundingBox())!;
+  expect(noteTop + noteHeight).toBeLessThanOrEqual((await dialog.getByRole("button", { name: "Save image" }).boundingBox())!.y);
+
+  // With two more warnings, each press leads to the next one that is out of sight.
+  await page.keyboard.press("Escape");
+  for (const size of [[320, 568], [375, 320], [430, 320], [480, 320], [533, 320], [568, 320]] as const) {
+    await resizeWindow(page, { width: size[0], height: size[1] });
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.evaluate(() => {
+      document.querySelector("#faces-note")!.textContent = "3 photos don’t show everybody.";
+      document.querySelector("#text-note")!.textContent = "The text “Summer” is hard to read on its background.";
+    });
+    const inSight = () => dialog.evaluate((content) => {
+      const bottom = content.querySelector(".dialog-buttons")!.getBoundingClientRect().top;
+      return ["print-note", "faces-note", "text-note"].filter((id) => content.querySelector(`#${id}`)!.getBoundingClientRect().top + 16 <= bottom);
+    });
+    for (let presses = 0; ; presses++) {
+      await nextFrames(page);
+      if (await goToNote.isHidden()) break;
+      expect(presses, `${size}`).toBeLessThan(3);
+      const seen = await inSight();
+      const button = (await goToNote.boundingBox())!;
+      await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+      await expect.poll(async () => (await inSight()).length, { message: `${size}` }).toBeGreaterThan(seen.length);
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe(["print-note", "faces-note", "text-note"][seen.length]);
+    }
+    expect(await inSight(), `${size}`).toHaveLength(3);
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Export" }).click();
+
+  // Another choice can bring a problem that takes no more room.
+  await dialog.evaluate((content) => {
+    content.scrollTo(0, 0);
+    document.querySelector<HTMLElement>("#go-to-note")!.hidden = true;
+  });
+  await dialog.locator("#export-scale ui-segmented-control-item").nth(1).click();
+  await expect(goToNote).toBeVisible();
+
+  // Once around with Tab, also over the button that leads to the note.
+  await dialog.evaluate((content) => content.scrollTo(0, 0));
+  await expect(goToNote).toBeVisible();
+  const seen: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    await page.keyboard.press("Tab");
+    const { name, isInSight } = await page.evaluate(() => {
+      const focused = document.activeElement!;
+      const { left, top, width, height } = focused.getBoundingClientRect();
+      return { name: focused.id || focused.textContent!, isInSight: focused.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
+    });
+    seen.push(name);
+    expect(isInSight, seen.join(", ")).toBe(true);
+  }
+  expect(seen.filter((name) => name === "save-picture").length, seen.join(", ")).toBeGreaterThan(1);
+  await page.keyboard.press("Escape");
+
+  // A print without a problem has nothing to warn of.
+  await resizeWindow(page, { width: 1200, height: 800 });
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("End");
+  for (let i = 0; i < 2 && !(await page.locator("#status").textContent())!.endsWith("small.jpg"); i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(goToNote).toBeHidden();
 });
 
 test("all photos that are too small for the print are found one after the other", async ({ page }) => {
@@ -526,6 +620,14 @@ test("all photos that are too small for the print are found one after the other"
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(box.height).toBeLessThan(64); // One row.
   }
+  // Held sideways, the note takes the place of the presets, so that the photo stays large enough to look at.
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator("#presets")).toBeHidden();
+    await expect.poll(async () => { const photo = (await page.locator("#picked-ring").boundingBox())!; return photo.y + photo.height - (await note.boundingBox())!.y; }, { message: `${width}` }).toBeLessThanOrEqual(0);
+    expect((await note.boundingBox())!.height).toBeLessThan(60);
+    if (width < 844) expect((await page.locator("#picked-ring").boundingBox())!.width).toBeGreaterThan(40);
+  }
   await note.getByRole("button", { name: "Dismiss" }).click();
   await expect(note).toBeHidden();
   await expect(page.locator("#collage")).toBeFocused();
@@ -556,12 +658,29 @@ test("Export doesn't promise a sharp print when the picture in the background is
   await expect(page.locator("#background-summary")).toHaveText("Your image");
   const [exportButton, note] = [page.getByRole("button", { name: "Export" }), page.locator("#print-note")];
   await exportButton.click();
-  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. The picture in the background is too small to look sharp at this size.");
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. The picture in the background is too small to look sharp at this size. Blurring it hides that.");
   await expect(page.locator("#show-soft-photo")).toBeHidden();
+  const [blurButton, undo] = [page.getByRole("button", { name: "Blur the background" }), page.getByRole("button", { name: "Undo" })];
+  await blurButton.click();
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi, enough to look sharp up close.");
+  await expect(blurButton).toBeHidden();
+  await expect(page.getByRole("button", { name: "Save image" })).toBeFocused();
   await page.keyboard.press("Escape");
-  await page.locator("#background-blur").getByRole("slider").press("End");
+
+  // One percent less is not enough.
+  await expect(undo).toHaveAttribute("title", "Undo: Background blur");
+  const blur = page.locator("#background-blur").getByRole("slider");
+  await expect(blur).toHaveValue("5");
+  await blur.press("ArrowLeft");
+  await exportButton.click();
+  await expect(blurButton).toBeVisible();
+  await page.keyboard.press("Escape");
+  await blur.press("End");
   await exportButton.click();
   await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi, enough to look sharp up close.");
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < 3; i++) await undo.click();
+  await expect(blur).toHaveValue("0"); // Export's blur was one step.
 });
 
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
@@ -905,6 +1024,27 @@ test("a worker that fails says so", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
+test("graphics that stop during a save are told, and the picture can be made again in the same size", async ({ page }) => {
+  await beforePictureWorker(page, `{
+    const { getContext } = OffscreenCanvas.prototype;
+    OffscreenCanvas.prototype.getContext = function (kind, ...rest) {
+      const context = getContext.call(this, kind, ...rest);
+      if (kind === "webgl2" && this.width > 1) setTimeout(() => context.getExtension("WEBGL_lose_context")?.loseContext());
+      return context;
+    };
+  }`);
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click(); // With shadows, which need them.
+  await startExport(page, "PNG", "Full quality");
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.");
+  expect(await storedPictures(page)).toBe(0);
+  await page.unroute(/picture-worker/);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Make the picture again" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage is now in Downloads");
+});
+
 test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
   // While it decodes the photos.
   await beforePictureWorker(page, `{
@@ -1155,7 +1295,7 @@ test.describe("on a phone that can share files", () => {
     ["a text is typed", async (page: Page) => typeText(page, "Mia")],
   ] as const)
     test(`after ${name}, the picture from before can't be shared, and one tap makes it again`, async ({ page }) => {
-      if (name === "Undo") await page.setViewportSize({ width: 320, height: 568 });
+      if (name === "Undo") await resizeWindow(page, { width: 320, height: 568 });
       await removePhoto(page); // For Undo.
       await prepare(page, "PNG");
       await expect(page.locator(result)).toContainText("ready to share");
@@ -1420,6 +1560,10 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     return different / (width * height);
   }, { screen, saved, place });
   expect(share).toBeLessThan(edges);
+}
+
+async function nextFrames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {

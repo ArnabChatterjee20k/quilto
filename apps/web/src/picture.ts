@@ -1,4 +1,6 @@
-import type { CanvasSize, Collage, CollageText, PhotoAdjustments, PhotoCrop, Placements } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageText, PhotoAdjustments, PhotoCrop, Placements, TextFont } from "@quilto/engine";
+import type { CaptionSide } from "./captions.ts";
+import type { Area } from "./text-place.ts";
 import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
 
 export interface PhotoToDraw {
@@ -23,6 +25,11 @@ export interface Picture {
   /** The own colors of each photo. Undefined for those of the collage. */
   readonly adjustments: readonly (PhotoAdjustments | undefined)[];
   readonly texts: readonly CollageText[];
+  /** By index, as `photos`. Undefined for a photo without one. */
+  readonly captions: readonly (string | undefined)[];
+  readonly captionFont: TextFont;
+  readonly captionSides: readonly (CaptionSide | undefined)[];
+  readonly faces: readonly (readonly Area[] | undefined)[];
 }
 
 export type PictureFormat = "png" | "jpeg";

@@ -8,10 +8,13 @@ import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { unitsFor } from "../src/own-size.ts";
+import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
@@ -508,7 +511,7 @@ test.describe("on a phone", () => {
       expect(right, `${width} wide`).toBeLessThanOrEqual(width - 12);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
-    await page.setViewportSize({ width: 390, height: 844 });
+    await resizeWindow(page, { width: 390, height: 844 });
     await expect(page.getByRole("button", { name: "Add photos" })).toHaveText("Add photos");
     const [{ x, y }] = (await photoMiddles(page, 24)) as [Point];
     await page.touchscreen.tap(x, y);
@@ -532,7 +535,7 @@ test.describe("on a phone", () => {
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
       expect(toolbar.height).toBeLessThan(64);
       const names = await page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => button.ariaLabel ?? button.textContent));
-      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
+      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Caption", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
       const done = page.getByRole("button", { name: "Done" });
       for (const name of names) {
         // Its middle takes a tap once it is scrolled to, and Done is there all the time.
@@ -545,7 +548,7 @@ test.describe("on a phone", () => {
         expect(isOnTop, `${name} at ${width}`).toBe(true);
         const [box, doneBox] = [(await button.boundingBox())!, (await done.boundingBox())!];
         expect(box.height).toBeGreaterThanOrEqual(44);
-        expect(box.width).toBeGreaterThanOrEqual(36);
+        expect(box.width).toBeGreaterThanOrEqual(width === 390 ? 32 : 36); // At 390 all ten are in sight without scrolling.
         expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(width - 6);
       }
       await page.evaluate(() => (document.getElementById("saving")!.hidden = false));
@@ -562,7 +565,7 @@ test.describe("on a phone", () => {
   test("the row of buttons begins with Swap for the next photo, also after it was scrolled", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
     await importFinished(page, "4 photos");
-    await page.setViewportSize({ width: 320, height: 568 });
+    await resizeWindow(page, { width: 320, height: 568 });
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await nextFrame(page);
@@ -589,7 +592,7 @@ test.describe("on a phone", () => {
     await importFinished(page, "4 photos");
     await showSettings(page);
     await page.getByRole("radio", { name: "Freeform" }).click();
-    await page.setViewportSize({ width: 320, height: 568 });
+    await resizeWindow(page, { width: 320, height: 568 });
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await nextFrame(page);
@@ -600,7 +603,7 @@ test.describe("on a phone", () => {
       return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
     });
     const seen: string[] = [];
-    for (const [key, count] of [["Tab", 7], ["Shift+Tab", 6]] as const) {
+    for (const [key, count] of [["Tab", 8], ["Shift+Tab", 7]] as const) {
       for (let i = 0; i < count; i++) {
         await page.keyboard.press(key);
         await nextFrame(page);
@@ -608,29 +611,34 @@ test.describe("on a phone", () => {
       }
     }
     // Front and back can't be used on this photo.
-    expect(seen).toEqual(["swap", "lock", "crop", "replace", "colors", "remove", "done", "remove", "colors", "replace", "crop", "lock", "swap"]);
+    expect(seen).toEqual(["swap", "lock", "crop", "replace", "caption", "colors", "remove", "done", "remove", "colors", "caption", "replace", "crop", "lock", "swap"]);
   });
 
   test("all of the photo's buttons fit on a usual phone", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(5).fill([400, 400])));
     await importFinished(page, "5 photos");
-    await page.setViewportSize({ width: 390, height: 664 });
+    await resizeWindow(page, { width: 390, height: 664 });
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#photo-toolbar")).toBeVisible();
-    for (const layout of ["Rows", "Freeform"]) {
-      if (layout === "Freeform") await page.getByRole("button", { name: "Move and resize" }).click();
-      for (const width of [320, 346, 360, 375, 390, 412, 430, 440]) {
+    await page.addStyleTag({ content: "#photo-toolbar button { letter-spacing: 0.012em }" }); // Letters are about 2% wider on some devices.
+    for (const layout of ["Rows", "Rows, locked", "Freeform, locked"]) {
+      if (layout === "Rows, locked") await page.getByRole("button", { name: "Lock place" }).click(); // Unlock is longer.
+      if (layout === "Freeform, locked") await page.getByRole("button", { name: "Move and resize" }).click();
+      for (const width of [320, 346, 359, 360, 375, 384, 389, 390, 399, 400, 412, 430, 440, 460, 499, 500]) {
         await page.setViewportSize({ width, height: 664 });
         await nextFrame(page);
         const { hiddenPart, count, left, right } = await page.locator("#photo-toolbar").evaluate((bar) => {
           const { left, right } = bar.getBoundingClientRect();
           return { hiddenPart: bar.scrollWidth - bar.clientWidth, count: bar.querySelectorAll("button:not([hidden])").length, left, right: innerWidth - right };
         });
-        expect(count).toBe(9);
-        if (width >= 346) expect(hiddenPart, `${layout} at ${width}`).toBe(0);
-        else expect(hiddenPart).toBeGreaterThan(45); // The button before Remove is cut off, which shows that there is more.
+        expect(count).toBe(10);
+        if (width >= 390) expect(hiddenPart, `${layout} at ${width}`).toBe(0); // On narrower phones the others scroll below Remove and Done.
         expect(Math.abs(left - right), `${layout} at ${width}`).toBeLessThan(1); // In the middle.
+        const [bin, done] = await Promise.all(["remove", "done"].map(async (name) => (await page.locator(`[data-photo=${name}]`).boundingBox())!));
+        expect(bin!.x + bin!.width, `${layout} at ${width}`).toBeLessThanOrEqual(done!.x + 0.5);
+        expect(done!.x + done!.width, `${layout} at ${width}`).toBeLessThanOrEqual(width - right + 0.5);
+        if (width === 430) expect(right).toBeLessThanOrEqual(6);
         expect(left).toBeGreaterThanOrEqual(6);
       }
     }
@@ -2038,7 +2046,7 @@ test("colors from the photos that are found late still reach the previews", asyn
     const post = Worker.prototype.postMessage;
     const held: (() => void)[] = [];
     Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
-      if (message.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
+      if (message?.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
       else post.call(this, message, ...rest);
     };
     (window as unknown as { findColors: () => number }).findColors = () => {
@@ -2070,7 +2078,7 @@ test("a preset chosen while previews still wait for a pause has the colors from 
     window.setTimeout = ((run: () => void, ms?: number) => (ms === 300 ? 0 : wait(run, ms))) as typeof window.setTimeout;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message: { id?: number; request?: { task?: string } }, ...rest: []) {
-      if (message.request?.task === "find colors")
+      if (message?.request?.task === "find colors")
         this.addEventListener("message", ({ data }) => {
           if (data.id === message.id) document.body.dataset.foundColors = "";
         });
@@ -2457,6 +2465,65 @@ test("only the collage is drawn while a slider is held, and previews and the bac
   }
 });
 
+test("Shuffle puts others between photos of the same thing, but doesn't move a locked one", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const [ofSeries, ofOthers] = [colors[0]!, colors[1]!];
+  const series = [{ place: 1 }, { place: 1, zoom: 1.25, x: 0.05 }, { place: 1, zoom: 1.1, x: -0.06 }, { place: 1, zoom: 0.9 }];
+  const scenes = [...series, ...[2, 3, 4, 5, 6].map((place) => ({ place }))];
+  const compared = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike") }).then((worker) => worker.waitForEvent("close"));
+  await choose(page, await generatePhotos(page, scenes.map((scene, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color: i < series.length ? ofSeries : ofOthers, scene }))));
+  await importFinished(page, "9 photos");
+  await compared;
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  const places = await photoMiddles(page, 9, { layout: { kind: "grid", columns: 3 } }, Array(9).fill([3, 2]));
+  await page.mouse.click(places[0]!.x, places[0]!.y);
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  for (let i = 0; i < 8; i++) {
+    await shuffleUnhurried(page);
+    await nextFrame(page);
+    const at = (await colorsAt(page, places)).flatMap((color, place) => (isAlmost(color, ofSeries) ? [place] : []));
+    expect(at.length).toBe(4);
+    expect(at[0]).toBe(0);
+    for (const one of at) expect(at.filter((other) => other - one === 3 || (other - one === 1 && other % 3 > 0)), `${at}`).toEqual([]);
+  }
+});
+
+test("Shuffle keeps photos of the same thing apart when one photo is much larger than the others", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const count = 12;
+  const [ofSeries, ofOthers] = [colors[0]!, colors[1]!];
+  const scenes = [{ place: 1 }, { place: 1, zoom: 1.25, x: 0.05 }, { place: 1, zoom: 1.1, x: -0.06 }, ...Array.from({ length: count - 3 }, (_, i) => ({ place: i + 2 }))];
+  const compared = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike") }).then((worker) => worker.waitForEvent("close"));
+  await choose(page, await generatePhotos(page, scenes.map((scene, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color: i < 3 ? ofSeries : ofOthers, scene }))));
+  await importFinished(page, `${count} photos`);
+  await compared;
+  await preset(page, "Spotlight").click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  const choices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === "spotlight")!, { ids: [], colors: [] }) };
+  const sizes = Array(count).fill([3, 2]);
+  const middles = await photoMiddles(page, count, choices, sizes);
+  const placements = placePhotos(sizes.map(([width, height], i) => ({ id: `${i}`, width, height })), collageFrom(choices, count));
+  /** Whether two places have a side in common, by where their edges are. */
+  const haveSameSide = (one: number, other: number) => {
+    const [a, b] = [one, other].map((i) => placements.subarray(i * 4, i * 4 + 4)) as [Float32Array, Float32Array];
+    const between = (axis: 0 | 1) => Math.max(a[axis]!, b[axis]!) - Math.min(a[axis]! + a[axis + 2]!, b[axis]! + b[axis + 2]!);
+    return Math.max(between(0), between(1)) < 40 && Math.min(between(0), between(1)) < -20;
+  };
+  for (let i = 0; i < 10; i++) {
+    await shuffleUnhurried(page);
+    await nextFrame(page);
+    // The shapes in a small photo mix a little with its middle.
+    const at = (await colorsAt(page, middles)).flatMap((color, place) => (colorDistance(color, [...Buffer.from(ofSeries.slice(1), "hex")]) < 40 ? [place] : []));
+    expect(at.length).toBe(3);
+    for (const one of at) expect(at.filter((other) => other < one && haveSameSide(one, other)), `${at}`).toEqual([]);
+  }
+});
+
 test("previews show the photos in the collage's order, also after Shuffle and undo", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");
@@ -2622,7 +2689,7 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
   await importFinished(page, "4 photos");
   await page.getByRole("radio", { name: "Large photos" }).click();
   await expect(page.locator("#preset-name")).toHaveText("Your own mix");
-  for (const [width, height] of [[320, 568], [568, 320], [599, 340], [600, 340], [619, 340], [620, 340], [667, 375], [739, 360], [740, 360], [932, 430], [680, 900], [768, 1024], [880, 800], [881, 800], [900, 800], [960, 700], [1024, 768]] as const) {
+  for (const [width, height] of [[320, 568], [480, 320], [520, 320], [533, 320], [551, 320], [552, 320], [568, 320], [599, 340], [600, 340], [619, 340], [620, 340], [667, 375], [739, 360], [740, 360], [932, 430], [680, 900], [768, 1024], [880, 800], [881, 800], [900, 800], [960, 700], [1024, 768]] as const) {
     await page.setViewportSize({ width, height });
     const isOnTop = () => page.locator("#shuffle").evaluate((button) => {
       const { left, right, top, height } = button.getBoundingClientRect();
@@ -2746,10 +2813,11 @@ test("photos get sharper after zooming, panning, enlarging the window and losing
   });
   expect(await sharperCopyCount(page)).toBe(0); // Small enough for the thumbnails.
 
-  await sharpAfter(page, async () => {
-    // With the keyboard, because letting go of a button makes photos sharper too.
-    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
-  });
+  // With the keyboard, because letting go of a button makes photos sharper too. All at once: on a slow machine, photos could
+  // be still for long enough between two presses, when none is large yet.
+  await sharpAfter(page, () => page.evaluate(() => {
+    for (let i = 0; i < 6; i++) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
+  }));
   expect(await sharperCopyCount(page)).toBeGreaterThan(0);
 
   await page.mouse.move(300, 300);
@@ -4291,6 +4359,130 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   }
 });
 
+test("a field keeps every sign that is typed, and takes the number that the text says or none", async ({ page }) => {
+  test.slow();
+  const [first] = await startFreeform(page, 4);
+  await page.locator("#size-section > summary").click();
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
+  await page.mouse.click(first.x, first.y);
+  await page.locator("summary", { has: page.getByText("Layout", { exact: true }) }).click();
+  const width = page.getByRole("textbox", { name: "Photo width in cm" });
+  const [least, most] = [0.6, 36]; // On 30 cm.
+  const inCm = unitsFor("cm");
+  let seed = 11;
+  const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
+  const parts = ["1", "2", "8", "12", "1/2", "½", " ", " ", ".", ",", "/", "-", "+", "'", '"', "in", "ft", "cm", "mm", "x", "kg", "é", "~", "(", "€", "8 1/2 in", "4 in"];
+  let understood = 0;
+  for (let i = 0; i < 40; i++) {
+    const text = Array.from({ length: 1 + below(4) }, () => parts[below(parts.length)]).join("");
+    await width.fill("10");
+    await width.press("Enter");
+    await expect(width).toHaveValue("10 cm");
+    await width.press("Control+a");
+    await page.keyboard.type(text);
+    await expect(width).toHaveValue(text.replaceAll(",", "."));
+    await width.press("Enter");
+    const says = writtenNumber(text.replaceAll(",", "."), inCm);
+    if (says !== undefined) understood++;
+    const number = says === undefined || says < 0 ? 10 : Math.min(most, Math.max(least, says));
+    expect(Math.abs(parseFloat(await width.inputValue()) - number), `"${text}" became ${await width.inputValue()}`).toBeLessThan(0.051);
+  }
+  expect(understood).toBeGreaterThan(5);
+});
+
+test("a photo's width and height count in cm or inches when the collage does, and no unit is read as another", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  const openSection = (name: string) => page.locator("summary", { has: page.getByText(name, { exact: true }) }).click();
+  await openSection("Size");
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
+  await page.getByRole("button", { name: "Turn" }).click();
+  await openSection("Layout");
+  const canvasBox = await wholeCanvas(page, { size: "40 × 30 cm" });
+  await page.mouse.click(first.x, first.y);
+  const ring = page.locator("#picked-ring");
+  const [width, height] = ["Photo width in cm", "Photo height in cm"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator];
+  const typeIn = async (field: Locator, text: string) => {
+    await field.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+  };
+  // While the shape is kept, the other side follows in the same unit.
+  const cmIn = async (field: Locator) => parseFloat(await field.inputValue());
+  const shape = (await cmIn(width)) / (await cmIn(height));
+  await typeIn(width, "12 cm");
+  await expect(width).toHaveValue("12 cm");
+  await expect.poll(async () => Math.abs((await cmIn(height)) - 12 / shape)).toBeLessThan(0.15);
+  await expect(height).toHaveValue(/^[\d.]+ cm$/);
+  await typeIn(height, "4 in");
+  await expect(height).toHaveValue("10.2 cm");
+  await expect.poll(async () => Math.abs((await cmIn(width)) - 10.16 * shape)).toBeLessThan(0.15);
+  await page.getByRole("button", { name: "Keep shape" }).click();
+  await typeIn(width, "10 cm");
+  await expect(width).toHaveValue("10 cm");
+  await expect.poll(async () => (await ring.boundingBox())!.width).toBeCloseTo(canvasBox.width / 4, 0);
+  await expect(page.getByRole("slider", { name: "Photo width" })).toHaveAttribute("aria-valuetext", "10 cm");
+  for (const [text, shown] of [["12,5", "12.5 cm"], ["4 in", "10.2 cm"], ["85 mm", "8.5 cm"], ["25%", "10 cm"], ["7 kg", "10 cm"], ["cm", "10 cm"], ["999", "48 cm"]] as const) {
+    await typeIn(width, text);
+    await expect(width).toHaveValue(shown);
+  }
+  await typeIn(height, "50 %");
+  await expect(height).toHaveValue("15 cm");
+  await expect.poll(async () => (await ring.boundingBox())!.height).toBeCloseTo(canvasBox.height / 2, 0);
+  await page.getByRole("slider", { name: "Photo height" }).press("ArrowRight");
+  await expect(height).toHaveValue("15.1 cm");
+  // Leaving the field takes the unit too, and turning the photo changes neither number.
+  await height.fill("6 in");
+  await page.keyboard.press("Tab");
+  await expect(height).toHaveValue("15.2 cm");
+  await height.fill("6 in"); // And the number can still be changed in front of it.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Delete");
+  await page.keyboard.type("5");
+  await page.keyboard.press("Enter");
+  await expect(height).toHaveValue("12.7 cm");
+  await height.fill("15.2");
+  await page.keyboard.press("Enter");
+  await typeIn(page.getByRole("textbox", { name: "Angle in degrees" }), "30°");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("30°");
+  await expect(height).toHaveValue("15.2 cm");
+  await typeIn(page.getByRole("textbox", { name: "Angle in degrees" }), "10 cm");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("30°");
+
+  // The collage's own sides understand units too, in inches here.
+  await openSection("Size");
+  await page.locator("#size-unit").getByRole("radio", { name: "Inches" }).click();
+  await typeIn(page.locator("#size-width input"), "50.8 cm");
+  await expect(page.locator("#size-width input")).toHaveValue("20");
+  await typeIn(page.locator("#size-width input"), "19 1/2 in");
+  await expect(page.locator("#size-width input")).toHaveValue("19.5");
+  await typeIn(page.locator("#size-width input"), "20");
+  await typeIn(page.locator("#size-width input"), "300 px");
+  await expect(page.locator("#size-width input")).toHaveValue("20");
+  await openSection("Layout");
+  const inInches = page.getByRole("textbox", { name: "Photo width in inches" });
+  await typeIn(inInches, "3.25");
+  await expect(inInches).toHaveValue("3.25 in");
+  await typeIn(inInches, "5.08 cm");
+  await expect(inInches).toHaveValue("2 in");
+
+  for (const [text, shown] of [["2 1/2 in", "2.5 in"], ["3½", "3.5 in"], ["1/2 in", "0.5 in"], ["2-3/4 in", "2.75 in"], ["1'", "12 in"], ["1' 2\"", "14 in"], ["8 12 in", "14 in"]] as const) {
+    await typeIn(inInches, text);
+    await expect(inInches).toHaveValue(shown);
+  }
+
+  // Without a real size it is percent, and cm say nothing there.
+  await openSection("Size");
+  await page.locator("#size").getByRole("radio", { name: "Square", exact: true }).click();
+  await openSection("Layout");
+  const inPercent = page.getByRole("textbox", { name: "Photo width in percent" });
+  await typeIn(inPercent, "20");
+  await typeIn(inPercent, "10 cm");
+  await expect(inPercent).toHaveValue("20%");
+  await typeIn(inPercent, "30 %");
+  await expect(inPercent).toHaveValue("30%");
+});
+
 test("arrow keys in a photo's number field change the number, not where the photo is", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   await page.mouse.click(first.x, first.y);
@@ -5646,6 +5838,16 @@ async function wholeCanvas(page: Page, choices: Partial<CollageChoices> = {}, ro
   const { canvas } = collageFrom({ ...startingChoices, ...choices }, 1);
   const { scale, offsetX, offsetY } = fitView(canvas, { width: stage.width - side * 2, height: stage.height - side - below - roomForSaving }, 0);
   return { x: stage.x + side + offsetX, y: stage.y + side + offsetY, width: canvas.width * scale, height: canvas.height * scale, scale };
+}
+
+/** Shuffle looks for a good order for some milliseconds, which is long enough only on a machine that isn't busy. Here each look at the clock takes a little time instead. */
+async function shuffleUnhurried(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    let time = performance.now();
+    performance.now = () => (time += 0.02);
+    document.querySelector<HTMLElement>("#shuffle")!.click();
+    delete (performance as Partial<Performance>).now; // The browser's own is there again.
+  });
 }
 
 /** Where the middle of each photo is on the page. */

@@ -3,6 +3,7 @@ import { cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, outlineOf
 import type { CanvasSize, Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { createAlikePhotos } from "./alike-photos.ts";
 import { createAllPhotos } from "./all-photos.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
@@ -12,9 +13,13 @@ import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
+import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
+import { photosCuttingFaces } from "./cut-faces.ts";
+import { createEverybodyNote } from "./everybody-note.ts";
+import { createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
 import type { PictureScale } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
@@ -46,6 +51,11 @@ import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
+import { createCaptionField } from "./caption-field.ts";
+import { createCaptionLayer } from "./caption-layer.ts";
+import type { DraggedPhoto } from "./caption-layer.ts";
+import { captionFont } from "./captions.ts";
+import type { CaptionsOfPhotos } from "./captions.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -104,6 +114,9 @@ let drawnView = view;
 let viewIsFitted = true;
 /** Since the last frame, by the person. */
 let viewMoved = false;
+let captionsShown: (CaptionsOfPhotos & { readonly ids: readonly string[]; readonly madeFrom: readonly unknown[] }) | undefined;
+/** Captions stay off faces. */
+let timesFacesCame = 0;
 let layoutChanged = true;
 /** Which part of the photos shows changed, but not where they are. */
 let cropsChanged = false;
@@ -172,7 +185,12 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
 }, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
-const searchPause = createQuietTime(500, () => library.goOnFindingFaces());
+const searchPause = createQuietTime(500, () => {
+  library.goOnFindingFaces();
+  alikePhotos.goOn();
+});
+/** For Shuffle. It takes long, so it stops when the person does something. */
+const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -250,6 +268,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
   get photos() {
     return photosNow();
   },
+  photosOf: (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices),
   get collage() {
     return collageNow();
   },
@@ -275,7 +294,8 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
+const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
@@ -319,7 +339,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   reveal,
   revealWhole,
-  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id].words}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   onRemoved(photoIds) {
     if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
     if (cameFromAllPhotos !== undefined && photoIds.includes(cameFromAllPhotos) && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
@@ -348,7 +368,23 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
-const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
+const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
+
+const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame, () => exporting.noteChange());
+
+const captionField = createCaptionField(editing, {
+  get pickedId() {
+    return textPicking.picked ? undefined : picking.pickedId;
+  },
+  get isTextPicked() {
+    return textPicking.picked !== undefined;
+  },
+  get ids() {
+    return library.photosOf(editing.choices.photoIds).map(({ id }) => id);
+  },
+  isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
+  pick: (photoId) => picking.pick(photoId),
+}, textPanel.stopTyping, () => showPanel("text"));
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {
@@ -399,13 +435,28 @@ const exporting = createExporting({
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf),
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices),
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), ...captionsNow(),
     };
   },
   get size() {
     return editing.choices.size;
   },
-  loadFonts: () => textPicking.loadFonts(),
+  get graphicsStops() {
+    return graphicsStops;
+  },
+  loadFonts() {
+    textPicking.loadFonts();
+    captionLayer.loadFont();
+  },
+  blurBackground(blur) {
+    const { background } = editing.choices;
+    if ("blur" in background) editing.change("Background blur", { background: { ...background, blur } });
+  },
+  countCutPhotos: () => findCutPhotos().length,
+  showCutPhotos() {
+    everybodyNote.look();
+    cutPhotos.start();
+  },
   showSoftPhotos(choice) {
     smallFor = choice;
     smallPhotos.start();
@@ -423,6 +474,47 @@ const photoRounds = createPhotoRounds((id) => {
   textPicking.pick(undefined);
   picking.pick(id);
 }, keepFocus);
+/** Somebody is missing from them. In the collage's order. */
+function findCutPhotos(): readonly string[] {
+  const { ids, placements, angles } = drawn;
+  const byId = new Map(library.photosOf(editing.choices.photoIds).map((photo) => [photo.id, photo]));
+  const cut = new Set(photosCuttingFaces({ collage: collageNow(), photos: ids.map((id) => byId.get(id)!), placements, angles, crops: ids.map((id) => cropOf(id)) }).map((index) => ids[index]!));
+  return editing.choices.photoIds.filter((id) => cut.has(id));
+}
+const cutPhotos = photoRounds.add({
+  label: "Photos that don’t show everybody",
+  next: "Next photo",
+  find: () => everybodyNote.photoIds, // Looking at faces would take too long in each step of a drag.
+  solve: {
+    text: "Show everybody",
+    get isPossible() {
+      return !everybodyNote.isAsGoodAsItGets;
+    },
+    run() {
+      picking.unpick(); // So that all can be seen, and what the note says.
+      everybodyNote.showEverybody();
+    },
+  },
+});
+const everybodyNote = createEverybodyNote({
+  find: findCutPhotos,
+  get choices() {
+    return editing.choices;
+  },
+  get isChanging() {
+    return isPressed || editing.history.gesture !== null || library.isImporting || layoutChanged;
+  },
+  showEverybody() {
+    const { choices } = editing;
+    const next = showEverybody(choices);
+    if (next === choices) return;
+    editing.change("Show everybody", next);
+    placeAll();
+    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+    requestFrame();
+  },
+  lookAtThem: () => cutPhotos.start(),
+}, () => photoRounds.follow(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
 let smallFor: PictureScale = "full-quality";
 const smallPhotos = photoRounds.add({
@@ -460,7 +552,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
-makeRoomForKeyboard(element("text-words"));
+makeRoomForKeyboard(element("text-words"), element("caption-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
 undoButton.addEventListener("click", stepBack);
@@ -470,6 +562,13 @@ withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus((
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
+// A key that is held removes one thing, and presses a button once. The focus can have moved on to something else by the next repeat.
+addEventListener("keydown", (event) => {
+  if (!event.repeat || !["Delete", "Backspace", "Enter"].includes(event.key)) return;
+  if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], [type=checkbox])")) return; // It is for the words there.
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, { capture: true });
 addEventListener("keydown", (event) => {
   // While an input method composes, its keys are its own. Safari ends composing before it tells the key, which only has this code then.
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
@@ -500,7 +599,7 @@ const makeRoomForMessages = () => {
   savingRoomChanged ||= height !== savingRowHeight || roundHeight !== roundNoteHeight;
   savingRowHeight = height;
   roundNoteHeight = roundHeight;
-  keptNoteHeight = Math.max(element("kept-note").offsetHeight, element("added-twice").offsetHeight);
+  keptNoteHeight = Math.max(element("kept-note").offsetHeight, element("added-twice").offsetHeight, element("everybody-note").offsetHeight);
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
@@ -508,9 +607,10 @@ const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
+  alikePhotos.goOn();
   makeRoomForMessages();
 });
-for (const message of [...savingMessages, element("photo-round"), element("kept-note"), element("added-twice")]) messageSizes.observe(message);
+for (const message of [...savingMessages, element("photo-round"), element("kept-note"), element("added-twice"), element("everybody-note")]) messageSizes.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -518,7 +618,16 @@ if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { r
 
 const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce);
 const keepingNotes = createKeepingNotes(keepFocus);
-const leave = createLeaving({ whenKept: () => keeping.whenKept(isMoreComing), whatIsLost }, announce);
+const leave = createLeaving({
+  async whenKept() {
+    await keeping.whenKept(isMoreComing);
+    await keepPictureOfCollage();
+    await keeping.whenKept(isMoreComing);
+  },
+  whatIsLost,
+}, announce);
+// Its tab may be closed next. While somebody edits, no time goes into this picture.
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && !isLeaving && void keepPictureOfCollage());
 const showCollages = createCollageList({
   open: (id) => void leave(() => goTo(id)),
   delete: (collage) => keeping.deleteOther(collage),
@@ -604,10 +713,13 @@ function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof kee
   }
 }
 
+let graphicsStops = 0;
+
 /** The graphics can stop at any time, as when the driver fails. The renderer draws again once they are back. */
 function watchGraphics(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   canvas.addEventListener("webglcontextlost", () => {
+    graphicsStops++;
     timer ??= setTimeout(() => {
       showKeptWithoutGraphics();
       element("graphics-stopped").hidden = false;
@@ -618,6 +730,9 @@ function watchGraphics(): void {
     timer = undefined;
     element("graphics-stopped").hidden = true;
   });
+  // The previews, marks and texts are lost as well, and come back at other times.
+  for (const [news, isLost] of [["webglcontextlost", true], ["contextlost", true], ["webglcontextrestored", false], ["contextrestored", false]] as const)
+    addEventListener(news, ({ target }) => (target as HTMLElement).toggleAttribute?.("data-is-lost", isLost), { capture: true });
 }
 
 function showKeptWithoutGraphics(): void {
@@ -687,18 +802,25 @@ function replacePhoto(photoId: string, file: File): void {
 /** Puts new photos that can be shown now in their places. */
 function finishReplacing(): void {
   if (isPressed) return; // The next frame after it tries again.
+  let captionWent = false;
   for (const [newId, goneId] of replacements) {
     if (!library.hasThumbnail(newId)) continue;
     if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
     if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
+    const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
     if (cameFromAllPhotos === goneId) cameFromAllPhotos = newId; // The way back stays.
     allPhotos.noteReplaced(goneId, newId);
     picking.noteReplaced(goneId, newId);
-    announce("Photo replaced");
+    announce(hadCaption ? "Photo replaced. Its caption is gone, Undo brings both back." : "Photo replaced");
+    captionWent ||= hadCaption;
+  }
+  if (captionWent) {
+    removed.firstElementChild!.textContent = "The caption went with the old photo";
+    removed.hidden = false;
   }
 }
 
@@ -725,6 +847,17 @@ function whatIsLost(): string {
   return [picture, photos].filter(Boolean).join(" ");
 }
 
+/** For the list of kept collages. Not while something isn't on screen yet: the list shows the first photos then. */
+function keepPictureOfCollage(): Promise<void> {
+  return keeping.keepPicture(async () => {
+    if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged) return undefined;
+    const { ids, placements, angles } = drawn;
+    const collage = collageNow();
+    return collagePicture({ ...captionsNow(), collage, placements, angles }, textsOf(editing.choices), (width, height) =>
+      renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf)));
+  });
+}
+
 /** To a kept collage, or to a new one. The page starts again, so nothing of this one can get into the other. */
 function goTo(collageId?: string): void {
   isLeaving = true; // The person was asked already.
@@ -733,6 +866,8 @@ function goTo(collageId?: string): void {
 }
 
 function stepBack(): void {
+  if (textPanel.giveUpLastFont()) return afterStep("Undone: Font");
+  textPanel.giveUpFonts();
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
@@ -744,6 +879,7 @@ function stepBack(): void {
 
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
+  textPanel.giveUpFonts();
   const { label } = editing.history.redoSteps.at(-1)!;
   settlePicked();
   editing.redo();
@@ -767,7 +903,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element("photo-list") : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
@@ -866,6 +1002,37 @@ function shownChoices(): CollageChoices {
   return waitingTitle ? { ...editing.choices, texts: [...editing.choices.texts, waitingTitle] } : editing.choices;
 }
 
+function captionsNow() {
+  const { captions } = editing.choices;
+  return {
+    captions: drawn.ids.map((id) => captions[id]?.words), captionSides: drawn.ids.map((id) => captions[id]?.side), captionFont: captionFont(textsOf(shownChoices())),
+    faces: drawn.ids.map((id, index) => (captions[id] ? [...facesAt(index), ...facesAt(index, EYES_TO_MOUTH)] : undefined)),
+  };
+}
+
+/** The same object until something about them changes. None while a photo is cropped, which is over everything. */
+function shownCaptions(): CaptionsOfPhotos | undefined {
+  const { captions, crops } = editing.choices;
+  if (cropping.photoId !== undefined || Object.keys(captions).length === 0) return (captionsShown = undefined);
+  const font = captionFont(textsOf(shownChoices()));
+  const isSamePhotos = captionsShown?.ids.length === drawn.ids.length && drawn.ids.every((id, i) => id === captionsShown!.ids[i]);
+  if (captionsShown && isSamePhotos && draggedPhoto() && captionsShown.madeFrom[0] === captions) return captionsShown; // The others find their places when the drag ends.
+  const madeFrom = [captions, drawn, crops, font, timesFacesCame];
+  if (!captionsShown || madeFrom.some((value, i) => value !== captionsShown!.madeFrom[i])) {
+    captionsShown = { ...captionsNow(), ids: drawn.ids, collage: collageNow(), placements: drawn.placements, angles: drawn.angles, madeFrom };
+  }
+  return captionsShown;
+}
+
+/** The photo that is moved, resized or turned in Freeform. */
+function draggedPhoto(): DraggedPhoto | undefined {
+  const { choices, history: { gesture } } = editing;
+  const index = picking.pickedId === undefined ? undefined : drawn.indexes.get(picking.pickedId);
+  if (!gesture || !choices.isFreeform || index === undefined || choices.arrangement === gesture.state.arrangement) return undefined;
+  const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+  return { index, tile: { x: x + width / 2, y: y + height / 2, width, height, angle: drawn.angles[index]! } };
+}
+
 function collageNow() {
   return { ...collageFrom(shownChoices(), drawn.ids.length), outline: drawn.outline };
 }
@@ -944,19 +1111,27 @@ function tileArea(index: number): Area {
   return areaOf(x + width / 2, y + height / 2, width, height, drawn.angles[index]!);
 }
 
-/** Where found faces can be seen, in canvas pixels. */
-function facesOnCollage(): Area[] {
-  return drawn.ids.flatMap((id, index) => {
-    const [faces, whole, tile] = [library.facesOf(id), wholePlacementOf(id), tileArea(index)];
-    if (!faces || !whole) return [];
-    const [x, y, width, height] = whole;
-    const turn = (drawn.angles[index]! * Math.PI) / 180;
-    return faces.flatMap((face) => {
-      const [across, down] = [(face.x + face.width / 2 - 0.5) * width, (face.y + face.height / 2 - 0.5) * height];
-      const [middleX, middleY] = [x + width / 2 + across * Math.cos(turn) - down * Math.sin(turn), y + height / 2 + across * Math.sin(turn) + down * Math.cos(turn)];
-      const isSeen = middleX > tile.left && middleX < tile.right && middleY > tile.top && middleY < tile.bottom;
-      return isSeen ? [areaOf(middleX, middleY, face.width * width, face.height * height, drawn.angles[index]!)] : [];
-    });
+const facesOnCollage = (): Area[] => drawn.ids.flatMap((_, index) => facesAt(index));
+
+/** In a box around a face. */
+const [WHOLE_FACE, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
+
+/** Where found faces of the photo at this index can be seen, or this part of them, in canvas pixels. */
+function facesAt(index: number, part = WHOLE_FACE): Area[] {
+  const id = drawn.ids[index]!;
+  const faces = library.facesOf(id);
+  const whole = faces?.length ? wholePlacementOf(id) : undefined;
+  if (!faces || !whole) return [];
+  const tile = tileArea(index);
+  const [x, y, width, height] = whole;
+  const turn = (drawn.angles[index]! * Math.PI) / 180;
+  return faces.flatMap((face) => {
+    const [across, down] = [(face.x + face.width / 2 - 0.5) * width, (face.y + face.height / 2 - 0.5) * height];
+    const [middleX, middleY] = [x + width / 2 + across * Math.cos(turn) - down * Math.sin(turn), y + height / 2 + across * Math.sin(turn) + down * Math.cos(turn)];
+    const isSeen = middleX > tile.left && middleX < tile.right && middleY > tile.top && middleY < tile.bottom;
+    if (!isSeen) return [];
+    const [right, below] = [(part.x + part.width / 2 - 0.5) * face.width * width, (part.y + part.height / 2 - 0.5) * face.height * height];
+    return areaOf(middleX + right * Math.cos(turn) - below * Math.sin(turn), middleY + right * Math.sin(turn) + below * Math.cos(turn), part.width * face.width * width, part.height * face.height * height, drawn.angles[index]!);
   });
 }
 
@@ -982,6 +1157,7 @@ function showPanel(name: string): void {
 
 /** Opens the Size section and brings it to the top of the settings. */
 function showSizes(): void {
+  if (allPhotos.isLooking) allPhotos.stepBack(); // It covers the panel.
   showPanel("settings");
   const section = element<HTMLDetailsElement>("size-section");
   section.open = true;
@@ -1044,7 +1220,10 @@ function drawCollageFrame(): void {
   isCollageDue = false;
   drawnAt = performance.now();
   const finished = library.takeArrivals(isComingBack);
-  if (finished) finishImport(finished);
+  if (finished) {
+    finishImport(finished);
+    alikePhotos.goOn();
+  }
   if (isBringingBack && !library.isBringingBack) {
     isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
@@ -1058,6 +1237,7 @@ function drawCollageFrame(): void {
   makeRoomForTitle();
   const withNewFaces = mayUseFaces() ? library.takeFaces() : [];
   if (withNewFaces.length > 0) {
+    timesFacesCame++;
     cropsChanged = true;
     presetStrip.noteFaces();
   }
@@ -1068,6 +1248,7 @@ function drawCollageFrame(): void {
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    captionLayer.noteResized();
     document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
     hasMoved = true;
@@ -1107,8 +1288,10 @@ function showPicked(): void {
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
+    captionLayer.show(shownCaptions(), view, draggedPhoto());
     textPicking.show(view);
     textPanel.show();
+    captionField.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
 }
@@ -1199,6 +1382,7 @@ function sendCollage(): void {
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
   renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf));
   photoRounds.follow();
+  everybodyNote.follow();
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */
@@ -1244,7 +1428,8 @@ function showScreen(): void {
   keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting, !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   const { undoSteps, redoSteps, gesture } = editing.history;
-  showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
+  if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
+  else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();
 }

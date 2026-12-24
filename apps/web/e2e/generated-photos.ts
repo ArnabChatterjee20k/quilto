@@ -9,6 +9,10 @@ export interface PhotoSpec {
   readonly topColor?: string;
   /** Draws a simple face: its middle as parts of the width and height, and half its width as part of the width. */
   readonly face?: readonly [x: number, y: number, size: number];
+  /** The same for several people. */
+  readonly faces?: readonly (readonly [x: number, y: number, size: number])[];
+  /** Fills the photo with things in many sizes. The same `place` is the same thing again, and `zoom` and `x` are how the person moved. A circle in its middle has the photo's `color`. */
+  readonly scene?: { readonly place: number; readonly zoom?: number; readonly x?: number };
   /** EXIF orientation. 6 means "turn a quarter clockwise to view". */
   readonly orientation?: number;
   /** Adds camera-like noise, so the file is as big and as slow to decode as a real photo. */
@@ -25,14 +29,14 @@ export interface PhotoFile {
 export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): Promise<PhotoFile[]> {
   const files: PhotoFile[] = [];
   for (const spec of specs) {
-    const base64 = await page.evaluate(async ({ width, height, color, topColor, noisy, face }) => {
+    const base64 = await page.evaluate(async ({ width, height, color, topColor, noisy, face, scene, faces = face ? [face] : [] }) => {
       const canvas = new OffscreenCanvas(width, height);
       const context = canvas.getContext("2d")!;
       context.fillStyle = color;
       context.fillRect(0, 0, width, height);
       context.fillStyle = topColor ?? color;
       context.fillRect(0, 0, width, height / 2);
-      if (face) {
+      for (const face of faces) {
         const [x, y, size] = [face[0] * width, face[1] * height, face[2] * width];
         const oval = (dx: number, dy: number, across: number, down: number, fill: string) => {
           context.fillStyle = fill;
@@ -53,6 +57,22 @@ export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): P
         oval(0, 0.25, 0.16, 0.1, "#0003");
         oval(0, 0.58, 0.32, 0.09, "#9a4038");
         context.filter = "none";
+      }
+      if (scene) {
+        let seed = scene.place * 7919;
+        const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        const [zoom, right] = [scene.zoom ?? 1, scene.x ?? 0];
+        const circle = (x: number, y: number, radius: number, fill: string) => {
+          context.fillStyle = fill;
+          context.beginPath();
+          context.arc(width * (x + 0.5), height / 2 + y * width, radius * width, 0, 7);
+          context.fill();
+        };
+        for (let i = 1; i < 40; i++) {
+          const fill = `hsl(${random() * 360} ${40 + random() * 50}% ${15 + random() * 50}%)`;
+          circle((random() - 0.5) * zoom + right, (random() - 0.5) * zoom, (0.3 / Math.sqrt(i)) * zoom, fill);
+        }
+        circle(0, 0, 0.06, color);
       }
       if (noisy) {
         const pixels = context.getImageData(0, 0, width, height);
