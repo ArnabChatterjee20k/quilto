@@ -1,6 +1,7 @@
 import { fitView, placePhotos, type Collage, type PhotoCrop } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE, type RendererStats, type SharperCopy } from "../../src/index.ts";
 import { backgroundChecks } from "./backgrounds.ts";
+import { photoStyleChecks } from "./photo-styles.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage,
   photo, RED, WHITE, YELLOW, type Color, type Stage,
@@ -1151,6 +1152,9 @@ const checks: Record<string, () => Promise<void>> = {
       stage.renderer.draw();
       stage.renderer.setBackground({ kind: "mesh", points: [{ x: 0, y: 0, color: [1, 0, 0, 1] }, { x: 1, y: 1, color: [0, 0, 1, 1] }], grain: 0 });
       stage.renderer.draw();
+      stage.renderer.setCollage(
+        collageOf(300, 300, { photoStyle: { shadow: { strength: 0.3, softness: 20, distance: 5 }, frame: { kind: "print", width: 9 } } }), ["large"], grid(1, 1, 200, 200));
+      stage.renderer.draw();
       stage.renderer.dispose();
       for (const kind of kinds) {
         if (!calls?.[`create${kind}`]) throw new Error(`no ${kind} was created`);
@@ -1165,7 +1169,7 @@ const checks: Record<string, () => Promise<void>> = {
 
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks })) {
+  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks })) {
     let problem = "";
     try {
       await check();
