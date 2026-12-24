@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoArea, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -170,7 +170,7 @@ const cropping = createPhotoCropping(editing, {
   },
   wholeBoxOf(id) {
     const whole = wholePlacementOf(id);
-    return whole && onScreen(whole, drawn.angles?.[drawn.indexes.get(id)!] ?? 0);
+    return whole && onScreen(whole, drawn.angles[drawn.indexes.get(id)!]!);
   },
   comeCloser,
   goBack,
@@ -458,13 +458,11 @@ const cropOf = (photoId: string) => editing.choices.crops[photoId];
 /** Where the photo is inside its tile: all of it, or what a frame around it leaves. */
 function photoPlacementOf(index: number): { placement: [number, number, number, number]; cornerRadius: number } {
   const { cornerRadius: tileRadius, photoStyle } = collageNow();
-  const [tileX, tileY, tileWidth, tileHeight] = Array.from(drawn.placements.subarray(index * 4, index * 4 + 4)) as [number, number, number, number];
-  const { x, y, width, height, cornerRadius } = photoArea(tileWidth, tileHeight, tileRadius, photoStyle?.frame);
-  const angle = (drawn.angles[index]! * Math.PI) / 180;
-  const [fromMiddleX, fromMiddleY] = [x + (width - tileWidth) / 2, y + (height - tileHeight) / 2];
-  const middleX = tileX + tileWidth / 2 + fromMiddleX * Math.cos(angle) - fromMiddleY * Math.sin(angle);
-  const middleY = tileY + tileHeight / 2 + fromMiddleX * Math.sin(angle) + fromMiddleY * Math.cos(angle);
-  return { placement: [middleX - width / 2, middleY - height / 2, width, height], cornerRadius };
+  const tile = drawn.placements.subarray(index * 4, index * 4 + 4);
+  return {
+    placement: photoInTile(tile, drawn.angles[index]!, tileRadius, photoStyle?.frame),
+    cornerRadius: photoArea(tile[2]!, tile[3]!, tileRadius, photoStyle?.frame).cornerRadius,
+  };
 }
 
 /** Where all of the photo would be, also what is cut off. */
