@@ -250,7 +250,7 @@ describe("shuffledLook", () => {
 
   it("changes a mosaic of one to three photos", () => {
     for (const count of [1, 2, 3]) {
-      const mosaic: CollageLook = { layout: { kind: "mosaic", seed: 3 }, gap: 14, margin: 56, corners: 0, photoStyle: {}, background: { kind: "solid", color: [1, 1, 1, 1], grain: 0 } };
+      const mosaic: CollageLook = { layout: { kind: "mosaic", seed: 3 }, gap: 14, margin: 56, corners: 0, spacesFrom: null, cornersFrom: null, photoStyle: {}, background: { kind: "solid", color: [1, 1, 1, 1], grain: 0 } };
       for (let seed = 1; seed <= 40; seed++) {
         const { margin, corners, photoStyle, background } = shuffledLook(mosaic, photos(count), { layout: false, background: false }, randomFrom(seed));
         expect({ margin, corners, photoStyle, background }).not.toEqual({ margin: 56, corners: 0, photoStyle: {}, background: mosaic.background });

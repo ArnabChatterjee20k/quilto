@@ -79,8 +79,8 @@ export function createPresetStrip(
   const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
   /** The look without what stays as it is. */
-  function chosenPart({ layout, gap, margin, corners, photoStyle, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
+  function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background }: CollageLook): Partial<CollageChoices> {
+    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
   let lastChosen = { presetId: "", at: 0 };
@@ -90,7 +90,7 @@ export function createPresetStrip(
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const { choices } = editing;
     const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
-    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen }, choices)) {
+    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
       const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
       const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");

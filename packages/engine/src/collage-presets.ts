@@ -12,6 +12,10 @@ export interface CollageLook {
   readonly gap: number;
   readonly margin: number;
   readonly corners: number;
+  /** The arrangement whose own gap and margin these are, by id. Null when the person chose them. `arrangementOf` finds it. */
+  readonly spacesFrom: string | null;
+  /** The same for the corners. */
+  readonly cornersFrom: string | null;
   readonly photoStyle: PhotoStyle;
   readonly background: Background;
 }
@@ -20,7 +24,7 @@ export interface CollageLook {
 export type Backdrop = BackgroundGroup | "Pattern" | "Wood" | "From photos";
 
 /** `gap`, `margin` and `corners` are for up to 24 photos. `spacesOf` has them for more. */
-export interface CollagePreset extends Omit<CollageLook, "background"> {
+export interface CollagePreset extends Omit<CollageLook, "background" | "spacesFrom" | "cornersFrom"> {
   readonly id: string;
   readonly name: string;
   /** Some are made from the photos. */
@@ -130,9 +134,9 @@ function colorFromHex(hex: string): Color {
   return [channel(1), channel(3), channel(5), 1];
 }
 
-export function lookOf(preset: Omit<CollagePreset, "id" | "name">, photos: PhotosToSuit): CollageLook {
-  const { layout, photoStyle, background } = preset;
-  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), photoStyle, background: backgroundOf(background, photos) };
+export function lookOf(preset: Omit<CollagePreset, "name">, photos: PhotosToSuit): CollageLook {
+  const { id, layout, photoStyle, background } = preset;
+  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos) };
 }
 
 /** With up to this many photos, a preset has its own spaces. */

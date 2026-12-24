@@ -1,5 +1,5 @@
-import { collagePresets, isSame, spacesOf } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollagePreset, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, spacesOf } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -36,6 +36,10 @@ export interface CollageChoices {
   readonly margin: number;
   /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
   readonly corners: number;
+  /** The look that gap and margin came with, a preset or one of Shuffle's, so they can follow the number of photos. Null once the person chose one of the two. */
+  readonly spacesFrom: string | null;
+  /** The same for the corners. */
+  readonly cornersFrom: string | null;
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
@@ -104,6 +108,8 @@ export const startingChoices: CollageChoices = {
   gap: "auto",
   margin: 56,
   corners: 0,
+  spacesFrom: "gallery",
+  cornersFrom: "gallery",
   photoStyle: {},
   background: solid("#ffffff"),
   texts: [],
@@ -170,23 +176,22 @@ export function gapFor(choices: CollageChoices, photoCount: number): number {
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
 }
 
-/**
- * What changes with the number of photos: while the spaces are still a preset's own, they become those it has for
- * `photoIds`. Spaces that the person chose stay.
- */
+/** What changes with the number of photos: spaces that came with a look become the ones it has for `photoIds`. Those that the person chose stay. */
 export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[]): CollageChoices {
-  const { gap, margin, corners } = choices;
-  const [before, after] = [choices.photoIds.length, photoIds.length];
-  const isOwn = (spaces: ReturnType<typeof spacesOf>) => margin === spaces.margin && (gap === "auto" ? spacesOf(collagePresets[0]!, before).gap : gap) === spaces.gap;
-  const alike = collagePresets.filter((preset) => isOwn(spacesOf(preset, before)));
-  const isWhole = (preset: CollagePreset) => preset.layout.kind === choices.layout.kind && JSON.stringify(preset.photoStyle) === JSON.stringify(choices.photoStyle);
-  const preset = alike.find((candidate) => isWhole(candidate) && spacesOf(candidate, before).corners === corners) ?? alike.find(isWhole) ?? alike[0];
-  if (!preset) return { ...choices, photoIds };
-  const spaces = spacesOf(preset, after);
+  const [spaces, corners] = [choices.spacesFrom, choices.cornersFrom].map((id) => {
+    const arrangement = arrangementOf(id);
+    return arrangement && spacesOf(arrangement, photoIds.length);
+  });
   return {
-    ...choices, photoIds, margin: spaces.margin, gap: gap === "auto" ? gap : spaces.gap,
-    corners: corners === spacesOf(preset, before).corners ? spaces.corners : corners,
+    ...choices, photoIds,
+    ...(spaces ? { margin: spaces.margin, gap: choices.gap === "auto" ? "auto" : spaces.gap } : {}),
+    ...(corners ? { corners: corners.corners } : {}),
   };
+}
+
+/** What "auto" was before looks had spaces for many photos. */
+export function formerAutoGap(photoCount: number): number {
+  return Math.max(1, Math.round(14 * shrinkFor(photoCount)));
 }
 
 /** How round the corners are drawn. */

@@ -18,7 +18,7 @@ export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-p
 export type { BackgroundGroup, BackgroundPreset } from "./background-presets.ts";
 export { collagePresets, lookOf, spacesOf } from "./collage-presets.ts";
 export type { CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
-export { shuffledLook, shuffledPhotos } from "./shuffle.ts";
+export { arrangementOf, shuffledLook, shuffledPhotos } from "./shuffle.ts";
 export type { KeptParts, Random } from "./shuffle.ts";
 export { photoColors, photoGradient, photoMesh } from "./photo-colors.ts";
 export type { PhotoColor, Thumbnail } from "./photo-colors.ts";

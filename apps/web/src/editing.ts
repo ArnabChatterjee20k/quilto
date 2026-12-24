@@ -46,7 +46,13 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     change(label, changed) {
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
       else {
-        const next = { ...history.current, ...changed };
+        // A length without the look it came with is the person's own.
+        const next: CollageChoices = {
+          ...history.current,
+          ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
+          ...("corners" in changed ? { cornersFrom: null } : {}),
+          ...changed,
+        };
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         moveTo(recordEdit(history, isFromPreset ? next : { ...next, presetId: null }, label));
       }
@@ -164,6 +170,7 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   const unseen: CollageChoices = {
     ...other,
     lockedPhotoIds: one.lockedPhotoIds, enlargedPhotoId: one.enlargedPhotoId, keepLayout: one.keepLayout, keepBackground: one.keepBackground, presetId: one.presetId,
+    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }

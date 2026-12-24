@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, placeLayout, placePhotos, spacesOf } from "@quilto/engine";
+import { arrangementOf, collagePresets, lookOf, placeLayout, placePhotos, shuffledLook, spacesOf } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
@@ -126,10 +126,46 @@ describe("withSpacesFor", () => {
     expect(withSpacesFor(many, [])).toEqual(startingChoices);
   });
 
-  it("leaves spaces alone that the person chose, and corners too", () => {
-    const { choices } = looks.find(({ preset }) => preset.id === "exhibition")!;
-    for (const own of [{ gap: 33 }, { margin: 75 }, { gap: 0, margin: 140 }]) expect(withSpacesFor({ ...choices, ...own }, ids(200))).toEqual({ ...choices, ...own, photoIds: ids(200) });
-    expect(withSpacesFor({ ...choices, corners: 60 }, ids(200))).toMatchObject({ corners: 60, margin: spacesOf(collagePresets.find(({ id }) => id === "exhibition")!, 200).margin });
+  it("never changes what the person chose, whatever the numbers are", () => {
+    for (const { choices } of looks)
+      for (let value = 0; value <= 140; value++) {
+        const spaces = { gap: value % 51, margin: value, spacesFrom: null };
+        for (const count of [5, 100, 1000]) expect(withSpacesFor({ ...choices, ...spaces }, ids(count))).toMatchObject(spaces);
+        const corners = { corners: value % 81, cornersFrom: null };
+        expect(withSpacesFor({ ...choices, ...corners }, ids(200))).toMatchObject(corners);
+      }
+  });
+
+  it("gives the same spaces back after more photos, also in another layout", () => {
+    for (const { choices, preset } of looks)
+      for (const layout of layouts) {
+        const other = { ...choices, layout };
+        expect(withSpacesFor(withSpacesFor(other, ids(40)), ids(12)), preset.name).toEqual(other);
+      }
+  });
+
+  it("gives every look from Shuffle the spaces it has with that many photos", () => {
+    const seen = new Set<string | null>();
+    const from = looks[0]!.choices;
+    for (let i = 0; i < 400; i++) {
+      const value = (n: number) => (i * 0.6180339887 + n * 0.7548776662) % 1;
+      let n = 0;
+      const shuffled = { ...from, ...shuffledLook({ ...from, gap: 14 }, { ids: ids(12), colors: [] }, { layout: false, background: false }, () => value(n++)) };
+      const arrangement = arrangementOf(shuffled.spacesFrom)!;
+      seen.add(shuffled.spacesFrom);
+      expect(withSpacesFor(shuffled, ids(200))).toMatchObject(spacesOf(arrangement, 200));
+    }
+    expect(seen).toContain("circles");
+    expect(seen.size).toBeGreaterThan(collagePresets.length - 2);
+  });
+
+  it("doesn't round photos that touch when more are added after Shuffle kept the layout", () => {
+    const picnic = looks.find(({ preset }) => preset.id === "picnic")!.choices;
+    for (let i = 0; i < 40; i++) {
+      const look = shuffledLook({ ...picnic, gap: 0 }, { ids: ids(12), colors: [] }, { layout: true, background: false }, () => i / 40);
+      expect(look).toMatchObject({ gap: 0, margin: picnic.margin, spacesFrom: "picnic" });
+      expect(withSpacesFor({ ...picnic, ...look }, ids(200)).corners).toBe(0);
+    }
   });
 });
 

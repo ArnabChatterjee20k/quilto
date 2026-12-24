@@ -1337,6 +1337,40 @@ async function removeFirstPhoto(page: Page): Promise<void> {
 }
 
 /** Enlarges it twice and moves it down and to the right. */
+test("spaces follow the number of photos after a reload too, until the person moves a slider", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 12));
+  await expectPhotos(page, 12);
+  await page.locator("#preset-strip").getByText("Exhibition").click();
+  const margin = () => page.locator("#margin").evaluate((slider) => (slider as HTMLElement & { value: number }).value);
+  await expect.poll(margin).toBe(76);
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 12);
+  await expect.poll(margin).toBe(76);
+  await choose(page, await photos(page, 48, "more"));
+  await expectPhotos(page, 60);
+  await expect.poll(margin).toBeLessThan(45);
+  await expect(page.locator("#preset-name")).toHaveText("Exhibition");
+  await page.locator("#undo").click();
+  await expectPhotos(page, 12);
+  await expect.poll(margin).toBe(76);
+
+  await section(page, "Layout");
+  await setSlider(page, "Space around the edge", 1);
+  await expect.poll(margin).toBe(77);
+  await page.locator("#undo").click();
+  await expect.poll(margin).toBe(76);
+  await page.locator("#redo").click();
+  await expect.poll(margin).toBe(77);
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 12);
+  await choose(page, await photos(page, 48, "more"));
+  await expectPhotos(page, 60);
+  await expect.poll(margin).toBe(77);
+});
+
 async function cropFirstPhoto(page: Page): Promise<void> {
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
