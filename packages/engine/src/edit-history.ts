@@ -86,7 +86,7 @@ function addStep<State>(steps: readonly EditStep<State>[], step: EditStep<State>
 }
 
 /** Compares plain objects and arrays by content, anything else (a File, a Map) by identity. */
-function isSame(a: unknown, b: unknown): boolean {
+export function isSame(a: unknown, b: unknown): boolean {
   if (a === b || Object.is(a, b)) return true;
   if (!isPlain(a) || !isPlain(b) || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
