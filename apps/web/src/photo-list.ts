@@ -65,6 +65,20 @@ export function isOnTick(placement: ArrayLike<number>, x: number, y: number): bo
   return dx >= 0 && dy >= 0 && dx < TICK_REACH && dy < TICK_REACH;
 }
 
+/** Of the button that shows a photo large, in its bottom right corner. */
+export const LOOK_BUTTON_SIZE = 26;
+
+export function lookButtonAt(placement: ArrayLike<number>): { readonly x: number; readonly y: number } {
+  return { x: placement[0]! + placement[2]! - LOOK_BUTTON_SIZE - TICK_INSET, y: placement[1]! + placement[3]! - LOOK_BUTTON_SIZE - TICK_INSET };
+}
+
+/** Only where the tick isn't, on a small photo. */
+export function isOnLook(placement: ArrayLike<number>, x: number, y: number): boolean {
+  const button = lookButtonAt(placement);
+  const [dx, dy] = [x - button.x - LOOK_BUTTON_SIZE / 2, y - button.y - LOOK_BUTTON_SIZE / 2];
+  return Math.abs(dx) < TICK_REACH / 2 && Math.abs(dy) < TICK_REACH / 2 && !isOnTick(placement, x, y);
+}
+
 /** The first photo that shows between two heights, and the one after the last. */
 export function shownBetween({ columns, rowHeight, top, count }: PhotoList, from: number, to: number): [number, number] {
   const row = (y: number) => Math.max(0, Math.floor((y - top) / rowHeight));
