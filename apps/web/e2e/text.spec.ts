@@ -705,6 +705,7 @@ test("a story shows what apps will cover, but only during a drag", async ({ page
   await page.mouse.up();
   await page.keyboard.press("Escape");
 
+  await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Post 4:5" }).click();
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
