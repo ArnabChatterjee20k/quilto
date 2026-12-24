@@ -200,7 +200,9 @@ export function createPhotoPicking(
   function remove(): void {
     const id = picked!;
     show(undefined);
-    const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
+    // Photos that can't be shown go with the last one that can.
+    const goneIds = shown.ids.length > 1 ? [id] : editing.choices.photoIds;
+    const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set(goneIds));
     editing.change("Remove photo", left.photoIds.length > 0 ? left : { ...left, background: backgroundWithoutPhotos(left) });
     announce("Photo removed");
     canvas.focus({ preventScroll: true });

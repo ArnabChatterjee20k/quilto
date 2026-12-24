@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Background } from "@quilto/engine";
-import { startingChoices } from "../src/collage-choices.ts";
+import { cornersChoice, mostSpacing, startingChoices, widestMargin } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
 import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture } from "../src/kept-collage.ts";
@@ -29,6 +29,18 @@ describe("readCollage", () => {
       expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
+  it("takes every length that a slider can set, with any number of photos", () => {
+    for (const photoCount of [1, 24, 25, 40, 1000, 100_000])
+      for (const margin of [0, widestMargin]) {
+        const most = mostSpacing({ ...choices, margin }, photoCount);
+        for (const lengths of [{ gap: 0, corners: 0, margin }, { gap: most.gap, corners: cornersChoice(most.corners, photoCount), margin }]) {
+          const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, ...lengths } });
+          expect(opened).toEqual({ ...choices, ...lengths });
+          expect(isRepaired).toBe(false);
+        }
+      }
+  });
+
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: KEPT_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
   });
@@ -52,7 +64,7 @@ describe("readCollage", () => {
       size: ["constructor", "__proto__", 3],
       gap: ["wide", -1, NaN, 1e9],
       margin: ["auto", Infinity, -1],
-      corners: [undefined, 81],
+      corners: [undefined, -1, 1e9],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
     };
     for (const [name, values] of Object.entries(broken))

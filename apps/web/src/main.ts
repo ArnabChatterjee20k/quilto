@@ -236,21 +236,24 @@ const comeBack = bringBack();
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
-  let opened = await keeping.open();
+  const opened = await keeping.open();
+  document.body.removeAttribute("data-opening");
   try {
     showOpened(opened);
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
-    isComingBack = false;
-    const startedAnew = keeping.startAnew(); // First, or emptying the page would delete what is stored.
-    editing.startFrom(startingChoices);
-    const others = await startedAnew;
-    const { choices: _, ...rest } = opened;
-    opened = { ...rest, pictures: [], missing: [], isRepaired: false, others, hasFailed: true };
+    return setAside();
   }
   const news = keepingNotes.showOpened(opened);
   if (news) announce(news);
-  document.body.removeAttribute("data-opening");
+}
+
+/** The last collage can't be shown now. It stays stored, and the page starts another one. */
+async function setAside(): Promise<void> {
+  isComingBack = false;
+  const startedAnew = keeping.startAnew(); // First, or emptying the page would delete what is stored.
+  editing.startFrom(startingChoices);
+  announce(keepingNotes.showFailed(await startedAnew));
 }
 
 function showOpened({ choices, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
@@ -294,6 +297,10 @@ function addPhotos(files: readonly File[]): void {
 /** These photos have their originals now. */
 function finishPhotos(completedIds: readonly string[]): void {
   for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
+  const { photoIds, background } = editing.choices;
+  library.show(photoIds, background.kind === "photo" ? background.photoId : undefined); // Some may have been unreadable.
+  layoutChanged = true;
+  requestFrame();
   sharperPhotos.tryAgain();
   backgroundPictures.showAgain();
   announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
@@ -473,10 +480,12 @@ function drawFrame(): void {
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
+function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): void {
+  if (keptIds.length > 0 && library.photosOf(editing.choices.photoIds).length === 0) return void setAside();
   layoutChanged = true;
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
+  if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   editing.forgetPhotos(unreadableIds);
   isComingBack = false;
   keepFocus(showScreen);
@@ -530,6 +539,7 @@ function showScreen(): void {
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
+  keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting);
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);

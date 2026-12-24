@@ -1,6 +1,6 @@
 import type { CollageChoices } from "./collage-choices.ts";
 import { withoutPhotos } from "./collage-choices.ts";
-import { KEPT_FORMAT, pictureIdsOf, readCollage } from "./kept-collage.ts";
+import { KEPT_FORMAT, pictureIdOf, pictureIdsOf, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 
@@ -41,6 +41,8 @@ export interface OpenedPicture extends Partial<Omit<KeptPicture, "small">> {
   readonly small: boolean;
   readonly name: string;
   readonly file?: File;
+  /** Something of it is stored, but it can't be read now. */
+  readonly isUnreadable?: true;
 }
 
 /** A kept collage that no tab has open, as it was when it was counted. */
@@ -182,23 +184,24 @@ async function sendThumbnails(): Promise<void> {
 
 async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
   const ids = await stored<string[]>("collages", (collages) => collages.getAllKeys());
-  const values = await stored<unknown[]>("collages", (collages) => collages.getAll());
-  const collages = (await Promise.all(ids.map(async (id, i) => {
-    const value = await unpackCollage(values[i]);
-    return { id, value, read: readCollage(value, new Set()) };
-  })))
-    .sort((a, b) => (a.id === lastId ? -1 : b.id === lastId ? 1 : changedAt(b.read) - changedAt(a.read)));
-  let mine: (typeof collages)[number] | undefined;
+  const collages = (await Promise.all(ids.map(lookAt)))
+    .filter((collage) => collage !== undefined)
+    .sort((a, b) => (a.id === lastId ? -1 : b.id === lastId ? 1 : b.changedAt - a.changedAt));
+  let mine: StoredCollage | undefined;
   const others: OtherCollage[] = [];
-  for (const collage of collages) {
-    if (collage.read.kind === "newer") continue;
-    if (!mine && (await hold(collage.id, collage.id === lastId))) mine = collage;
-    else if (await isFree(collage.id)) others.push({ id: collage.id, changedAt: collage.read.changedAt, photoCount: collage.read.choices.photoIds.length });
+  for (const { value: _, isNewer, ...collage } of collages) {
+    if (isNewer) continue;
+    if (!mine && (await hold(collage.id, collage.id === lastId))) {
+      mine = await lookAt(collage.id); // Another tab can have changed it before this one had it.
+      if (mine && !mine.isNewer) continue;
+      mine = undefined;
+      await letGo();
+    } else if (await isFree(collage.id)) others.push(collage);
   }
   collageId = mine?.id ?? crypto.randomUUID();
   if (!mine) await hold(collageId, false);
-  await removeOrphans(new Set(ids));
-  const found = { collageId, isReload: collageId === lastId, hasNewer: collages.some(({ read }) => read.kind === "newer"), others, hasFailed: false };
+  await removeOrphans();
+  const found = { collageId, isReload: collageId === lastId, hasNewer: collages.some(({ isNewer }) => isNewer), others, hasFailed: false };
   if (!mine) return { ...found, missing: [], isRepaired: false };
 
   const pictureIds = (await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(collageId)))).map(([, id]) => id);
@@ -207,12 +210,24 @@ async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
   const originals = await stored<unknown[]>("originals", (all) => all.getAll(ofCollage(collageId)));
   for (const id of pictureIds) storedPictures.add(id);
   for (const id of originalIds) storedOriginals.add(id);
-  const pictureOf = new Map(await Promise.all(pictureIds.map(async (id, i) => [id, await unpackPicture(pictures[i])] as const)));
+  const pictureOf = new Map<string, KeptPicture | undefined>();
+  /** They stay stored, because the next visit may be able to read them. */
+  const unreadable = new Set<string>();
+  await Promise.all(pictureIds.map(async (id, i) => {
+    try {
+      pictureOf.set(id, await unpackPicture(pictures[i]));
+    } catch {
+      unreadable.add(id);
+    }
+  }));
   const fileOf = new Map(originalIds.map((id, i) => [id, originals[i]]));
-  const usable = new Set([...pictureIds, ...originalIds].filter((id) => pictureOf.get(id) || (fileOf.get(id) instanceof Blob && !id.startsWith("image-"))));
+  const usable = new Set([...pictureIds, ...originalIds].filter((id) => pictureOf.get(id) || unreadable.has(id) || (fileOf.get(id) instanceof Blob && !id.startsWith("image-"))));
 
+  if (mine.value === undefined) throw new Error("Its choices can’t be read now");
   const read = readCollage(mine.value, usable);
   if (read.kind === "newer") throw new Error("It changed while it was opened");
+  const behind = pictureIdOf(read.choices.background);
+  if (behind?.startsWith("image-") && unreadable.has(behind)) throw new Error("The image behind it can’t be read now");
   const { nameOf } = read;
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
@@ -227,7 +242,7 @@ async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
     const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified: picture?.fileDate ?? 0 }) : undefined;
     if (picture) known.set(id, { picture, file });
     const { small, ...rest } = picture ?? {};
-    return { ...rest, id, small: small !== undefined, name, ...(file && { file }) };
+    return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
@@ -237,8 +252,33 @@ async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
   return { ...found, choices, missing: missingNames, isRepaired: read.isRepaired };
 }
 
-function changedAt(read: ReturnType<typeof readCollage>): number {
-  return read.kind === "newer" ? 0 : read.changedAt;
+interface StoredCollage extends OtherCollage {
+  /** For `readCollage`. Undefined when it can't be read now. */
+  readonly value: unknown;
+  readonly isNewer: boolean;
+}
+
+/** Undefined when it is gone. */
+async function lookAt(id: string): Promise<StoredCollage | undefined> {
+  const packed = await stored<unknown>("collages", (collages) => collages.get(id));
+  if (packed === undefined) return undefined;
+  const value = await unpackCollage(packed).catch(() => undefined);
+  const read = readCollage(value ?? packed, new Set());
+  if (read.kind === "newer") return { id, value, isNewer: true, changedAt: 0, photoCount: 0 };
+  const { changedAt, choices } = read;
+  return { id, value, isNewer: false, changedAt, photoCount: value ? choices.photoIds.length : await storedPhotoCount(id) };
+}
+
+async function storedPhotoCount(id: string): Promise<number> {
+  const keys = await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(id)));
+  return keys.filter(([, pictureId]) => pictureId.startsWith("photo-")).length;
+}
+
+/** Ends when no other tab sees this collage as open here. */
+function letGo(): Promise<unknown> {
+  const lettingGo = holding;
+  letGoOfCollage();
+  return lettingGo;
 }
 
 /** Holds a collage for as long as this tab is open. Returns whether it was free. */
@@ -263,31 +303,25 @@ async function whileFree(id: string, run: () => Promise<void>): Promise<void> {
 }
 
 /** Pictures of a collage that was started over and then not opened again. */
-async function removeOrphans(collageIds: ReadonlySet<string>): Promise<void> {
+async function removeOrphans(): Promise<void> {
   const keys = [
     ...(await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys())),
     ...(await stored<[string, string][]>("originals", (originals) => originals.getAllKeys())),
   ];
   for (const id of new Set(keys.map(([owner]) => owner)))
-    if (!collageIds.has(id) && id !== collageId) await whileFree(id, () => removeCollage(id));
+    if (id !== collageId) await whileFree(id, async () => {
+      if (!(await stored<string[]>("collages", (collages) => collages.getAllKeys())).includes(id)) await removeCollage(id);
+    });
 }
 
 async function otherCollages(): Promise<OtherCollage[]> {
   const others: OtherCollage[] = [];
   for (const id of await stored<string[]>("collages", (collages) => collages.getAllKeys())) {
     if (id === collageId || !(await isFree(id))) continue;
-    const other = await otherCollage(id);
-    if (other) others.push(other);
+    const other = await lookAt(id);
+    if (other && !other.isNewer) others.push({ id, changedAt: other.changedAt, photoCount: other.photoCount });
   }
   return others;
-}
-
-/** Undefined when it is gone or from a newer Quilto, which stays. */
-async function otherCollage(id: string): Promise<OtherCollage | undefined> {
-  const value = await stored<unknown>("collages", (collages) => collages.get(id));
-  if (value === undefined) return undefined;
-  const read = readCollage(await unpackCollage(value), new Set());
-  return read.kind === "newer" ? undefined : { id, changedAt: read.changedAt, photoCount: read.choices.photoIds.length };
 }
 
 /** Returns how many stay. */
@@ -295,7 +329,8 @@ async function removeOtherCollages(others: readonly OtherCollage[]): Promise<num
   let leftCount = others.length;
   for (const { id, changedAt } of others)
     await whileFree(id, async () => {
-      if (id === collageId || (await otherCollage(id))?.changedAt !== changedAt) return;
+      const now = await lookAt(id);
+      if (id === collageId || !now || now.isNewer || now.changedAt !== changedAt) return;
       await removeCollage(id);
       leftCount--;
     });
@@ -308,8 +343,7 @@ async function tellOthers(leftCount: number): Promise<void> {
 
 /** Leaves the collage of this tab as it is stored, and keeps the next one under a new id. */
 async function startAnew(): Promise<void> {
-  const lettingGo = holding;
-  letGoOfCollage();
+  const lettingGo = letGo();
   collageId = crypto.randomUUID();
   needed = new Set();
   waitingChoices = undefined;

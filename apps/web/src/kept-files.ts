@@ -15,11 +15,12 @@ export function packCollage({ format, changedAt, ...data }: KeptCollage): Packed
   return { format, changedAt, data: new Blob([JSON.stringify(data)]) };
 }
 
-/** For `readCollage`. What can't be unpacked is left out. */
+/** For `readCollage`. What is broken is left out. Throws when the file can't be read now, which can be over next time. */
 export async function unpackCollage(value: unknown): Promise<unknown> {
   const { format, changedAt, data } = (value ?? {}) as Partial<Record<keyof PackedCollage, unknown>>;
+  const text = data instanceof Blob ? await data.text() : "";
   try {
-    return { ...(JSON.parse(await (data as Blob).text()) as object), format, changedAt };
+    return { ...(JSON.parse(text) as object), format, changedAt };
   } catch {
     return { format, changedAt };
   }
@@ -31,10 +32,11 @@ export function packPicture({ sample, small, ...rest }: KeptPicture): Blob {
   return new Blob([new Uint32Array([text.length]), text, sample.pixels as Uint8ClampedArray<ArrayBuffer>, ...(small ? [small] : [])]);
 }
 
-/** Undefined when it is broken. */
+/** Undefined when it is broken. Throws when the file can't be read now, which can be over next time. */
 export async function unpackPicture(value: unknown): Promise<KeptPicture | undefined> {
+  if (!(value instanceof Blob)) return undefined;
+  const bytes = await value.arrayBuffer();
   try {
-    const bytes = await (value as Blob).arrayBuffer();
     const textEnd = 4 + new Uint32Array(bytes, 0, 1)[0]!;
     const { across, down, hasSmall, ...rest } = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, textEnd - 4))) as Record<string, unknown>;
     const pixelsEnd = textEnd + Number(across) * Number(down) * 4;

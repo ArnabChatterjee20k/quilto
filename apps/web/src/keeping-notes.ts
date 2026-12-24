@@ -10,6 +10,12 @@ export interface KeepingNotes {
   showState(state: KeepingState): void;
   /** Returns what to announce. */
   showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[] }): string;
+  /** The last collage can't be shown and is one of `others` now. Returns what to announce. */
+  showFailed(others: readonly OtherCollage[]): string;
+  /** Photos of the last collage that stay stored but can't be shown now. Returns what to announce. */
+  showUnreadable(names: readonly string[]): string;
+  /** A message about photos goes with them, and comes back with them. */
+  follow(hasPhotos: boolean): void;
   hideOpened(): void;
   /** After files were added again. `incomplete` are names of photos that are still small copies. Returns what to announce. */
   showCompleted(count: number, incomplete: readonly string[]): string;
@@ -22,6 +28,10 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
   const removeButton = element("remove-others");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let problem = "";
+  /** A message that is only hidden while there are no photos. */
+  let putAside = "";
+  let hadPhotos = false;
+  let shownNames: readonly string[] = [];
   let isAboutOpening = false;
   const dismissButton = element("dismiss-kept-note");
   /** What the message is about, and what the start screen is about. Only these are deleted. */
@@ -32,6 +42,8 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
   function say(text: string, names: readonly string[] = []): void {
     if (askedIn === "note") askedIn = undefined;
     dismissButton.textContent = "Dismiss";
+    putAside = "";
+    shownNames = names;
     element("kept-note-text").textContent = text;
     element("kept-note-names").hidden = names.length === 0;
     element("kept-note-names").querySelector("ul")!.replaceChildren(
@@ -92,7 +104,7 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
     showStart();
   }));
 
-  return {
+  const notes: KeepingNotes = {
     showState(state) {
       clearTimeout(timer);
       const where = element("keeping-where");
@@ -101,7 +113,10 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
         else timer = setTimeout(showShort, SAY_KEEPING_AFTER_MS, "Keeping a copy…");
         return;
       }
-      if (state.kind === "empty") return showShort("");
+      if (state.kind === "empty") {
+        problem = putAside = ""; // Bringing the photos back finds out anew.
+        return showShort("");
+      }
       const text = problemOf(state);
       where.textContent = text || "This browser keeps the collage, only on this device. Start over removes it.";
       showShort(text ? "Not all kept" : "Kept on this device", text !== "");
@@ -115,7 +130,7 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
       } else if (!isAboutOpening) note.hidden = true;
     },
     showOpened({ choices, missing, pictures, isRepaired, hasNewer, others, hasFailed, isReload }) {
-      const partly = pictures.filter(({ id, file }) => !file && !id.startsWith("image-")).map(({ name }) => name);
+      const partly = pictures.filter(({ id, file, isUnreadable }) => !file && !isUnreadable && !id.startsWith("image-")).map(({ name }) => name);
       const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
       const sentences = choices && !isReload ? ["Your last collage is back. It stays in this browser until you start over."] : [];
       if (hasFailed) sentences.push(others.length > 0 ? "Your last collage couldn’t be opened." : "The browser’s storage doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Reload the page to try again.");
@@ -151,11 +166,30 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
       removeButton.hidden = true;
       say(`${leftCount === 1 ? "A collage was" : `${numbers.format(leftCount)} collages were`} opened or changed meanwhile, so nothing of ${leftCount === 1 ? "it" : "them"} was deleted.`);
     },
+    showFailed: (others) => notes.showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, others, hasFailed: true }),
+    showUnreadable(names) {
+      const text = `${photos(names.length)} can’t be shown now. ${names.length === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
+      if (note.hidden) removeButton.hidden = true;
+      isAboutOpening = true;
+      say(note.hidden ? text : `${element("kept-note-text").textContent} ${text}`, note.hidden ? names : [...shownNames, ...names]);
+      return text;
+    },
+    follow(hasPhotos) {
+      if (hasPhotos === hadPhotos) return;
+      hadPhotos = hasPhotos;
+      if (hasPhotos && putAside) say(putAside);
+      else if (!hasPhotos && !note.hidden && !isAboutOpening && askedIn !== "note") {
+        const text = element("kept-note-text").textContent!;
+        note.hidden = true;
+        putAside = text;
+      }
+    },
     hideOpened() {
       if (isAboutOpening) note.hidden = true;
       isAboutOpening = false;
     },
   };
+  return notes;
 }
 
 function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>): string {

@@ -1,7 +1,7 @@
 import { parseBackground } from "@quilto/engine";
 import type { Arrangement, Background, Layout, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
-import { canvasSizes, roundestCorners, startingChoices, widestGap } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
@@ -58,8 +58,8 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     return value;
   },
   gap: (value) => (value === "auto" ? value : number(value, 0, widestGap)),
-  margin: (value) => number(value, 0, 500),
-  corners: (value) => number(value, 0, roundestCorners),
+  margin: (value) => number(value, 0, widestMargin),
+  corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
   background: (value): Background => {
     const parsed = parseBackground(value);
     if (!parsed.ok) throw new Unreadable();

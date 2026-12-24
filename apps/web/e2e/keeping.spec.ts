@@ -375,7 +375,7 @@ test("a database that never answers doesn't hold up the page", async ({ page }) 
 });
 
 for (const [where, breakIt] of [
-  ["the worker", (page: Page) => beforeKeepingWorker(page, `Blob.prototype.text = () => { throw new Error("no"); }; Array.prototype.toSorted = null; IDBObjectStore.prototype.getAll = function () { throw new Error("no"); };`)],
+  ["the worker", (page: Page) => beforeKeepingWorker(page, `Blob.prototype.text = () => Promise.reject(new Error("no"));`)],
   ["the page", (page: Page) => page.addInitScript(() => {
     const { lastIndexOf } = String.prototype;
     String.prototype.lastIndexOf = function (...args) {
@@ -492,6 +492,177 @@ test("a photo that is removed while it is being stored is deleted too", async ({
   await removeFirstPhoto(page);
   await kept(page);
   await expect.poll(() => storedIds(page), { timeout: 10_000 }).toEqual({ collages: 1, pictures: 1, originals: 1 });
+});
+
+test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
+  test.setTimeout(180_000);
+  await choose(page, await photos(page, 40));
+  await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
+  const sliders = page.locator("aside ui-slider");
+  const values = () => sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`));
+  const seen = new Set<string>();
+  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
+    await page.getByRole("radio", { name: layout, exact: true }).click();
+    const names = page.locator("aside > details > summary");
+    const openAll = () => names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
+    await openAll();
+    await page.getByRole("radio", { name: background, exact: true }).click();
+    if (pick) await page.locator("#background-choices").getByRole("radio", { name: pick }).first().click({ force: true });
+    else if (background !== "Color") await page.locator("#background-choices label").first().click();
+    if (layout === "Freeform") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+    }
+    for (const end of ["End", "Home"]) {
+      for (const slider of await sliders.all()) {
+        if (!(await slider.isVisible())) continue;
+        const thumb = slider.getByRole("slider");
+        if (!(await thumb.isEnabled())) continue;
+        await thumb.focus();
+        await page.keyboard.press(end);
+      }
+      const before = await values();
+      for (const value of before) seen.add(value.split(" ")[0]!);
+      await kept(page, 1000);
+      await page.reload();
+      await expectPhotos(page, 40);
+      await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+      await openAll();
+      if (layout === "Freeform") {
+        await page.locator("#collage").focus();
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#tile-width")).toBeVisible();
+      }
+      expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
+    }
+  }
+  expect([...seen].sort()).toEqual((await sliders.evaluateAll((all) => all.map(({ id }) => id))).sort());
+});
+
+test("photos that can't be decoded in one visit stay kept, and are back in the next", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name)); // So they have the same date each time.
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await kept(page);
+  const everything = { collages: 1, pictures: 4, originals: 4 };
+  const failing = (script: string) => page.route(/(keeping|photo)-worker/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: `{ const { createImageBitmap: decode } = self; self.createImageBitmap = async (...args) => { ${script} return decode(...args); }; }\n${await answer.text()}` });
+  });
+
+  // One of them, once. The small copies fail too.
+  await failing(`if (args[0] instanceof Blob && (!args[0].name || (args[0].name === "photo-1.jpg" && !self.hasFailed))) {
+    self.hasFailed = !!args[0].name;
+    throw new Error("no");
+  }`);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await expect(page.locator("#kept-note")).toContainText("1 photo can’t be shown now. It stays kept, and the next visit tries again.");
+  await expect(page.locator("#kept-note li")).toHaveText(["photo-1.jpg"]);
+  await setSlider(page, "Space around the edge", 2);
+  await kept(page);
+  await expect(page.locator("#skipped")).toBeHidden();
+  expect(await storedIds(page)).toEqual(everything);
+  await exportPicture(page);
+  await page.locator("#choose-photos").setInputFiles(paths[1]!); // Adding it again is another try, not another photo.
+  await expectPhotos(page, 4);
+  await kept(page);
+  expect(await storedIds(page)).toEqual(everything);
+  await setSlider(page, "Space around the edge", 1);
+  await kept(page);
+  const summaries = await page.locator("aside .summary").allTextContents();
+
+  // All of them.
+  await page.unroute(/(keeping|photo)-worker/);
+  await failing(`throw new Error("no");`);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("Your last collage couldn’t be opened. It is still kept on this device.");
+  await expect(page.locator("#empty")).toBeVisible();
+  expect(await storedIds(page)).toEqual(everything);
+
+  await page.unroute(/(keeping|photo)-worker/);
+  await page.reload();
+  await expectPhotos(page, 4);
+  await expect(page.locator("aside .summary")).toHaveText(summaries);
+});
+
+test("small copies that can't be read in one visit stay kept, and can still be completed", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 2 });
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 4);
+  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 2 photos was kept");
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+});
+
+test("removing the last photo that can be shown removes the others too", async ({ page }) => {
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  await change(page, `stores("originals").delete((await ask(stores("originals").getAllKeys()))[1]);`);
+  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));`);
+  await page.reload();
+  await expectPhotos(page, 1);
+  await removeFirstPhoto(page);
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect.poll(async () => (await storedIds(page)).collages).toBe(0);
+});
+
+test("a tab that opens slowly leaves a collage alone that another tab stored again meanwhile", async ({ page, context }) => {
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect.poll(async () => (await storedIds(page)).collages).toBe(0);
+  const slow = await context.newPage();
+  await beforeKeepingWorker(slow, `{
+    const { request } = LockManager.prototype;
+    const wait = new Promise((resolve) => (new BroadcastChannel("go").onmessage = resolve));
+    LockManager.prototype.request = function (...args) { return wait.then(() => request.apply(this, args)); };
+  }`);
+  await slow.goto("/");
+  await slow.waitForTimeout(1500); // It has the list now, without this collage.
+  await page.locator("#undo-removal").click();
+  await kept(page);
+  await page.close();
+  await slow.evaluate(() => new BroadcastChannel("go").postMessage(""));
+  await expect(slow.locator("#empty")).toBeVisible();
+  await slow.waitForTimeout(1000);
+  expect(await storedIds(slow)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+});
+
+test("the message that a collage can't be kept leaves Undo free after Start over, and comes back with the photos", async ({ page }) => {
+  page.on("dialog", (dialog) => void dialog.accept());
+  for (const [script, text] of [
+    [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "This browser can’t keep the collage"],
+    [`StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });`, "There isn’t enough room to keep 2 photos"],
+  ] as const) {
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, script);
+    await page.reload();
+    await choose(page, await photos(page, 2));
+    await expect(page.locator("#kept-note")).toContainText(text);
+    await page.getByRole("button", { name: "Start over" }).click();
+    await expect(page.locator("#kept-note")).toBeHidden();
+    await page.locator("#undo-removal").click();
+    await expectPhotos(page, 2);
+    await expect(page.locator("#kept-note")).toContainText(text);
+  }
 });
 
 test("a saved picture leaves the storage a minute later, when the page closes or at the next start", async ({ page, context }) => {
