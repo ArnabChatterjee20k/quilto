@@ -30,6 +30,7 @@ import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
+import { photoCountText } from "./photo-list.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createPhotoRounds } from "./photo-rounds.ts";
@@ -80,6 +81,8 @@ const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
 const progress = document.querySelector("ui-progress")!;
 const skipped = element("skipped");
+/** Several at once, or one in the list of all photos. */
+const removed = element("removed");
 /** What was picked when the message about skipped files came. */
 let skippedDuring: string | undefined;
 const withoutRoom = element("without-room");
@@ -192,7 +195,9 @@ function showChange(before: CollageChoices): void {
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
     return;
   }
+  hideRemoved();
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
+  else if (allPhotos.isOpen) allPhotos.place(); // Known at once, because the next key can come before the next frame.
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
     if (choices.background !== before.background) showBackground();
     settings.show(choices, drawn);
@@ -313,9 +318,9 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved(photoId) {
+  onRemoved(photoIds) {
     if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
-    if (photoId === cameFromAllPhotos && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
+    if (cameFromAllPhotos !== undefined && photoIds.includes(cameFromAllPhotos) && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
   },
   onReplace: replacePhoto,
 }, layoutWithLarge, announce, requestFrame);
@@ -355,7 +360,14 @@ const allPhotos = createAllPhotos(renderer, {
   get roomBelow() {
     return roomForMessages();
   },
-  remove: (photoId) => picking.remove(photoId),
+  remove(photoIds) {
+    picking.remove(photoIds);
+    const text = photoIds.length === 1 ? "Photo removed" : `${photoCountText(photoIds.length)} removed`;
+    removed.firstElementChild!.textContent = text;
+    removed.hidden = editing.choices.photoIds.length === 0; // On the start screen, Undo is at the top.
+    return text;
+  },
+  hideRemoved,
 }, () => {
   textPanel.stopTyping();
   textPicking.pick(undefined);
@@ -365,6 +377,7 @@ const allPhotos = createAllPhotos(renderer, {
   showPicked();
 }, (pickedId) => {
   canvas.inert = false;
+  hideRemoved();
   cropsChanged = true; // Sends the collage again.
   backgroundPictures.showMissed();
   cameFromAllPhotos = pickedId;
@@ -450,6 +463,7 @@ element("new-collage").addEventListener("click", () => void leave(() => goTo()))
 element("show-size").addEventListener("click", showSizes);
 undoButton.addEventListener("click", stepBack);
 redoButton.addEventListener("click", stepForward);
+element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
@@ -459,7 +473,7 @@ addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (allPhotos.isOpen) allPhotos.close();
+    if (allPhotos.isOpen) allPhotos.stepBack();
     else if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
     if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
@@ -649,6 +663,11 @@ function addPhotos(files: readonly File[]): void {
   keepFocus(showScreen);
 }
 
+/** Its Undo would be for something else then. */
+function hideRemoved(): void {
+  keepFocus(() => (removed.hidden = true));
+}
+
 /** Once the file is read. Until then the photo stays. */
 function replacePhoto(photoId: string, file: File): void {
   isComingBack = false;
@@ -746,7 +765,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element("photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
@@ -1225,6 +1244,7 @@ async function prepareToClose(): Promise<void> {
   addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true }); // The page listens for some everywhere.
   if (exporting.isSaving) element("cancel-saving").click();
   const timer = setTimeout(() => {
+    removed.hidden = true;
     announce(keepingNotes.showClosing(editing.choices.photoIds.length > 0));
   }, SAY_CLOSING_AFTER_MS);
   await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);
@@ -1309,8 +1329,4 @@ function letSkippedGiveWay(): void {
 
 function announce(text: string): void {
   element("status").textContent = text;
-}
-
-function photoCountText(count: number): string {
-  return count === 1 ? "1 photo" : `${numbers.format(count)} photos`;
 }

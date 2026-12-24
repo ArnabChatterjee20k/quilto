@@ -3,6 +3,18 @@ import type { Collage, Color, Photo, Placements } from "@quilto/engine";
 /** Below this width, photos are smaller, so that three fit beside each other on a phone. */
 const NARROW = 600;
 
+const numbers = new Intl.NumberFormat("en");
+
+export function photoCountText(count: number): string {
+  return count === 1 ? "1 photo" : `${numbers.format(count)} photos`;
+}
+
+/** Of the circle that ticks a photo, in its top left corner. */
+export const TICK_SIZE = 24;
+const TICK_INSET = 6;
+/** Large enough for a finger. */
+const TICK_REACH = 44;
+
 /** Even places for all photos, in CSS pixels from the top left of the list. */
 export interface PhotoList {
   readonly columns: number;
@@ -40,6 +52,17 @@ export function indexAt(list: PhotoList, x: number, y: number): number | undefin
   const index = row * list.columns + column;
   const cell = cellAt(list, index);
   return index < list.count && x < cell.x + list.cellWidth && y < cell.y + list.rowHeight - list.gap ? index : undefined;
+}
+
+/** Where the tick of a photo is, inside its own corner. */
+export function tickAt(placement: ArrayLike<number>): { readonly x: number; readonly y: number } {
+  return { x: placement[0]! + TICK_INSET, y: placement[1]! + TICK_INSET };
+}
+
+export function isOnTick(placement: ArrayLike<number>, x: number, y: number): boolean {
+  const around = TICK_INSET + TICK_SIZE / 2 - TICK_REACH / 2;
+  const [dx, dy] = [x - placement[0]! - around, y - placement[1]! - around];
+  return dx >= 0 && dy >= 0 && dx < TICK_REACH && dy < TICK_REACH;
 }
 
 /** The first photo that shows between two heights, and the one after the last. */
