@@ -47,6 +47,7 @@ export interface ShownPhotos {
 
 export interface PhotoPicking extends PhotoCommands {
   readonly pickedId: string | undefined;
+  readonly isCarrying: boolean;
   unpick(): void;
   /** The photo stays picked. */
   stopCropping(): void;
@@ -388,6 +389,9 @@ export function createPhotoPicking(
   return {
     get pickedId() {
       return picked;
+    },
+    get isCarrying() {
+      return isCarrying;
     },
     unpick() {
       freeform.drop();

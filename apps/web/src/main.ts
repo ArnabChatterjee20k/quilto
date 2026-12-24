@@ -24,6 +24,7 @@ import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
+import { createPresetStrip } from "./preset-strip.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
@@ -54,6 +55,8 @@ const numbers = new Intl.NumberFormat("en");
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
 let drawnView = view;
 let viewIsFitted = true;
+/** Since the last frame, by the person. */
+let viewMoved = false;
 let layoutChanged = true;
 /** Which part of the photos shows changed, but not where they are. */
 let cropsChanged = false;
@@ -89,7 +92,10 @@ const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
-const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+const backgroundPictures = createBackgroundPictures(renderer, library, () => {
+  presetStrip.noteBackgroundPicture();
+  requestFrame();
+}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
 const editing = createEditing(startingChoices, (before) => {
   showChange(before);
   keeping.noteChange(editing.choices, editing.history.gesture !== null);
@@ -100,12 +106,14 @@ function showChange(before: CollageChoices): void {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     return;
   }
   if (differsOnlyInBackground(choices, before)) {
     showBackground();
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     requestFrame();
     return;
@@ -113,6 +121,7 @@ function showChange(before: CollageChoices): void {
   if (differsOnlyInCrops(choices, before)) {
     cropsChanged = true;
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     requestFrame();
     return;
@@ -167,6 +176,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
+const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf,
@@ -236,6 +246,11 @@ listenForFiles(async (files) => {
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
   if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
+});
+// Only there on a narrow screen, where presets and settings together would leave no room for the collage.
+element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => {
+  document.body.dataset.panel = detail.value ?? "presets";
+  requestFrame(); // Previews are only drawn while they show.
 });
 listenForViewInput(canvas, { pan, zoom, fit }, picking);
 element("start-over").addEventListener("click", startOver);
@@ -432,6 +447,7 @@ function pan(dx: number, dy: number): void {
   if (canvas.hidden || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
+  viewMoved = true;
   requestFrame();
 }
 
@@ -439,6 +455,7 @@ function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.c
   if (canvas.hidden) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
+  viewMoved = true;
   requestFrame();
 }
 
@@ -589,6 +606,7 @@ function drawFrame(): void {
   let hasMoved = hasResized;
   if (stageResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
   }
   const finished = library.takeArrivals(isComingBack);
@@ -608,6 +626,10 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
+  // Previews wait while the view or a photo moves, so that it moves smoothly.
+  if (viewMoved && presetStrip.isOutdated) requestFrame();
+  else if (!picking.isCarrying && presetStrip.drawNext()) sendCollage();
+  viewMoved = false;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
@@ -655,6 +677,7 @@ function placeAll(): void {
   backgroundPictures.show(editing.choices.background);
   findEdge();
   settings.show(editing.choices, drawn);
+  presetStrip.show(editing.choices);
   keepFocus(showScreen);
 }
 

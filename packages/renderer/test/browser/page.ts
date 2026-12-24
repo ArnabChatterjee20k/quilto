@@ -1213,6 +1213,46 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(second, second.pixels(), 25, 25, BLUE);
   },
 
+  async "readDrawing gives the top left of what was drawn, upright and with its own colors"() {
+    const stage = openStage(40, 30);
+    await stage.set("a", photo(4, 4, (_, y) => y < 2 ? RED : GREEN));
+    await stage.set("b", photo(4, 4, () => BLUE));
+    stage.renderer.setCollage(collageOf(40, 20, { background: { kind: "transparent" } }), ["a", "b"], new Float32Array([0, 0, 20, 20, 20, 0, 20, 20]));
+    stage.renderer.draw();
+    const reading = stage.renderer.readDrawing(24, 24);
+    // What is drawn next doesn't change it.
+    stage.renderer.setCollage(collageOf(40, 20), [], new Float32Array());
+    stage.renderer.draw();
+    const image = (await reading)!;
+    expectEqual(`${image.width} x ${image.height}`, "24 x 24", "size");
+    for (const [x, y, color] of [[3, 2, RED], [3, 17, GREEN], [22, 10, BLUE], [3, 22, CLEAR]] as const) {
+      const at = (y * 24 + x) * 4;
+      if (color.some((value, channel) => Math.abs(image.data[at + channel]! - value) > 1)) throw new Error(`pixel ${x},${y} is ${image.data.subarray(at, at + 4)}, expected ${color}`);
+    }
+    stage.renderer.setCollage(collageOf(40, 30, { background: [1, 0.5, 0, 0.5] }), [], new Float32Array());
+    stage.renderer.draw();
+    const seeThrough = (await stage.renderer.readDrawing(1, 1))!.data;
+    if ([255, 128, 0, 128].some((value, channel) => Math.abs(seeThrough[channel]! - value) > 2)) throw new Error(`half see-through orange is ${seeThrough}`);
+  },
+
+  async "readDrawing gives nothing for too large an area or a lost context, and frees its buffers"() {
+    const stage = openStage(40, 30);
+    const calls = countCalls(stage.gl, ["createBuffer", "deleteBuffer", "fenceSync", "deleteSync"]);
+    stage.renderer.draw();
+    expectEqual(await stage.renderer.readDrawing(41, 10), undefined, "too wide");
+    expectEqual(await stage.renderer.readDrawing(10, 31), undefined, "too high");
+    await stage.renderer.readDrawing(40, 30);
+    expectEqual(calls.deleteBuffer, calls.createBuffer, "deleted buffers");
+    expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
+    expectEqual(calls.createBuffer, 1, "buffers for one read");
+    stage.renderer.draw();
+    const reading = stage.renderer.readDrawing(40, 30);
+    await loseAndRestore(stage, async () => expectEqual(await stage.renderer.readDrawing(10, 10), undefined, "while lost"));
+    expectEqual(await reading, undefined, "begun before the loss");
+    stage.renderer.draw();
+    expectEqual((await stage.renderer.readDrawing(40, 30))?.width, 40, "width after the context returned");
+  },
+
   async "dispose frees every GPU object"() {
     const getContext = HTMLCanvasElement.prototype.getContext;
     const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer", "Query"];

@@ -79,7 +79,7 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   await expect(summary(page)).toHaveText("Linen");
   await page.keyboard.press("ArrowRight");
   await expect(summary(page)).toHaveText("Paper");
-  const paper = page.getByRole("radio", { name: "Paper" });
+  const paper = page.getByRole("radio", { name: "Paper", exact: true });
   await expect(paper).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("slider", { name: "Angle" })).toBeFocused();
@@ -93,7 +93,7 @@ test("everything can be chosen with the keyboard, and one Tab passes a whole gro
   // A choice below the sliders that stay at the bottom comes into view.
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
-  const last = page.getByRole("radio", { name: "Carnival" });
+  const last = page.locator("aside").getByRole("radio", { name: "Carnival" });
   await expect(last).toBeFocused();
   const [choice, sliders] = [(await last.boundingBox())!, (await page.locator("#background-adjustments").boundingBox())!];
   expect(choice.y + choice.height).toBeLessThanOrEqual(sliders.y);
@@ -338,6 +338,39 @@ test("going through photos with a held key reads one file at a time, skips those
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Control+z");
   await expect(choices.nth(1)).toBeChecked();
+});
+
+test("an image that opens late doesn't replace the background of a preset or Shuffle, unless they keep it", async ({ page }) => {
+  await watchPictures(page);
+  await start(page, ["#d02020"]);
+  await openTab(page, "Image");
+  const names = ["one.jpg", "two.jpg", "three.jpg"];
+  const images = await generatePhotos(page, names.map((name) => ({ name, width: 300, height: 200, color: "#20a040" })));
+  const open = async (i: number) => {
+    await page.locator("#background-file").setInputFiles(images[i]!);
+    await expect(page.locator("#background-problem")).toHaveText(`Opening “${names[i]}”…`);
+  };
+  await open(0);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Aurora" }).click();
+  await expect(page.locator("#background-problem")).toBeHidden();
+  await openTab(page, "Image");
+  await open(1);
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#background-problem")).toBeHidden();
+  await expect(summary(page)).not.toHaveText("Aurora"); // Shuffle never keeps the background.
+  const shuffled = await summary(page).textContent();
+  await allowDecoding(page);
+  await openTab(page, "Image");
+  await expect(page.locator("#background-choices input")).toHaveCount(2);
+  await expect(summary(page)).toHaveText(shuffled!);
+
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  await page.evaluate(() => { // Both before the image can be read.
+    const chooseFile = document.querySelector<HTMLInputElement>("#background-file")!;
+    chooseFile.addEventListener("change", () => document.querySelector<HTMLElement>("#shuffle")!.click(), { once: true });
+  });
+  await page.locator("#background-file").setInputFiles(images[2]!);
+  await expect(summary(page)).toHaveText("Your image");
 });
 
 for (const step of ["Undo", "Redo", "Start over", "Removing the last photo"]) {
@@ -778,6 +811,8 @@ async function addPhotos(page: Page, colors: readonly string[], count: string): 
   await page.locator("#choose-photos").setInputFiles(files);
   await expect(page.locator("#photo-count")).toHaveText(count);
   await expect(page.locator("#status")).toContainText("Added");
+  const settings = page.locator("#panel-choice [value=settings]"); // Only on a narrow screen.
+  if (await settings.isVisible()) await settings.click();
 }
 
 /** A PNG that is clear, except for a black left half if `hasBlackHalf`. */

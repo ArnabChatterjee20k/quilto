@@ -1,0 +1,73 @@
+import type { Background } from "./background.ts";
+import { gradientPresets, meshPresets } from "./background-presets.ts";
+import { blurredPhoto, collagePresets, lookOf, presetPatterns } from "./collage-presets.ts";
+import type { Backdrop, CollageLook, PhotosToSuit } from "./collage-presets.ts";
+import { photoGradient, photoMesh } from "./photo-colors.ts";
+
+/** What Shuffle must leave as it is. */
+export interface KeptParts {
+  /** The layout with its gap and margin. */
+  readonly layout: boolean;
+  readonly background: boolean;
+}
+
+/** Numbers from 0 up to 1, like Math.random. */
+export type Random = () => number;
+
+/** The photos in another order. Locked ones keep their place. */
+export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: readonly string[], random: Random): readonly string[] {
+  const locked = new Set(lockedPhotoIds);
+  const before = photoIds.filter((id) => !locked.has(id));
+  const movable = [...before];
+  for (let i = movable.length - 1; i > 0; i--) {
+    const other = Math.floor(random() * (i + 1));
+    [movable[i], movable[other]] = [movable[other]!, movable[i]!];
+  }
+  // With two or three photos the same order often comes back, and nothing would seem to happen.
+  if (movable.every((id, i) => id === before[i])) movable.push(...movable.splice(0, 1));
+  let next = 0;
+  return photoIds.map((id) => (locked.has(id) ? id : movable[next++]!));
+}
+
+/** Another look: one preset's arrangement in front of a background that suits it. */
+export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: KeptParts, random: Random): CollageLook {
+  const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
+  const photoCount = photos.ids.length;
+  const backdrops = backdropsFor(photos, photoCount > 0 ? pick(photos.ids) : undefined);
+  const currentBackdrop = current.background.kind === "photo" ? "From photos"
+    : [...backdrops].find(([, choices]) => choices.some((choice) => isSameBackground(choice, current.background)))?.[0];
+
+  const arrangements = collagePresets.map((preset) => ({ suits: preset.suits, look: lookOf(preset, photos) })).filter(({ suits, look }) => {
+    if (keep.layout) return suits.length > 0 && look.corners !== current.corners;
+    // With so few photos, other layouts put them in the same places.
+    const looksAlike = look.margin === current.margin && look.corners === current.corners && (photoCount < 4 || look.layout.kind === current.layout.kind);
+    return !looksAlike && (!keep.background || (suits.length > 0 && (currentBackdrop === undefined || suits.includes(currentBackdrop))));
+  });
+  const { suits, look } = pick(arrangements);
+
+  const layout = look.layout.kind === "mosaic" ? { ...look.layout, seed: Math.floor(random() * 1_000_000) } : look.layout;
+  // Rounding photos that touch would only leave small holes between them.
+  const corners = keep.layout && current.gap === 0 && photoCount > 1 ? 0 : look.corners;
+  const { gap, margin } = keep.layout ? current : look;
+  const background = keep.background ? current.background
+    : suits.length === 0 ? look.background
+    : pick(backdrops.get(pick(suits))!.filter((choice) => !isSameBackground(choice, current.background)));
+  return { layout: keep.layout ? current.layout : layout, gap, margin, corners, background };
+}
+
+/** Bright enough to take the eye off the photos. They can still be chosen by hand. */
+const tooLoud: ReadonlySet<string> = new Set(["electric", "limeade"]);
+
+function backdropsFor({ colors }: PhotosToSuit, photoId: string | undefined): ReadonlyMap<Backdrop, readonly Background[]> {
+  const backdrops = new Map<Backdrop, Background[]>([
+    ["Pattern", Object.values(presetPatterns)],
+    ["From photos", [photoGradient(colors), photoMesh(colors), ...(photoId === undefined ? [] : [blurredPhoto(photoId)])]],
+  ]);
+  for (const { id, group, background } of [...gradientPresets, ...meshPresets]) if (!tooLoud.has(id)) backdrops.set(group, [...(backdrops.get(group) ?? []), background]);
+  return backdrops;
+}
+
+/** Whether they differ in grain at most. */
+function isSameBackground(one: Background, other: Background): boolean {
+  return one === other || JSON.stringify({ ...one, grain: 0 }) === JSON.stringify({ ...other, grain: 0 });
+}

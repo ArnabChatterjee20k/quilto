@@ -29,6 +29,8 @@ export interface BackgroundPictures {
   /** Gives it again, after the renderer lost everything. */
   showAgain(): void;
   findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
+  /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
+  drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
   /** Draws what the background looks like. Of several calls for one swatch, only the last one counts. */
   drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void;
 }
@@ -182,6 +184,7 @@ export function createBackgroundPictures(
       void load(shown);
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
+    drawWhole: (background, canvas, size) => ask<"draw swatch">({ task: "draw swatch", background, canvas, size, picture: pictureOf(background) }),
     drawSwatch(swatch, background, canvas) {
       swatchCalls.set(swatch, (swatchCalls.get(swatch) ?? 0) + 1);
       // A plain color doesn't need the worker, so the page starts without one.

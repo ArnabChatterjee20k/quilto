@@ -52,6 +52,7 @@ export interface PhotoLibrary {
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
+  hasThumbnail(photoId: string): boolean;
   readonly progress: { readonly done: number; readonly total: number };
   readonly isImporting: boolean;
   readonly hasArrivals: boolean;
@@ -214,6 +215,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       const entry = library.get(photoId);
       return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
     },
+    hasThumbnail: (photoId) => withThumbnail.has(photoId),
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
     },
