@@ -90,7 +90,7 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
   ]);
   await importFinished(page, "3 photos");
   await expect(page.locator("#skipped-summary")).toHaveText("2 photos couldn’t be opened");
-  await page.getByText("Show names").click();
+  await page.locator("#skipped-list").getByText("Show names").click();
   await expect(page.getByText(brokenName)).toBeVisible();
   await expect(page.locator("#skipped li")).toHaveText([brokenName, "clip.mp4"]);
   await expectPhotoColors(page, colors.slice(0, 3), {}, [[300, 200], [200, 300], [300, 300]]);
@@ -1211,6 +1211,31 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
   await expectPhotoColors(page, [red, green, blue, yellow]);
 });
+
+for (const kind of ["honeycomb", "circles"] as const)
+  test(`the copy that follows a drag in ${kind} and the ring around the other photo have the photos' outline`, async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(7).fill([200, 200])));
+    await importFinished(page, "7 photos");
+    // These layouts have no button yet, so this stands in for a click on one.
+    await page.locator("#layout").evaluate((layout, value) => layout.dispatchEvent(new CustomEvent("valuechange", { detail: { value } })), kind);
+    await expectPhotoColors(page, colors.slice(0, 7), { layout: { kind } });
+    const middles = await photoMiddles(page, 7, { layout: { kind } });
+    await page.mouse.move(middles[1]!.x, middles[1]!.y);
+    await page.mouse.down();
+    await page.mouse.move(middles[4]!.x, middles[4]!.y, { steps: 6 });
+    const ring = page.locator("#swap-target-ring");
+    await expect(ring).toBeVisible();
+    const alpha = await page.locator("#carried-photo").evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      return [2 * canvas.width + 2, Math.floor(canvas.height / 2) * canvas.width + Math.floor(canvas.width / 2)].map((at) => data[at * 4 + 3]);
+    });
+    expect(alpha, "in a corner and in the middle").toEqual([0, 255]);
+    const rings = await ring.evaluate((element) => ({
+      box: getComputedStyle(element).outlineStyle, isRound: parseFloat(getComputedStyle(element).borderRadius) > 20, hexagon: getComputedStyle(element.querySelector("svg")!).display,
+    }));
+    expect(rings).toEqual(kind === "honeycomb" ? { box: "none", isRound: false, hexagon: "block" } : { box: "dashed", isRound: true, hexagon: "none" });
+    await page.mouse.up();
+  });
 
 test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
   // Trading 6 and 7 in the order alone would fill the columns in the same way again.

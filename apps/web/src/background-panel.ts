@@ -367,6 +367,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
 
   return {
     show({ background, size }) {
+      if (background.kind === "image" && !addedImages.some((added) => isSameChoice(added.background, background))) {
+        addedImages.push({ name: pictures.imageName(background.imageId), background }); // From an earlier visit.
+        builtFor = undefined;
+      }
       if (shown && tabOf(shown) !== tabOf(background)) tab = choosingFrom ?? tabOf(background);
       if (background !== shown || size !== shownSize) {
         summarize("background", nameOf(background, nameOfColor));

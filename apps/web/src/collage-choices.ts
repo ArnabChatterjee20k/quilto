@@ -72,6 +72,7 @@ export function backgroundWithoutPhotos({ background }: CollageChoices): Backgro
 }
 
 export const widestGap = 50;
+export const widestMargin = 140;
 export const roundestCorners = 80;
 
 /** How large the gap and corners can get before more would only shrink the photos to slivers. */
