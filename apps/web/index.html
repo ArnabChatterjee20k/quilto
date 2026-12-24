@@ -77,6 +77,11 @@
             <ui-segmented-control-item value="date">By date</ui-segmented-control-item>
           </ui-segmented-control>
           <span id="photo-order-note" hidden>Reading dates…</span>
+          <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
+            <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"></button>
+            <button type="button" id="untick-photos" class="quiet" aria-label="Tick none">None</button>
+            <span id="ticked-locks"></span>
+          </div>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
         <div id="photo-list" tabindex="0" role="application"><div></div></div>
@@ -174,6 +179,11 @@
         </details>
         <button type="button" id="take-out" class="quiet accent"></button>
         <button type="button" id="dismiss-added-twice" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="removed" class="message" hidden>
+        <span></span>
+        <button type="button" id="undo-removal" class="quiet accent">Undo</button>
       </div>
 
       <div id="kept-note" class="message" hidden>
