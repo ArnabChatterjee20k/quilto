@@ -22,7 +22,9 @@ export interface SwatchPicture {
 export type BackgroundRequest =
   | { readonly task: "find colors"; readonly samples: readonly Thumbnail[] }
   | { readonly task: "decode"; readonly file: File }
-  | { readonly task: "draw swatch"; readonly background: Background; readonly canvas: CanvasSize; readonly picture?: SwatchPicture };
+  | { readonly task: "draw swatch"; readonly background: Background; readonly canvas: CanvasSize; readonly picture?: SwatchPicture;
+      /** The whole canvas in this many pixels, instead of a swatch. */
+      readonly size?: CanvasSize };
 
 export interface BackgroundAnswers {
   readonly "find colors": PhotoColor[];
@@ -71,7 +73,7 @@ async function decode(file: File): Promise<DecodedPicture> {
 }
 
 /** Drawn by the collage's own renderer, so a swatch can't look different from what it stands for. */
-async function drawSwatch({ background, canvas, picture }: Extract<BackgroundRequest, { task: "draw swatch" }>): Promise<ImageBitmap> {
+async function drawSwatch({ background, canvas, picture, size }: Extract<BackgroundRequest, { task: "draw swatch" }>): Promise<ImageBitmap> {
   const bitmap = picture ? await createImageBitmap(new ImageData(new Uint8ClampedArray(picture.sample.pixels), picture.sample.width, picture.sample.height)) : undefined;
   // From here on nothing waits, so two swatches can't mix.
   swatchCanvas ??= new OffscreenCanvas(SWATCH_SIZE, SWATCH_SIZE);
@@ -79,11 +81,12 @@ async function drawSwatch({ background, canvas, picture }: Extract<BackgroundReq
   swatchRenderer ??= createRenderer(swatchCanvas as unknown as HTMLCanvasElement, { showsCheckerboard: true, onRestored() {} });
   const side = SWATCH_SIZE / PIXELS_PER_CSS_PIXEL;
   // Pictures are shown as on the collage's canvas, patterns close enough to see, anything else on a square.
-  const area = picture ? canvas : { width: side, height: side };
-  const shown = background.kind === "pattern" ? { ...background, spacing: side / 3 } : background;
-  const scale = side / Math.min(area.width, area.height);
-  const fromCorner = background.kind === "image" && background.fit === "tile";
-  swatchRenderer.resize(side, side, PIXELS_PER_CSS_PIXEL);
+  const area = picture || size ? canvas : { width: side, height: side };
+  const shown = background.kind === "pattern" && !size ? { ...background, spacing: side / 3 } : background;
+  const scale = size ? size.width / canvas.width : side / Math.min(area.width, area.height);
+  const fromCorner = size !== undefined || (background.kind === "image" && background.fit === "tile");
+  if (size) swatchRenderer.resize(size.width, size.height, 1);
+  else swatchRenderer.resize(side, side, PIXELS_PER_CSS_PIXEL);
   swatchRenderer.setCollage({ canvas: area, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: shown }, [], new Float32Array());
   if (picture && bitmap && (background.kind === "image" || background.kind === "photo")) {
     const id = background.kind === "image" ? background.imageId : background.photoId;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { photoArea, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels } from "../src/index.ts";
+import { coverCrop, photoArea, photoInTile, photoShadow, photoStyleLimits, parsePhotoStyle, stackLevels, wholePhotoPlacement } from "../src/index.ts";
 import type { PhotoFrame, PhotoStyle } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -41,28 +41,60 @@ describe("parsePhotoStyle", () => {
 describe("photoArea", () => {
   it("is the whole tile without a frame", () => {
     for (const frame of [undefined, { ...border, width: 0 }, { ...border, width: NaN }, { ...border, width: -5 }]) {
-      expect(photoArea(300, 200, 20, frame)).toEqual({ x: 0, y: 0, width: 300, height: 200, cornerRadius: 20 });
+      expect(photoArea(300, 200, 20, frame, "rectangle")).toEqual({ x: 0, y: 0, width: 300, height: 200, cornerRadius: 20 });
     }
   });
 
   it("takes an even edge off for a border and a print, and more at the bottom for paper", () => {
     for (const frame of [border, { kind: "print", width: 10 }] as const) {
-      expect(photoArea(300, 200, 25, frame)).toEqual({ x: 10, y: 10, width: 280, height: 180, cornerRadius: 15 });
+      expect(photoArea(300, 200, 25, frame, "rectangle")).toEqual({ x: 10, y: 10, width: 280, height: 180, cornerRadius: 15 });
     }
-    expect(photoArea(300, 200, 5, { kind: "paper", width: 10 })).toEqual({ x: 10, y: 10, width: 280, height: 155, cornerRadius: 0 });
+    expect(photoArea(300, 200, 5, { kind: "paper", width: 10 }, "rectangle")).toEqual({ x: 10, y: 10, width: 280, height: 155, cornerRadius: 0 });
   });
 
   it("always leaves most of the tile, however small, thin or wide it is", () => {
     for (const kind of ["border", "print", "paper"] as const) {
       for (const [width, height] of [[1, 1], [40, 30], [30, 40], [3000, 10], [10, 3000], [0.01, 500]] as const) {
-        const area = photoArea(width, height, 1000, { kind, width: 1000, color: [0, 0, 0, 1] });
+        const area = photoArea(width, height, 1000, { kind, width: 1000, color: [0, 0, 0, 1] }, "rectangle");
         expect(Math.min(area.width / width, area.height / height)).toBeGreaterThan(0.6);
         expect(area.x + area.width).toBeLessThan(width);
         expect(area.y + area.height).toBeLessThan(height);
         expect(area.cornerRadius).toBeLessThanOrEqual(Math.min(area.width, area.height) / 2);
       }
-      const empty = photoArea(0, 0, 10, { kind, width: 10, color: [0, 0, 0, 1] });
+      const empty = photoArea(0, 0, 10, { kind, width: 10, color: [0, 0, 0, 1] }, "rectangle");
       expect([empty.width, empty.height, empty.cornerRadius]).toEqual([0, 0, 0]);
+    }
+  });
+});
+
+describe("photoInTile", () => {
+  const paper: PhotoFrame = { kind: "paper", width: 10 };
+
+  it("is the tile without a frame, and its inside with one", () => {
+    expect(photoInTile([50, 60, 300, 200], 30, 5, undefined, "rectangle")).toEqual([50, 60, 300, 200]);
+    for (const angle of [0, 30, 90, 180]) expect(photoInTile([50, 60, 300, 200], angle, 5, border, "rectangle")[0]).toBeCloseTo(60);
+    expect(photoInTile([50, 60, 300, 200], 0, 5, paper, "rectangle")).toEqual([60, 70, 280, 155]);
+  });
+
+  it("follows the wider lower edge of a turned tile", () => {
+    // The photo's middle is 12.5 above the tile's, at 200, 160. So it goes right, then down, then left.
+    for (const [angle, x, y] of [[90, 212.5, 160], [180, 200, 172.5], [-90, 187.5, 160]] as const) {
+      const [left, top, width, height] = photoInTile([50, 60, 300, 200], angle, 5, paper, "rectangle");
+      expect([width, height]).toEqual([280, 155]);
+      expect(left + width / 2).toBeCloseTo(x);
+      expect(top + height / 2).toBeCloseTo(y);
+    }
+  });
+
+  it("puts the chosen part of the whole photo exactly in every frame", () => {
+    const photo = { id: "a", width: 4000, height: 3000, crop: { zoom: 1.7, x: 0.6, y: 0.4 } };
+    for (const frame of [undefined, border, paper, { kind: "print", width: 10 }] as const) {
+      const [left, top, width, height] = photoInTile([50, 60, 300, 200], 0, 5, frame, "rectangle");
+      const [x, y, partWidth] = coverCrop(4000, 3000, width, height, photo.crop, "rectangle");
+      const [wholeLeft, wholeTop, wholeWidth] = wholePhotoPlacement(photo, [left, top, width, height], 0, "rectangle");
+      expect(wholeLeft + (x / 4000) * wholeWidth).toBeCloseTo(left);
+      expect(wholeTop + (y / 4000) * wholeWidth).toBeCloseTo(top);
+      expect((partWidth / 4000) * wholeWidth).toBeCloseTo(width);
     }
   });
 });

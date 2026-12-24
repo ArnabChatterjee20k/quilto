@@ -2,6 +2,8 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
+import { placeLayout } from "@quilto/engine";
+import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 
@@ -12,6 +14,7 @@ test.beforeEach(({ page }) => page.goto("/"));
 test("everything about a collage is back after a reload", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 5));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Its end would stop the crop.
   await setSlider(page, "Space between photos", 6);
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -50,6 +53,7 @@ test("everything about a collage is back after a reload", async ({ page }) => {
 
 test("a photo's crop is back after a reload, and a reset one is not", async ({ page }) => {
   await choose(page, await photos(page, 3));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos"); // Its end would stop the crop.
   await cropFirstPhoto(page);
   await kept(page);
   const wholePhoto = async () => {
@@ -72,6 +76,48 @@ test("a photo's crop is back after a reload, and a reset one is not", async ({ p
   expect((await wholePhoto())!.width).toBeLessThan(before!.width / 1.5);
   await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
 });
+
+for (const unreadable of [0, 2]) {
+  test(`a crop ${unreadable ? "ends when other" : "goes on when all"} photos of an earlier visit ${unreadable ? "turn out to be unreadable" : "have come back"}`, async ({ page }) => {
+    await choose(page, await photos(page, 5));
+    await expect(page.locator("#status")).toHaveText("Added 5 photos");
+    await kept(page);
+    // Their small copies wait until the crop has begun.
+    await beforeKeepingWorker(page, `{
+      const send = self.postMessage.bind(self);
+      self.postMessage = (news, options) => {
+        if (!news.thumbnails) return send(news, options);
+        for (const thumbnail of news.thumbnails.slice(0, ${unreadable})) thumbnail.bitmap = null;
+        new BroadcastChannel("crop has begun").onmessage = () => send(news);
+      };
+    }`);
+    await page.route(/photo-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, body: `self.createImageBitmap = () => Promise.reject(new Error("no"));\n${await answer.text()}` });
+    });
+    await page.reload();
+    await expectPhotos(page, 5);
+    await nextFrame(page);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await page.keyboard.press("+");
+    await nextFrame(page);
+    const cropped = page.locator("#crop-whole");
+    const before = await cropped.boundingBox();
+    expect(before).not.toBeNull();
+    expect(await page.evaluate(() => performance.getEntriesByName("import-finished").length)).toBe(0);
+
+    await page.evaluate(() => new BroadcastChannel("crop has begun").postMessage(""));
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName("import-finished").length)).toBe(1);
+    await expectPhotos(page, 5 - unreadable);
+    await nextFrame(page);
+    if (unreadable) await expect(cropped).toBeHidden();
+    else expect(await cropped.boundingBox()).toEqual(before);
+  });
+}
 
 test("a blurred photo stays behind the collage after it left the grid, and goes with the last photo", async ({ page }) => {
   test.slow();
@@ -693,6 +739,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await thumb.focus();
         await page.keyboard.press(end);
       }
+      await nextFrame(page); // Only then -180° is shown as 180°.
       const before = await values();
       for (const value of before) seen.add(value.split(" ")[0]!);
       await kept(page, 1000);
@@ -728,6 +775,49 @@ test("every layout is back after a reload", async ({ page }) => {
   }
 });
 
+test("hexagons moved by hand are still hexagons after a reload, also in the previews", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [0, 1, 2].map((i) => ({ name: `photo-${i}.jpg`, width: 200, height: 200, color: colors[i]! }))));
+  await page.getByRole("radio", { name: "Honeycomb" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Escape");
+  // Now only the places made by hand say what the photos are cut to.
+  await page.getByRole("radio", { name: "Rows" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await expect(page.getByRole("checkbox", { name: "Keep layout" })).toBeChecked(); // So previews show the photos where they are.
+
+  const { placements } = placeLayout([0, 1, 2].map((i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom({ ...startingChoices, layout: { kind: "honeycomb" } }, 3));
+  const [x, y, width, height] = placements.subarray(4, 8) as unknown as [number, number, number, number]; // The second photo, which didn't move.
+  /** Whether the photo reaches into the middle and into the corner of its tile. */
+  const seenIn = async (canvas: string) => {
+    await nextFrame(page);
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    const picture = await page.locator(canvas).screenshot();
+    return page.evaluate(async ([file, points, color]) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      return points.map(([x, y]) => {
+        const seen = context.getImageData(bitmap.width * x!, bitmap.height * y!, 1, 1).data;
+        return [1, 3, 5].every((at, i) => Math.abs(parseInt(color.slice(at, at + 2), 16) - seen[i]!) < 30);
+      });
+    }, [picture.toString("base64"), [[0.5, 0.5], [0.08, 0.06]].map(([partX, partY]) => [(x + width * partX!) / 2400, (y + height * partY!) / 1600]), colors[1]!] as const);
+  };
+  const preview = "#preset-strip ui-segmented-control-item:first-child canvas";
+  expect(await seenIn(preview)).toEqual([true, false]);
+  await kept(page);
+  const before = await screenshotOf(page);
+
+  await page.reload();
+  await expectPhotos(page, 3);
+  await expect(page.getByRole("radio", { name: "Freeform" })).toBeChecked();
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  expect(await seenIn(preview)).toEqual([true, false]);
+});
+
 test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {
   test.slow();
   const swapFirstTwo = async () => {
@@ -744,11 +834,11 @@ test("swapped photos are back where they were, also after Start over and other s
   // Photos of other shapes, so it shows whose place each one has.
   const shapes = (name: string) => generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${name}-${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color })));
   await choose(page, await shapes("first"));
-  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
   await swapFirstTwo();
   await page.getByRole("button", { name: "Start over" }).click();
   await choose(page, await shapes("second"));
-  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
   await kept(page);
   const unswapped = await screenshotOf(page);
   await swapFirstTwo();
@@ -1172,6 +1262,10 @@ async function choose(page: Page, files: readonly PhotoFile[]): Promise<void> {
   await expect(page.locator("#collage")).toBeVisible(); // A phone has no room for the number of photos.
 }
 
+async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
 async function expectPhotos(page: Page, count: number): Promise<void> {
   await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
 }
@@ -1247,7 +1341,7 @@ async function expectStartScreenInView(page: Page, names: readonly string[]): Pr
   await expect(page.locator("#removed")).toBeVisible();
   for (const [width, height] of [[1280, 800], [390, 844], [390, 664], [360, 640], [320, 568], [568, 320]] as const) {
     await page.setViewportSize({ width, height });
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await nextFrame(page);
     const inView = await page.locator("#empty :is(button, a):visible").evaluateAll((controls) =>
       controls.filter((control) => {
         const { left, right, top, bottom } = control.getBoundingClientRect();

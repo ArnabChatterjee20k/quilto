@@ -1,5 +1,5 @@
 import { parseBackground, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, Layout, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
+import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
 import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -52,6 +52,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   // The entries of these two are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
+  enlargedPhotoId: (value) => (value === null ? null : photoId(value)),
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -103,7 +104,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const placesTaken = swapsAmong(inCollage, choices.placesTaken);
   const crops = cropsOf(inCollage, choices.crops);
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length;
-  const { background } = choices;
+  const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
   return {
@@ -113,6 +114,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
       lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
       crops,
       placesTaken,
+      enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
       background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
     },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
@@ -240,17 +242,27 @@ function layout(value: unknown): Layout {
     case "feature":
       if (at !== "corner" && at !== "center") throw new Unreadable();
       return { kind, at };
-    case "scatter": return { kind };
+    case "scatter": case "honeycomb": case "circles": return { kind };
     default: throw new Unreadable();
   }
 }
 
 function arrangement(value: unknown): Arrangement {
-  const { width, height, tiles } = fieldsOf(value) ?? {};
+  const { width, height, tiles, outline } = fieldsOf(value) ?? {};
   if (!Array.isArray(tiles) || tiles.length > MOST_PHOTOS) throw new Unreadable();
   const read = Array.from(tiles, tile);
   if (new Set(read.map(({ photoId }) => photoId)).size < read.length) throw new Unreadable();
-  return { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: read };
+  // Names every field, so that the type check notices the next optional one without a reader.
+  const all: { [Name in keyof Required<Arrangement>]: Arrangement[Name] | undefined } = {
+    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: read, outline: outlineFrom(outline),
+  };
+  const { outline: cut, ...rest } = all;
+  return { ...rest, ...(cut && { outline: cut }) } as Arrangement;
+}
+
+function outlineFrom(value: unknown): Outline | undefined {
+  if (value !== undefined && value !== "rectangle" && value !== "hexagon" && value !== "circle") throw new Unreadable();
+  return value;
 }
 
 function tile(value: unknown): Tile {

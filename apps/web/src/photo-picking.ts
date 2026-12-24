@@ -1,9 +1,10 @@
-import type { Point, View } from "@quilto/engine";
+import type { Outline, Point, View } from "@quilto/engine";
 import { backgroundWithoutPhotos, photoMadeLarge, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { drawLockMarks } from "./lock-marks.ts";
+import { outlinePath } from "./outline-path.ts";
 import type { PhotoCropping } from "./photo-cropping.ts";
 import { cursorFor, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
@@ -11,6 +12,8 @@ import type { DragSource, PhotoCommands } from "./view-input.ts";
 
 /** How long the note on a locked photo stays. */
 const NOTE_MS = 2500;
+/** How far a held photo must be moved to count as carried once others arrived under it, in CSS pixels. A hand is never quite still. */
+const CARRY_DISTANCE = 12;
 /** Longest side of the copy that travels with the pointer, in CSS pixels. */
 const CARRIED_SIZE = 112;
 /** CSS pixels from a handle's middle that still count as on it. A finger is less exact. */
@@ -35,16 +38,20 @@ export interface ShownPhotos {
   boxOf(photoId: string): ScreenBox | undefined;
   /** The whole canvas on screen. */
   readonly collage: ScreenBox;
+  readonly outline: Outline;
   /** Closer than the whole canvas, so photos can be outside the window. */
   readonly isZoomedIn: boolean;
   /** Moves the view if the photo is outside it. */
   reveal(photoId: string): void;
+  /** Moves the view, and zooms out if it has to, until all of the photo is in sight. Also right after a change to the choices. */
+  revealWhole(photoId: string): void;
   describe(photoId: string): string;
   onRemoved(): void;
 }
 
 export interface PhotoPicking extends PhotoCommands {
   readonly pickedId: string | undefined;
+  readonly isCarrying: boolean;
   unpick(): void;
   /** The photo stays picked. */
   stopCropping(): void;
@@ -53,7 +60,7 @@ export interface PhotoPicking extends PhotoCommands {
   /** Goes one step back: out of cropping or swapping, then out of the picked photo. Returns false when nothing was picked. */
   stepBack(): boolean;
   /** Puts the rings and lock marks where the photos are now. Only right after drawing, because it can copy a photo from the canvas. */
-  showMarks(cornerRadius: number, view: View): void;
+  showMarks(cornerRadius: number, outline: Outline, view: View): void;
 }
 
 const DIRECTIONS: Record<string, Point> = {
@@ -93,6 +100,8 @@ export function createPhotoPicking(
   let carriedAt: Point | undefined;
   /** The last move took it off its own place. A photo that is only held is not meant for another one. */
   let isOffItsPlace = false;
+  /** Where the pointer last was on the carried photo's own place. */
+  let heldAt: Point = { x: 0, y: 0 };
   let swapTarget: string | undefined;
   /** The photo under the carried one, which can't be swapped. */
   let lockedTarget: string | undefined;
@@ -206,6 +215,9 @@ export function createPhotoPicking(
     context.scale(carriedPhoto.width / width, carriedPhoto.height / height);
     context.translate(middle.x - left, middle.y - top);
     context.rotate((-box.angle * Math.PI) / 180);
+    // Around a hexagon or a circle the canvas shows the photos next to it.
+    carriedPhoto.toggleAttribute("data-is-cut-out", shown.outline !== "rectangle");
+    if (shown.outline !== "rectangle") context.clip(outlinePath(shown.outline, box.width, box.height, Infinity));
     context.drawImage(canvas, -middle.x, -middle.y, canvas.clientWidth, canvas.clientHeight);
   }
 
@@ -250,6 +262,7 @@ export function createPhotoPicking(
   });
   enlargeButton.addEventListener("click", () => {
     swap(picked!, shown.ids[0]!, photoMadeLarge); // The first photo is the large one.
+    if (editing.choices.enlargedPhotoId === picked) shown.revealWhole(picked!); // Unless the large one is locked.
     canvas.focus({ preventScroll: true });
   });
   function crop(): void {
@@ -291,6 +304,10 @@ export function createPhotoPicking(
   backButton.addEventListener("click", () => {
     editing.change("Send to back", { arrangement: freeform.restacked(picked!, "back") });
     announce("Sent to back");
+  });
+  // Browsers don't scroll to a button that is partly in sight. Only for keys, because a press would lose its button.
+  toolbar.addEventListener("focusin", ({ target }) => {
+    if ((target as Element).matches(":focus-visible")) (target as Element).scrollIntoView({ inline: "nearest", block: "nearest" });
   });
   button("remove").addEventListener("click", remove);
   button("done").addEventListener("click", () => {
@@ -384,6 +401,9 @@ export function createPhotoPicking(
     get pickedId() {
       return picked;
     },
+    get isCarrying() {
+      return isCarrying;
+    },
     unpick() {
       freeform.drop();
       show(undefined);
@@ -448,7 +468,7 @@ export function createPhotoPicking(
       isSwapping = false;
       isCarrying = true;
       isOffItsPlace = false;
-      carriedAt = at;
+      carriedAt = heldAt = at;
       show(id);
       return "carries photo";
     },
@@ -457,8 +477,12 @@ export function createPhotoPicking(
       if (cropping.photoId) return cropping.dragTo(at);
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
-      isOffItsPlace = shown.idAt(at) !== picked;
-      findTarget(at);
+      if (shown.idAt(at) === picked) {
+        isOffItsPlace = false;
+        heldAt = at;
+      } else if (shown.idAt(heldAt) === picked || Math.hypot(at.x - heldAt.x, at.y - heldAt.y) >= CARRY_DISTANCE) isOffItsPlace = true;
+      if (isOffItsPlace) findTarget(at);
+      else swapTarget = lockedTarget = undefined;
       requestFrame();
     },
     drop() {
@@ -484,9 +508,10 @@ export function createPhotoPicking(
       endCarry();
       show(freeform.isOn ? picked : undefined);
     },
-    showMarks(cornerRadius, view) {
+    showMarks(cornerRadius, outline, view) {
       if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
       if (isCarrying && carriedAt && isOffItsPlace) findTarget(carriedAt); // Photos that finish importing can move another one under it.
+      const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !cropping.photoId && !isLocked(picked);
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined || cropping.photoId !== undefined;
@@ -494,20 +519,22 @@ export function createPhotoPicking(
         ring.style.transform = `translate(${box.x}px, ${box.y}px) rotate(${box.angle}deg)`;
         ring.style.width = `${box.width}px`;
         ring.style.height = `${box.height}px`;
-        ring.style.borderRadius = `${Math.min(cornerRadius, box.width / 2, box.height / 2)}px`;
+        // Handles are on the sides and corners of the whole box, so with them the ring shows the box.
+        const isBox = outline !== "rectangle" && id === picked && hasHandles;
+        ring.style.borderRadius = `${isBox ? 0 : Math.min(cornerRadius, box.width / 2, box.height / 2)}px`;
+        ring.toggleAttribute("data-is-hexagon", outline === "hexagon" && !isBox);
       }
       if (picked && !isCarrying && toolbarChoices !== editing.choices) showToolbar(picked);
-      const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !cropping.photoId && !isLocked(picked);
       pickedRing.toggleAttribute("data-has-handles", hasHandles);
       if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, canvas);
       showGuides(guideLines, freeform.guides, view);
-      cropping.showMarks(cornerRadius);
+      cropping.showMarks();
       showCarried();
       const { lockedPhotoIds } = editing.choices;
       const locked = new Set(lockedPhotoIds);
       const canOverlap = freeform.isOn || editing.choices.layout.kind === "scatter";
       const markable = (canOverlap && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
-      drawLockMarks(lockMarks, canvas, cropping.photoId ? [] : markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, shown.collage);
+      drawLockMarks(lockMarks, canvas, cropping.photoId ? [] : markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
       lockedNote.hidden = noted === undefined;
       if (!noted) return;

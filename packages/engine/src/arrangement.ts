@@ -1,5 +1,7 @@
 import { usableCanvasSide } from "./canvas-side.ts";
-import type { Arrangement, CanvasSize, Photo, Placements, Point, Tile, TilePlacements, View } from "./collage.ts";
+import type { Arrangement, CanvasSize, Outline, Photo, Placements, Point, Tile, TilePlacements, View } from "./collage.ts";
+import { HEXAGON_HEIGHT } from "./honeycomb.ts";
+import { isInOutline, tilesOverlap } from "./outline.ts";
 import { cellRatio } from "./slices.ts";
 
 /** A side cannot be made shorter than this share of the canvas's short side, unless it already is. */
@@ -13,8 +15,10 @@ export interface CanvasArea {
   readonly halfHeight: number;
 }
 
-/** Starts from where a layout put the photos on this canvas. Without angles they are straight. */
-export function arrangementFrom(photos: readonly Photo[], placements: Placements, canvas: CanvasSize, angles?: Float32Array): Arrangement {
+/** Starts from where a layout put the photos on this canvas. Without angles they are straight, and without an outline rectangles. */
+export function arrangementFrom(
+  photos: readonly Photo[], placements: Placements, canvas: CanvasSize, angles?: Float32Array, outline: Outline = "rectangle",
+): Arrangement {
   const width = usableCanvasSide(canvas.width);
   const height = usableCanvasSide(canvas.height);
   const tiles = photos.map((photo, i): Tile => {
@@ -30,7 +34,7 @@ export function arrangementFrom(photos: readonly Photo[], placements: Placements
       locked: false,
     };
   });
-  return { width, height, tiles };
+  return { width, height, ...(outline === "rectangle" ? {} : { outline }), tiles };
 }
 
 export function canvasArea(arrangement: Arrangement, canvas: CanvasSize): CanvasArea {
@@ -76,8 +80,7 @@ export function tileAt(arrangement: Arrangement, canvas: CanvasSize, view: View,
   const tile = arrangement.tiles.findLast((tile) => {
     const shown = shownTile(tile, area);
     const fromCenter = turned(x - shown.x, y - shown.y, -tile.angle);
-    return fromCenter.x >= -tile.width / 2 && fromCenter.x < tile.width / 2
-      && fromCenter.y >= -tile.height / 2 && fromCenter.y < tile.height / 2;
+    return isInOutline(fromCenter.x, fromCenter.y, tile.width, tile.height, arrangement.outline ?? "rectangle");
   });
   return tile?.photoId ?? null;
 }
@@ -96,9 +99,11 @@ export function matchPhotos(arrangement: Arrangement, photos: readonly Photo[]):
   const { width, height } = arrangement;
   // About the size a grid would give them.
   const side = Math.min(Math.sqrt((width / photos.length) * height), Math.min(width, height) / 2);
+  // Hexagons and circles as regular as the ones they join.
+  const shape = arrangement.outline === "hexagon" ? 1 / HEXAGON_HEIGHT : arrangement.outline === "circle" ? 1 : undefined;
   let spot = 0;
   const tiles = added.map((photo): Tile => {
-    const ratio = Math.sqrt(cellRatio(photo, 1 / 3, 3));
+    const ratio = Math.sqrt(shape ?? cellRatio(photo, 1 / 3, 3));
     const tile = { photoId: photo.id, width: side * ratio, height: side / ratio, angle: 0, locked: false };
     for (;;) {
       // A sunflower spiral: spots are evenly spread, and the last one reaches the edge.
@@ -111,7 +116,7 @@ export function matchPhotos(arrangement: Arrangement, photos: readonly Photo[]):
       if (!hidesTile || spot > photos.length * 2) return { ...tile, x, y };
     }
   });
-  return { width, height, tiles: [...kept, ...tiles] };
+  return { ...arrangement, tiles: [...kept, ...tiles] };
 }
 
 /**
@@ -129,7 +134,7 @@ export function restackTile(
   const touching = (arrangement.width + arrangement.height) * 1e-6;
   const area = canvasArea(arrangement, canvas);
   const shown = shownTile(tile, area);
-  const overlaps = (other: Tile) => tilesOverlap(shown, shownTile(other, area), touching);
+  const overlaps = (other: Tile) => tilesOverlap(shown, shownTile(other, area), arrangement.outline ?? "rectangle", touching);
   let target: number;
   switch (to) {
     case "front": target = tiles.length - 1; break;
@@ -200,12 +205,4 @@ export function turned(x: number, y: number, degrees: number): Point {
 export function tileReach(tile: Tile, direction: number): number {
   const radians = ((direction - tile.angle) * Math.PI) / 180;
   return (Math.abs(Math.cos(radians)) * tile.width + Math.abs(Math.sin(radians)) * tile.height) / 2;
-}
-
-/** Two rectangles are apart when a line along one of their sides fits between them. */
-function tilesOverlap(a: Tile, b: Tile, tolerance: number): boolean {
-  return [a.angle, a.angle + 90, b.angle, b.angle + 90].every((direction) => {
-    const distance = Math.abs(turned(b.x - a.x, b.y - a.y, -direction).x);
-    return distance < tileReach(a, direction) + tileReach(b, direction) - tolerance;
-  });
 }
