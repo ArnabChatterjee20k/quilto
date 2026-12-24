@@ -8,7 +8,7 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { collageFrom, photosInPlaces, startingChoices, withoutPersonalThings, withSpacesFor } from "./collage-choices.ts";
+import { clearedIfEmpty, collageFrom, photosInPlaces, startingChoices, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -426,7 +426,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, placesTaken: {}, ...withoutPersonalThings(editing.choices) });
+  editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, placesTaken: {} }));
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
