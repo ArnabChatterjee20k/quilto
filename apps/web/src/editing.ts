@@ -115,7 +115,8 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
+    && first.margin === second.margin && first.corners === second.corners && first.background === second.background
+    && first.texts === second.texts;
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
@@ -137,6 +138,11 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
 /** Such a change needs no new layout, so it can follow a slider with any number of photos. */
 export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
   return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
+}
+
+/** Texts are drawn on their own, so they can follow typing and drags with any number of photos. */
+export function differsOnlyInTexts(one: CollageChoices, other: CollageChoices): boolean {
+  return one.texts !== other.texts && isSameChoices({ ...one, texts: other.texts }, other);
 }
 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */

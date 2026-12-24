@@ -45,12 +45,27 @@ export function breakLines(words: string, room: number, measureWords: (words: st
   });
 }
 
+/** How wide a line has to be for no word to be broken, and for no paragraph to be. */
+export function widthsNeeded(words: string, measureWords: (words: string) => number): { readonly word: number; readonly paragraph: number } {
+  const needed = { word: 0, paragraph: 0 };
+  for (const paragraph of words.split("\n")) {
+    needed.paragraph = Math.max(needed.paragraph, measureWords(withoutEnd(paragraph)));
+    for (const word of unbreakable(paragraph)) needed.word = Math.max(needed.word, measureWords(word));
+  }
+  return needed;
+}
+
+function unbreakable(paragraph: string): string[] {
+  const places = [...breakPlaces(paragraph), paragraph.length];
+  return places.map((place, i) => withoutEnd(paragraph.slice(places[i - 1] ?? 0, place)));
+}
+
 /** Lines of about the same length, so that no word is left alone on the last one. Long paragraphs fill their lines. */
 function linesOf(paragraph: string, room: number, measure: (words: string) => number): string[] {
   const places = [...breakPlaces(paragraph), paragraph.length];
   const filled = filledLines(paragraph, places, room, measure);
   if (filled.length < 2 || filled.length > MOST_EVEN_LINES) return filled;
-  let tooNarrow = Math.max(...places.map((place, i) => measure(withoutEnd(paragraph.slice(places[i - 1] ?? 0, place)))));
+  let tooNarrow = Math.max(...unbreakable(paragraph).map(measure));
   if (tooNarrow > room) return filled; // A word is broken already.
   let lines = filled;
   let wideEnough = room;

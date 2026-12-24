@@ -2,6 +2,8 @@ import { coverCrop, turnOf } from "@quilto/renderer";
 import type { PhotoCrop } from "@quilto/engine";
 import { createPictureBackground } from "./picture-background.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
+import { drawTexts } from "./text-drawing.ts";
+import { loadTextFonts } from "./text-fonts.ts";
 
 /** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
 const BAND_PIXELS = 16_000_000;
@@ -28,6 +30,8 @@ export class UnreadablePhotos extends Error {
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
 ): Promise<void> {
+  // Without its font a text would not look as on screen, so the picture isn't saved then.
+  if (picture.texts.length > 0) await loadTextFonts(picture.texts);
   await checkFiles(picture.backgroundPhoto ? [...picture.photos, picture.backgroundPhoto] : picture.photos);
   const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(bandPixels / size.width)));
   const boxes = picture.photos.map((_, i) => boxOf(picture, i, size));
@@ -59,6 +63,7 @@ export async function drawPicture(
         drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], top, bottom);
         advance(photoSteps);
       });
+      drawTexts(context, picture.texts, picture.collage.canvas, { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top });
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);

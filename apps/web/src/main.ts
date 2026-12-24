@@ -8,12 +8,13 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices } from "./collage-choices.ts";
+import { collageFrom, photosInPlaces, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
+import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -25,6 +26,8 @@ import { createPresetStrip } from "./preset-strip.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { createTextPanel } from "./text-panel.ts";
+import { createTextPicking } from "./text-picking.ts";
 import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
@@ -92,8 +95,8 @@ const editing = createEditing(startingChoices, (before) => {
     showScreen();
     return;
   }
-  if (differsOnlyInBackground(choices, before)) {
-    showBackground();
+  if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
+    if (choices.background !== before.background) showBackground();
     settings.show(choices, drawn);
     presetStrip.show(choices);
     showScreen();
@@ -190,6 +193,18 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
+const textPicking = createTextPicking(canvas, editing, picking, {
+  get canvas() {
+    return collageNow().canvas;
+  },
+  get view() {
+    return view;
+  },
+  get windowWidth() {
+    return stage.clientWidth;
+  },
+}, () => textPanel.startTyping(), announce, requestFrame);
+const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
 const exporting = createExporting({
   picture() {
@@ -198,7 +213,7 @@ const exporting = createExporting({
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf),
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
     };
   },
   get sizeName() {
@@ -211,11 +226,9 @@ listenForFiles(async (files) => {
   const chosen = await files;
   if (chosen.length > 0 && timesStartedOver === timesBefore) addPhotos(chosen);
 });
-// Only there on a narrow screen, where presets and settings together would leave no room for the collage.
-element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => {
-  document.body.dataset.panel = detail.value ?? "presets";
-});
-listenForViewInput(canvas, { pan, zoom, fit }, picking);
+element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
+listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
+makeRoomForKeyboard(element("text-words"));
 element("start-over").addEventListener("click", startOver);
 undoButton.addEventListener("click", stepBack);
 redoButton.addEventListener("click", stepForward);
@@ -227,9 +240,9 @@ addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!editing.cancelDrag() && !picking.stepBack()) return;
+    if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
-    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
+    if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
   } else return;
@@ -288,10 +301,11 @@ function addPhotos(files: readonly File[]): void {
 
 function startOver(): void {
   timesStartedOver++;
+  textPicking.pick(undefined);
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, background: backgroundWithoutPhotos(editing.choices) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, ...withoutPersonalThings(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -302,7 +316,7 @@ function stepBack(): void {
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
-  picking.settle();
+  settlePicked();
   editing.undo();
   backgroundPanel.stopOpening();
   afterStep(`Undone: ${label}`);
@@ -311,10 +325,16 @@ function stepBack(): void {
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
   const { label } = editing.history.redoSteps.at(-1)!;
-  picking.settle();
+  settlePicked();
   editing.redo();
   backgroundPanel.stopOpening();
   afterStep(`Redone: ${label}`);
+}
+
+function settlePicked(): void {
+  textPanel.stopTyping();
+  textPicking.settle();
+  picking.settle();
 }
 
 function afterStep(text: string): void {
@@ -393,6 +413,7 @@ function goBack(): void {
 
 /** For the photo toolbar and every message that isn't about saving. */
 function roomForMessages(canHaveTwoRows = true): number {
+  if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
   // Below this, the buttons of the photo toolbar need two rows. These layouts have more of them.
   const twoRowsBelow = editing.choices.isFreeform ? 800 : editing.choices.layout.kind === "feature" ? 520 : 0;
   return canHaveTwoRows && stage.clientWidth < twoRowsBelow ? 124 : stage.clientWidth < 600 ? 72 : 88;
@@ -466,6 +487,14 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
+/** Only narrow screens have this choice. There, presets and settings together would leave no room for the collage. */
+function showPanel(name: string): void {
+  document.body.dataset.panel = name;
+  const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
+  if (choice.value !== name) choice.value = name;
+  textPanel.noteShown(name);
+}
+
 function requestFrame(): void {
   if (frameRequested) return;
   frameRequested = true;
@@ -501,7 +530,7 @@ function drawFrame(): void {
   drawnView = view;
   // Previews wait while the view or a photo moves, so that it moves smoothly.
   if (viewMoved && presetStrip.isOutdated) requestFrame();
-  else if (!picking.isCarrying && presetStrip.drawNext()) sendCollage();
+  else if (!picking.isCarrying && !textPicking.isCarrying && presetStrip.drawNext()) sendCollage();
   viewMoved = false;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
@@ -512,6 +541,8 @@ function drawFrame(): void {
   keepFocus(() => {
     picking.showMarks(drawn.cornerRadius * view.scale, view);
     freeformSettings.show(picking.pickedId);
+    textPicking.show(view);
+    textPanel.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
   showEdge();

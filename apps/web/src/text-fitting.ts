@@ -1,0 +1,56 @@
+import type { CanvasSize, CollageText } from "@quilto/engine";
+import { textLimits } from "@quilto/engine";
+import { textFit } from "./text-drawing.ts";
+
+/** As wide as a text gets by itself, as a share of the canvas's width. Only the person makes it wider. */
+export const WIDEST = 0.92;
+
+/**
+ * The text with other words. `before` is the text as it was when typing began, so nothing that was typed and taken back
+ * leaves a trace. A line that was never broken gets wider until it fills the canvas. A word that is too long makes the text smaller, and isn't cut.
+ */
+export function withWords(before: CollageText, words: string, canvas: CanvasSize): CollageText {
+  const text = { ...before, words };
+  const widest = Math.max(WIDEST, before.width);
+  const { widthForLines } = textFit(text);
+  return snug(withWholeWords(textFit(before).isBroken ? text : { ...text, width: Math.min(widest, widthForLines) }, widest), canvas);
+}
+
+/** The text in another font, with as many lines as before if they fit on the canvas. */
+export function withFont(before: CollageText, font: CollageText["font"], canvas: CanvasSize): CollageText {
+  const { lineCount } = textFit(before);
+  const widest = Math.max(WIDEST, before.width);
+  const text = { ...before, font };
+  let [tooNarrow, width] = [0, Math.min(widest, textFit(text).widthForLines)];
+  if (textFit({ ...text, width }).lineCount <= lineCount)
+    while (width - tooNarrow > 0.002) {
+      const middle = (tooNarrow + width) / 2;
+      if (textFit({ ...text, width: middle }).lineCount > lineCount) tooNarrow = middle;
+      else width = middle;
+    }
+  return snug(withWholeWords({ ...text, width }, widest), canvas);
+}
+
+/** The text in another size. Its lines stay the same until it fills the canvas, and then break earlier. `before` is from when the slider was pressed. */
+export function withSize(before: CollageText, size: number, canvas: CanvasSize): CollageText {
+  const width = Math.min(Math.max(WIDEST, before.width), (before.width * size) / before.size);
+  const text = { ...before, size, width };
+  return snug({ ...text, width: Math.max(width, textFit(text).widthForWords) }, canvas);
+}
+
+/** The text with a frame just as wide as its lines, so that the handles are at the letters. Nothing moves. */
+export function snug(text: CollageText, canvas: CanvasSize): CollageText {
+  const width = Math.min(Math.max(textFit(text).width, textLimits.minWidth), textLimits.maxWidth);
+  const lost = text.width - width;
+  if (text.align === "center" || lost === 0) return { ...text, width };
+  const by = (text.align === "left" ? -lost : lost) / 2;
+  const turn = (text.angle * Math.PI) / 180;
+  return { ...text, width, x: text.x + by * Math.cos(turn), y: text.y + (by * Math.sin(turn) * canvas.width) / canvas.height };
+}
+
+function withWholeWords(text: CollageText, widest: number): CollageText {
+  const { widthForWords } = textFit(text);
+  if (widthForWords <= text.width) return text;
+  const width = Math.min(widest, widthForWords);
+  return { ...text, width, size: Math.max(textLimits.minSize, (text.size * width) / widthForWords) };
+}

@@ -28,6 +28,8 @@ export interface PresetStrip {
   drawNext(): boolean;
   /** Whether `drawNext` may have something to draw. */
   readonly isOutdated: boolean;
+  /** The main colors of the first photos, also for texts. The same list until they change. */
+  readonly photoColors: readonly PhotoColor[];
 }
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
@@ -221,6 +223,9 @@ export function createPresetStrip(
     drawNext,
     get isOutdated() {
       return isOutdated;
+    },
+    get photoColors() {
+      return colors;
     },
   };
 }
