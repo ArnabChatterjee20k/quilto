@@ -2824,6 +2824,56 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect.poll(large).toBe(3);
   });
 
+test("the large photos spread over the collage and get larger and smaller, also after another layout, undo and a reload", async ({ page }) => {
+  test.slow();
+  const favourites = ["#ff0000", "#00c000", "#0000ff"];
+  await choose(page, await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: i % 3 ? 200 : 400, color: favourites[i] ?? "#c0c0c0" }))));
+  await importFinished(page, "40 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  const size = page.getByRole("slider", { name: "Size of the large photos" });
+  const shownSize = page.locator("#large-size ui-slider-value");
+  await expect(shownSize).toHaveText("Usual");
+  await page.getByRole("radio", { name: "Spread", exact: true }).click();
+  await expect(page.locator("#spreads-several")).toBeVisible();
+  for (const color of favourites.slice(1)) {
+    const { middle } = (await whereColorsAre(page, [color]))[0]!;
+    await page.mouse.click(middle.x, middle.y);
+    await page.getByRole("button", { name: "Make large" }).click();
+  }
+  await expect(page.locator("#status")).toHaveText("Large, 3 of 6");
+  await expect(page.locator("#spreads-several")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  const parts = async () => (await whereColorsAre(page, favourites)).reduce((sum, { part }) => sum + part, 0);
+  const usual = await parts();
+  // Apart from each other: in the middle of all three is another photo or more.
+  const middles = (await whereColorsAre(page, favourites)).map(({ middle }) => middle);
+  const { width } = await wholeCanvas(page);
+  for (const [i, one] of middles.entries()) for (const other of middles.slice(i + 1)) expect(Math.hypot(one.x - other.x, one.y - other.y)).toBeGreaterThan(width / 4);
+
+  await size.press("Home");
+  await expect(shownSize).toHaveText("-100");
+  await expect.poll(parts).toBeLessThan(usual * 0.9);
+  const least = await parts();
+  await size.press("End");
+  await expect(shownSize).toHaveText("+100");
+  await expect.poll(parts).toBeGreaterThan(usual * 1.1);
+  await page.locator("#undo").click();
+  await expect(shownSize).toHaveText("-100");
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  await expect(page.getByRole("radio", { name: "Spread", exact: true })).toBeChecked();
+  await expect(shownSize).toHaveText("-100");
+  await expect.poll(parts).toBeCloseTo(least, 2);
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("40 photos");
+  await expect.poll(parts).toBeCloseTo(least, 2);
+  await expect(shownSize).toHaveText("-100");
+});
+
 test("Make large says why when enough photos are large, and Make small makes room", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(9).fill([200, 200])));
   await importFinished(page, "9 photos");

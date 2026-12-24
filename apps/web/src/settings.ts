@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, sizeName } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, largeInFront, marginFor, mostSpacing, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -61,6 +61,8 @@ export function createSettings(
   const margin = slider("margin");
   const corners = slider("corners");
   const largeAt = document.querySelector<SegmentedControl>("#large-at")!;
+  const largeSize = slider("large-size");
+  largeSize.format = (size) => (size === 0 ? "Usual" : size > 0 ? `+${size}` : `${size}`);
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
   let shownCount = "";
   let shownPhotoCount = 0;
@@ -75,11 +77,12 @@ export function createSettings(
     const layout = event.detail.value === "feature" ? layoutWithLarge() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value) }));
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, Number(largeSize.value)) }));
   const sizeSettings = createSizeSettings(editing, joinDrags);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
+  changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(largeAt.value, value) }));
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
@@ -133,11 +136,16 @@ export function createSettings(
       // Photos in Scatter overlap, so there is no space between them.
       const hasGap = !choices.isFreeform && choices.layout.kind !== "scatter";
       gap.hidden = !hasGap;
-      const large = choices.isFreeform || choices.layout.kind !== "feature" ? undefined : choices.layout.at;
+      const large = choices.isFreeform || choices.layout.kind !== "feature" ? undefined : choices.layout;
       document.querySelector<HTMLElement>("#large-photo")!.hidden = large === undefined;
       // The layout does that when a few photos would lose too much around the middle.
-      document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = large !== "center" || !startsInCorner;
-      if (large && largeAt.value !== large) largeAt.value = large;
+      document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = large?.at !== "center" || !startsInCorner;
+      document.querySelector<HTMLElement>("#spreads-several")!.hidden = large?.at !== "spread" || largeInFront(choices.photoIds, choices.largePhotoIds).length > 1 || photoCount < 2;
+      if (large) {
+        if (largeAt.value !== large.at) largeAt.value = large.at;
+        const size = large.size ?? 0;
+        if (largeSize.value !== size) largeSize.value = size;
+      }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
         const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
@@ -174,10 +182,10 @@ export function createSettings(
   };
 }
 
-const largeIn = (place: unknown): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"] });
+const largeIn = (place: unknown, size: number): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"], ...(size !== 0 && { size }) });
 
-/** With the large photos where they were the last time. */
-export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelector<SegmentedControl>("#large-at")!.value ?? "corner");
+/** With the large photos where they were the last time, and as large. */
+export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelector<SegmentedControl>("#large-at")!.value ?? "corner", Number(slider("large-size").value));
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 export function showFromTop(section: HTMLElement): void {

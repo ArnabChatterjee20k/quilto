@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
+import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -336,7 +336,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, at } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, at, size } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -344,8 +344,8 @@ function layout(value: unknown): Layout {
     case "justified": return { kind, rows: count(rows) };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
     case "feature":
-      if (at !== "corner" && at !== "center") throw new Unreadable();
-      return { kind, at };
+      if (at !== "corner" && at !== "center" && at !== "spread") throw new Unreadable();
+      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }) };
     case "scatter": case "honeycomb": case "circles": return { kind };
     default: throw new Unreadable();
   }
