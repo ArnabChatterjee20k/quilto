@@ -1,12 +1,14 @@
 import type { Photo, Placements } from "./collage.ts";
 import { clamp } from "./arrangement.ts";
 import { masonryColumns } from "./masonry.ts";
-import { cellRatio, cut, placeSlices } from "./slices.ts";
+import { arrangeInPlaces, cellRatio, cut, placeSlices } from "./slices.ts";
 import type { Cut } from "./slices.ts";
 
 /** Degrees. Below the least, a photo looks like a mistake instead of turned. */
 const LEAST_TURN = 2;
 const MOST_TURN = 6;
+/** Up to this many photos, the first ones turn against their neighbors and none turns less than the least. Else it looks like one crooked print. */
+const FEW = 4;
 /** Turned photos hang over their neighbors by at most about this part of the smallest room around them, so they never hide one. */
 const MOST_GROWTH = 0.2;
 /** How far a photo may be from the middle of its cell to either side, as a part of the smallest room around it. */
@@ -42,8 +44,12 @@ export function scatterPhotos(
     const cellX = cells[i * 4]!, cellY = cells[i * 4 + 1]!, cellWidth = cells[i * 4 + 2]!, cellHeight = cells[i * 4 + 3]!;
     if (!(roomAround[i]! > 0)) continue;
     const side = chance(i, 0) * 2 - 1;
-    const mostHere = Math.atan((MOST_GROWTH * roomAround[i]!) / Math.max(cellWidth, cellHeight));
-    const turn = Math.min(((LEAST_TURN + (MOST_TURN - LEAST_TURN) * Math.abs(side)) * Math.PI) / 180, mostHere);
+    const mostWith = (room: number) => Math.atan((MOST_GROWTH * room) / Math.max(cellWidth, cellHeight));
+    const least = (LEAST_TURN * Math.PI) / 180;
+    const wanted = least + ((MOST_TURN - LEAST_TURN) * Math.abs(side) * Math.PI) / 180;
+    const turn = Math.max(photos.length > FEW ? 0 : Math.min(least, mostWith(Math.min(cellWidth, cellHeight))), Math.min(wanted, mostWith(roomAround[i]!)));
+    // Two and two above each other, as the first four often are, turn like a checkerboard. Also among more photos, so they stay when one is added.
+    const isClockwise = i < FEW ? i === 1 || i === 2 : side > 0;
 
     const moveX = (chance(i, 1) * 2 - 1) * LOOSENESS * roomAround[i]!;
     const moveY = (chance(i, 2) * 2 - 1) * LOOSENESS * roomAround[i]!;
@@ -55,7 +61,7 @@ export function scatterPhotos(
     const turnedWidth = coveredWidth * Math.cos(turn) + coveredHeight * Math.sin(turn);
     const turnedHeight = coveredHeight * Math.cos(turn) + coveredWidth * Math.sin(turn);
     placements.set([centerX - turnedWidth / 2, centerY - turnedHeight / 2, turnedWidth, turnedHeight], i * 4);
-    angles[i] = (Math.sign(side) * turn * 180) / Math.PI;
+    angles[i] = ((isClockwise ? turn : -turn) * 180) / Math.PI;
   }
   return { placements, angles };
 }
@@ -68,7 +74,7 @@ function unevenCells(
   photos: readonly Photo[], shape: number, x: number, y: number, width: number, height: number,
 ): { cells: Placements; roomAround: Float32Array } {
   const limited = photos.map((photo) => ({ ...photo, width: cellRatio(photo, 1 / 3, 3), height: 1 }));
-  const { parts } = masonryColumns(limited, { kind: "masonry", columns: "auto" }, shape);
+  const { parts } = arrangeInPlaces(limited, (as) => masonryColumns(as, { kind: "masonry", columns: "auto" }, shape)) as Cut;
   const columns = parts.map((column) => (column as Cut).parts as number[]);
   const widths = parts.map((_, column) => about1(column, 4, UNEVEN_WIDTHS));
   const allWidths = widths.reduce((sum, each) => sum + each, 0);

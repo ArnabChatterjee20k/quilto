@@ -1,6 +1,6 @@
 import { backgroundLimits as limits } from "./background.ts";
 import type { Background, ColorStop, MeshPoint } from "./background.ts";
-import { color, fields, InvalidValue, number, oneOf } from "./checked-values.ts";
+import { color, fields, id, InvalidValue, list, number, oneOf } from "./checked-values.ts";
 
 export type ParsedBackground =
   | { readonly ok: true; readonly background: Background }
@@ -66,7 +66,7 @@ function background(value: unknown): Background {
     case "image":
       return {
         kind,
-        imageId: id(from.imageId, "imageId"),
+        imageId: id(from.imageId, "imageId", limits.idLength),
         fit: oneOf(from.fit, "fit", ["cover", "contain", "tile"]),
         blur: number(from.blur, "blur", 0, 1),
         color: color(from.color, "color"),
@@ -75,26 +75,12 @@ function background(value: unknown): Background {
     case "photo":
       return {
         kind,
-        photoId: id(from.photoId, "photoId"),
+        photoId: id(from.photoId, "photoId", limits.idLength),
         blur: number(from.blur, "blur", 0, 1),
         color: color(from.color, "color"),
         grain,
       };
   }
-}
-
-function id(value: unknown, name: string): string {
-  if (typeof value !== "string" || value.length === 0 || value.length > limits.idLength) {
-    throw new InvalidValue(`${name} must be text of 1 to ${limits.idLength} characters.`);
-  }
-  return value;
-}
-
-/** Checks the length before reading any item. */
-function list<T>(value: unknown, name: string, min: number, max: number, item: (value: unknown, name: string) => T): T[] {
-  const length = Array.isArray(value) ? value.length : -1;
-  if (length < min || length > max) throw new InvalidValue(`${name} must be a list of ${min} to ${max} items.`);
-  return Array.from({ length }, (_, i) => item((value as unknown[])[i], `${name}[${i}]`));
 }
 
 function colorStops(value: unknown): ColorStop[] {

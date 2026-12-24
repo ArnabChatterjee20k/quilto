@@ -5,7 +5,7 @@ import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicBlocks } from "./mosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
-import { cellRatio, placeSlices } from "./slices.ts";
+import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
 /** Computes every photo's rectangle and angle, in photo order. Only the scatter layout turns photos. */
@@ -31,13 +31,15 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const height = canvasHeight - margin * 2;
   const requestedGap = lengthOrZero(collage.gap);
 
-  if (collage.layout.kind !== "grid") {
+  const { layout } = collage;
+  if (layout.kind !== "grid") {
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
-    if (collage.layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
-    return { placements: placeSlices(arrange(photos, collage.layout, shape), count, margin, margin, width, height, requestedGap) };
+    if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
+    const slices = arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
+    return { placements: placeSlices(slices, count, margin, margin, width, height, requestedGap) };
   }
 
-  const requested = collage.layout.columns;
+  const requested = layout.columns;
   const columns =
     typeof requested === "number" && requested >= 1
       ? Math.min(Math.floor(requested), count)
@@ -138,14 +140,25 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
   return Math.max(1, best);
 }
 
+function between(from: number, to: number, part: number): number {
+  return from + (to - from) * part;
+}
+
 /**
  * How badly cells of a given shape crop the photos on average: the squared log ratio of the shapes.
  * Losing height counts more than losing width, because that is what cuts off heads.
  */
 function averageCrop(photos: readonly Photo[]): (cellShape: number) => number {
   const count = photos.length;
-  // Wide photos count as nearly square: they look fine without their sides, but wide cells behead the upright photos among them.
-  const shapes = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.5, 1.2))).sort();
+  // From 1 when all photos are wide down to 0 when one in twenty is not, so one more photo changes little. Squares are not wide.
+  // Few photos leave too few grids to choose from: there it would trade sides for tops, or make tall strips.
+  const wide = count < 10 ? 0 : Math.max(0, 1 - (photos.filter((photo) => cellRatio(photo, 0.5, 2) < 1.1).length / count) * 20);
+  // Among upright photos, wide ones count as nearly square: they look fine without their sides, but wide cells behead the
+  // upright ones. On their own they count as they are, up to 16:9.
+  const widest = between(1.2, 16 / 9, wide);
+  // Cells for wide photos are easily stretched so far that they cut off tops.
+  const heightWeight = between(1.5, 8, wide);
+  const shapes = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.5, widest))).sort();
   // Running totals over the sorted shapes give the sum for any cell shape without a look at every photo.
   const sums = new Float64Array(count + 1);
   const squares = new Float64Array(count + 1);
@@ -164,6 +177,6 @@ function averageCrop(photos: readonly Photo[]): (cellShape: number) => number {
     const crop = (photos: number, sum: number, square: number) => cell * cell * photos - 2 * cell * sum + square;
     const losingHeight = crop(narrower, sums[narrower]!, squares[narrower]!);
     const losingWidth = crop(count - narrower, sums[count]! - sums[narrower]!, squares[count]! - squares[narrower]!);
-    return (losingHeight * 1.5 + losingWidth) / count;
+    return (losingHeight * heightWeight + losingWidth) / count;
   };
 }

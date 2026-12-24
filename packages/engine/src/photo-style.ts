@@ -1,3 +1,4 @@
+import { turned } from "./arrangement.ts";
 import type { Color } from "./background.ts";
 
 /*
@@ -71,8 +72,8 @@ export interface PhotoArea {
 }
 
 /**
- * The part of a tile the photo fills. Without a frame that is all of it. Give its size to `coverCrop` and
- * `movePhotoInFrame`. Its corners have the same center as the tile's, unless it is too small for that.
+ * The part of a tile the photo fills. Without a frame that is all of it. Give its size to `coverCrop`, and
+ * `photoInTile` to what moves the photo or shows all of it. Its corners have the same center as the tile's, unless it is too small for that.
  */
 export function photoArea(tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined): PhotoArea {
   const radius = Math.max(0, Math.min(tileCornerRadius, tileWidth / 2, tileHeight / 2)) || 0;
@@ -80,6 +81,14 @@ export function photoArea(tileWidth: number, tileHeight: number, tileCornerRadiu
   const lowerEdge = frame?.kind === "paper" ? edge * PAPER_LOWER_EDGE : edge;
   const width = tileWidth - edge * 2, height = tileHeight - edge - lowerEdge;
   return { x: edge, y: edge, width, height, cornerRadius: Math.max(0, Math.min(radius - edge, width / 2, height / 2)) };
+}
+
+/** The placement of the photo in a tile, from the placement of the tile. Like that one, it is given as it lies before turning around its own middle. */
+export function photoInTile(tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined): [number, number, number, number] {
+  const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
+  const { x, y, width, height } = photoArea(tileWidth, tileHeight, tileCornerRadius, frame);
+  const fromMiddle = turned(x + (width - tileWidth) / 2, y + (height - tileHeight) / 2, angle);
+  return [tileX + (tileWidth - width) / 2 + fromMiddle.x, tileY + (tileHeight - height) / 2 + fromMiddle.y, width, height];
 }
 
 /** The shadow of one tile. */
