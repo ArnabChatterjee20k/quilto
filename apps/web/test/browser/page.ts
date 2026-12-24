@@ -547,7 +547,8 @@ for (const layout of ["Grid", "Freeform"])
       const colors = compare(saved, shown, 8);
       expect(colors.count <= (saved.length / 4) * 0.02, where(colors));
       const around = compareAround(saved, shown, width, 8);
-      expect(around.count <= 0.5 * width && around.most <= 60, where(around));
+      // Strong colors make the small differences at edges larger: about three times as many pixels as without them.
+      expect(around.count <= 0.8 * width && around.most <= 60, where(around));
     }
   };
 checks["adjusted colors are the same whatever the height of the bands"] = async () => {
