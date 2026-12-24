@@ -3,9 +3,9 @@ import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
-import type { PictureProblem } from "./picture-worker.ts";
+import type { PictureProblem } from "./picture-problem.ts";
 import { removeSavedPictures, savePicture } from "./save-picture.ts";
-import type { PictureSaving } from "./save-picture.ts";
+import type { PictureSaving, SavingOutcome } from "./save-picture.ts";
 
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
@@ -22,6 +22,8 @@ export interface Exporting {
    */
   follow(photoIds: readonly string[], isPossible: boolean): void;
 }
+
+type ShownOutcome = Exclude<SavingOutcome, "canceled">;
 
 /** How long the message that a picture was saved stays. */
 const SAVED_MESSAGE_MS = 6000;
@@ -52,7 +54,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let savedIds: ReadonlySet<string> = new Set();
   let isOfEarlierCollage = false;
   /** Of the last save, while its message is there. */
-  let shownOutcome: "saved" | PictureProblem | undefined;
+  let shownOutcome: ShownOutcome | undefined;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showButton = () => (button.disabled = !isPossible || current !== undefined);
@@ -111,7 +113,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     announce("Saving your collage");
     const outcome = await thisSaving.result; // Never settles when it is canceled.
     stop();
-    showResult(outcome);
+    if (outcome === "canceled") announce("Export canceled");
+    else showResult(outcome);
   }
 
   function showWhichCollage(): void {
@@ -132,15 +135,15 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     (button.checkVisibility() ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
   }
 
-  function showResult(outcome: "saved" | PictureProblem): void {
+  function showResult(outcome: ShownOutcome): void {
     clearTimeout(resultTimer);
     shownOutcome = outcome;
-    const isSaved = outcome === "saved";
+    const isSaved = "folder" in outcome;
     const text = isOfEarlierCollage
-      ? isSaved ? "The earlier collage is now in Downloads" : "The earlier collage was not saved. To try again, bring it back with Undo or Redo."
-      : isSaved ? "Your collage is now in Downloads" : `Nothing was saved. ${explanationOf(outcome)}`;
+      ? isSaved ? `The earlier collage is now in ${outcome.folder}` : "The earlier collage was not saved. To try again, bring it back with Undo or Redo."
+      : isSaved ? `Your collage is now in ${outcome.folder}` : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
-    const unreadable = !isOfEarlierCollage && typeof outcome === "object" && outcome.kind === "unreadable photos" ? outcome.names : [];
+    const unreadable = !isOfEarlierCollage && !isSaved && outcome.kind === "unreadable photos" ? outcome.names : [];
     names.hidden = unreadable.length < 2;
     names.open = false;
     names.querySelector("ul")!.replaceChildren(...unreadable.map((name) => {
@@ -187,6 +190,7 @@ function explanationOf(problem: PictureProblem): string {
         : `The files of ${names.length} photos were moved, deleted or changed. Put them back or remove the photos, then export again.`;
     }
     case "no room": return "There isn’t enough free space on this device. Free some space or pick a smaller size.";
+    case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "unknown": return "Something went wrong. Try again, or pick a smaller size.";
   }
 }
