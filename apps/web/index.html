@@ -37,6 +37,8 @@
             <ui-segmented-control-item value="full-quality"><span>Full quality</span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="large-print"><span>Large print</span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
+          <p id="print-note" aria-live="polite"></p>
+          <button type="button" id="show-soft-photo" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -385,6 +387,19 @@
       <details name="settings">
         <summary><span>Size</span><span class="summary"><span id="size-summary"></span></span></summary>
         <div class="controls">
+          <div id="size-sides">
+            <span aria-hidden="true">Width</span>
+            <span aria-hidden="true">Height</span>
+            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+            <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+            <button type="button" id="turn-size">Turn</button>
+          </div>
+          <ui-segmented-control id="size-unit" class="tabs" aria-label="Unit" default-value="px">
+            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
+            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="size-hint" role="status"></p>
           <ui-segmented-control id="size" class="tiles" aria-label="Size" default-value="Photo 3:2">
             <ui-segmented-control-item value="Square"><i style="width: 40px; height: 40px"></i>Square</ui-segmented-control-item>
             <ui-segmented-control-item value="Post 4:5"><i style="width: 32px; height: 40px"></i>Post 4:5</ui-segmented-control-item>
@@ -395,6 +410,10 @@
             <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i>A4 print</ui-segmented-control-item>
             <ui-segmented-control-item value="A3 print"><i style="width: 40px; height: 28.3px"></i>A3 print</ui-segmented-control-item>
             <ui-segmented-control-item value="Desktop 16:10"><i style="width: 40px; height: 25px"></i>Desktop 16:10</ui-segmented-control-item>
+            <ui-segmented-control-item value="20 × 15 cm"><i style="width: 40px; height: 30px"></i>20 × 15 cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="40 × 30 cm"><i style="width: 40px; height: 30px"></i>40 × 30 cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="80 × 60 cm"><i style="width: 40px; height: 30px"></i>80 × 60 cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="own"><i id="own-shape"></i>Your own</ui-segmented-control-item>
           </ui-segmented-control>
         </div>
       </details>

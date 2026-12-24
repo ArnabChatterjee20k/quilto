@@ -391,7 +391,12 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await page.getByRole("radio", { name: "Banner 2:1" }).click();
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
     await expectWhole();
-    await page.locator("#undo").click();
+    // Also on the flattest that can be typed.
+    await page.getByRole("textbox", { name: "Height", exact: true }).fill("750");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#size-summary")).toHaveText("3000 × 750 px");
+    await expectWhole();
+    for (let i = 0; i < 2; i++) await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
   });
 
@@ -514,6 +519,27 @@ test.describe("on a phone", () => {
     expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", steps);
   });
+});
+
+test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {
+  await addText(page, "Mia");
+  await page.locator("#text-words").blur(); // Previews and their colors wait while someone types.
+  const offered = () => page.locator("#text-colors [aria-label*=photos]").evaluateAll((colors) => colors.map((color) => color.outerHTML.match(/#[0-9a-f]{6}/i)?.[0]));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+  const before = await offered();
+  expect(before[0]).toBeTruthy();
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
+      // Until nothing else asks for a frame any more.
+      if (message.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
+      else post.call(this, message, ...rest);
+    };
+  });
+  const colors = ["#10c0c0", "#e0c010", "#8020c0", "#20a040"];
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `new${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("body")).toHaveAttribute("data-asked-for-colors", { timeout: 15_000 });
+  await expect.poll(offered).not.toEqual(before);
 });
 
 async function addText(page: Page, words: string): Promise<void> {
