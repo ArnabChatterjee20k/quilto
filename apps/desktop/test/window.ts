@@ -1,0 +1,246 @@
+/**
+ * Opens the built app on Linux and checks what only its window can get wrong. Needs WebKitWebDriver and a screen, or
+ * xvfb-run: xvfb-run npm run check:window -w @quilto/desktop
+ * With `debug` it opens the debug app, which must have been built with test/reach-network.js in apps/web/dist.
+ */
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const PROFILE = process.argv[2] ?? "release";
+const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
+const PORT = 4478;
+/** Easy to tell apart, also after JPEG changed them a little. */
+const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
+
+declare global {
+  interface Window {
+    savedFile?: Blob;
+  }
+}
+
+const folder = await mkdtemp(join(tmpdir(), "quilto-window-"));
+const driver = spawn("WebKitWebDriver", [`--port=${PORT}`], {
+  stdio: "ignore",
+  env: { ...process.env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder },
+});
+/** Counts who reaches it. A real site could also be out of reach because this computer is offline. */
+let visits = 0;
+const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
+let session = "";
+const open = async () => {
+  const { sessionId } = await ask("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: APP, args: [] } } } });
+  session = `/session/${sessionId}`;
+  await ask("POST", `${session}/timeouts`, { script: 60_000 });
+  await until(() => inPage(() => document.querySelector("#choose-photos") !== null), "the page didn't open");
+};
+const isKeptWhole = () => inPage(() => document.querySelector("#keeping")!.textContent === "Kept on this device");
+const problems: string[] = [];
+const expect = (isRight: boolean, problem: string) => void (isRight || problems.push(problem));
+
+try {
+  await until(() => ask("GET", "/status").then(() => true, () => false), "WebKitWebDriver doesn't answer");
+  await open();
+
+  // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
+  const paths = [];
+  for (const [i, color] of COLORS.entries()) paths.push(await photoOf(color, `${i}.jpg`));
+  await giveFiles("#choose-photos", paths);
+  await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
+  await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
+  const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
+  for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
+
+  const stored = await inPage(async () => (await navigator.storage.getDirectory()).kind);
+  expect(stored === "directory", "there is no private storage");
+
+  const room = await inPage(() => window.roomToKeep!());
+  expect(Number.isInteger(room), `the room on the disk is ${room}`);
+
+  // WebKitGTK has WebGL2 only on the page, so the page has to draw all that isn't a plain color.
+  await inPage(() => {
+    document.querySelector<HTMLElement>("aside details:has(#background-tab) > summary")!.click();
+  });
+  const behind = await photoOf([240, 200, 40], "behind.jpg");
+  for (const [tab, colors] of [["gradient", undefined], ["pattern", undefined], ["photo", COLORS], ["image", [[240, 200, 40]]]] as const) {
+    await inPage((name) => document.querySelector<HTMLElement>(`#background-tab [value=${name}]`)!.click(), tab);
+    if (tab === "image") await giveFiles("#background-file", [behind]);
+    await until(() => inPage(() => {
+      const swatches = [...document.querySelectorAll<HTMLCanvasElement>("#background-choices canvas")];
+      return swatches.length > 0 && swatches.every((canvas) => canvas.getContext("2d")!.getImageData(48, 48, 1, 1).data[3]! > 0);
+    }), `a swatch in the tab ${tab} stays empty`);
+    const shown = await inPage(async () => {
+      const input = document.querySelector<HTMLInputElement>("#background-choices input")!;
+      input.click();
+      await new Promise((done) => setTimeout(done, 500));
+      const swatch = input.closest("label")!.querySelector("canvas")!;
+      return [...swatch.getContext("2d")!.getImageData(0, 0, swatch.width, swatch.height).data];
+    });
+    const { inMargin: saved, width, took } = await save();
+    console.log(`${tab}: saved ${width} pixels wide in ${took} ms`);
+    const seenInSwatch: readonly (readonly number[])[] = colors ?? pixelsOf(shown);
+    const wrong = pixelsOf(saved).filter((pixel) => !seenInSwatch.some((color) => isNear(pixel, color)));
+    expect(wrong.length === 0, `the saved ${tab} has ${wrong.length} pixels in other colors, such as rgb(${wrong[0]})`);
+    if (!colors) expect(new Set(pixelsOf(saved).map(String)).size > 1, `the saved ${tab} has only one color`);
+  }
+
+  // A text needs a font file, on the page and in the worker that saves.
+  await inPage(() => {
+    document.querySelector<HTMLElement>("#text-section > summary")!.click();
+    document.querySelector<HTMLElement>("#add-text")!.click();
+    const words = document.querySelector<HTMLTextAreaElement>("#text-words")!;
+    words.value = "Summer 2026";
+    words.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await until(() => inPage(() => [...document.fonts].some(({ family, status }) => family.includes("quilto-") && status === "loaded")), "the font of a text was not loaded");
+
+  // What the page must not be able to do.
+  const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+  await inPage((url) => fetch(url, { mode: "no-cors" }).then(() => {}, () => {}), address);
+  expect(visits === 0, "the page reached the network");
+  const worker = await inPage((url) => new Promise<string>((tell) => {
+    const started = new Worker("/reach-network.js");
+    started.onmessage = ({ data }) => tell(data);
+    started.onerror = () => tell("not started");
+    started.postMessage(url);
+  }), address);
+  if (PROFILE === "debug") expect(worker === "refused", `the worker that tries the network: ${worker}`);
+  expect(visits === 0, "a worker reached the network");
+  expect(await inPage((url) => new FontFace("Another", `url(${url}font.woff2)`).load().then(() => false, () => true), address), "a font came from another site");
+  expect(visits === 0, "a font reached the network");
+  const rulesOf = (path: string) => inPage(async (at) => (await fetch(at)).headers.get("content-security-policy") ?? "", path);
+  const scripts = await inPage(() => performance.getEntriesByType("resource").map(({ name }) => name).filter((name) => name.endsWith(".js")));
+  for (const path of ["/", ...scripts]) expect((await rulesOf(path)).includes("connect-src 'self'"), `${path} comes without the rules`);
+  for (const command of ["plugin:dialog|open", "plugin:dialog|save", "plugin:event|listen", "plugin:window|close"]) {
+    const answer = await inPage((name) => (window as any).__TAURI_INTERNALS__.invoke(name, {}).then(() => "allowed", String), command);
+    expect(answer.includes("not allowed"), `${command} is not refused: ${answer}`);
+  }
+  await inPage(() => void (location.href = "https://example.com/"));
+  await new Promise((done) => setTimeout(done, 1000));
+  expect(await inPage(() => location.host === "localhost"), "the page opened another site");
+
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) expect(await inPage((unused) => !(unused in window), name), `the page has ${name}`);
+
+  // The next day it has to be complete, so that it can be saved without the files.
+  await until(isKeptWhole, "the photos were not kept whole");
+  await ask("DELETE", session);
+  for (const path of [...paths, behind]) await rm(path);
+  await open();
+  await until(() => inPage(() => document.querySelector("#photo-count")?.textContent === "6 photos"), "the collage was not kept");
+  await until(isKeptWhole, "the collage came back without its whole photos");
+  const { width, news } = await save();
+  expect(news === "Your collage is now in Pictures", `after a restart it says: ${news}`);
+  console.log(`after a restart: saved ${width} pixels wide`);
+} finally {
+  if (session) await ask("DELETE", session).catch(() => {});
+  await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
+  driver.kill();
+  site.close();
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
+}
+for (const problem of problems) console.error(`FAIL ${problem}`);
+console.log(problems.length === 0 ? "The window works" : `${problems.length} problems`);
+process.exitCode = problems.length === 0 ? 0 : 1;
+
+async function ask(method: string, path: string, body?: object): Promise<any> {
+  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { method, body: body && JSON.stringify(body) });
+  const { value } = (await response.json()) as { value: any };
+  if (value?.error) throw new Error(`${value.error}: ${value.message}`);
+  return value;
+}
+
+/** Exports the collage with the dialog, and keeps the picture in the page instead of a file. */
+async function save(): Promise<{ inMargin: number[]; width: number; took: number; news: string }> {
+  await until(() => inPage(() => !document.querySelector<HTMLButtonElement>("#export")!.disabled), "Export stays off");
+  return inPage(async () => {
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    window.saveFile = async (file) => {
+      window.savedFile = file;
+      return "Pictures";
+    };
+    document.querySelector<HTMLElement>("#export")!.click();
+    await wait(500);
+    if (!document.querySelector<HTMLElement>("#share-picture")!.hidden) throw new Error("Share is offered, but the window can't share");
+    const start = performance.now();
+    document.querySelector<HTMLElement>("#save-picture")!.click();
+    while (!("savedFile" in window)) {
+      if (performance.now() - start > 50_000) throw new Error(`Nothing was saved: ${document.querySelector("#saving-result-text")!.textContent}`);
+      await wait(100);
+    }
+    const took = Math.round(performance.now() - start);
+    const picture = await createImageBitmap(window.savedFile as Blob);
+    delete window.savedFile;
+    while (document.querySelector<HTMLElement>("#saving-result")!.hidden) await wait(50);
+    const news = document.querySelector("#saving-result-text")!.textContent!;
+    const context = Object.assign(document.createElement("canvas"), { width: picture.width, height: 100 }).getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(picture, 0, 0);
+    const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
+    return { inMargin, width: picture.width, took, news };
+  });
+}
+
+async function giveFiles(input: string, paths: readonly string[]): Promise<void> {
+  const element = Object.values(await ask("POST", `${session}/element`, { using: "css selector", value: input }))[0];
+  await ask("POST", `${session}/element/${element}/value`, { text: paths.join("\n") });
+}
+
+/** The path of a new photo in one color. */
+async function photoOf(color: readonly number[], name: string): Promise<string> {
+  const jpeg = await inPage((fill) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = fill;
+    context.fillRect(0, 0, 1600, 1200);
+    return canvas.toDataURL("image/jpeg").split(",")[1]!;
+  }, `rgb(${color})`);
+  const path = join(folder, name);
+  await writeFile(path, Buffer.from(jpeg, "base64"));
+  return path;
+}
+
+/** Runs the function in the page, so it can use nothing from here but its input. */
+async function inPage<Answer, Input = undefined>(run: (input: Input) => Answer | Promise<Answer>, input?: Input): Promise<Answer> {
+  const script = `const [input, done] = arguments; Promise.resolve(input).then(${run}).then((answer) => done({ answer }), (error) => done({ error: String(error) }));`;
+  const { answer, error } = await ask("POST", `${session}/execute/async`, { script, args: [input ?? null] });
+  if (error) throw new Error(error);
+  return answer;
+}
+
+async function until(isTrue: () => Promise<boolean>, problem: string): Promise<void> {
+  for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((next) => setTimeout(next, 200))) if (await isTrue()) return;
+  throw new Error(problem);
+}
+
+function nearest(color: readonly number[]): number {
+  return COLORS.findIndex((other) => isNear(color, other));
+}
+
+function isNear(color: readonly number[], other: readonly number[]): boolean {
+  return other.every((part, i) => Math.abs(part - color[i]!) <= 12);
+}
+
+function pixelsOf(rgba: readonly number[]): number[][] {
+  return Array.from({ length: rgba.length / 4 }, (_, i) => rgba.slice(i * 4, i * 4 + 3));
+}
+
+/** The numbers in COLORS that cover at least 1% of a screenshot. */
+async function colorsOf(png: string): Promise<Set<string>> {
+  const pixels = await inPage(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const context = Object.assign(document.createElement("canvas"), { width: 200, height: 125 }).getContext("2d", { willReadFrequently: true })!;
+    context.imageSmoothingEnabled = false;
+    context.drawImage(image, 0, 0, 200, 125);
+    return [...context.getImageData(0, 0, 200, 125).data];
+  }, png);
+  const counts = new Map<string, number>();
+  for (let i = 0; i < pixels.length; i += 4) {
+    const found = String(nearest(pixels.slice(i, i + 3)));
+    counts.set(found, (counts.get(found) ?? 0) + 1);
+  }
+  return new Set([...counts].filter(([, count]) => count > (pixels.length / 4) * 0.01).map(([found]) => found));
+}

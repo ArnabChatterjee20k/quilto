@@ -707,6 +707,72 @@ test("a saved picture is kept for an hour and removed on a later visit", async (
   await expect.poll(() => storedPictures(page)).toBe(0);
 });
 
+test("a program with its own way to save gets the picture, and the message says what came of it", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.evaluate(() => {
+    const answers = ["<b>Trips</b>", undefined, new DOMException("", "QuotaExceededError"), new DOMException("", "NoModificationAllowedError")];
+    window.saveFile = async (file, name) => {
+      Object.assign(window, { given: [name, file.type, file.size > 1000] });
+      const answer = answers.shift();
+      if (answer instanceof DOMException) throw answer;
+      return answer;
+    };
+  });
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  const save = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("button", { name: "Save image" }).click();
+  };
+  const message = page.locator("#saving-result-text");
+  await save();
+  await expect(message).toHaveText("Your collage is now in <b>Trips</b>");
+  expect(await page.evaluate(() => (window as unknown as { given: unknown }).given)).toEqual(["collage.png", "image/png", true]);
+  await save(); // The dialog for the place is closed.
+  await expect(page.locator("#saving")).toBeVisible();
+  await expect(page.locator("#saving")).toBeHidden();
+  await expect(message).toBeHidden();
+  await save();
+  await expect(message).toContainText("There isn’t enough free space");
+  await save();
+  await expect(message).toContainText("pick another one");
+  expect(downloads).toBe(0);
+});
+
+test("canceling while the picture is written stops it, and nothing is heard of it later", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.evaluate(() => {
+    const calls: { signal: AbortSignal; resolve: (folder: string) => void; reject: (error: unknown) => void }[] = [];
+    Object.assign(window, { calls });
+    window.saveFile = (_file, _name, signal) => new Promise((resolve, reject) => void calls.push({ signal, resolve, reject }));
+  });
+  const isAborted = (i: number) => page.evaluate((at) => (window as any).calls[at]?.signal.aborted as boolean | undefined, i);
+  const save = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("button", { name: "Save image" }).click();
+  };
+  const message = page.locator("#saving-result-text");
+  for (const i of [0, 1]) {
+    await save();
+    await expect.poll(() => isAborted(i)).toBe(false);
+    await page.locator("#cancel-saving").click();
+    expect(await isAborted(i)).toBe(true);
+  }
+  await save();
+  await expect.poll(() => isAborted(2)).toBe(false);
+  await page.evaluate(() => {
+    const { calls } = window as any;
+    calls[0].resolve("Trips");
+    calls[1].reject(new DOMException("", "NoModificationAllowedError"));
+  });
+  await page.waitForTimeout(300);
+  await expect(message).toBeHidden();
+  await expect(page.locator("#saving")).toBeVisible();
+  expect(await isAborted(2)).toBe(false);
+  await page.evaluate(() => (window as any).calls[2].resolve("Holidays"));
+  await expect(message).toHaveText("Your collage is now in Holidays");
+});
+
 test("a browser without private storage still saves", async ({ page }) => {
   await beforePictureWorker(page, `navigator.storage.getDirectory = () => Promise.reject(new DOMException("private window", "SecurityError"));`);
   await choose(page, await generatePhotos(page, photos));
@@ -803,6 +869,28 @@ test.describe("on a phone that can share files", () => {
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toBeHidden();
     expect((await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
+  });
+
+  test("next to a program's own way to save, sharing works too, and Save asks that program again", async ({ page }) => {
+    const downloads = downloadsOf(page);
+    await page.evaluate(() => {
+      const places = ["Trips", undefined, "Holidays"];
+      window.saveFile = async (file, name) => (file.size > 1000 && name === "collage.png" ? places.shift() : "a wrong file");
+    });
+    await answerWith(page, "too large");
+    await startExport(page, "PNG", "Quick share");
+    await expect(page.locator(result)).toContainText("Your collage is now in Trips");
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText("Sharing didn’t work, but it is in Trips.");
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("ready to share");
+    await page.locator("#share-saved").tap();
+    await expect(page.locator("#share-saved")).toHaveText("Save");
+    await page.locator("#share-saved").tap(); // The dialog for the place is closed.
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it");
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText("Your collage is now in Holidays");
+    expect(downloads).toEqual([]);
   });
 
   const outdated = "Your collage has changed";
