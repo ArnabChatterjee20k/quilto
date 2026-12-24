@@ -1558,6 +1558,48 @@ for (const how of ["the storage was cleared", "all photos were removed", "a phot
     expect(await storedIds(page)).toEqual({ collages: left, pictures: left, originals: left });
   });
 
+test("previews don't wait until all photos of a kept collage are open", async ({ page }) => {
+  await choose(page, await photos(page, 20));
+  await kept(page);
+  // The last photos never arrive.
+  await beforeKeepingWorker(page, `{
+    const post = self.postMessage.bind(self);
+    let sent = 0;
+    self.postMessage = (message, ...rest) => {
+      if (message.thumbnails) message.thumbnails = message.thumbnails.filter(() => ++sent <= 14);
+      post(message, ...rest);
+    };
+  }`);
+  await page.reload();
+  await expectPhotos(page, 20);
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  const widths = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).map(({ width }) => width));
+  expect(widths).not.toContain(300); // As it is before anything is drawn.
+  await expect(page.locator("#export")).toBeDisabled(); // Some are still on their way.
+});
+
+test("a preset chosen right after a kept collage opened has the colors from the photos", async ({ page }) => {
+  const [red] = await generatePhotos(page, [{ name: "photo.jpg", width: 200, height: 200, color: "#e02020" }]);
+  await choose(page, Array.from({ length: 3 }, (_, i) => ({ ...red!, name: `${i}.jpg` })));
+  await kept(page);
+  // The graphics never finish what the previews need.
+  await page.addInitScript(() => {
+    const { getProgramParameter } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.getProgramParameter = function (program, name) {
+      return name === 0x91b1 ? false : getProgramParameter.call(this, program, name);
+    };
+  });
+  await page.reload();
+  await expectPhotos(page, 3);
+  await expect(page.locator("#preset-strip canvas").first()).toHaveJSProperty("width", 300);
+  await page.waitForTimeout(1500);
+  await page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" }).click();
+  await kept(page);
+  const { background } = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`) as { background: { stops?: { color: number[] }[]; points?: { color: number[] }[] } };
+  const reddest = Math.max(...(background.stops ?? background.points!).map(({ color: [redness, , blueness] }) => redness! - blueness!));
+  expect(reddest).toBeGreaterThan(0.1);
+});
+
 test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 3));
