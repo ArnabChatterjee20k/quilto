@@ -31,6 +31,7 @@ const TASK_TARGET_MS = 50;
 const FRAMES_PER_SECOND_TARGET = 60;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
+const LOCKED_PHOTOS = 100;
 /** Asks for frames like the app does but draws nothing, to show the best this browser and screen can do. */
 const BLANK_PAGE = `data:text/html,<canvas id="collage"></canvas>
   <script>document.querySelector("canvas").addEventListener("wheel", () => requestAnimationFrame(() => {}))</script>`;
@@ -76,10 +77,10 @@ try {
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
   const layoutChangeMs: Record<string, ReturnType<typeof summary>> = {};
-  for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Mosaic", undefined]] as const) {
+  for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["One large", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Mosaic", undefined]] as const) {
     await page.getByRole("radio", { name: layout }).click();
     layoutChangeMs[layout] = summary([
-      ...(await pressSlider(page, "Space between photos", ["ArrowLeft", "ArrowRight"])),
+      ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
     ]);
   }
@@ -88,6 +89,7 @@ try {
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
   const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
+  const zoomingWithLocks = await zoomWithLocks(page);
   const pixelsDrawn = await page.locator("#collage").evaluate((canvas: HTMLCanvasElement) => `${canvas.width}x${canvas.height}`);
   await page.close();
   const blankPage = await openPage(BLANK_PAGE);
@@ -119,6 +121,7 @@ try {
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
     mainThreadMsPerFrame: summary([...panning.ms, ...zooming.ms]),
+    zoomingWithLocksMs: zoomingWithLocks,
     zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
     drawCalls: stats.drawCalls,
     thumbnails: stats.thumbnailCount,
@@ -361,6 +364,30 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
     ms: frames.map((frame) => frame.ended - frame.started),
     perSecond: round(((times.length - 1) * 1000) / (times.at(-1)! - times[0]!)),
   };
+}
+
+/** Every padlock is drawn in every frame, on a corner that no other photo covers. */
+async function zoomWithLocks(page: Page) {
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Fit" }).click();
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  let locked = 0;
+  for (let i = 0; i < LOCKED_PHOTOS; i++) {
+    await page.keyboard.press(i % 20 === 19 ? "ArrowDown" : i % 40 < 20 ? "ArrowRight" : "ArrowLeft");
+    // Finds and clicks in one step: the button of a locked photo says "Unlock".
+    locked += await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const lock = document.querySelector<HTMLElement>('[aria-label="Lock place"]');
+      if (!lock?.checkVisibility()) return 0;
+      lock.click();
+      return 1;
+    });
+  }
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  return { locked, ...summary((await framesWhile(page, "zooming")).ms) };
 }
 
 async function dragInFreeform(page: Page) {
