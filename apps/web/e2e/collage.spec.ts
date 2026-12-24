@@ -2331,10 +2331,12 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     await expectColors(page, [[inCorner, "#ffd447"], [onEdge, colors[0]!]]);
 
     await choose(page, await generatePhotos(page, [{ name: "wide.jpg", width: 600, height: 200, color: "#101010" }]));
-    await expect(page.locator("#photo-count")).toHaveText("6 photos");
+    await importFinished(page, "6 photos");
     await page.keyboard.press("Escape");
     const { x, y, width, height } = await wholeCanvas(page);
-    await page.mouse.click(x + width / 2, y + height / 2);
+    const middle = { x: x + width / 2, y: y + height / 2 };
+    await expectColors(page, [[middle, "#101010"]]);
+    await page.mouse.click(middle.x, middle.y);
     await expect(page.locator("#status")).toContainText("Photo 6 of 6");
     const added = await boxOf(page, "#picked-ring");
     expect(added.width / added.height).toBeCloseTo(isHexagon ? Math.sqrt(3) / 2 : 1, 1);

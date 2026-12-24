@@ -1,4 +1,4 @@
-import { type Collage, coverCrop, isInOutline, photoArea, type PhotoFrame, type PhotoShadow, photoShadow, type PhotoStyle, placePhotos, stackLevels, wholePhotoPlacement } from "@quilto/engine";
+import { coverCrop, isInOutline, photoArea, photoShadow, placePhotos, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle } from "@quilto/engine";
 import {
   BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
@@ -264,7 +264,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
             const [dx, dy] = [x - width / 2, y - height / 2];
             expectPixel(stage, pixels, Math.floor(130 + dx * cos - dy * sin), Math.floor(130 + dx * sin + dy * cos), color, tolerance);
           };
-          const area = photoArea(width, height, 0, frame);
+          const area = photoArea(width, height, 0, frame, "rectangle");
           const color: Color = frame.kind === "border" ? GREEN : frame.kind === "print" ? WHITE : [251, 249, 242, 255];
           const [left, top, right, bottom] = [area.x, area.y, width - area.x - area.width, height - area.y - area.height];
           if (left < 7 || bottom < left || (frame.kind === "paper") !== bottom > left * 3) throw new Error("the frame has another shape");
@@ -307,7 +307,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
     expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies still asked for");
     // It asks for what a tile of the photo's own size would.
-    const wide = photoArea(360, 100, 0, PAPER);
+    const wide = photoArea(360, 100, 0, PAPER, "rectangle");
     const [framed, alone] = [[style, [20, 20, 360, 100]], [undefined, [20, 20, wide.width, wide.height]]].map(([photoStyle, tile]) => {
       stage.renderer.removeThumbnail("photo-0");
       stage.renderer.setThumbnail("photo-0", bitmap, { width: 4096, height: 3072 });
@@ -341,7 +341,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
           levels.forEach((of, i) => {
             if (of !== level) return;
             const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
-            const area = photoArea(width, height, cornerRadius, frame);
+            const area = photoArea(width, height, cornerRadius, frame, "rectangle");
             picture.save();
             picture.translate(x + width / 2, y + height / 2);
             picture.rotate(angles[i]! * Math.PI / 180);
@@ -383,7 +383,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
         for (const shadow of [undefined, SHADOW]) {
           const collage = collageOf(120, 120, { gap: 1, background: LIGHT, photoStyle: { ...(frame && { frame }), ...(shadow && { shadow }) } });
           const crop = { zoom: 1.5, x: 0.6, y: 0.5 };
-          const area = photoArea(80, 60, 0, frame);
+          const area = photoArea(80, 60, 0, frame, "rectangle");
           const [sin, cos] = [Math.sin(angle * Math.PI / 180), Math.cos(angle * Math.PI / 180)];
           const [offX, offY] = [area.x + area.width / 2 - 40, area.y + area.height / 2 - 30];
           const middle = [40 + offX * cos - offY * sin, 50 + offX * sin + offY * cos] as const;

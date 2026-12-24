@@ -1,5 +1,5 @@
 import {
-  cornerRadiusOf, frameMaterial, outlineOf, photoArea, photoShadow, stackLevels, visiblePhotoStyle,
+  cornerRadiusOf, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, visiblePhotoStyle,
   type Background, type Collage, type Outline, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
@@ -396,7 +396,8 @@ export function createRenderer(
       if (part === "whole") writeCrop(crops, i * FLOATS_PER_CROP, photo, width, height, undefined);
       else crops.set(photoCropValues.subarray(photo * FLOATS_PER_CROP, (photo + 1) * FLOATS_PER_CROP), i * FLOATS_PER_CROP);
       if (!stylingBuffer) return;
-      const area = part === "whole" ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined) : photoArea(width, height, cornerRadius, frame, outline);
+      const area = part === "whole"
+        ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline);
       const { deviation, distance } = part === "shadow" ? photoShadow(width, height, shadow!) : { deviation: -1, distance: 0 };
       stylings.set([area.x, area.y, area.width, area.height, deviation, distance, area.cornerRadius], i * FLOATS_PER_STYLING);
     });
@@ -600,7 +601,7 @@ export function createRenderer(
       photoCrops = nextCrops;
       whole = nextWhole;
       photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
-      photoPlacements = placementsOfPhotos(nextPlacements, cornerRadius, photoStyle.frame, outline);
+      photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, outline);
       placementsChanged = cropsChanged = true;
     },
 
@@ -786,12 +787,11 @@ function uprightImage(bottomUp: Uint8Array, width: number, height: number): Imag
 }
 
 /** Each photo's size without its frame. The middle hardly differs from the tile's, and only the size decides what is cropped. */
-function placementsOfPhotos(placements: Placements, cornerRadius: number, frame: PhotoStyle["frame"], outline: Outline): Placements {
+function placementsOfPhotos(placements: Placements, angles: Float32Array | undefined, cornerRadius: number, frame: PhotoStyle["frame"], outline: Outline): Placements {
   if (!frame) return placements;
   const inside = Float32Array.from(placements);
   for (let i = 0; i + 3 < inside.length; i += 4) {
-    const { x, y, width, height } = photoArea(inside[i + 2]!, inside[i + 3]!, cornerRadius, frame, outline);
-    inside.set([inside[i]! + x, inside[i + 1]! + y, width, height], i);
+    inside.set(photoInTile(placements.subarray(i, i + 4), angles?.[i / 4] ?? 0, cornerRadius, frame, outline), i);
   }
   return inside;
 }

@@ -373,14 +373,21 @@ async function zoomWithLocks(page: Page) {
   await page.getByRole("radio", { name: "Scatter" }).click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
+  let locked = 0;
   for (let i = 0; i < LOCKED_PHOTOS; i++) {
     await page.keyboard.press(i % 20 === 19 ? "ArrowDown" : i % 40 < 20 ? "ArrowRight" : "ArrowLeft");
-    const lock = page.getByRole("button", { name: "Lock place" });
-    if (await lock.isVisible()) await lock.evaluate((button: HTMLElement) => button.click());
+    // Finds and clicks in one step: the button of a locked photo says "Unlock".
+    locked += await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const lock = document.querySelector<HTMLElement>('[aria-label="Lock place"]');
+      if (!lock?.checkVisibility()) return 0;
+      lock.click();
+      return 1;
+    });
   }
   await page.locator("#collage").focus();
   await page.keyboard.press("Escape");
-  return { locked: LOCKED_PHOTOS, ...summary((await framesWhile(page, "zooming")).ms) };
+  return { locked, ...summary((await framesWhile(page, "zooming")).ms) };
 }
 
 async function dragInFreeform(page: Page) {
