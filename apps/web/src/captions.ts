@@ -1,0 +1,311 @@
+import { breakLines, captionPlace, captionPlacesOnPhoto, cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "@quilto/engine";
+import type { CanvasSize, CaptionPlace, Collage, CollageText, Outline, PlacedTile, Placements, TextFont, TextLine, View } from "@quilto/engine";
+import { areaOf } from "./text-place.ts";
+import type { Area } from "./text-place.ts";
+import { prepareLetters } from "./text-drawing.ts";
+import { fontShapes, loadedFileCount } from "./text-fonts.ts";
+
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** Where on its photo a caption is wanted. */
+export type CaptionSide = "bottom" | "top";
+
+/** One line for each photo in one look, and the photos as they are placed. */
+export interface CaptionsOfPhotos {
+  readonly collage: Collage;
+  readonly placements: Placements;
+  readonly angles: Float32Array | undefined;
+  /** By the place in `placements`. Undefined for a photo without one. */
+  readonly captions: readonly (string | undefined)[];
+  readonly captionFont: TextFont;
+  /** Where the person wants them on their photos, also if that is on a face. */
+  readonly captionSides: readonly (CaptionSide | undefined)[];
+  /** The faces that can be seen in each photo with a caption, in canvas pixels. What matters most of a face can be there once more, and counts twice then. */
+  readonly faces: readonly (readonly Area[] | undefined)[];
+}
+
+/** At the font size `EM`. */
+interface CaptionLine extends TextLine {
+  /** How far its letters reach up or down from its middle. */
+  readonly reach: number;
+}
+
+/** A caption in its photo, in canvas pixels, turned around its middle. */
+export interface PlacedCaption extends CaptionPlace {
+  readonly angle: number;
+  readonly line: CaptionLine;
+  /** The font size after making a long line fit. */
+  readonly size: number;
+  /** The index of its photo. */
+  readonly index: number;
+  /** Higher than usual, off another photo or a face, or because the person wants it there. */
+  readonly isMovedUp: boolean;
+}
+
+/** Smaller letters can't be read on a screen. In CSS pixels. */
+export const SMALLEST_LETTERS = 5;
+/** Lines are measured at this font size, as in `text-drawing.ts`. */
+const EM = 100;
+/** Beside the letters, on each side. */
+const PADDING = 0.45 * EM;
+/** Above or below letters that reach further than usual, which make the box higher. */
+const LEAST_ABOVE = 0.08 * EM;
+const RADIUS = 0.24 * EM;
+/** How thick the line is that stands for letters. */
+const LINE = 0.25 * EM;
+/** The smallest that a long line gets before its end is left out. */
+const SMALLEST = 0.7;
+const [INK, WHITE] = ["#1b1b1c", "#ffffff"];
+
+/** Measured for one font. The other files of a font can come later. */
+let measured: { readonly font: TextFont; readonly fileCount: number; readonly lines: Map<string, CaptionLine> } | undefined;
+let measuring: OffscreenCanvasRenderingContext2D | undefined;
+const characters = new Intl.Segmenter("und", { granularity: "grapheme" });
+
+/** The font of the title if there is one, so that they go together. */
+export function captionFont(texts: readonly CollageText[]): TextFont {
+  return texts.find(({ titleAt }) => titleAt)?.font ?? "montserrat";
+}
+
+/** All captions as one text, for reading the fonts they need. */
+export function captionsAsText({ captions, captionFont }: Pick<CaptionsOfPhotos, "captions" | "captionFont">): readonly Pick<CollageText, "font" | "words">[] {
+  const words = captions.filter(Boolean).join(" ");
+  return words ? [{ font: captionFont, words: `${words}…` }] : [];
+}
+
+/**
+ * Where all of a caption can be seen, the lowest place without a face, or else the one that hides least of them, near an edge. A caption
+ * without such a place isn't there. Its font should be there, see `loadTextFonts`: until then, letters are measured as the
+ * device draws them.
+ */
+export function placeCaptions(photos: CaptionsOfPhotos): readonly PlacedCaption[] {
+  let photosAt: PhotosAt | undefined;
+  return photos.captions.flatMap((words, i) => {
+    if (!words) return [];
+    photosAt ??= createLookup(photos.placements, photos.angles, photos.collage.canvas);
+    return placeCaption(photos, i, words, photosAt) ?? [];
+  });
+}
+
+function placeCaption({ collage, placements, angles, captionFont, captionSides, faces }: CaptionsOfPhotos, index: number, words: string, photosAt: PhotosAt): PlacedCaption | undefined {
+  const angle = angles?.[index] || 0;
+  const outline = outlineOf(collage);
+  const tile = tileOf(placements, angles, index);
+  const where = [placements.subarray(index * 4, index * 4 + 4), angle, cornerRadiusOf(collage), collage.photoStyle?.frame, outline, collage.canvas] as const;
+  const usual = captionPlace(...where);
+  if (!usual) return undefined;
+  const inPlace = (place: CaptionPlace, { line, size }: Fitted): PlacedCaption =>
+    ({ ...place, width: Math.min(place.width, widthOf(line, size)), height: Math.max((place.height * size) / place.size, ((line.reach + LEAST_ABOVE) * 2 * size) / EM), angle, line, size, index, isMovedUp: false });
+  const canBeSeen = (caption: PlacedCaption, others: readonly number[]) => isInside(caption, collage.canvas) && !others.some((other) => other > index && liesOn(tileOf(placements, angles, other), caption, outline));
+  const side = captionSides[index];
+  const facesUnder = (caption: PlacedCaption) => (side || caption.isOnPaper || !faces[index] ? 0 : hiddenBy(caption, faces[index]));
+
+  const caption = inPlace(usual, fitted(words, captionFont, usual));
+  if (side !== "top" && facesUnder(caption) === 0 && canBeSeen(caption, photosAt(caption))) return caption;
+  const places = captionPlacesOnPhoto(...where);
+  const fit = fitted(words, captionFont, places[0]!);
+  const others = photosAt(tile);
+  let best: PlacedCaption | undefined;
+  let [leastHidden, leastFromEdge] = [Infinity, Infinity];
+  for (const [i, place] of (side === "top" ? places.toReversed() : places).entries()) {
+    const moved = { ...inPlace(place, fit), isMovedUp: place !== places[0] };
+    const hidden = facesUnder(moved);
+    const fromEdge = Math.min(i, places.length - 1 - i);
+    const isBetter = hidden < leastHidden - 1 || (hidden < leastHidden + 1 && fromEdge < leastFromEdge); // Sums differ by less than a pixel for the same.
+    if (!isBetter || !canBeSeen(moved, others)) continue;
+    [best, leastHidden, leastFromEdge] = [moved, hidden, fromEdge];
+    if (hidden < 1) break;
+  }
+  return best;
+}
+
+function isInside({ x, y, width, height, angle }: PlacedCaption, canvas: CanvasSize): boolean {
+  const { left, right, top, bottom } = areaOf(x, y, width, height, angle);
+  return left >= 0 && top >= 0 && right <= canvas.width && bottom <= canvas.height;
+}
+
+/** How much of the faces is under it, in square pixels. */
+function hiddenBy({ x, y, width, height, angle }: PlacedCaption, faces: readonly Area[]): number {
+  const { left, right, top, bottom } = areaOf(x, y, width, height, angle);
+  const shared = (face: Area) => Math.max(0, Math.min(face.right, right) - Math.max(face.left, left)) * Math.max(0, Math.min(face.bottom, bottom) - Math.max(face.top, top));
+  return faces.reduce((sum, face) => sum + shared(face), 0);
+}
+
+/** Where a caption goes along with its photo in a drag, whatever else is there. */
+export function captionInDrag(photos: CaptionsOfPhotos, start: PlacedCaption, tile: PlacedTile): PlacedCaption | undefined {
+  const { placements, angles, captions } = photos;
+  if (!start.isMovedUp) {
+    const alone = { ...photos, placements: Float32Array.of(tile.x - tile.width / 2, tile.y - tile.height / 2, tile.width, tile.height), angles: Float32Array.of(tile.angle), captionSides: [], faces: [] };
+    return placeCaption(alone, 0, captions[start.index]!, () => []);
+  }
+  const before = tileOf(placements, angles, start.index);
+  const [across, down] = turned(start.x - before.x, start.y - before.y, -before.angle);
+  const [x, y] = turned((across / before.width) * tile.width, (down / before.height) * tile.height, tile.angle);
+  const scale = Math.min(tile.width / before.width, tile.height / before.height);
+  return { ...start, x: tile.x + x, y: tile.y + y, width: start.width * scale, height: start.height * scale, size: start.size * scale, angle: tile.angle };
+}
+
+/** Corners of a photo in canvas pixels. Round ones have many. */
+export function cornersOf({ x, y, width, height, angle }: PlacedTile, outline: Outline): readonly (readonly [number, number])[] {
+  const corners = outline === "hexagon" ? hexagonCorners : outline === "rectangle" ? [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const
+    : Array.from({ length: 32 }, (_, i) => [Math.cos((i * Math.PI) / 16), Math.sin((i * Math.PI) / 16)] as const);
+  return corners.map(([across, down]) => {
+    const [right, below] = turned((across * width) / 2, (down * height) / 2, angle);
+    return [x + right, y + below];
+  });
+}
+
+const widthOf = (line: TextLine, size: number) => ((line.width + PADDING * 2) * size) / EM;
+
+function tileOf(placements: Placements, angles: Float32Array | undefined, index: number): PlacedTile {
+  const [x, y, width, height] = [placements[index * 4]!, placements[index * 4 + 1]!, placements[index * 4 + 2]!, placements[index * 4 + 3]!];
+  return { x: x + width / 2, y: y + height / 2, width, height, angle: angles?.[index] || 0 };
+}
+
+type PhotosAt = (box: PlacedTile) => readonly number[];
+
+/** Tells which photos may be at a caption, without going through all of them for each. The canvas has about as many cells as photos. */
+function createLookup(placements: Placements, angles: Float32Array | undefined, canvas: CanvasSize): PhotosAt {
+  const count = placements.length / 4;
+  const cell = Math.sqrt((canvas.width * canvas.height) / count);
+  const [columns, rows] = [Math.ceil(canvas.width / cell), Math.ceil(canvas.height / cell)];
+  const cells = Array.from({ length: columns * rows }, (): number[] => []);
+  const cellsAt = ({ x, y, width, height, angle }: PlacedTile): number[][] => {
+    const [cos, sin] = turned(1, 0, angle).map(Math.abs) as [number, number];
+    const [reachX, reachY] = [(cos * width + sin * height) / 2, (sin * width + cos * height) / 2];
+    const inside = (at: number, most: number) => Math.min(most - 1, Math.max(0, Math.floor(at / cell)));
+    const found = [];
+    for (let row = inside(y - reachY, rows); row <= inside(y + reachY, rows); row++) {
+      for (let column = inside(x - reachX, columns); column <= inside(x + reachX, columns); column++) found.push(cells[row * columns + column]!);
+    }
+    return found;
+  };
+  for (let i = 0; i < count; i++) for (const photos of cellsAt(tileOf(placements, angles, i))) photos.push(i);
+  return (box) => [...new Set(cellsAt(box).flat())].sort((a, b) => a - b);
+}
+
+/** Points along the upper and lower side of a caption that are looked at when photos have slanted or round sides. */
+const LOOKED_AT = 9;
+
+function liesOn(tile: PlacedTile, box: PlacedTile, outline: Outline): boolean {
+  // Most are far away.
+  if (Math.hypot(tile.x - box.x, tile.y - box.y) * 2 > Math.hypot(tile.width, tile.height) + Math.hypot(box.width, box.height)) return false;
+  if (!tilesOverlap(box, tile, "rectangle", 0)) return false;
+  if (outline === "rectangle") return true;
+  const hasCornerInside = outline === "hexagon" && cornersOf(tile, outline).some(([x, y]) => {
+    const [across, down] = turned(x - box.x, y - box.y, -box.angle);
+    return Math.abs(across) < box.width / 2 && Math.abs(down) < box.height / 2;
+  });
+  return hasCornerInside || Array.from({ length: LOOKED_AT * 2 }, (_, i) => {
+    const [across, down] = [((i % LOOKED_AT) / (LOOKED_AT - 1) - 0.5) * box.width, (i < LOOKED_AT ? -0.5 : 0.5) * box.height];
+    const [x, y] = turned(across, down, box.angle);
+    return turned(box.x + x - tile.x, box.y + y - tile.y, -tile.angle);
+  }).some(([x, y]) => isInOutline(x, y, tile.width, tile.height, outline));
+}
+
+function turned(x: number, y: number, degrees: number): [number, number] {
+  const [cos, sin] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+  return [x * cos - y * sin, x * sin + y * cos];
+}
+
+interface Fitted {
+  readonly line: CaptionLine;
+  readonly size: number;
+}
+
+/** A line that is too long gets smaller first, and then its end is left out. */
+function fitted(words: string, font: TextFont, place: CaptionPlace): Fitted {
+  const line = lineOf(words, font);
+  const share = (place.width * EM) / place.size / (line.width + PADDING * 2);
+  if (share >= SMALLEST) return { line, size: place.size * Math.min(1, share) };
+  const size = place.size * SMALLEST;
+  const room = (place.width * EM) / size - PADDING * 2;
+  const ends = Array.from(characters.segment(words), ({ index }) => index);
+  let [fits, tooMany] = [0, ends.length];
+  while (tooMany - fits > 1) {
+    const kept = (fits + tooMany) >> 1;
+    if (lineOf(shortened(words, ends[kept]!), font).width <= room) fits = kept;
+    else tooMany = kept;
+  }
+  return { line: lineOf(shortened(words, ends[fits]!), font), size };
+}
+
+const shortened = (words: string, end: number) => `${words.slice(0, end).trimEnd()}…`;
+
+function lineOf(words: string, font: TextFont): CaptionLine {
+  const fileCount = loadedFileCount();
+  if (measured?.font !== font || measured.fileCount !== fileCount || measured.lines.size > MOST_LINES) measured = { font, fileCount, lines: new Map() };
+  let line = measured.lines.get(words);
+  if (!line) {
+    const context = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
+    prepareLetters(context, { font });
+    const baseline = fontShapes[font].baseline * EM;
+    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = context.measureText(words);
+    line = { ...breakLines(words, Infinity, (part) => context.measureText(part).width)[0]!, reach: Math.max(up - baseline, down + baseline) };
+    measured.lines.set(words, line);
+  }
+  return line;
+}
+
+/** Then the ones that nobody uses any more go. */
+const MOST_LINES = 5000;
+
+/**
+ * Draws them over the photos. Letters smaller than `least` pixels of the context can't be read, so then a line as long as
+ * they are stands for them. A saved picture has no `least`.
+ */
+export function drawCaptions(context: Context, captions: readonly PlacedCaption[], font: TextFont, view: View, least = 0): void {
+  const inSight = captions.filter((caption) => isInSight(caption, context.canvas, view));
+  if (inSight.length === 0) return;
+  context.save();
+  prepareLetters(context, { font });
+  drawAll(context, inSight, font, view, least);
+  context.restore();
+}
+
+/** Draws one straight, in the middle of a context of its own. */
+export function drawCaptionAlone(context: Context, caption: PlacedCaption, font: TextFont, scale: number, least: number): void {
+  prepareLetters(context, { font });
+  drawAll(context, [{ ...caption, x: 0, y: 0, angle: 0 }], font, { scale, offsetX: context.canvas.width / 2, offsetY: context.canvas.height / 2 }, least);
+}
+
+/** One after the other in the same look, which is much faster than each on its own. */
+function drawAll(context: Context, captions: readonly PlacedCaption[], font: TextFont, view: View, least: number): void {
+  context.fillStyle = WHITE;
+  context.beginPath();
+  for (const caption of captions) {
+    if (caption.isOnPaper) continue;
+    moveTo(context, caption, caption.size / EM, view);
+    const [width, height] = [(caption.width * EM) / caption.size, (caption.height * EM) / caption.size];
+    context.roundRect(-width / 2, -height / 2, width, height, RADIUS);
+  }
+  context.fill();
+  context.fillStyle = INK;
+  context.beginPath();
+  for (const caption of captions) {
+    if (caption.size * view.scale >= least) continue;
+    moveTo(context, caption, caption.size / EM, view);
+    context.rect(-caption.line.width / 2, -LINE / 2, caption.line.width, LINE);
+  }
+  context.fill();
+  for (const caption of captions) {
+    if (caption.size * view.scale < least) continue;
+    const { words, width, rightToLeft } = caption.line;
+    moveTo(context, caption, caption.size / EM, view);
+    context.direction = rightToLeft ? "rtl" : "ltr";
+    context.fillText(words, -width / 2, fontShapes[font].baseline * EM);
+  }
+}
+
+/** Around the middle of something turned. */
+function moveTo(context: Context, { x, y, angle }: Pick<PlacedTile, "x" | "y" | "angle">, scale: number, view: View): void {
+  const all = scale * view.scale;
+  const [cos, sin] = turned(all, 0, angle);
+  context.setTransform(cos, sin, -sin, cos, x * view.scale + view.offsetX, y * view.scale + view.offsetY);
+}
+
+function isInSight({ x, y, width, height }: PlacedCaption, area: CanvasSize, { scale, offsetX, offsetY }: View): boolean {
+  const reach = (Math.hypot(width, height) / 2) * scale;
+  const [middleX, middleY] = [x * scale + offsetX, y * scale + offsetY];
+  return middleX + reach > 0 && middleX - reach < area.width && middleY + reach > 0 && middleY - reach < area.height;
+}

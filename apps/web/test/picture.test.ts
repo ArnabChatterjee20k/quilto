@@ -64,9 +64,9 @@ describe("pictureDpi", () => {
 
   it("says the same about the picture in the background", () => {
     const noteFor = (count: number) => printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm", count, true);
-    expect(noteFor(0)).toBe("Prints 40 × 30 cm at 300 dpi. The picture in the background is too small to look sharp at this size.");
-    expect(noteFor(1)).toBe("Prints 40 × 30 cm at 300 dpi. 1 photo and the picture in the background are too small to look sharp at this size.");
-    expect(noteFor(3)).toBe("Prints 40 × 30 cm at 300 dpi. 3 photos and the picture in the background are too small to look sharp at this size.");
+    expect(noteFor(0)).toBe("Prints 40 × 30 cm at 300 dpi. The picture in the background is too small to look sharp at this size. Blurring it hides that.");
+    expect(noteFor(1)).toBe("Prints 40 × 30 cm at 300 dpi. 1 photo and the picture in the background are too small to look sharp at this size. Blurring the background hides it there.");
+    expect(noteFor(3)).toBe("Prints 40 × 30 cm at 300 dpi. 3 photos and the picture in the background are too small to look sharp at this size. Blurring the background hides it there.");
   });
 
   it("never makes a file larger than the largest", () => {
