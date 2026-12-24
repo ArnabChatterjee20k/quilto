@@ -5,13 +5,15 @@ import type { PhotoLibrary } from "./photo-library.ts";
 export interface AlikePhotos {
   /** Compares photos that weren't yet, a little at a time. Call it after an import and when the page is no longer in use. */
   goOn(): void;
-  /** Undefined when there are none, or while they aren't known yet. */
+  /** Also those that only look like one of them: the first and the last shot of a series can differ. Undefined when there are none, or while they aren't known yet. */
   to(photoId: string): ReadonlySet<string> | undefined;
 }
 
 /** `shownIds` gives the photos of the collage. While the page `isInUse`, nothing is compared. */
 export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "pictureOf">, shownIds: () => readonly string[], isInUse: () => boolean): AlikePhotos {
   const alike = new Map<string, Set<string>>();
+  /** What `to` found, until more is known. */
+  const withTheirs = new Map<string, ReadonlySet<string>>();
   /** All photos to compare, in the order in which the worker has them. */
   let photoIds: readonly string[] = [];
   /** The first ones, up to here, are compared with each other. */
@@ -23,6 +25,7 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
 
   function note({ data: { found, isDone } }: MessageEvent<AlikeAnswer>): void {
     isComparing = false;
+    withTheirs.clear();
     for (const others of found) {
       const id = photoIds[comparedCount++]!;
       for (const other of others) {
@@ -63,10 +66,28 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
     if (others.length === 0) return undefined;
     // Photos that are gone for good don't come back under their ids.
     const known = photoIds.slice(0, comparedCount).filter((id) => library.pictureOf(id));
-    for (const id of alike.keys()) if (!library.pictureOf(id)) alike.delete(id);
+    for (const [id, others] of alike) {
+      if (library.pictureOf(id)) continue;
+      for (const other of others) alike.get(other)?.delete(id);
+      alike.delete(id);
+    }
+    withTheirs.clear();
     [photoIds, comparedCount] = [[...known, ...others], known.length];
     return { samples: photoIds.map((id) => library.pictureOf(id)!.sample), knownCount: known.length };
   }
 
-  return { goOn, to: (photoId) => alike.get(photoId) };
+  function to(photoId: string): ReadonlySet<string> | undefined {
+    const own = alike.get(photoId);
+    if (!own?.size) return undefined;
+    let all = withTheirs.get(photoId);
+    if (!all) {
+      const found = new Set(own);
+      // One step further only. Whole chains can join photos that have nothing in common.
+      for (const other of own) for (const theirs of alike.get(other) ?? []) if (theirs !== photoId) found.add(theirs);
+      withTheirs.set(photoId, (all = found));
+    }
+    return all;
+  }
+
+  return { goOn, to };
 }

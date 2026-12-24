@@ -84,3 +84,13 @@ test("only new photos are compared, and those that are gone for good are forgott
   answer([[1]], true);
   expect([...page.alike.to("5")!]).toEqual(["3"]);
 });
+
+test("the ends of a series count as alike, but not whole chains", () => {
+  const page = pageWith(1, 2, 3, 4);
+  page.alike.goOn();
+  answer([[], [0]]);
+  expect(page.alike.to("3")).toBeUndefined();
+  answer([[1], [2]], true);
+  expect([...page.alike.to("1")!]).toEqual(["2", "3"]);
+  expect([...page.alike.to("2")!].sort()).toEqual(["1", "3", "4"]);
+});
