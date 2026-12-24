@@ -40,6 +40,7 @@
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
+            <button type="button" id="share-picture" hidden>Share</button>
             <button type="button" id="save-picture" class="primary">Save image</button>
           </div>
         </ui-dialog-content>
@@ -138,6 +139,8 @@
           <summary>Show file names</summary>
           <ul></ul>
         </details>
+        <button type="button" id="share-saved" class="quiet accent" hidden>Share</button>
+        <button type="button" id="remake-picture" class="quiet accent" aria-label="Make the picture again" hidden>Make <span class="more">the picture </span>again</button>
         <button type="button" id="dismiss-saving-result" class="quiet accent">Dismiss</button>
       </div>
 

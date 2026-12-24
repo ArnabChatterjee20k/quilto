@@ -77,7 +77,7 @@ export function snug(text: CollageText, canvas: CanvasSize): CollageText {
 /** The text made wide enough for its longest word, or smaller when that is too wide. */
 export function withWholeWords(text: CollageText, widest: number): CollageText {
   const { widthForWords } = textFit(text);
-  if (widthForWords <= text.width) return text;
+  if (widthForWords <= text.width + 1e-9) return text; // Sizes are rounded.
   const width = Math.min(widest, widthForWords);
   return { ...text, width, size: Math.max(textLimits.minSize, (text.size * width) / widthForWords) };
 }

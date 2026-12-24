@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { withoutPhotos } from "./collage-choices.ts";
+import { withoutPersonalThings, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
@@ -88,7 +88,10 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
   const known = new Map<CollageChoices, CollageChoices>();
   const without = (choices: CollageChoices) => {
     if (!choices.photoIds.some((id) => goneIds.has(id))) return choices;
-    if (!known.has(choices)) known.set(choices, withoutPhotos(choices, goneIds));
+    if (!known.has(choices)) {
+      const left = withoutPhotos(choices, goneIds);
+      known.set(choices, left.photoIds.length > 0 ? left : { ...left, ...withoutPersonalThings(left) });
+    }
     return known.get(choices)!;
   };
   /** `nextTo` is what is current just before undoing or redoing the last step. */
@@ -104,8 +107,9 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
       .map((step) => ({ ...step, state: without(step.state) }));
   const lastBeforeDrag = gesture?.state ?? current;
   const beforeDrag = without(lastBeforeDrag);
+  const now = without(current);
   return {
-    current: without(current),
+    current: gesture && isSameChoices(now, beforeDrag) ? beforeDrag : now, // Then the drag leaves no step.
     undoSteps: thatStillDoSomething(undoSteps, lastBeforeDrag),
     redoSteps: thatStillDoSomething(redoSteps, lastBeforeDrag),
     gesture: gesture && { ...gesture, state: beforeDrag },
@@ -150,6 +154,12 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
   const lists = new Set(reachable.map(({ photoIds }) => photoIds));
   const behind = reachable.flatMap(({ background }) => (background.kind === "photo" ? [background.photoId] : []));
   return new Set([...[...lists].flat(), ...behind]);
+}
+
+/** Everything in the choices counts unless it's known not to show, so a new choice is never forgotten. */
+export function looksTheSame(one: CollageChoices, other: CollageChoices): boolean {
+  const unseen: CollageChoices = { ...other, lockedPhotoIds: one.lockedPhotoIds, keepLayout: one.keepLayout, enlargedPhotoId: one.enlargedPhotoId };
+  return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
 
 /** Such a change needs no new layout, so it can follow a slider with any number of photos. */

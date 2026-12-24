@@ -196,7 +196,7 @@ test("a text whose font comes after typing gets the lines it would have had", as
   await add(page);
   await expect.poll(() => hasFont(page)).toBe(true);
   // Typed once more, now that the font is there for certain.
-  while ((await page.locator("#text-summary").textContent()) !== "None") await page.locator("#undo").click();
+  while (/text/i.test((await page.locator("#undo").getAttribute("title"))!)) await page.locator("#undo").click();
   await add(page);
   const expected = await frames(page);
 
@@ -227,6 +227,25 @@ test("a text whose font comes after typing gets the lines it would have had", as
   await expect(slow.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
   expect(Math.abs((await frames(slow))[1]!.width - expected[1]!.width)).toBeLessThan(1);
   await context.close();
+});
+
+test("a word that was fitted to the device's font is whole when the font comes after a reload", async ({ page }) => {
+  test.slow();
+  await page.route(/montserrat-cyrillic/, (route) => route.abort());
+  await addText(page, "ПУТЕШЕСТВИЕ НА МОРЕ");
+  await page.keyboard.press("Escape");
+  const before = (await ring(page)).width / (await edge(page)).width;
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.unroute(/montserrat-cyrillic/);
+  await page.reload();
+  await expect(page.locator("#text-summary")).toHaveText("ПУТЕШЕСТВИЕ НА МОРЕ");
+  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "П"))).toBe(true);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  // Our letters are wider, so a frame that kept its width cuts the word.
+  expect((await ring(page)).width / (await edge(page)).width).toBeGreaterThan(before * 1.02);
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
 });
 
 test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
@@ -272,7 +291,6 @@ test("the angle stays at the end that it is dragged to", async ({ page }) => {
 
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
   await addText(page, "");
-  await page.waitForLoadState("networkidle");
   const framesIn = (ms: number) => page.evaluate(async (ms) => {
     let count = 0;
     const real = window.requestAnimationFrame;
@@ -281,7 +299,8 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
     window.requestAnimationFrame = real;
     return count;
   }, ms);
-  expect(await framesIn(1000)).toBeLessThan(3);
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await expect.poll(() => framesIn(1000), { timeout: 20_000 }).toBeLessThan(3); // Sharper photos can still come.
 
   let asked = 0;
   await page.route(/montserrat-cyrillic/, (route) => {
@@ -375,6 +394,24 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
   });
+
+test("a text goes when none of the first photos can be opened", async ({ page }) => {
+  await page.getByRole("button", { name: "Start over" }).click();
+  // Reading the file waits until there is a text.
+  await page.evaluate(() => {
+    const { postMessage } = Worker.prototype;
+    const held = new Promise<void>((resolve) => Object.assign(window, { letGo: resolve }));
+    Worker.prototype.postMessage = function (...args: [unknown]) {
+      void held.then(() => postMessage.apply(this, args));
+    };
+  });
+  await page.locator("#choose-photos").setInputFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") });
+  await page.evaluate(() => (document.querySelector("#add-text") as HTMLElement).click());
+  await page.evaluate(() => (window as unknown as { letGo(): void }).letGo());
+  await expect(page.locator("#skipped")).toBeVisible();
+  await expect(page.locator("#empty")).toBeVisible();
+  for (const part of ["#text-ring", "#text-toolbar", "#texts"]) await expect(page.locator(part)).toBeHidden();
+});
 
 test("starting over takes texts away with the photos, and undo brings both back", async ({ page }) => {
   await addText(page, "For Grandma");

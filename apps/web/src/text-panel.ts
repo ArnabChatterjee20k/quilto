@@ -24,6 +24,8 @@ export interface TextPanel {
   /** Goes to the field for the words of the picked text. Phones only open their keyboard during a tap, so call it right then. */
   startTyping(): void;
   stopTyping(): void;
+  /** These come from an earlier visit, in which a font can have been missing. */
+  noteOpened(texts: readonly CollageText[]): void;
   /** Another panel is shown on a narrow screen, where texts have their own. */
   noteShown(panel: string): void;
 }
@@ -94,6 +96,11 @@ export function createTextPanel(
     if (!hasTextFonts([made])) fittedEarly = [...fittedEarly, { before, made, again }];
   }
 
+  /** Nobody can make a frame too narrow for a word, so this only changes one that was made for another font. */
+  function withRoomForWords(text: CollageText): CollageText {
+    return onCanvas(text, withWholeWords(text, Math.max(WIDEST, text.width)), canvasSize());
+  }
+
   /** Our letters can be wider than the device's, and break a line or cut a word. It is part of the steps that are there. */
   function fitToArrivedFonts(): void {
     if (editing.history.gesture) return;
@@ -107,7 +114,7 @@ export function createTextPanel(
         // Resized since, so its size is the person's own.
         const { x, y, width, size } = text.width === made.width && text.size === made.size
           ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
-          : onCanvas(text, withWholeWords(text, Math.max(WIDEST, text.width)), canvasSize());
+          : withRoomForWords(text);
         return changeText([text], text.id, { x, y, width, size })[0]!;
       });
     }
@@ -285,6 +292,7 @@ export function createTextPanel(
     show,
     startTyping,
     stopTyping,
+    noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
     noteShown(panel) {
       const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
       if (panel === "text") {

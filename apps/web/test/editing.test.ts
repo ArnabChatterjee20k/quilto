@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -165,6 +165,20 @@ describe("forgetPhotos", () => {
   });
 });
 
+test("texts go with the last photo that could not be opened, also while one is typed", () => {
+  for (const ends of [true, false]) {
+    const editing = createEditing(startingChoices, () => {});
+    editing.change("Add 1 photo", { photoIds: ["a"] });
+    editing.startDrag("Add text");
+    editing.change("Add text", { texts: [title] });
+    if (ends) editing.endDrag();
+    editing.forgetPhotos(["a"]);
+    editing.endDrag();
+    expect(editing.choices.texts).toEqual([]);
+    expect(canUndo(editing.history)).toBe(false);
+  }
+});
+
 test("a correction of a text is in every step and is none itself", () => {
   const editing = startEditing();
   editing.change("Add text", { texts: [title] });
@@ -185,4 +199,13 @@ test("a correction of a text is in every step and is none itself", () => {
   expect(editing.choices.texts).toEqual([]);
   editing.undo();
   expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
+});
+
+test("only locks and settings for later changes leave the picture as it was", () => {
+  const editing = startEditing();
+  const before = editing.choices;
+  editing.startDrag("Gap");
+  expect(looksTheSame(editing.choices, before)).toBe(true);
+  for (const unseen of [{ lockedPhotoIds: ["a"] }, { keepLayout: true }, { enlargedPhotoId: "a" }]) expect(looksTheSame({ ...before, ...unseen }, before)).toBe(true);
+  for (const seen of [{ photoIds: ["a"] }, { gap: 20 }, { crops: { a: { zoom: 2 } } }, { size: "A4 print" }, { texts: [title] }, { later: 1 }]) expect(looksTheSame(before, { ...before, ...seen } as typeof before)).toBe(false);
 });

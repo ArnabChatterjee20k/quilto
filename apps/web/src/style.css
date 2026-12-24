@@ -1682,6 +1682,18 @@ body[data-keyboard] {
     display: none;
   }
 
+  ui-dialog-content {
+    padding: 26px 18px;
+  }
+
+  .dialog-buttons {
+    gap: 6px;
+  }
+
+  .dialog-buttons :is(button, .primary) {
+    padding: 0 10px;
+  }
+
   header {
     gap: 2px;
     padding: 8px;
@@ -1882,7 +1894,7 @@ body[data-keyboard] {
     padding: 0 9px;
   }
 
-  #photo-toolbar .more {
+  :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
 
@@ -1947,6 +1959,10 @@ body[data-keyboard] {
 
   #saving-result {
     padding-block: 0;
+  }
+
+  #saving-result button {
+    padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
