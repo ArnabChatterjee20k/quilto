@@ -398,7 +398,7 @@ export function createTextPanel(
 }
 
 /** Whether this names a gesture that lasts as long as the field for words is used. */
-export const isTyping = (label: string | undefined) => label === "Add text" || label === "Edit text";
+export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

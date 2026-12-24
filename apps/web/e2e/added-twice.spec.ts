@@ -92,6 +92,13 @@ test("no photo is lost: a copy stays when the older one was removed or replaced,
 
   await lock(page, 8); // The copy of photo-2.
   await expect(note).toContainText("1 of these photos was already in the collage: photo-3.jpg");
+  await pick(page, 9); // The copy of photo-3.
+  await page.locator("[data-photo=caption]").click();
+  await page.keyboard.type("Grandma");
+  await expect(note).toBeHidden();
+  await page.locator("[data-photo=done]").click();
+  await undo.click();
+  await expect(note).toContainText("photo-3.jpg");
   await note.getByRole("button", { name: "Take it out" }).click();
   await expect(page.locator("#photo-count")).toHaveText("8 photos");
   await expect(note).toBeHidden();

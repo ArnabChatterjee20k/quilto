@@ -1,0 +1,109 @@
+import { captionLimits, usableCaption } from "@quilto/engine";
+import { withCaption, withCaptionSide } from "./collage-choices.ts";
+import type { CaptionSide } from "./captions.ts";
+import type { Editing } from "./editing.ts";
+import { isTyping } from "./text-panel.ts";
+
+/** What the field needs to know about the collage. */
+export interface CaptionedPhotos {
+  /** Undefined while a text is picked too. */
+  readonly pickedId: string | undefined;
+  readonly isTextPicked: boolean;
+  /** In the order of the collage. */
+  readonly ids: readonly string[];
+  /** Whether the photo has a caption, but no place where all of it can be seen. */
+  isHidden(photoId: string): boolean;
+  pick(photoId: string): void;
+}
+
+export interface CaptionField {
+  /** Puts the caption of the picked photo in the field. */
+  show(): void;
+}
+
+/** The field for the one line that a photo can have. All that is typed until the field is left is one undo step. */
+export function createCaptionField(editing: Editing, photos: CaptionedPhotos, stopTyping: () => void, showTexts: () => void): CaptionField {
+  const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const [part, hint, hidden] = [element("caption-part"), element("caption-hint"), element("caption-hidden")];
+  const field = element<HTMLInputElement>("caption-words");
+  const nextButton = element<HTMLButtonElement>("next-caption");
+  const side = element<HTMLElementTagNameMap["ui-segmented-control"]>("caption-side");
+  const section = element<HTMLDetailsElement>("text-section");
+  field.maxLength = captionLimits.length;
+  let shownId: string | undefined;
+
+  const captionOf = (photoId: string) => editing.choices.captions[photoId]?.words ?? "";
+  const nextId = () => photos.ids[photos.ids.indexOf(shownId!) + 1];
+
+  field.addEventListener("input", () => {
+    if (shownId === undefined) return;
+    const { choices, history: { gesture } } = editing;
+    const captions = withCaption(choices.captions, shownId, field.value);
+    if (captions === choices.captions) return;
+    let label = gesture?.label;
+    if (!label || !isTyping(label)) {
+      label = captionOf(shownId) ? "Edit caption" : "Add caption";
+      editing.startDrag(label);
+    }
+    editing.change(label, { captions });
+  });
+  field.addEventListener("blur", () => {
+    stopTyping();
+    show(); // Without the spaces at the ends.
+  });
+  field.addEventListener("keydown", (event) => {
+    if (!["Enter", "Escape"].includes(event.key) || event.isComposing) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (event.key === "Enter") goOn();
+    else finish();
+  });
+  nextButton.addEventListener("click", goOn);
+  side.addEventListener("valuechange", ({ detail }) => {
+    editing.change("Move caption", { captions: withCaptionSide(editing.choices.captions, shownId!, detail.value === "auto" ? undefined : (detail.value as CaptionSide)) });
+  });
+  document.querySelector("#photo-toolbar [data-photo=caption]")!.addEventListener("click", () => {
+    showTexts();
+    section.open = true;
+    show();
+    startTyping();
+  });
+
+  const finish = () => document.querySelector<HTMLElement>("#collage")!.focus({ preventScroll: true });
+
+  /** To the next photo, or out of the field after the last one. */
+  function goOn(): void {
+    const next = nextId();
+    if (next === undefined) return finish();
+    stopTyping();
+    photos.pick(next);
+    show();
+    startTyping();
+  }
+
+  function startTyping(): void {
+    field.focus({ preventScroll: true });
+    field.select();
+    part.scrollIntoView({ block: "nearest" });
+  }
+
+  function show(): void {
+    const { pickedId } = photos;
+    if (pickedId !== shownId) {
+      if (document.activeElement === field) stopTyping();
+      shownId = pickedId;
+    }
+    part.hidden = pickedId === undefined;
+    hint.hidden = pickedId !== undefined || photos.isTextPicked;
+    hidden.hidden = pickedId === undefined || !photos.isHidden(pickedId);
+    if (pickedId === undefined) return;
+    const caption = captionOf(pickedId);
+    // While someone types, a space at the end stays.
+    if (document.activeElement === field ? usableCaption(field.value) !== caption : field.value !== caption) field.value = caption;
+    nextButton.textContent = nextId() === undefined ? "Done" : "Next photo";
+    side.hidden = caption === "";
+    side.value = editing.choices.captions[pickedId]?.side ?? "auto";
+  }
+
+  return { show };
+}

@@ -29,7 +29,7 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize, sof
     ...(softPhotoCount > 0 ? [softPhotoCount === 1 ? "1 photo" : `${numbers.format(softPhotoCount)} photos`] : []),
     ...(hasSoftBackground ? [`${softPhotoCount > 0 ? "the" : "The"} picture in the background`] : []),
   ];
-  const softly = small.length > 0 && ` at ${dpi} dpi. ${small.join(" and ")} ${small.length + softPhotoCount > 2 ? "are" : "is"} too small to look sharp at this size.`;
+  const softly = small.length > 0 && ` at ${dpi} dpi. ${small.join(" and ")} ${small.length + softPhotoCount > 2 ? "are" : "is"} too small to look sharp at this size.${hasSoftBackground ? softPhotoCount > 0 ? " Blurring the background hides it there." : " Blurring it hides that." : ""}`;
   if (!sheet) {
     const { width, height } = pictureSize(collage, scale);
     const inCm = (pixels: number) => {
