@@ -1059,6 +1059,7 @@ function showPanel(name: string): void {
 
 /** Opens the Size section and brings it to the top of the settings. */
 function showSizes(): void {
+  if (allPhotos.isLooking) allPhotos.stepBack(); // It covers the panel.
   showPanel("settings");
   const section = element<HTMLDetailsElement>("size-section");
   section.open = true;

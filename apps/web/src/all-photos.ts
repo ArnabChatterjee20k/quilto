@@ -102,14 +102,14 @@ export function createAllPhotos(
   let scrollOfAll = 0;
   /** The next time that photos are placed. */
   let scrollTo: number | undefined;
-  /** Was removed while it was shown large, so Undo shows it again. */
-  let removedFromLook: string | undefined;
   /** A finger rests on a photo and can still turn out to scroll. */
   let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
   /** A finger that ticks photos, from this one on. */
   let ticking: { readonly from: string; readonly pointerId: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
   /** Letting go after that is no tap. */
   let wasHeld = false;
+  /** Were removed while they were shown large, so Undo shows them again. */
+  const removedFromLook = new Set<string>();
   /** The photo under the mouse. */
   let hoveredId: string | undefined;
   let placements: Placements = new Float32Array();
@@ -140,12 +140,18 @@ export function createAllPhotos(
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
     element("photo-order-note").hidden = !isByDate() || !dates.isReading;
     allInOrder = isByDate() ? dates.sorted(listed.photos) : listed.photos;
+    ticked = new Set(allInOrder.map(({ id }) => id).filter((id) => ticked.has(id)));
     const isListed = ({ id }: Photo) => onlyIds!.has(id);
-    if (onlyIds && !allInOrder.some(isListed)) listAll();
+    const isNoneListed = onlyIds !== undefined && !allInOrder.some(isListed);
+    // The person looked through the ticked ones, so it doesn't go on with others.
+    const hasLookedAtAll = isNoneListed && look.isOpen;
+    if (hasLookedAtAll) closeLook();
+    if (isNoneListed || (ticked.size === 0 && onlyIds && !look.isOpen)) listAll();
     photos = onlyIds ? allInOrder.filter(isListed) : allInOrder;
-    if (look.isOpen && removedFromLook !== undefined && indexOf(removedFromLook) >= 0) {
-      currentId = removedFromLook;
-      removedFromLook = undefined;
+    if (look.isOpen && removedFromLook.size > 0) {
+      const wereThere = new Set(photosBefore.map(({ id }) => id));
+      const back = photos.findLast(({ id }) => removedFromLook.has(id) && !wereThere.has(id));
+      if (back) currentId = back.id;
     }
     const isGone = currentId !== undefined && indexOf(currentId) < 0;
     if (isGone) {
@@ -162,7 +168,6 @@ export function createAllPhotos(
     placements = asCollage.placements;
     renderer.setCollage(asCollage.collage, photos.map(({ id }) => id), placements);
     locked = new Set(listed.lockedIds);
-    ticked = new Set(allInOrder.map(({ id }) => id).filter((id) => ticked.has(id)));
     if (range && indexOf(range.from) < 0) range = undefined;
     if (ticking && indexOf(ticking.from) < 0) ticking = undefined;
     showTicked();
@@ -172,6 +177,13 @@ export function createAllPhotos(
     scroller.ariaLabel = `${onlyIds ? `Only ${photoCountText(photos.length)}` : `All ${numbers.format(photos.length)} photos`}. Arrow keys go through them, Enter picks one in the collage, Tab leads to a button that shows it large, Space ticks it, Shift and arrow keys tick several, and Delete removes what is ticked, or else the one you are at.`;
     const before = saidRemoved ?? "That photo is gone";
     saidRemoved = undefined;
+    if (hasLookedAtAll && photos.length > 0) {
+      marked = saidWithoutDate = undefined;
+      usesKeys = false; // The next key first says which photo it is at.
+      scroller.focus({ preventScroll: true });
+      announce(`${before}. All ${photoCountText(photos.length)}`);
+      return false;
+    }
     if (!isGone || !(usesKeys || look.isOpen) || currentId === undefined) return true;
     bringIntoSight(indexOf(currentId));
     say(currentId, `${before}. `);
@@ -188,9 +200,7 @@ export function createAllPhotos(
   function close(picked?: string): void {
     if (!isOpen) return;
     stopTicking();
-    look.close();
-    scroller.inert = false;
-    gatherStage();
+    closeLook();
     keptScroll = scroller.scrollTop;
     isOpen = false;
     dates.stop();
@@ -210,7 +220,10 @@ export function createAllPhotos(
   function bringIntoSight(index: number): void {
     const { y } = cellAt(list, index);
     const lowest = y - list.top;
-    scroller.scrollTop = Math.min(lowest, Math.max(scroller.scrollTop, y + list.rowHeight - scroller.clientHeight));
+    const actions = element("ticked-actions").getBoundingClientRect();
+    const end = scroller.getBoundingClientRect().bottom;
+    const covered = actions.height > 0 && actions.bottom > end - scroller.clientHeight ? end - actions.top : 0; // On narrow pages.
+    scroller.scrollTop = Math.min(lowest, Math.max(scroller.scrollTop, y + list.rowHeight - scroller.clientHeight + covered));
   }
 
   function goTo(index: number): void {
@@ -329,7 +342,7 @@ export function createAllPhotos(
     },
     remove() {
       if ((isDue && !placePhotos()) || currentId === undefined) return;
-      removedFromLook = currentId;
+      removedFromLook.add(currentId);
       remove([currentId]);
     },
     leave: stopLooking,
@@ -365,24 +378,30 @@ export function createAllPhotos(
     if (index < 0) return;
     currentId = photoId;
     range = undefined;
-    removedFromLook = undefined;
-    scroller.inert = true;
+    removedFromLook.clear();
+    section.inert = true;
     spreadStage();
     look.show(photoId, photos[index - 1]?.id, photos[index + 1]?.id, titleOf(index), ticked.has(photoId));
     say(photoId);
   }
 
+  function closeLook(): void {
+    look.close();
+    section.inert = false;
+    gatherStage();
+  }
+
   /** Back to the same place, or to where the last photo is. */
   function stopLooking(): void {
     if (isDue) placePhotos();
-    look.close();
-    scroller.inert = false;
-    gatherStage();
-    placePhotos(); // The window can have another size now.
+    if (!look.isOpen) return;
+    closeLook();
+    const wasOnlyTicked = onlyIds !== undefined;
+    placePhotos(); // The window can have another size now, and none can be ticked.
     marked = currentId;
-    if (currentId !== undefined) bringIntoSight(indexOf(currentId));
+    const showsAllAgain = wasOnlyTicked && !onlyIds; // At the place where that list was left.
+    if (currentId !== undefined && !showsAllAgain) bringIntoSight(indexOf(currentId));
     scroller.focus({ preventScroll: true });
-    showTicked(); // None can be ticked now.
     hasScrolled = true;
     requestFrame();
   }
@@ -573,7 +592,7 @@ export function createAllPhotos(
     const to = key === "Home" ? 0 : key === "End" ? photos.length - 1 : step !== undefined ? current + step : undefined;
     if (to !== undefined) {
       const isAtHome = usesKeys || key === "Home" || key === "End" || (currentId !== undefined && ticked.has(currentId));
-      if (!isAtHome) startKeys();
+      if (!isAtHome || (!usesKeys && !photos[to])) startKeys();
       else if (event.shiftKey && photos[to]) {
         usesKeys = true;
         bringIntoSight(to);

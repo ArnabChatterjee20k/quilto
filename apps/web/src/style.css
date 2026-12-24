@@ -832,9 +832,18 @@ button.kept-collage:hover {
     display: block;
     line-height: 17px;
   }
+}
 
+/* No room beside the order. It comes with the first tick. */
+@container (width < 380px) {
   #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #tick-all {
-    display: none; /* No room beside the order. It comes with the first tick. */
+    display: none;
+  }
+}
+
+@container (width < 520px) {
+  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden]) ~ #tick-all {
+    display: none;
   }
 }
 
