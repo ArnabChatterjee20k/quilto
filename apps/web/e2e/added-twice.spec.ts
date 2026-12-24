@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
 
 test.beforeEach(({ page }) => page.goto("/"));
 
@@ -58,7 +59,7 @@ test("photos that were all there already are told of as such, and stay when noth
   await writeFile(paths[0]!, (await generatePhotos(page, [{ name: "x", width: 500, height: 300, color: "#112233" }]))[0]!.buffer);
   await add(page, paths.slice(0, 1), 9);
   await expect(page.locator("#status")).toHaveText("Added 1 photo");
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   await add(page, paths, 3);
   await page.waitForTimeout(500);
   await expect(note).toBeHidden();
