@@ -3,6 +3,7 @@
   "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview",
     "e2e": "playwright test --trace off", "check:pictures": "node test/browser/run.ts",
     "bench:pictures": "vite build --logLevel warn && node bench/pictures.ts",
+    "bench:keeping": "node bench/keeping.ts",
     "bench": "node bench/run.ts",
     "bench:gpu": "node bench/run.ts --visible" },
   "dependencies": { "@quilto/engine": "0.0.0", "@quilto/renderer": "0.0.0", "@ui-sdk/web": "0.1.0-beta.26" },

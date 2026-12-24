@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeLayout, placePhotos } from "@quilto/engine";
+import { collagePresets, lookOf, placeLayout, placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
@@ -59,6 +59,19 @@ describe("cornersFor", () => {
       for (let corners = 0; corners <= mostSpacing(startingChoices, count).corners; corners++)
         expect(cornersFor({ ...startingChoices, corners: cornersChoice(corners, count) }, count)).toBe(corners);
   });
+});
+
+it("the spacing of presets shrinks once for the number of photos", () => {
+  for (const preset of collagePresets) {
+    for (const count of [12, 100, 1000]) {
+      const smaller = Math.min(1, Math.sqrt(24 / count));
+      const choices = { ...startingChoices, ...lookOf(preset, { ids: Array<string>(count).fill(""), colors: [] }) };
+      const { canvas, gap, cornerRadius } = collageFrom(choices, count);
+      const drawn = [gap, cornerRadius].map((length) => Math.round((length / canvas.width) * 1000));
+      const once = [preset.gap, preset.corners].map((length) => (length === 0 ? 0 : Math.max(1, Math.round(length * smaller))));
+      expect(drawn, `${preset.name} with ${count} photos`).toEqual(once);
+    }
+  }
 });
 
 describe("gapFor", () => {

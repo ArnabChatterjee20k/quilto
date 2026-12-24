@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { FeatureLayout, Layout } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { cornersChoice, cornersFor, gapFor, mostSpacing } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, mostSpacing, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -22,6 +22,9 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "One large", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
+  // These have no button yet (#296).
+  honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
+  circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
 };
 
 export const layoutNames = Object.fromEntries(Object.entries(layouts).map(([kind, { name }]) => [kind, name])) as Record<LayoutKind, string>;
@@ -99,7 +102,7 @@ export function createSettings(
     };
     control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
-      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=slider], ui-number-input input")) return;
+      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=radio], [role=slider], ui-number-input input")) return;
       startDrag(event.key);
     }, { capture: true });
   }
@@ -144,7 +147,7 @@ export function createSettings(
       const most = mostSpacing(choices, photoCount);
       const drawnGap = gapFor(choices, photoCount);
       showWithin(gap, drawnGap, most.gap);
-      showWithin(margin, choices.margin, margin.max ?? 140);
+      showWithin(margin, choices.margin, widestMargin);
       const drawnCorners = cornersFor(choices, photoCount);
       showWithin(corners, drawnCorners, most.corners);
 

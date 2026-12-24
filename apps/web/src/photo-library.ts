@@ -2,12 +2,16 @@ import type { Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { SwatchPicture } from "./background-worker.ts";
+import type { OpenedPicture } from "./keeping-worker.ts";
+import { isStandIn, likenessOf, standInFor } from "./missing-originals.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 
 /** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
 const UPLOAD_BUDGET_MS = 4;
+/** While a collage comes back, nothing else is going on, and people wait for it. */
+const COMING_BACK_BUDGET_MS = 12;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
 /** The page waits for the browser while it hands over a file, up to a few milliseconds for each on a busy machine. */
@@ -19,12 +23,18 @@ export interface FinishedImport {
   readonly openedCount: number;
   /** Photos whose file could not be opened, in collage order. */
   readonly unreadableIds: readonly string[];
+  /** Those of an earlier visit. They were fine then, so they stay in the collage, and the next visit tries again. */
+  readonly keptIds: readonly string[];
 }
 
 /** Every photo the person added, also while removed from the collage, until undo can no longer reach it. */
 export interface PhotoLibrary {
   /** Returns the new photos' ids. An id is never used again. */
   add(files: readonly File[]): string[];
+  /** Brings back photos under the ids they had. Add none before this. */
+  restore(photos: readonly OpenedPicture[]): void;
+  /** Takes the thumbnail of a photo that was brought back. Null when it is broken, so it is made again. */
+  takeThumbnail(photoId: string, bitmap: ImageBitmap | null): void;
   /** Makes sure these photos have thumbnails or are getting them. Others stop loading. The photo behind the collage keeps its own. */
   show(photoIds: readonly string[], backgroundPhotoId?: string): void;
   /** Drops every photo that is not in here. */
@@ -34,20 +44,34 @@ export interface PhotoLibrary {
    * It is the same list every time until something changes.
    */
   photosOf(photoIds: readonly string[]): readonly Photo[];
+  /**
+   * Gives photos that were brought back without their originals, or that can't be read, the files that are most likely theirs. If there are any,
+   * files that these photos already have are left out too: the person added everything once more. Returns the rest.
+   */
+  complete(files: readonly File[], photoIds: readonly string[]): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
+  has(photoId: string): boolean;
+  /** Empty when the original of a photo from an earlier visit is gone. */
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
+  hasThumbnail(photoId: string): boolean;
   readonly progress: { readonly done: number; readonly total: number };
   readonly isImporting: boolean;
   readonly hasArrivals: boolean;
-  /** Copies decoded thumbnails to the GPU, for a few milliseconds. Returns what an import brought when it is complete. */
-  takeArrivals(): FinishedImport | undefined;
+  /** Copies decoded thumbnails to the GPU, for a few milliseconds, or some more when a collage `isComingBack`. Returns what an import brought when it is complete. */
+  takeArrivals(isComingBack: boolean): FinishedImport | undefined;
 }
 
 interface LibraryPhoto {
-  readonly file: File;
+  file: File;
+  /** For a photo without its original: what that was like. */
+  readonly likeness: string | undefined;
   photo: Photo;
   unreadable: boolean;
+  /** It is from an earlier visit. */
+  readonly isKept: boolean;
+  /** An import told that it is unreadable. */
+  isNamed: boolean;
   /** Its size is known for certain. */
   isDecoded: boolean;
   sample: Thumbnail | undefined;
@@ -59,6 +83,8 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
   const withThumbnail = new Set<string>();
   /** Shown photos that are still on their way. `importIds` has them and the ones that arrived with them. */
   const loading = new Set<string>();
+  /** Their thumbnails come from an earlier visit. */
+  const broughtBack = new Set<string>();
   /** Decoded, waiting to be copied to the GPU. */
   const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
@@ -102,10 +128,53 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false, sample: undefined });
+        library.set(id, { file, likeness: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined });
       shapeless.push(...added);
       readNextShapes();
       return added.map(({ photoId }) => photoId);
+    },
+    restore(photos) {
+      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, isUnreadable = false } of photos) {
+        everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
+        const isKnown = width !== undefined && height !== undefined;
+        const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
+        if (small) broughtBack.add(id);
+        library.set(id, { file, likeness: isStandIn(file) ? likenessOf({ name, size, lastModified }) : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample });
+        if (!isKnown && !isUnreadable) shapeless.push({ photoId: id, file });
+      }
+      readNextShapes();
+    },
+    complete(files, photoIds) {
+      const isIncomplete = ({ file, unreadable }: LibraryPhoto) => isStandIn(file) || unreadable;
+      if (!photoIds.some((id) => isIncomplete(library.get(id)!))) return { completedIds: [], others: files };
+      const waiting = new Map<string, string[]>();
+      const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
+      for (const id of photoIds) {
+        const { file, likeness } = library.get(id)!;
+        const key = isStandIn(file) ? likeness! : likenessOf(file);
+        waiting.set(key, [...(waiting.get(key) ?? []), id]);
+      }
+      const completedIds: string[] = [];
+      const others = files.filter((file) => {
+        // The browser reads the size and date from the disk, which adds up with 1,000 files.
+        const id = names.has(file.name) ? waiting.get(likenessOf(file))?.shift() : undefined;
+        if (id === undefined) return true;
+        const entry = library.get(id)!;
+        if (isIncomplete(entry)) {
+          entry.file = file;
+          entry.unreadable = entry.isNamed = false;
+          listed = undefined;
+          completedIds.push(id);
+        }
+        return false;
+      });
+      return { completedIds, others: completedIds.length > 0 ? others : files };
+    },
+    takeThumbnail(photoId, bitmap) {
+      broughtBack.delete(photoId);
+      const entry = library.get(photoId);
+      if (entry && bitmap) receive({ photoId, bitmap, ...entry.photo });
+      else if (entry && loading.has(photoId)) decoder.makeThumbnails([...loading].filter((id) => !broughtBack.has(id)).map((id) => ({ photoId: id, file: library.get(id)!.file })), receive);
     },
     show(photoIds, backgroundPhotoId) {
       const shown = new Set(photoIds);
@@ -115,17 +184,17 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       const isNew = missing.filter((id) => !loading.has(id));
       // These failed in an import that was undone before it could name them, so this one does.
       const inImport = new Set(importIds);
-      importIds.push(...photoIds.filter((id) => library.get(id)!.unreadable && !inImport.has(id)));
+      importIds.push(...photoIds.filter((id) => library.get(id)!.unreadable && !library.get(id)!.isNamed && !inImport.has(id)));
       if (inImport.size === 0 && isNew.length > 0) performance.mark("import-started");
       for (const id of isNew) {
         loading.add(id);
         importIds.push(id);
         // Decoding a video as a photo would read all of it into memory first.
-        const { type } = library.get(id)!.file;
+        const { file: { type } } = library.get(id)!;
         if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
       const refused = new Set(arrivals.map((result) => result.photoId));
-      decoder.makeThumbnails(missing.filter((id) => !refused.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
+      decoder.makeThumbnails(missing.filter((id) => !refused.has(id) && !broughtBack.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
 
       const spare = [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
       for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);
@@ -142,11 +211,13 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         listed = { photoIds, photos: photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo) };
       return listed.photos;
     },
+    has: (photoId) => library.has(photoId),
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
       const entry = library.get(photoId);
       return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
     },
+    hasThumbnail: (photoId) => withThumbnail.has(photoId),
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
     },
@@ -156,11 +227,12 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     get hasArrivals() {
       return arrivals.length > 0;
     },
-    takeArrivals() {
+    takeArrivals(isComingBack) {
+      const budget = isComingBack ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
       const started = performance.now();
       let taken = 0;
       if (arrivals.length > 0) listed = undefined;
-      while (taken < arrivals.length && (taken === 0 || performance.now() - started < UPLOAD_BUDGET_MS)) {
+      while (taken < arrivals.length && (taken === 0 || performance.now() - started < budget)) {
         const result = arrivals[taken++]!;
         const entry = library.get(result.photoId);
         // Removed while it was being decoded. If undo brings it back, it is decoded again.
@@ -179,16 +251,18 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         withThumbnail.add(result.photoId);
         entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
-        entry.sample = result.sample;
+        entry.sample = result.sample ?? entry.sample;
       }
       arrivals.splice(0, taken);
       // Taking the last loading photos out of the collage completes an import too.
       if (importIds.length === 0 || loading.size > 0) return undefined;
       performance.mark("import-finished");
-      const unreadableIds = importIds.filter((id) => library.get(id)!.unreadable);
-      const openedCount = importIds.length - unreadableIds.length;
+      const failedIds = importIds.filter((id) => library.get(id)!.unreadable);
+      const openedCount = importIds.length - failedIds.length;
       importIds = [];
-      return { openedCount, unreadableIds };
+      const keptIds = failedIds.filter((id) => library.get(id)!.isKept);
+      for (const id of keptIds) library.get(id)!.isNamed = true;
+      return { openedCount, unreadableIds: failedIds.filter((id) => !library.get(id)!.isKept), keptIds };
     },
   };
 }

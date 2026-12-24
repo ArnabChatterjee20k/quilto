@@ -1,0 +1,201 @@
+import { describe, expect, it } from "vitest";
+import { collagePresets, gradientPresets, lookOf, meshPresets, parseBackground, photoGradient, photoMesh, placePhotos, shuffledLook, shuffledPhotos } from "../src/index.ts";
+import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
+
+const colors: PhotoColor[] = [{ color: [0.8, 0.3, 0.2, 1], share: 0.7 }, { color: [0.1, 0.3, 0.6, 1], share: 0.3 }];
+const photos = (count: number, from = colors): PhotosToSuit => ({ ids: Array.from({ length: count }, (_, i) => `photo-${i}`), colors: from });
+const everyKeep: KeptParts[] = [false, true].flatMap((layout) => [false, true].map((background) => ({ layout, background })));
+
+/** Repeatable, and different for every seed. */
+function randomFrom(seed: number): Random {
+  return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+}
+
+describe("collagePresets", () => {
+  it("have their own id, name and look", () => {
+    expect(collagePresets.length).toBeGreaterThanOrEqual(12);
+    for (const part of [(i: number) => collagePresets[i]!.id, (i: number) => collagePresets[i]!.name, (i: number) => JSON.stringify(lookOf(collagePresets[i]!, photos(24)))])
+      expect(new Set(collagePresets.map((_, i) => part(i))).size).toBe(collagePresets.length);
+  });
+
+  it("stay within what the sliders can set, with backgrounds that can be saved", () => {
+    for (const preset of collagePresets) {
+      for (const count of [0, 1, 24, 1000, 100_000]) {
+        const { gap, margin, corners, background } = lookOf(preset, photos(count));
+        for (const [length, most] of [[gap, 50], [margin, 140], [corners, 80]] as const) {
+          expect(Number.isInteger(length) && length >= 0 && length <= most, `${preset.id} with ${count} photos: ${length}`).toBe(true);
+        }
+        expect(parseBackground(background)).toEqual({ ok: true, background });
+      }
+    }
+  });
+
+  it("tighten with many photos, but never lose a gap", () => {
+    for (const preset of collagePresets) {
+      const few = lookOf(preset, photos(24));
+      const many = lookOf(preset, photos(1000));
+      expect(few).toMatchObject({ gap: preset.gap, corners: preset.corners });
+      expect(many.gap).toBe(few.gap === 0 ? 0 : Math.max(1, Math.round(few.gap * Math.sqrt(24 / 1000))));
+    }
+  });
+
+  it("take their background from the photos where they say so, and do without photos", () => {
+    const backgroundOf = (id: string, count: number, from: PhotoColor[]) => lookOf(collagePresets.find((preset) => preset.id === id)!, photos(count, from)).background;
+    expect(backgroundOf("color-mix", 5, colors)).toEqual(photoMesh(colors));
+    expect(backgroundOf("daydream", 5, colors)).toMatchObject({ kind: "photo", photoId: "photo-0" });
+    expect(backgroundOf("daydream", 0, [])).toEqual(photoGradient([]));
+  });
+
+  it("differ from each other in at least two things that show, next to the colors", () => {
+    const step = (value: number, limits: number[]) => limits.filter((limit) => value > limit).length;
+    const traits = ({ layout, gap, margin, corners, background }: CollageLook) =>
+      [layout.kind, step(gap, [0, 9, 20]), step(margin, [0, 45, 70, 105]), step(corners, [0, 10, 35]), background.kind === "linear-gradient" || background.kind === "mesh" ? "soft colors" : background.kind];
+    const looks = collagePresets.map((preset) => ({ name: preset.name, traits: traits(lookOf(preset, photos(12))) }));
+    looks.forEach((one, i) => looks.slice(i + 1).forEach((other) => {
+      const differing = one.traits.filter((trait, k) => trait !== other.traits[k]).length;
+      expect(differing, `${one.name} and ${other.name}`).toBeGreaterThanOrEqual(2);
+    }));
+  });
+
+  it("show most of the height of the few upright photos among wide ones, which a grid doesn't", () => {
+    const canvas = { width: 2400, height: 1600 };
+    const shapes = [[4, 3], [3, 2], [4, 3], [2, 3]] as const;
+    /** Of the upright photos, on average. */
+    const heightShown = (count: number, { layout, gap, margin }: Pick<CollageLook, "layout" | "gap" | "margin">) => {
+      const mixed: Photo[] = Array.from({ length: count }, (_, i) => ({ id: `photo-${i}`, width: shapes[i % 4]![0], height: shapes[i % 4]![1] }));
+      const placements = placePhotos(mixed, { canvas, layout, gap: gap * 2.4, margin: margin * 2.4, cornerRadius: 0, background: [0, 0, 0, 1] });
+      const shown = mixed.flatMap(({ width, height }, i) => (width < height ? [Math.min(1, (width / height) * (placements[i * 4 + 3]! / placements[i * 4 + 2]!))] : []));
+      return shown.reduce((sum, part) => sum + part) / shown.length;
+    };
+    for (const count of [12, 24]) {
+      for (const preset of collagePresets) expect(heightShown(count, lookOf(preset, photos(count))), `${preset.name}, ${count} photos`).toBeGreaterThan(0.75);
+      expect(heightShown(count, { layout: { kind: "grid", columns: "auto" }, gap: 14, margin: 56 })).toBeLessThan(0.7);
+    }
+  });
+});
+
+describe("shuffledPhotos", () => {
+  it("keeps every photo, locked ones in place, and always changes the order when it can", () => {
+    for (let count = 0; count <= 9; count++) {
+      const ids = Array.from({ length: count }, (_, i) => `photo-${i}`);
+      for (let seed = 1; seed <= 30; seed++) {
+        const locked = ids.filter((_, i) => (seed >> i % 5) & 1);
+        const shuffled = shuffledPhotos(ids, [...locked, "gone"], randomFrom(seed));
+        expect([...shuffled].sort()).toEqual([...ids].sort());
+        for (const id of locked) expect(shuffled.indexOf(id)).toBe(ids.indexOf(id));
+        if (count - locked.length > 1) expect(shuffled).not.toEqual(ids);
+      }
+    }
+  });
+
+  it("copes with the smallest and the largest random numbers", () => {
+    for (const value of [0, 1 - 2 ** -53]) expect([...shuffledPhotos(["a", "b", "c"], [], () => value)].sort()).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("shuffledLook", () => {
+  /** Shuffles again and again, starting from each preset. */
+  function shuffles(count: number, keep: KeptParts, check: (before: CollageLook, after: CollageLook) => void): void {
+    for (const preset of collagePresets) {
+      const random = randomFrom(count * 97 + collagePresets.indexOf(preset) + 1);
+      for (let i = 0, look = lookOf(preset, photos(count)); i < 25; i++) {
+        const next = shuffledLook(look, photos(count), keep, random);
+        check(look, next);
+        look = next;
+      }
+    }
+  }
+
+  it("keeps what it is told to keep", () => {
+    for (const keep of everyKeep) {
+      for (const count of [1, 3, 24, 1000]) {
+        shuffles(count, keep, (before, after) => {
+          if (keep.layout) expect([after.layout, after.gap, after.margin]).toEqual([before.layout, before.gap, before.margin]);
+          if (keep.background) expect(after.background).toBe(before.background);
+        });
+      }
+    }
+  });
+
+  it("shows something new every time, also with one photo, where no layout or order can", () => {
+    for (const keep of everyKeep) {
+      shuffles(1, keep, (before, after) => {
+        const visible = ({ margin, corners, background }: CollageLook) => JSON.stringify([margin, corners, background]);
+        expect(visible(after)).not.toBe(visible(before));
+      });
+    }
+  });
+
+  it("gives one to three photos another margin or other corners, because they are in the same places in every layout", () => {
+    for (const count of [1, 2, 3]) {
+      for (const preset of collagePresets) {
+        for (let seed = 1; seed <= 40; seed++) {
+          const before: CollageLook = { ...lookOf(preset, photos(count)), layout: { kind: "grid", columns: 2 } };
+          const { margin, corners } = shuffledLook(before, photos(count), { layout: false, background: false }, randomFrom(seed));
+          expect([margin, corners]).not.toEqual([before.margin, before.corners]);
+        }
+      }
+    }
+  });
+
+  it("takes another background, and never one that is brighter than the photos", () => {
+    const plain = ({ background }: CollageLook) => JSON.stringify({ ...background, grain: 0 });
+    const tooBright = [...gradientPresets, ...meshPresets].filter(({ id }) => id === "electric" || id === "limeade").map(({ background }) => JSON.stringify({ ...background, grain: 0 }));
+    expect(tooBright).toHaveLength(2);
+    const own = collagePresets.filter(({ suits }) => suits.length === 0).map((preset) => plain(lookOf(preset, photos(24))));
+    for (const keepLayout of [false, true]) {
+      shuffles(24, { layout: keepLayout, background: false }, (before, after) => {
+        expect(tooBright).not.toContain(plain(after));
+        if (!own.includes(plain(after))) expect(plain(after)).not.toBe(plain(before));
+      });
+    }
+  });
+
+  it("changes a mosaic of one to three photos", () => {
+    for (const count of [1, 2, 3]) {
+      const mosaic: CollageLook = { layout: { kind: "mosaic", seed: 3 }, gap: 14, margin: 56, corners: 0, background: { kind: "solid", color: [1, 1, 1, 1], grain: 0 } };
+      for (let seed = 1; seed <= 40; seed++) {
+        const { margin, corners, background } = shuffledLook(mosaic, photos(count), { layout: false, background: false }, randomFrom(seed));
+        expect({ margin, corners, background }).not.toEqual({ margin: 56, corners: 0, background: mosaic.background });
+      }
+    }
+  });
+
+  it("only puts patterns where little of them shows between the photos", () => {
+    shuffles(24, { layout: false, background: false }, (_, { background, gap, margin }) => {
+      if (background.kind === "pattern") expect([gap, margin >= 80]).toEqual([0, true]);
+    });
+  });
+
+  it("keeps such a pattern only with looks that suit it", () => {
+    const picnic = collagePresets.find(({ id }) => id === "picnic")!;
+    for (let seed = 1; seed <= 100; seed++) {
+      const { gap, margin } = shuffledLook(lookOf(picnic, photos(24)), photos(24), { layout: false, background: true }, randomFrom(seed));
+      expect([gap, margin >= 80]).toEqual([0, true]);
+    }
+  });
+
+  it("arranges a mosaic differently every time", () => {
+    const seeds: number[] = [];
+    shuffles(24, { layout: false, background: false }, (_, { layout }) => {
+      if (layout.kind === "mosaic") seeds.push(layout.seed);
+    });
+    expect(new Set(seeds).size).toBeGreaterThan(seeds.length * 0.9);
+  });
+
+  it("doesn't round the corners of photos that touch when it keeps the layout", () => {
+    const touching: CollageLook = { ...lookOf(collagePresets[0]!, photos(24)), gap: 0 };
+    for (let seed = 1; seed <= 40; seed++) expect(shuffledLook(touching, photos(24), { layout: true, background: false }, randomFrom(seed)).corners).toBe(0);
+  });
+
+  it("copes with a background of the person's own and with the smallest and largest random numbers", () => {
+    const own: CollageLook = { ...lookOf(collagePresets[0]!, photos(5)), background: { kind: "photo", photoId: "photo-1", blur: 0.4, color: [0, 0, 0, 1], grain: 0 } };
+    for (const keep of everyKeep) {
+      for (const value of [0, 1 - 2 ** -53]) {
+        const look = shuffledLook(own, photos(5, []), keep, () => value);
+        expect(look.background).toBeDefined();
+        if (keep.background) expect(look.background).toBe(own.background);
+      }
+    }
+  });
+});
