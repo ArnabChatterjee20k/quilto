@@ -1,5 +1,5 @@
 import { collagePresets, parseBackground, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
 import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -16,6 +16,19 @@ export interface KeptCollage {
   readonly choices: CollageChoices;
   /** File names in the order of `choices.photoIds`, to name the photos that were not kept in time. */
   readonly photoNames: readonly string[];
+  /** Missing in Freeform once a photo was moved by hand, and in collages that were kept before there was this. */
+  readonly places?: KeptPlaces | undefined;
+}
+
+/** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
+export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "margin"> {
+  readonly canvas: CanvasSize;
+  /** Width over height of each photo, or of the one whose place it took. */
+  readonly shapes: readonly number[];
+  /** Four for each photo, like the engine's. */
+  readonly placements: readonly number[];
+  /** Missing when no photo is turned. */
+  readonly angles?: readonly number[];
 }
 
 /** What is stored of a photo or background image, besides its original. */
@@ -33,6 +46,7 @@ export type ReadCollage =
   | {
     readonly kind: "collage";
     readonly choices: CollageChoices;
+    readonly places?: KeptPlaces | undefined;
     readonly changedAt: number;
     readonly nameOf: ReadonlyMap<string, string>;
     /** Something could not be read and has its usual value. */
@@ -135,8 +149,15 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
   };
   const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
+  let places: KeptPlaces | undefined;
+  try {
+    if (from?.places !== undefined) places = keptPlaces(from.places);
+  } catch {
+    isRepaired = true;
+  }
   return {
     kind: "collage",
+    places,
     choices: isPresetAsStored ? opened : { ...opened, presetId: null },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
     nameOf,
@@ -289,6 +310,23 @@ function arrangement(value: unknown): Arrangement {
   };
   const { outline: cut, ...rest } = all;
   return { ...rest, ...(cut && { outline: cut }) } as Arrangement;
+}
+
+function keptPlaces(value: unknown): KeptPlaces {
+  const { canvas, layout: chosen, gap, margin, shapes, placements, angles } = fieldsOf(value) ?? {};
+  const { width, height } = fieldsOf(canvas) ?? {};
+  if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
+  const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
+    if (!Array.isArray(from) || from.length !== count) throw new Unreadable();
+    return Array.from(from, (each, i) => number(each, min(i), max));
+  };
+  return {
+    canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
+    layout: layout(chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
+    shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
+    placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
+    ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),
+  };
 }
 
 function outlineFrom(value: unknown): Outline | undefined {
