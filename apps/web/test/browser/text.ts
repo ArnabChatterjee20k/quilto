@@ -283,11 +283,12 @@ export const textChecks: Record<string, () => Promise<void>> = {
           }
   },
   "texts: a title that was whole keeps the height it had in kept collages": async () => {
-    const canvas = { width: 2400, height: 1600 }; // What the photos left free in 66e8225, with 7 photos.
+    const canvas = { width: 2400, height: 2400 }; // What the photos left free in 66e8225, with 7 photos.
     for (const [font, words, height, backing, size = 0.07, margin = 46.08] of [
       ["montserrat", "Lake days", 275.5, 0], ["montserrat", "Lake days", 275.5, 2], ["pacifico", "Summer 2026", 322.6, 0], ["caveat", "Été à Évian", 285.6, 0],
       ["caveat", "Party 🎉", 285.6, 0], ["cormorant-garamond", "Lake days", 289, 2],
       ["caveat", "Party 🎉", 349, 2, 0.09, 52.8], ["caveat", "Party 🎉", 489.1, 2, 0.13, 52.8],
+      ["caveat", "Party 🎉", 594.24, 2, 0.16, 52.8], ["caveat", "Party 🎉", 664.32, 0, 0.18, 52.8], // The first just fits, and only the empty edge of the second emoji reaches out.
     ] as const) {
       await loadTextFonts([{ font, words }]);
       const title: CollageText = { ...plain, font, words, size, titleAt: "top", backing: backings[backing]! };

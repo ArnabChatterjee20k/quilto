@@ -1,7 +1,8 @@
 import type { Background, CanvasSize, CollageText, TitleRoom } from "@quilto/engine";
 import { isSame, textLimits } from "@quilto/engine";
 import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
-import { wordFrames, textFit, textFrame } from "./text-drawing.ts";
+import { isWordCutOff, textFit, textFrame, wordFrames } from "./text-drawing.ts";
+import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 
@@ -37,7 +38,8 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
   let text = withWholeWords({ ...title, x: 0.5, angle: 0, width: WIDEST }, WIDEST);
   const beside = Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE);
   const highest = (canvas.height - margin * 2) * MOST_FOR_TITLE + margin;
-  while (stripFor(text, canvas, beside) > highest && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
+  const isTooHigh = () => textFrame(text, canvas).height + beside * 2 > highest || stripFor(text, canvas, beside) > highest; // The first is much faster.
+  while (isTooHigh() && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
   const strip = stripFor(text, canvas, beside);
   const middle = strip / 2 / canvas.height;
   return {
@@ -47,13 +49,16 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
 }
 
 /**
- * The height of its lines and what is free beside them. In some fonts, a letter with two marks above it needs more than that. Only then
- * it is higher: with another height, the photos of a kept collage would move.
+ * The height of its lines and what is free beside them. In some fonts, a letter with two marks above it needs more than that. Only when it
+ * would be cut off, the strip is higher: with another height, the photos of a kept collage would move. An emoji's frame is larger than its picture.
  */
 function stripFor(text: CollageText, canvas: CanvasSize, beside: number): number {
-  const { y, height } = textFrame(text, canvas);
-  const reach = Math.max(0, ...wordFrames(text, canvas).map((word) => Math.abs(word.y - y) + word.height / 2));
-  return reach * 2 > height + beside * 2 ? reach * 2 + LEAST_BESIDE_LETTERS * canvas.width : height + beside * 2;
+  const strip = { width: canvas.width, height: textFrame(text, canvas).height + beside * 2 };
+  const inside = { ...text, y: 0.5 };
+  const reachOf = (word: WordFrame) => Math.abs(word.y - strip.height / 2) + word.height / 2;
+  const words = wordFrames(inside, strip);
+  if (!words.some((word) => reachOf(word) * 2 > strip.height && isWordCutOff(inside, word, strip))) return strip.height;
+  return Math.max(...words.map(reachOf)) * 2 + LEAST_BESIDE_LETTERS * canvas.width;
 }
 
 const colored = new WeakMap<CollageText, CollageText>();
