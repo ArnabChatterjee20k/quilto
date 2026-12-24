@@ -482,7 +482,7 @@ h1 {
   pointer-events: none;
 }
 
-#swap-target-ring {
+#swap-target-ring:not([data-is-hexagon]) {
   outline-style: dashed;
 }
 
@@ -604,6 +604,12 @@ h1 {
   pointer-events: none;
 }
 
+#carried-photo[data-is-cut-out] {
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 40%));
+}
+
 /* Dims everything but what the frame shows. */
 #crop-frame,
 #crop-whole {
@@ -616,6 +622,27 @@ h1 {
 #crop-frame {
   outline: 2px solid var(--accent);
   box-shadow: 0 0 0 200vmax rgb(12 12 13 / 68%);
+}
+
+/* The hexagon's drawing dims what is around it instead. */
+#crop-frame[data-is-hexagon] {
+  outline: none;
+  box-shadow: none;
+}
+
+#crop-frame svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: rgb(12 12 13 / 68%);
+  fill-rule: evenodd;
+  stroke: var(--accent);
+  stroke-width: 2px;
+}
+
+#crop-frame:not([data-is-hexagon]) svg {
+  display: none;
 }
 
 #crop-whole {
@@ -1085,10 +1112,6 @@ ui-checkbox svg {
   gap: 8px;
 }
 
-#layout {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .tiles ui-segmented-control-item {
   display: flex;
   flex-direction: column;
@@ -1114,6 +1137,19 @@ ui-checkbox svg {
 
 .tiles svg {
   fill: #a9a7a3;
+}
+
+/* Lower on phones, where a third row would hide that there is more below. */
+@media (width < 600px), (height <= 520px) {
+  #layout ui-segmented-control-item {
+    gap: 3px;
+    padding: 6px 2px 5px;
+  }
+
+  #layout svg {
+    width: 36px;
+    height: 28px;
+  }
 }
 
 #size ui-segmented-control-item {

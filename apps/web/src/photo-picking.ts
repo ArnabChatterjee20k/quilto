@@ -4,6 +4,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { drawLockMarks } from "./lock-marks.ts";
+import { outlinePath } from "./outline-path.ts";
 import type { PhotoCropping } from "./photo-cropping.ts";
 import { cursorFor, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
@@ -35,6 +36,7 @@ export interface ShownPhotos {
   boxOf(photoId: string): ScreenBox | undefined;
   /** The whole canvas on screen. */
   readonly collage: ScreenBox;
+  readonly outline: Outline;
   /** Closer than the whole canvas, so photos can be outside the window. */
   readonly isZoomedIn: boolean;
   /** Moves the view if the photo is outside it. */
@@ -197,6 +199,9 @@ export function createPhotoPicking(
     context.scale(carriedPhoto.width / width, carriedPhoto.height / height);
     context.translate(middle.x - left, middle.y - top);
     context.rotate((-box.angle * Math.PI) / 180);
+    // Around a hexagon or a circle the canvas shows the photos next to it.
+    carriedPhoto.toggleAttribute("data-is-cut-out", shown.outline !== "rectangle");
+    if (shown.outline !== "rectangle") context.clip(outlinePath(shown.outline, box.width, box.height, Infinity));
     context.drawImage(canvas, -middle.x, -middle.y, canvas.clientWidth, canvas.clientHeight);
   }
 

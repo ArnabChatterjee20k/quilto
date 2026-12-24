@@ -198,6 +198,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
         mark.style.width = `${width}px`;
         mark.style.height = `${height}px`;
       }
+      frame.toggleAttribute("data-is-hexagon", shown.outline === "hexagon");
       frame.style.borderRadius = `${Math.min(cornerRadius, box.width / 2, box.height / 2)}px`;
       const isWholeShown = wholeBox.width < box.width + 1 && wholeBox.height < box.height + 1;
       const text = isWholeShown ? "Zoom in to move the photo" : "Drag the photo to move it";

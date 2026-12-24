@@ -158,6 +158,16 @@ describe("shuffledLook", () => {
     expect(new Set(seeds).size).toBeGreaterThan(seeds.length * 0.9);
   });
 
+  it("also chooses Honeycomb and Circles, now and then", () => {
+    const kinds = new Map<string, number>();
+    shuffles(24, { layout: false, background: false }, (_, { layout }) => kinds.set(layout.kind, (kinds.get(layout.kind) ?? 0) + 1));
+    const all = [...kinds.values()].reduce((sum, count) => sum + count);
+    for (const kind of ["honeycomb", "circles"]) {
+      expect(kinds.get(kind)! / all, kind).toBeGreaterThan(0.02);
+      expect(kinds.get(kind)! / all, kind).toBeLessThan(0.12);
+    }
+  });
+
   it("doesn't round the corners of photos that touch when it keeps the layout", () => {
     const touching: CollageLook = { ...lookOf(collagePresets[0]!, photos(24)), gap: 0 };
     for (let seed = 1; seed <= 40; seed++) expect(shuffledLook(touching, photos(24), { layout: true, background: false }, randomFrom(seed)).corners).toBe(0);
