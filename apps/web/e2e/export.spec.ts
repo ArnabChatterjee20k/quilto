@@ -470,7 +470,7 @@ test("all photos that are too small for the print are found one after the other"
   await choose(page, await generatePhotos(page, isSmall.map((small, i) => ({ name: `${i + 1}.jpg`, width: small ? 320 : 2400, height: small ? 240 : 1800, color: `hsl(${i * 70} 60% 50%)` }))));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "20 × 15 cm" }).click();
-  const [status, note] = [page.locator("#status"), page.locator("#soft-photos")];
+  const [status, note] = [page.locator("#status"), page.locator("#photo-round")];
   const next = note.getByRole("button", { name: "Next small photo" });
   const showFirst = async () => {
     await page.getByRole("button", { name: "Export" }).click();
@@ -500,8 +500,8 @@ test("all photos that are too small for the print are found one after the other"
     await page.setViewportSize({ width, height });
     const boxOf = async (selector: string) => (await page.locator(selector).boundingBox())!;
     // The photo is in the last row.
-    await expect.poll(async () => { const photo = await boxOf("#picked-ring"); return photo.y + photo.height - (await boxOf("#soft-photos")).y; }, { message: `${width}` }).toBeLessThanOrEqual(0);
-    const [box, toolbar] = [await boxOf("#soft-photos"), await boxOf("#photo-toolbar")];
+    await expect.poll(async () => { const photo = await boxOf("#picked-ring"); return photo.y + photo.height - (await boxOf("#photo-round")).y; }, { message: `${width}` }).toBeLessThanOrEqual(0);
+    const [box, toolbar] = [await boxOf("#photo-round"), await boxOf("#photo-toolbar")];
     expect(box.y + box.height).toBeLessThanOrEqual(toolbar.y);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
