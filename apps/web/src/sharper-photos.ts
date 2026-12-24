@@ -1,5 +1,6 @@
 import type { Renderer, SharperCopy } from "@quilto/renderer";
 import type { PhotoDecoder } from "./photo-decoder.ts";
+import { listenForPress } from "./pointer-press.ts";
 
 /** How long nothing must move before photos get sharper. */
 const STILL_MS = 150;
@@ -72,13 +73,10 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
     askWhenStill();
   }
 
-  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const)
-    addEventListener(type, ({ buttons, isTrusted }) => {
-      if (!isTrusted) return; // The sliders send a copy of a tap's press, after the finger is up.
-      if (isPressed === (buttons !== 0)) return;
-      isPressed = buttons !== 0;
-      postpone();
-    }, { capture: true });
+  listenForPress((nowPressed) => {
+    isPressed = nowPressed;
+    postpone();
+  });
 
   return {
     postpone,

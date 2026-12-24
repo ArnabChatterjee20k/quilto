@@ -101,6 +101,7 @@ button.icon {
 }
 
 button.icon {
+  flex: none;
   width: 44px;
   padding: 0;
 }
@@ -160,6 +161,7 @@ header > strong {
 
 #photo-count {
   color: var(--quiet);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -335,6 +337,29 @@ h1 {
   margin-left: 12px;
   padding: 10px 14px;
   color: var(--accent-text);
+}
+
+/* Messages never cover its buttons. */
+#stage:has(.message:not([hidden])) #empty {
+  bottom: calc(var(--room-for-messages, 88px) + var(--room-for-saving, 0px));
+}
+
+/* On a small screen the drawing makes way, so the buttons can be seen as well. */
+@media (height < 760px) {
+  #stage:has(.message:not([hidden])) #empty {
+    gap: 14px;
+    padding: 8px 20px;
+  }
+
+  #stage:has(.message:not([hidden])) #sample-photos {
+    display: none;
+  }
+}
+
+@media (height < 420px) {
+  #stage:has(.message:not([hidden])) #empty :is(h1, p) {
+    display: none;
+  }
 }
 
 .choices {
@@ -637,18 +662,27 @@ h1 {
 #import-progress {
   display: grid;
   gap: 10px;
-  width: min(480px, calc(100% - 24px));
+  width: min(520px, calc(100% - 24px));
   padding: 12px 16px 14px;
   font-variant-numeric: tabular-nums;
 }
 
+/* One line. A hint that doesn't fit wraps as a whole, out of sight. */
+.message .row > :first-child {
+  flex: 1;
+  height: 1lh;
+  overflow: hidden;
+}
+
 .hint {
+  display: inline-block;
   color: #b9b7b3;
 }
 
 #import-count,
 #saving-percent {
   color: #c9c7c3;
+  white-space: nowrap;
 }
 
 ui-progress-track {
@@ -667,7 +701,7 @@ ui-progress-indicator {
 
 /* Above any other message, so it can always be canceled and read. */
 #stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
-  bottom: 84px;
+  bottom: var(--room-for-messages);
 }
 
 #saving {
@@ -687,7 +721,10 @@ ui-progress-indicator {
 }
 
 #saving-result-text {
+  max-height: 7.2em;
   padding: 8px 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 #skipped,
@@ -1220,20 +1257,14 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
-@media (width < 600px) {
+@media (width < 680px) {
   header {
     gap: 4px;
     padding: 8px 12px;
   }
 
-  body:not([data-empty]) header > strong,
-  #keeping,
-  #photo-count .unit {
+  #keeping {
     display: none;
-  }
-
-  h1 {
-    font-size: 34px;
   }
 
   header button:not(.icon) {
@@ -1241,9 +1272,46 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
-@media (width < 420px) {
-  #photo-count {
+@media (width < 600px) {
+  body:not([data-empty]) header > strong {
     display: none;
+  }
+
+  /* The header has no room for it, so it goes beside the zoom buttons: below the collage and above the settings. */
+  #photo-count {
+    position: absolute;
+    bottom: calc(44dvh + 8px);
+    left: 8px;
+    z-index: 1;
+    padding: 13px 14px;
+    border-radius: 14px;
+    background: var(--floating); /* Zoomed in, there are photos behind it. */
+    pointer-events: none;
+  }
+
+  body:has(.message:not([hidden])) #photo-count {
+    display: none;
+  }
+
+  h1 {
+    font-size: 34px;
+  }
+}
+
+@media (width < 430px) {
+  .wide {
+    display: none;
+  }
+}
+
+@media (width < 360px) {
+  header {
+    gap: 2px;
+    padding: 8px;
+  }
+
+  header button:not(.icon) {
+    padding: 0 9px;
   }
 }
 
@@ -1275,10 +1343,9 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     bottom: 8px;
   }
 
-  /* Room for the message with Undo. */
   #empty {
     gap: 20px;
-    padding: 24px 20px 76px;
+    padding: 24px 20px;
   }
 
   .message {

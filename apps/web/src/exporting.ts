@@ -21,9 +21,16 @@ export interface Exporting {
   /** Whether there is something to export. */
   allow(isPossible: boolean): void;
   readonly isSaving: boolean;
+  /** The collage is gone. A save of it goes on, but its messages say which collage they are about and don't stay. */
+  startOver(): void;
 }
 
 type Outcome = "saved" | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
+
+/** How long the message that a picture was saved stays. */
+const SAVED_MESSAGE_MS = 6000;
+/** Longer, because it is bad news, but it can't stay with the next collage. */
+const EARLIER_PROBLEM_MS = 12_000;
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
@@ -34,6 +41,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const content = dialog.querySelector("ui-dialog-content")!;
   const format = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-format");
   const scale = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-scale");
+  const quickShare = scale.querySelector<HTMLElement>("[value=quick-share]")!;
+  /** The size the person picked. It comes back when it makes sense again. */
+  let chosenScale = scale.value;
   const saving = element("saving");
   const progress = saving.querySelector("ui-progress")!;
   const cancelButton = element<HTMLButtonElement>("cancel-saving");
@@ -41,6 +51,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const names = element<HTMLDetailsElement>("unreadable-names");
   let isPossible = false;
   let current: PictureSaving | undefined;
+  /** Whether it saves the collage from before Start over. */
+  let isOfEarlierCollage = false;
+  let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showButton = () => (button.disabled = !isPossible || current !== undefined);
   const setCurrent = (saving: PictureSaving | undefined) => {
@@ -57,8 +70,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       const { width, height } = pictureSize(picture.collage, scaleFor(picture.collage.canvas));
       scale.querySelectorAll(".note")[i]!.textContent = `${width} × ${height}`;
     });
+    // Small canvases are shared at full quality already.
+    const isQuickShareSmaller = pictureScales["quick-share"](picture.collage.canvas) < pictureScales["full-quality"]();
+    quickShare.hidden = !isQuickShareSmaller;
+    quickShare.toggleAttribute("disabled", !isQuickShareSmaller); // So the arrow keys skip it.
+    scale.value = chosenScale === "quick-share" && !isQuickShareSmaller ? "full-quality" : chosenScale;
     showCredit();
   });
+  scale.addEventListener("valuechange", ({ detail }) => (chosenScale = detail.value)); // Not for a value set above.
   format.addEventListener("valuechange", () => queueMicrotask(showCredit));
   element("save-picture").addEventListener("click", save);
   cancelButton.addEventListener("click", () => {
@@ -67,8 +86,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     announce("Export canceled");
   });
   element("dismiss-saving-result").addEventListener("click", () => {
-    result.hidden = true;
-    button.focus();
+    dismissResult();
+    focusNext();
   });
   void removeOldPictures();
 
@@ -92,7 +111,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     setCurrent(thisSaving);
     progress.value = 0;
     element("saving-percent").textContent = "0%";
-    result.hidden = true;
+    dismissResult();
+    isOfEarlierCollage = false;
+    element("saving-text").textContent = "Saving your collage.";
     saving.hidden = false;
     content.setAttribute("final-focus", "#cancel-saving"); // The Export button is about to be off.
     dialog.open = false;
@@ -108,13 +129,21 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     setCurrent(undefined);
     saving.hidden = true;
     showButton();
-    if (hadFocus) button.focus();
+    if (hadFocus) focusNext();
+  }
+
+  /** The start screen has no Export button. */
+  function focusNext(): void {
+    (button.checkVisibility() ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
   }
 
   function showResult(outcome: Outcome): void {
-    const text = outcome === "saved" ? "Your collage is now in Downloads" : `Nothing was saved. ${explanationOf(outcome)}`;
+    const isSaved = outcome === "saved";
+    const text = isOfEarlierCollage
+      ? isSaved ? "The earlier collage is now in Downloads" : "The earlier collage was not saved. To try again, bring it back with Undo."
+      : isSaved ? "Your collage is now in Downloads" : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
-    const unreadable = typeof outcome === "object" && "names" in outcome ? outcome.names : [];
+    const unreadable = !isOfEarlierCollage && typeof outcome === "object" && "names" in outcome ? outcome.names : [];
     names.hidden = unreadable.length < 2;
     names.open = false;
     names.querySelector("ul")!.replaceChildren(...unreadable.map((name) => {
@@ -124,6 +153,17 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }));
     result.hidden = false;
     announce(text);
+    if (isSaved || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, isSaved ? SAVED_MESSAGE_MS : EARLIER_PROBLEM_MS);
+  }
+
+  function dismissWhenLeftAlone(): void {
+    if (result.matches(":hover, :focus-within")) resultTimer = setTimeout(dismissWhenLeftAlone, 1000);
+    else dismissResult();
+  }
+
+  function dismissResult(): void {
+    clearTimeout(resultTimer);
+    result.hidden = true;
   }
 
   return {
@@ -133,6 +173,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     },
     get isSaving() {
       return current !== undefined;
+    },
+    startOver() {
+      dismissResult();
+      isOfEarlierCollage = true;
+      element("saving-text").textContent = "Saving the earlier collage.";
     },
   };
 }
