@@ -112,11 +112,18 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
 }
 
-/** Every photo that undo or redo can still bring back, and the current ones. */
+/** Every photo that undo or redo can still bring back, and the current ones, also behind the collage. */
 export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: EditHistory<CollageChoices>): Set<string> {
   // Most steps leave the photos alone and share one list.
-  const lists = new Set([current, ...[...undoSteps, ...redoSteps, ...(gesture ? [gesture] : [])].map((step) => step.state)].map(({ photoIds }) => photoIds));
-  return new Set([...lists].flat());
+  const reachable = [current, ...[...undoSteps, ...redoSteps, ...(gesture ? [gesture] : [])].map((step) => step.state)];
+  const lists = new Set(reachable.map(({ photoIds }) => photoIds));
+  const behind = reachable.flatMap(({ background }) => (background.kind === "photo" ? [background.photoId] : []));
+  return new Set([...[...lists].flat(), ...behind]);
+}
+
+/** Such a change needs no new layout, so it can follow a slider with any number of photos. */
+export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
+  return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
 }
 
 /** Whether there are photos in the collage, also ones still being added, or undo or redo could bring some back. */

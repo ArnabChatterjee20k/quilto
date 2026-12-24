@@ -3,9 +3,13 @@ import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTil
 import type { Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { blendsWithPage, colorOf } from "./background-choices.ts";
+import { createBackgroundPanel } from "./background-panel.ts";
+import type { BackgroundPanel } from "./background-panel.ts";
+import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { collageFrom, startingChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
+import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage-choices.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInBackground, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -32,6 +36,7 @@ const skipped = element("skipped");
 const removed = element("removed");
 const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
+const pageColor = colorOf(getComputedStyle(document.documentElement).getPropertyValue("--stage").trim());
 const numbers = new Intl.NumberFormat("en");
 
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
@@ -40,6 +45,8 @@ let viewIsFitted = true;
 let layoutChanged = true;
 let stageResized = true;
 let frameRequested = false;
+/** The background colors that the edge line was last shown or hidden for. */
+let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
 let timesStartedOver = 0;
 
@@ -55,6 +62,7 @@ const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
+const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background));
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
   if (choices === before) {
@@ -63,9 +71,17 @@ const editing = createEditing(startingChoices, (before) => {
     showScreen();
     return;
   }
+  if (differsOnlyInBackground(choices, before)) {
+    showBackground();
+    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    showScreen();
+    requestFrame();
+    return;
+  }
   if (choices.photoIds !== before.photoIds) {
-    library.show(choices.photoIds);
+    library.show(choices.photoIds, choices.background.kind === "photo" ? choices.background.photoId : undefined);
     if (choices.photoIds.length > 0) removed.hidden = true;
+    else backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
   layoutChanged = true;
@@ -85,8 +101,22 @@ const freeform = createFreeform(editing, {
     return stage.clientWidth;
   },
 });
-const settings = createSettings(editing, freeform);
-const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags);
+let backgroundPanel: BackgroundPanel;
+const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPanel = createBackgroundPanel(editing, joinDrags, backgroundPictures, {
+  get ids() {
+    // In Freeform, the drawn ids are in the order of the pile, which changes when a photo goes forward.
+    return editing.choices.photoIds.filter((id) => drawn.indexes.has(id));
+  },
+  get isImporting() {
+    return library.isImporting;
+  },
+  get pickedId() {
+    return picking.pickedId;
+  },
+  pictureOf: library.pictureOf,
+  nameOf: (id) => library.fileOf(id).name,
+})));
+const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const picking = createPhotoPicking(canvas, editing, freeform, {
   get ids() {
     return drawn.ids;
@@ -109,7 +139,10 @@ const exporting = createExporting({
     if (library.isImporting || library.hasArrivals) return undefined;
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
-    return { collage: collageNow(), photos, placements: drawn.placements, ...(drawn.angles && { angles: drawn.angles }) };
+    return {
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles,
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
+    };
   },
   get sizeName() {
     return editing.choices.size;
@@ -135,7 +168,7 @@ addEventListener("keydown", (event) => {
   if (key === "escape") {
     if (!editing.cancelDrag() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
-    if ((event.target as HTMLElement).closest("input:not([type=range])")) return; // Undoes typing.
+    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
   } else return;
@@ -149,12 +182,14 @@ new ResizeObserver(noteResize).observe(stage);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
-if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { rendererStats: () => renderer.stats });
+if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
+      showsCheckerboard: true,
       onRestored() {
+        backgroundPictures.showAgain();
         sharperPhotos.postpone();
         requestFrame();
       },
@@ -180,7 +215,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [] });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], background: backgroundWithoutPhotos(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -191,16 +226,18 @@ function stepBack(): void {
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
-  picking.unpick();
+  picking.settle();
   editing.undo();
+  backgroundPanel.stopOpening();
   afterStep(`Undone: ${label}`);
 }
 
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
   const { label } = editing.history.redoSteps.at(-1)!;
-  picking.unpick();
+  picking.settle();
   editing.redo();
+  backgroundPanel.stopOpening();
   afterStep(`Redone: ${label}`);
 }
 
@@ -244,6 +281,22 @@ function fittedView(): View {
   const bottom = editing.choices.isFreeform && width < 800 ? 124 : width < 600 ? 72 : 88;
   const fitted = fitView(collageNow().canvas, { width: width - side * 2, height: height - side - bottom }, 0);
   return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
+}
+
+/** The photos stay as they are, so this can follow a slider. */
+function showBackground(): void {
+  renderer.setBackground(collageNow().background);
+  backgroundPictures.show(editing.choices.background);
+  findEdge();
+}
+
+function findEdge(): void {
+  const { background } = editing.choices;
+  // What the sliders set doesn't matter, and going through a photo's pixels at every step takes time.
+  const colors = JSON.stringify({ ...background, angle: 0, radius: 0, spacing: 0, size: 0, blur: 0, grain: 0 });
+  if (colors === edgeFoundFor) return;
+  edgeFoundFor = colors;
+  element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
 }
 
 function collageNow() {
@@ -310,6 +363,8 @@ function drawFrame(): void {
     picking.showMarks(drawn.cornerRadius * view.scale, view);
     freeformSettings.show(picking.pickedId);
   });
+  backgroundPanel.showPicked(picking.pickedId);
+  showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
   if (library.hasArrivals || hasMoreCopies) requestFrame();
 }
@@ -335,6 +390,8 @@ function placeAll(): void {
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles: tiles?.angles, cornerRadius: collage.cornerRadius, rowsOrColumns };
   renderer.setCollage(collage, ids, placements, tiles?.angles);
+  backgroundPictures.show(editing.choices.background);
+  findEdge();
   settings.show(editing.choices, photos.length, rowsOrColumns);
   keepFocus(showScreen);
 }
@@ -347,6 +404,14 @@ function differentStarts(placements: Placements, axis: 0 | 1, firstRowOnly: bool
     starts.add(placements[i + axis]!);
   }
   return Math.max(1, starts.size);
+}
+
+function showEdge(): void {
+  const { style } = element("collage-edge");
+  const { width, height } = collageNow().canvas;
+  style.width = `${width * view.scale}px`;
+  style.height = `${height * view.scale}px`;
+  style.transform = `translate(${view.offsetX}px, ${view.offsetY}px)`;
 }
 
 /** Switches between the start screen and the editor, and shows what undo and redo would do. */

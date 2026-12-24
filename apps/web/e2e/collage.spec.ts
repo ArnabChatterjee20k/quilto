@@ -440,7 +440,7 @@ test.describe("on a phone", () => {
         checked++;
       }
     }
-    expect(checked).toBe(5);
+    expect(checked).toBe(6);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 12 photos");
 
     const gap = page.locator("#gap ui-slider-control");
@@ -1352,7 +1352,10 @@ test("in Freeform a photo is moved, resized and turned by hand, each as one undo
   const [first, second] = await startFreeform(page, 4);
   const canvasBox = await wholeCanvas(page);
   await expectPhotoColors(page, colors.slice(0, 4)); // Where they were.
-  const shape = () => page.locator("#tile-shape ui-slider-value").allTextContents();
+  const shape = async () => {
+    await nextFrame(page);
+    return page.locator("#tile-shape ui-number-input input").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  };
   const undo = page.getByRole("button", { name: "Undo" });
 
   // Down, with the middle over the lower edge of where it was.
@@ -1428,7 +1431,7 @@ test("a locked photo stays put in Freeform", async ({ page }) => {
   await page.mouse.click(first.x, first.y);
   await page.getByRole("button", { name: "Lock place" }).click();
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Bring forward" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Bring to front" })).toBeDisabled();
   await expect(page.locator("#tile-shape")).toBeHidden();
   await drag(page, first, { x: first.x + 100, y: first.y + 60 });
   await expect(page.locator("#locked-note")).toBeVisible();
@@ -1460,9 +1463,7 @@ test("the keyboard alone moves and resizes a photo in Freeform", async ({ page }
   await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
 
   await page.locator("#collage").focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator("#status")).toContainText("Photo 1 of 4");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter"); // The first one is still picked.
   await expect(page.locator("#status")).toContainText("Photo 2 of 4");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.press("Shift+Enter");
@@ -1475,30 +1476,55 @@ test("a photo covers another, goes behind it and trades places with it", async (
   await drag(page, first, { x: first.x + (second.x - first.x) / 2, y: first.y });
   const covered = { x: second.x - 20, y: second.y };
   await expectColors(page, [[covered, colors[1]!], [between, colors[0]!]]);
-  await expect(page.getByRole("button", { name: "Send back" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send to back" })).toBeDisabled();
   // Its padlock would be on the photo above it.
   await page.getByRole("button", { name: "Lock place" }).click();
   const ring = (await page.locator("#picked-ring").boundingBox())!;
   await expectColors(page, [[{ x: ring.x + ring.width - 17, y: ring.y + 12 }, colors[1]!]]);
   await page.getByRole("button", { name: "Unlock" }).click();
-  await page.getByRole("button", { name: "Bring forward" }).click();
+  await page.getByRole("button", { name: "Bring to front" }).click();
   await expectColors(page, [[covered, colors[0]!]]);
   // It could go under the other one, if it weren't locked.
   await page.getByRole("button", { name: "Lock place" }).click();
-  await expect(page.getByRole("button", { name: "Send back" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send to back" })).toBeDisabled();
   await page.getByRole("button", { name: "Unlock" }).click();
-  await page.getByRole("button", { name: "Send back" }).click();
+  await page.getByRole("button", { name: "Send to back" }).click();
   await expectColors(page, [[covered, colors[1]!]]);
   await page.getByRole("button", { name: "Swap" }).click();
   await page.mouse.click(second.x + 40, second.y);
   await expectColors(page, [[covered, colors[0]!], [between, colors[1]!]]);
 });
 
+test("one click brings a photo that was made larger over all others, or under them, as one undo step", async ({ page }) => {
+  const [first, ...others] = await startFreeform(page, 12);
+  const undo = page.getByRole("button", { name: "Undo" });
+  const [front, back] = [page.getByRole("button", { name: "Bring to front" }), page.getByRole("button", { name: "Send to back" })];
+  await page.mouse.click(first.x, first.y);
+  await nextFrame(page);
+  await expect(front).toBeDisabled(); // Nothing lies over it.
+  const canvasBox = await wholeCanvas(page);
+  await page.getByText("Snap to edges and other photos").click();
+  await dragHandle(page, "se", { x: canvasBox.width * 0.75, y: canvasBox.width * 0.75 });
+  await expect(front).toBeEnabled();
+  await expect(back).toBeDisabled();
+  await expectColors(page, others.map((middle, i) => [middle, colors[i + 1]!])); // Made larger, it stays under them.
+  await front.click();
+  await expectColors(page, others.map((middle) => [middle, colors[0]!]));
+  await expect(front).toBeDisabled();
+  await expect(undo).toHaveAttribute("title", "Undo: Bring to front");
+  await back.click();
+  await expectColors(page, others.map((middle, i) => [middle, colors[i + 1]!]));
+  await undo.click();
+  await undo.click();
+  await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
+  await expectColors(page, others.map((middle, i) => [middle, colors[i + 1]!]));
+});
+
 test("a turned photo is drawn, clicked, framed and marked where it is", async ({ page }) => {
   const { x, y, width, height } = await startWithOnePhoto(page);
   const ring = page.locator("#picked-ring");
   await dragHandle(page, "turn", { x: height / 2 + 30, y: height / 2 + 28 });
-  await expect(page.locator("#tile-angle ui-slider-value")).toHaveText("90°");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("90°");
   const onlyTurned = { x, y: y + width / 2 - 20 };
   const onlyUnturned = { x: x + width / 2 - 20, y };
   await expectColors(page, [[onlyTurned, colors[0]!], [onlyUnturned, "#ffffff"]]);
@@ -1547,7 +1573,7 @@ test("the padlock of a turned photo is in the first of its own corners that is o
   const { x, y, width, height } = await startWithOnePhoto(page);
   const canvasBox = await wholeCanvas(page);
   await dragHandle(page, "turn", { x: height / 2 + 30, y: height / 2 + 28 });
-  await expect(page.locator("#tile-angle ui-slider-value")).toHaveText("90°");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("90°");
   await page.getByText("Snap to edges and other photos").click();
   // Both of its top corners are on the right now, outside the collage. The next one is at the bottom left.
   const middle = { x: canvasBox.x + canvasBox.width + 14 + 17 - height / 2, y };
@@ -1627,7 +1653,6 @@ test("Shift during a held arrow key starts one new undo step, and the result is 
   await expect(status).toHaveText(/^Moved to \d+% across, \d+% down$/);
   await undo.click();
   await page.locator("#collage").focus();
-  await page.keyboard.press("Enter");
 
   await page.keyboard.down("Shift");
   for (let i = 0; i < 3; i++) await page.keyboard.down("ArrowRight");
@@ -1691,11 +1716,244 @@ test("Move and resize keeps the photo picked, and its sliders are one undo step"
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
   const { x, y, width, height } = (await page.locator("#tile-angle ui-slider-control").boundingBox())!;
   await drag(page, { x: x + width / 2, y: y + height / 2 }, { x: x + width * 0.75, y: y + height / 2 });
-  await expect(page.locator("#tile-angle ui-slider-value")).toHaveText(/^(8|9)\d(\.\d)?°$/);
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue(/^(8|9)\d(\.\d)?°$/);
   await expect(page.locator("#photo-toolbar")).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Turn photo");
   await page.keyboard.press("Control+z");
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Freeform layout");
+});
+
+test("undo and redo keep the photo picked, also in the middle of a drag and in other layouts", async ({ page }) => {
+  const [first, second] = await startFreeform(page, 4);
+  const ring = page.locator("#picked-ring");
+  const box = async () => {
+    await nextFrame(page);
+    return (await ring.boundingBox())!;
+  };
+  await page.mouse.click(first.x, first.y);
+  const start = await box();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+  const moved = await box();
+  expect(moved.x).toBeGreaterThan(start.x + 5);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#status")).toHaveText("Undone: Move photo");
+  await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
+  await expect(page.locator("#tile-shape")).toBeVisible();
+  await page.keyboard.press("ArrowRight"); // The same photo goes on.
+  expect((await box()).x).toBeCloseTo(moved.x, 0);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  expect((await box()).x).toBeCloseTo(start.x, 0);
+  await page.keyboard.press("Control+y");
+  expect((await box()).x).toBeGreaterThan(start.x + 1);
+  await page.keyboard.press("Control+z");
+
+  // Undo ends the drag, and the pointer has nothing in its hand after it.
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 60, first.y + 40, { steps: 4 });
+  await page.keyboard.press("Control+z");
+  await page.mouse.move(first.x + 90, first.y + 90, { steps: 4 });
+  await page.mouse.up();
+  expect((await box()).x).toBeCloseTo(start.x, 0);
+  await expectPhotoColors(page, colors.slice(0, 4));
+
+  // Out of Freeform, where it has no handles, and dragging swaps.
+  await page.keyboard.press("Control+z");
+  await expect(page.getByRole("radio", { name: "Rows" })).toBeChecked();
+  await expect(ring).toBeVisible();
+  await expect(page.locator("#picked-ring i:visible")).toHaveCount(0);
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(second.x, second.y, { steps: 4 });
+  await expect(page.locator("#swap-target-ring")).toBeVisible();
+  await page.keyboard.press("Control+y");
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#swap-target-ring")).toBeHidden();
+  await page.mouse.move(second.x + 5, second.y, { steps: 2 });
+  await page.mouse.up();
+  await expectPhotoColors(page, colors.slice(0, 4));
+
+  // It ends a swap too, so the next click only picks a photo.
+  await page.getByRole("button", { name: "Swap" }).click();
+  await page.keyboard.press("Control+y");
+  await page.keyboard.press("Control+z");
+  await expect(page.getByRole("button", { name: "Swap" })).toBeVisible();
+  await page.mouse.click(second.x, second.y);
+  await expect(page.locator("#status")).toContainText("Photo 2 of 4");
+  await expectPhotoColors(page, colors.slice(0, 4));
+});
+
+test("undo lets go of a photo that it takes out of the collage, and redo doesn't pick it again", async ({ page }) => {
+  const photos = await solidPhotos(page, Array(5).fill([200, 200]));
+  await choose(page, photos.slice(0, 4));
+  await importFinished(page, "4 photos");
+  await choose(page, [{ ...photos[4]!, name: "new.jpg" }]);
+  await importFinished(page, "5 photos");
+  const last = (await photoMiddles(page, 5))[4]!;
+  await page.mouse.click(last.x, last.y);
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expect(page.locator("#picked-ring")).toBeHidden();
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await page.keyboard.press("Control+y");
+  await expect(page.locator("#photo-count")).toHaveText("5 photos");
+  await expect(page.locator("#picked-ring")).toBeHidden();
+});
+
+test("a photo's exact width, height and angle can be typed, each as one undo step", async ({ page }) => {
+  const [first, second] = await startFreeform(page, 4);
+  const canvasBox = await wholeCanvas(page);
+  const undo = page.getByRole("button", { name: "Undo" });
+  const ring = page.locator("#picked-ring");
+  const [width, height, angle] = ["Photo width in percent", "Photo height in percent", "Angle in degrees"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator, Locator];
+  await page.mouse.click(first.x, first.y);
+  await nextFrame(page);
+  const start = (await ring.boundingBox())!;
+  const oldWidth = await width.inputValue();
+
+  // A click selects the number, and nothing changes before Enter.
+  await width.click();
+  await page.keyboard.type("21.5");
+  await nextFrame(page);
+  expect((await ring.boundingBox())!.width).toBe(start.width);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(width).toHaveValue("21.5%");
+  await expect.poll(async () => (await ring.boundingBox())!.width).toBeCloseTo(canvasBox.width * 0.215, 0);
+  expect((await page.locator("#tile-width input[type=range]").inputValue())).toBe("21.5");
+  const after = (await ring.boundingBox())!;
+  expect(after.x + after.width / 2).toBeCloseTo(start.x + start.width / 2, 0);
+  await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
+  // With no typing to take back, Ctrl+Z is for the collage.
+  await page.keyboard.press("Control+z");
+  await expect(width).toHaveValue(oldWidth);
+  await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+  await expect(width).toBeFocused();
+
+  // Leaving the field for another photo changes the first one.
+  await width.fill("30");
+  await page.mouse.click(second.x, second.y);
+  await expect(page.locator("#status")).toContainText("Photo 2 of 4");
+  await expect(width).toHaveValue(oldWidth);
+  await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
+  await page.mouse.click(first.x, first.y);
+  await expect(width).toHaveValue("30%");
+  await undo.click();
+  await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+
+  // Escape, nothing and half a number bring the old one back.
+  await angle.fill("45");
+  await page.keyboard.press("Escape");
+  await expect(angle).toHaveValue("0°");
+  await expect(ring).toBeVisible();
+  for (const text of ["", "-", "."]) {
+    await angle.fill("45");
+    await angle.fill(text);
+    await page.keyboard.press("Enter");
+    await expect(angle).toHaveValue("0°");
+  }
+  await angle.fill("0");
+  await height.focus();
+  await expect(undo).toHaveAttribute("title", "Undo: Freeform layout");
+
+  // Too large, too small and once around.
+  await height.fill("999");
+  await page.keyboard.press("Tab");
+  await expect(height).toHaveValue("120%");
+  await height.fill("0");
+  await page.keyboard.press("Enter");
+  await expect(height).toHaveValue("2%");
+  await height.fill("0"); // Already as small as it gets, so no step.
+  await page.keyboard.press("Enter");
+  await expect(height).toHaveValue("2%");
+  await angle.fill("270");
+  await page.keyboard.press("Enter");
+  await expect(angle).toHaveValue("-90°");
+  await expect(page.getByRole("slider", { name: "Angle" })).toHaveAttribute("aria-valuetext", "-90°");
+  await expect(page.getByRole("slider", { name: "Photo height" })).toHaveAttribute("aria-valuetext", "2%");
+  for (const [typed, shown] of [["450", "90°"], ["-1090", "-10°"]] as const) {
+    await angle.fill(typed);
+    await page.keyboard.press("Enter");
+    await expect(angle).toHaveValue(shown);
+  }
+  // The comma in front of what is there stays where it was typed.
+  await angle.fill("45");
+  await page.keyboard.press("Home");
+  await page.keyboard.type("2,9");
+  await expect(angle).toHaveValue("2.945");
+  await page.keyboard.press("Escape");
+  await expect(angle).toHaveValue("-10°");
+  await angle.fill("-12,5"); // The comma is all that many phones offer.
+  await page.keyboard.press("Enter");
+  await expect(angle).toHaveValue("-12.5°");
+  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
+    await expect(undo).toHaveAttribute("title", `Undo: ${label}`);
+    await page.keyboard.press("Control+z");
+  }
+});
+
+test("arrow keys in a photo's number field change the number, not where the photo is", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  await page.mouse.click(first.x, first.y);
+  await nextFrame(page);
+  const ring = page.locator("#picked-ring");
+  const middle = async () => {
+    const { x, y, width, height } = (await ring.boundingBox())!;
+    return [x + width / 2, y + height / 2].map(Math.round);
+  };
+  const before = await middle();
+  const width = page.getByRole("textbox", { name: "Photo width in percent" });
+  const old = parseFloat(await width.inputValue());
+  await width.focus();
+  for (const key of ["ArrowLeft", "ArrowRight", "Delete", "Escape"]) await page.keyboard.press(key);
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expect(ring).toBeVisible();
+  await expect(width).toHaveValue(`${old}%`);
+  const boxNow = async () => {
+    await nextFrame(page);
+    return (await ring.boundingBox())!;
+  };
+  // The photo follows while the key is still down, and Escape takes all of it back.
+  const start = await boxNow();
+  await page.keyboard.down("Shift"); // Ten times as far.
+  for (let i = 0; i < 10; i++) await page.keyboard.down("ArrowUp");
+  expect((await boxNow()).width).toBeGreaterThan(start.width * 1.1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.down("ArrowUp");
+  expect(await boxNow()).toEqual(start);
+  await expect(width).toHaveValue(`${old}%`);
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.up("Shift");
+  for (let i = 0; i < 5; i++) await page.keyboard.down("ArrowUp");
+  expect((await boxNow()).width).toBeGreaterThan(start.width);
+  await page.keyboard.up("ArrowUp");
+  await expect(width).toHaveValue(`${Math.round((old + 0.5) * 10) / 10}%`);
+  expect(await middle()).toEqual(before);
+  await page.keyboard.press("Control+z");
+  await expect(width).toHaveValue(`${old}%`);
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Freeform layout");
+});
+
+test("undo right after typing puts the number back, also within the same frame", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  await page.mouse.click(first.x, first.y);
+  await nextFrame(page);
+  const width = page.getByRole("textbox", { name: "Photo width in percent" });
+  const slider = page.locator("#tile-width input[type=range]");
+  const before = [await width.inputValue(), await slider.inputValue()];
+  await width.fill("31");
+  // As a tap on a touchpad does.
+  await page.getByRole("button", { name: "Undo" }).evaluate((button) => {
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
+    button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, isPrimary: true }));
+    (button as HTMLElement).click();
+  });
+  await expect(page.locator("#status")).toHaveText("Undone: Resize photo");
+  await nextFrame(page);
+  expect([await width.inputValue(), await slider.inputValue()]).toEqual(before);
 });
 
 test("in Freeform the toolbar never covers the fitted collage", async ({ page }) => {
@@ -1736,6 +1994,30 @@ test("zoomed in, dragging in Freeform moves the view until a photo is picked", a
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("a tap on another photo applies the number that was being typed to the first one", async ({ page }) => {
+    const [first, second] = await startFreeform(page, 4);
+    await page.touchscreen.tap(first.x, first.y);
+    const width = page.getByRole("textbox", { name: "Photo width in percent" });
+    await expect(width).toHaveAttribute("inputmode", "decimal");
+    await nextFrame(page);
+    const old = await width.inputValue();
+    await width.tap();
+    await page.keyboard.type("25,5");
+    // At once, because the tap can pick the other photo before the browser moves the focus.
+    await page.locator("#stage").dispatchEvent("pointerdown");
+    await expect(width).toHaveValue("25.5%");
+    await page.touchscreen.tap(second.x, second.y);
+    await expect(page.locator("#status")).toContainText("Photo 2 of 4");
+    await expect(width).toHaveValue(old);
+    await page.touchscreen.tap(first.x, first.y);
+    await expect(width).toHaveValue("25.5%");
+    await width.tap();
+    await page.keyboard.type("30");
+    await page.keyboard.press("Enter");
+    await expect(width).toHaveValue("30%");
+    await expect(width).not.toBeFocused(); // So the phone's keyboard goes.
+  });
+
   test("a finger moves the picked photo and the view from anywhere else", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
     await importFinished(page, "4 photos");

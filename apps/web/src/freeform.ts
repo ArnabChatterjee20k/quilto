@@ -57,8 +57,9 @@ export interface Freeform {
   /** For arrow keys. `direction` is one step right, left, down or up. */
   nudge(photoId: string, direction: Point, resizes: boolean): void;
   /** Whether the photo overlaps one that it could pass over or under. */
-  canRestack(photoId: string, to: "forward" | "backward"): boolean;
-  restacked(photoId: string, to: "forward" | "backward"): Arrangement;
+  canRestack(photoId: string, to: "front" | "back"): boolean;
+  /** The arrangement with the photo over or under all others. */
+  restacked(photoId: string, to: "front" | "back"): Arrangement;
   /** The arrangement with what is given of the shape. The middle stays. */
   reshaped(photoId: string, shape: Partial<TileShape>): Arrangement;
   /** The arrangement with two photos in each other's place, size and angle. */
@@ -191,7 +192,7 @@ export function createFreeform(editing: Editing, now: ArrangedCollage): Freeform
     },
     canRestack(photoId, to) {
       const arrangement = arrangementNow();
-      return restackTile(arrangement, now.collage.canvas, photoId, to) !== arrangement;
+      return restackTile(arrangement, now.collage.canvas, photoId, to === "front" ? "forward" : "backward") !== arrangement;
     },
     restacked: (photoId, to) => restackTile(arrangementNow(), now.collage.canvas, photoId, to),
     reshaped(photoId, { width, height, angle }) {
