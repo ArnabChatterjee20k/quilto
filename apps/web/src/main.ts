@@ -528,10 +528,11 @@ function finishReplacing(): void {
     replacements.delete(newId);
     if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
+    const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
     picking.noteReplaced(goneId, newId);
-    announce("Photo replaced");
+    announce(hadCaption ? "Photo replaced. Its caption is gone, Undo brings both back." : "Photo replaced");
   }
 }
 
@@ -555,7 +556,7 @@ function startOver(): void {
   skipped.hidden = true;
   viewIsFitted = true;
   replacements.clear();
-  editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, ownAdjustments: {}, placesTaken: {}, replacedShapes: {} }));
+  editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, ownAdjustments: {}, captions: {}, placesTaken: {}, replacedShapes: {} }));
   removed.hidden = false;
   announce("All photos removed");
   showScreen();

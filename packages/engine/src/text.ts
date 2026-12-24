@@ -64,18 +64,29 @@ export const textLimits = {
   maxWidth: 1.5,
 } as const;
 
+/** A photo's caption is one line. */
+export const captionLimits = { length: 80 } as const;
+
 /** Words as they can be drawn and kept: without control characters or halves of characters, and not too long. */
 export function usableWords(words: string): string {
+  return wordsWithin(words, textLimits.length);
+}
+
+/** The same for a caption, in one line. Empty when there is nothing to read. */
+export function usableCaption(words: string): string {
+  return wordsWithin(words.trim().replace(/\s+/g, " "), captionLimits.length).trim();
+}
+
+function wordsWithin(words: string, length: number): string {
   const clean = words
     .replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
     .replace(/\t/g, " ")
     .replace(/[^\P{Cc}\n]/gu, "");
-  return withinLength(clean).replace(/\p{Surrogate}/gu, "\ufffd");
+  return withinLength(clean, length).replace(/\p{Surrogate}/gu, "\ufffd");
 }
 
 /** Ends before the character that no longer fits, so no emoji is cut in two. */
-function withinLength(words: string): string {
-  const { length } = textLimits;
+function withinLength(words: string, length: number): string {
   if (words.length <= length) return words;
   // Reads a little further, to see where a character that crosses the limit starts.
   const characters = [...new Intl.Segmenter("und", { granularity: "grapheme" }).segment(words.slice(0, length + 64))];

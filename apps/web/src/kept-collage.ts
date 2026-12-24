@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
+import { arrangementOf, collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -75,6 +75,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
+  captions: (value) => entriesOf(value) as CollageChoices["captions"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   enlargedPhotoId: (value) => (value === null ? null : photoId(value)),
@@ -156,10 +157,11 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const placesTaken = usableEntries(inCollage, choices.placesTaken, (place) => photoIn(inCollage, place));
   const crops = usableEntries(inCollage, choices.crops, photoCrop);
   const ownAdjustments = usableEntries(inCollage, choices.ownAdjustments, photoAdjustments);
+  const captions = usableEntries(inCollage, choices.captions, caption);
   const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
     || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length
-    || Object.keys(ownAdjustments).length < Object.keys(choices.ownAdjustments).length;
+    || Object.keys(ownAdjustments).length < Object.keys(choices.ownAdjustments).length || Object.keys(captions).length < Object.keys(choices.captions).length;
   const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
@@ -168,6 +170,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
     ownAdjustments,
+    captions,
     placesTaken,
     replacedShapes,
     enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
@@ -201,6 +204,12 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     nameOf,
     isRepaired: isRepaired || isBehindGone,
   };
+}
+
+function caption(value: unknown): string {
+  const words = typeof value === "string" ? usableCaption(value) : "";
+  if (words === "") throw new Unreadable();
+  return words;
 }
 
 /** A broken one costs only itself. */

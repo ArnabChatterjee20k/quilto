@@ -148,7 +148,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
-    && first.texts === second.texts;
+    && first.texts === second.texts && isSameEntries(first.captions, second.captions);
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
@@ -182,9 +182,10 @@ export function differsOnlyInBackground(one: CollageChoices, other: CollageChoic
   return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
 }
 
-/** Texts are drawn on their own, so they can follow typing and drags with any number of photos. */
+/** Texts and captions are drawn on their own, so they can follow typing and drags with any number of photos. */
 export function differsOnlyInTexts(one: CollageChoices, other: CollageChoices): boolean {
-  return one.texts !== other.texts && isSameChoices({ ...one, texts: other.texts }, other);
+  const { texts, captions } = other;
+  return (one.texts !== texts || one.captions !== captions) && isSameChoices({ ...one, texts, captions }, other);
 }
 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */
