@@ -33,11 +33,18 @@ describe("pictureDpi", () => {
   it("gives very large sheets fewer dots, and says so", () => {
     const poster = { width: 200, height: 150, unit: "cm" } as const;
     expect(dpiOf(poster, 1)).toBe(146);
-    expect(printNote(collageOf(poster), 1, poster)).toBe("Prints 200 × 150 cm at 146 dpi, a little soft up close, good on a wall.");
-    expect(printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm")).toBe("Prints 40 × 30 cm at 300 dpi, enough to look sharp up close.");
+    expect(printNote(collageOf(poster), 1, poster, 0)).toBe("Prints 200 × 150 cm at 146 dpi, a little soft up close, good on a wall.");
+    const largest = { width: 300, height: 200, unit: "cm" } as const;
+    expect(printNote(collageOf(largest), 1, largest, 0)).toBe("Prints 300 × 200 cm at 103 dpi, soft up close, good from a few steps away.");
+    expect(printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm", 0)).toBe("Prints 40 × 30 cm at 300 dpi, enough to look sharp up close.");
     const small = { width: 400, height: 100, unit: "px" } as const;
-    expect(printNote(collageOf(small), 1, small)).toBe("Prints sharply up to 3.3 × 0.8 cm.");
-    expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2")).toBe("Prints sharply up to 40 × 27 cm.");
+    expect(printNote(collageOf(small), 1, small, 0)).toBe("Prints sharply up to 3.3 × 0.8 cm.");
+    expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2", 0)).toBe("Prints sharply up to 40 × 27 cm.");
+  });
+
+  it("doesn't promise a sharp print of photos that are too small", () => {
+    expect(printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm", 1)).toBe("Prints 40 × 30 cm at 300 dpi. 1 photo is too small to look sharp at this size.");
+    expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2", 1000)).toBe("Prints 40 × 27 cm at 300 dpi. 1,000 photos are too small to look sharp at this size.");
   });
 
   it("never makes a file larger than the largest", () => {
