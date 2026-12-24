@@ -63,6 +63,11 @@ function shareOf(width: number, height: number, length: number, most: number): n
   return length > 0 ? Math.min(length, Math.max(0, Math.min(width, height)) * most) : 0;
 }
 
+/** The widest this kind of frame gets around a tile. Asking for more changes nothing. */
+export function widestFrame(kind: PhotoFrame["kind"], tileWidth: number, tileHeight: number): number {
+  return shareOf(tileWidth, tileHeight, Infinity, MOST[kind]);
+}
+
 /** Where the photo is inside its tile, from the tile's top left corner before turning. */
 export interface PhotoArea {
   readonly x: number;
