@@ -1,5 +1,5 @@
 import { clamp, turned } from "./arrangement.ts";
-import type { Photo, PhotoCrop, View } from "./collage.ts";
+import type { Outline, Photo, PhotoCrop, View } from "./collage.ts";
 
 /** Most of the photo's details are gone at 8 times: a 12 MP photo then shows a part of about 500 x 380 pixels. */
 export const photoZoomLimits = { min: 1, max: 8 };
@@ -9,6 +9,8 @@ export const photoZoomLimits = { min: 1, max: 8 };
  * in the upper part. The sides lose the same on both.
  */
 const TOP_LOSS = 1 / 3;
+/** The curve of a circle and the slanted sides of a hexagon cut into heads that are close to the top, so they stay lower. */
+const TOP_LOSS_IN_OUTLINE = 1 / 8;
 
 /** The zoom that is drawn: within the limits, and 1 when it is not a number. */
 export function usablePhotoZoom(crop: PhotoCrop | undefined): number {
@@ -21,12 +23,12 @@ export function usablePhotoZoom(crop: PhotoCrop | undefined): number {
  * The photo's size can be that of the original or of any smaller copy; the answer is in the same pixels.
  */
 export function coverCrop(
-  photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number, crop?: PhotoCrop,
+  photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number, crop?: PhotoCrop, outline: Outline = "rectangle",
 ): [number, number, number, number] {
   const zoom = usablePhotoZoom(crop);
   const width = Math.min(photoWidth, photoHeight * cellWidth / cellHeight) / zoom;
   const height = Math.min(photoHeight, photoWidth * cellHeight / cellWidth) / zoom;
-  return [partStart(photoWidth, width, 1 / 2, crop?.x), partStart(photoHeight, height, TOP_LOSS, crop?.y), width, height];
+  return [partStart(photoWidth, width, 1 / 2, crop?.x), partStart(photoHeight, height, outline === "rectangle" ? TOP_LOSS : TOP_LOSS_IN_OUTLINE, crop?.y), width, height];
 }
 
 /** `usualLoss` is the part of what is cut off that comes off the start when no point is chosen. */
@@ -46,9 +48,9 @@ function partStart(whole: number, part: number, usualLoss: number, point: number
  * It gives a crop also when nothing moved, so don't store the answer for a click: that would be an undo step without a change.
  */
 export function movePhotoInFrame(
-  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, dx: number, dy: number,
+  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, dx: number, dy: number, outline?: Outline,
 ): PhotoCrop {
-  const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop);
+  const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop, outline);
   // The photo's own directions, in the photo's pixels.
   const move = turned(dx, dy, -angle || 0);
   const perPixel = width / (frame.width * view.scale);

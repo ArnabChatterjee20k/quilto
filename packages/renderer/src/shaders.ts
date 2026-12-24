@@ -22,6 +22,9 @@ uniform vec2 canvasSize;
 uniform float cornerRadius;
 uniform bool softEdges;
 #ifdef STYLED
+uniform highp float hexagonReach;
+#endif
+#ifdef STYLED
 layout(location = 6) in vec4 photoPart; // x, y, width and height in the tile, in canvas pixels
 layout(location = 7) in vec3 styling; // the shadow's deviation and distance, and the photo's corner radius
 flat out vec4 photoAreaPx; // center from the tile's center, and half its size
@@ -127,7 +130,8 @@ void main() {
   int aroundIndex = (gl_VertexID >> 1) & 3;
   vec2 around = vec2(aroundIndex == 1 || aroundIndex == 2, aroundIndex >= 2) * 2.0 - 1.0;
   vec2 outer = around * (halfSizePx + reachPx) + max(around * down, 0.0) * around;
-  vec2 inner = around * max(halfSizePx - radiusPx * 0.2929 - 2.0, 0.0);
+  vec2 insidePx = hexagonReach > 0.0 ? halfSizePx * vec2(0.75, 0.625) : halfSizePx - radiusPx * 0.2929;
+  vec2 inner = around * max(insidePx - 2.0, 0.0);
   fromCenterPx = mat2(turn.x, turn.y, -turn.y, turn.x) * ((gl_VertexID & 1) == 0 ? outer : inner);
   gl_Position = vec4(((centerPx + fromCenterPx) / elementPx * 2.0 - 1.0) * vec2(1, -1), 0, 1);
 #endif
@@ -167,7 +171,15 @@ uniform vec4 frameColor; // premultiplied
 uniform bool isPaper; // it also lies under the photo
 uniform bool leavesOutPhotos;
 #endif
+uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
 out vec4 color;
+
+/** How far outside a hexagon around 0 a point is. It stands on a corner and touches all sides of its box. Negative inside. */
+float outsideHexagon(vec2 point, vec2 halfSize) {
+  point = abs(point);
+  vec2 slanted = vec2(halfSize.y * 0.5, halfSize.x);
+  return max(point.x - halfSize.x, (dot(point, slanted) - halfSize.x * halfSize.y) / max(length(slanted), 1e-6));
+}
 
 vec4 thumbnailColor() {
   // Stay half a texel inside the slot at the coarser mipmap, so filtering never reaches a neighbour.
@@ -195,8 +207,9 @@ vec4 photoColor() {
 }
 
 #ifdef STYLED
-/** How far outside a rounded rectangle around 0 a point is. Negative inside. */
+/** How far outside a rounded rectangle or a hexagon around 0 a point is. Negative inside. */
 float outsideOf(vec2 point, vec2 halfSize, float radius) {
+  if (hexagonReach > 0.0) return outsideHexagon(point, halfSize);
   vec2 past = abs(point) - halfSize + radius;
   return length(max(past, 0.0)) + min(max(past.x, past.y), 0.0) - radius;
 }
@@ -214,12 +227,13 @@ float between(float x, float halfLength, float deviation) {
 }
 
 /**
- * A rounded rectangle blurred by a Gaussian, at a point from its center. The rows between the corners have one width, so
+ * A rounded rectangle or a hexagon blurred by a Gaussian, at a point from its center. The rows between the corners have one width, so
  * their part has a formula. The rows through the corners are added up at 5 places near the point (Gauss-Legendre).
  * Corners that are small for the blur need no sum: what they cut off a sharp rectangle is a spot too small to see its shape.
  */
 float shadowAt(vec2 point, vec2 halfSize, float radius, float deviation) {
-  if (radius < deviation * 1.2) {
+  bool isHexagon = hexagonReach > 0.0;
+  if (!isHexagon && radius < deviation * 1.2) {
     // The spot's area, its middle from the corner and its own deviation, for a radius of 1: 1 - pi / 4 and its moments.
     vec2 corner = halfSize - radius * 0.2234;
     float spread = 1.0 / (deviation * deviation + 0.0352 * radius * radius);
@@ -227,21 +241,29 @@ float shadowAt(vec2 point, vec2 halfSize, float radius, float deviation) {
     return between(point.x, halfSize.x, deviation) * between(point.y, halfSize.y, deviation)
       - 0.2146 * radius * radius * spread * 0.15915494 * near.x * near.y;
   }
-  float straight = halfSize.y - radius;
+  float straight = isHexagon ? halfSize.y * 0.5 : halfSize.y - radius;
   float shade = between(point.x, halfSize.x, deviation) * between(point.y, straight, deviation);
   for (int side = -1; side <= 1; side += 2) {
     float y = point.y * float(side);
     float from = max(straight, y - deviation * 3.5);
     float to = min(halfSize.y, y + deviation * 3.5);
     if (from >= to) continue;
-    float middle = (from + to) * 0.5, reach = (to - from) * 0.5;
-    for (int i = -2; i <= 2; i++) {
-      float place = i == 0 ? 0.0 : abs(i) == 1 ? 0.53846931 : 0.90617985;
-      float weight = i == 0 ? 0.56888889 : abs(i) == 1 ? 0.47862867 : 0.23692689;
-      float row = middle + reach * place * float(sign(i));
-      float halfWidth = halfSize.x - radius + sqrt(max(0.0, radius * radius - (row - straight) * (row - straight)));
-      float fromPoint = (row - y) / deviation;
-      shade += weight * reach / deviation * 0.39894228 * exp(-0.5 * fromPoint * fromPoint) * between(point.x, halfWidth, deviation);
+    // The slanted sides of a hexagon change the width of many rows, so they take twice as many places.
+    float end = to;
+    if (isHexagon) to = (from + to) * 0.5;
+    for (int part = isHexagon ? 0 : 1; part < 2; part++) {
+      float middle = (from + to) * 0.5, reach = (to - from) * 0.5;
+      for (int i = -2; i <= 2; i++) {
+        float place = i == 0 ? 0.0 : abs(i) == 1 ? 0.53846931 : 0.90617985;
+        float weight = i == 0 ? 0.56888889 : abs(i) == 1 ? 0.47862867 : 0.23692689;
+        float row = middle + reach * place * float(sign(i));
+        float halfWidth = isHexagon ? halfSize.x * 2.0 * (1.0 - row / halfSize.y)
+          : halfSize.x - radius + sqrt(max(0.0, radius * radius - (row - straight) * (row - straight)));
+        float fromPoint = (row - y) / deviation;
+        shade += weight * reach / deviation * 0.39894228 * exp(-0.5 * fromPoint * fromPoint) * between(point.x, halfWidth, deviation);
+      }
+      from = to;
+      to = end;
     }
   }
   return shade;
@@ -274,6 +296,10 @@ void main() {
   float outsidePx = length(max(pastCornerCenter, 0.0)) + min(max(pastCornerCenter.x, pastCornerCenter.y), 0.0) - radiusPx;
   bool inCorner = radiusPx > 0.0 && min(pastCornerCenter.x, pastCornerCenter.y) > 0.0;
   float coverage = hasSoftEdges == 1 || inCorner ? clamp(0.5 - outsidePx, 0.0, 1.0) : 1.0;
+  if (hexagonReach > 0.0) {
+    outsidePx = outsideHexagon(tilePointPx, halfSizePx);
+    coverage = clamp(hexagonReach - outsidePx, 0.0, 1.0);
+  }
 #ifdef STYLED
   if (shadowPx.x >= 0.0) {
     // The ring also covers what lies outside a photo with a sharp edge.

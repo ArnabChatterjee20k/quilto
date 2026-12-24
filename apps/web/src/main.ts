@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, zoomViewAt } from "@quilto/engine";
-import type { Placements, Point, View } from "@quilto/engine";
+import { cornerRadiusOf, fitView, keepCanvasInView, outlineOf, panView, photoIndexAt, placePhotos, placeTiles, tileAt, zoomViewAt } from "@quilto/engine";
+import type { Outline, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -51,8 +51,8 @@ let edgeFoundFor = "";
 let timesStartedOver = 0;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
-let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; angles?: Float32Array | undefined; cornerRadius: number; rowsOrColumns: number } = {
-  ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1,
+let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; angles?: Float32Array | undefined; outline: Outline; rowsOrColumns: number } = {
+  ids: [], indexes: new Map(), placements: new Float32Array(), outline: "rectangle", rowsOrColumns: 1,
 };
 
 const renderer = startRenderer();
@@ -300,7 +300,7 @@ function findEdge(): void {
 }
 
 function collageNow() {
-  return collageFrom(editing.choices, drawn.ids.length);
+  return { ...collageFrom(editing.choices, drawn.ids.length), outline: drawn.outline };
 }
 
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
@@ -310,7 +310,7 @@ function idAt({ x, y }: Point): string | undefined {
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
     const at = { x: x + dx, y: y + dy };
-    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at)];
+    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at, undefined, drawn.outline)];
     if (id) return id;
   }
   return undefined;
@@ -360,7 +360,7 @@ function drawFrame(): void {
   renderer.draw();
   // The photo toolbar can have gone since the last frame.
   keepFocus(() => {
-    picking.showMarks(drawn.cornerRadius * view.scale, view);
+    picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
   });
   backgroundPanel.showPicked(picking.pickedId);
@@ -382,13 +382,16 @@ function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
 function placeAll(): void {
   layoutChanged = false;
   const photos = library.photosOf(editing.choices.photoIds);
-  const collage = collageFrom(editing.choices, photos.length);
-  const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
+  const arrangement = editing.choices.isFreeform ? freeform.arrangement : undefined;
+  const chosen = collageFrom(editing.choices, photos.length);
+  // An arrangement can have started from another layout than the one that is chosen now.
+  const collage = { ...chosen, outline: arrangement ? arrangement.outline ?? "rectangle" : outlineOf(chosen) };
+  const tiles = arrangement && placeTiles(arrangement, collage.canvas);
   const placements = tiles?.placements ?? placePhotos(photos, collage);
   const ids = tiles?.photoIds ?? photos.map((photo) => photo.id);
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
-  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles: tiles?.angles, cornerRadius: collage.cornerRadius, rowsOrColumns };
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles: tiles?.angles, outline: collage.outline, rowsOrColumns };
   renderer.setCollage(collage, ids, placements, tiles?.angles);
   backgroundPictures.show(editing.choices.background);
   findEdge();

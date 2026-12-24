@@ -461,6 +461,30 @@ h1 {
   outline-style: dashed;
 }
 
+/* As far outside a hexagon as the outline is around other photos. */
+.ring[data-is-hexagon] {
+  outline: none;
+}
+
+.ring .hexagon {
+  position: absolute;
+  inset: -4px -3.5px;
+  width: calc(100% + 7px);
+  height: calc(100% + 8px);
+  overflow: visible;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3px;
+}
+
+.ring:not([data-is-hexagon]) .hexagon {
+  display: none;
+}
+
+#swap-target-ring .hexagon {
+  stroke-dasharray: 8 6;
+}
+
 /* The handles that resize and turn the picked photo in Freeform. The canvas gets their presses. */
 .ring i {
   position: absolute;

@@ -1,4 +1,5 @@
 import type { Color } from "./background.ts";
+import type { Outline } from "./collage.ts";
 
 /*
  * Lengths are in canvas pixels, as for the gap and the corner radius. On small photos they are held back to a share of
@@ -73,11 +74,20 @@ export interface PhotoArea {
 /**
  * The part of a tile the photo fills. Without a frame that is all of it. Give its size to `coverCrop` and
  * `movePhotoInFrame`. Its corners have the same center as the tile's, unless it is too small for that.
+ * In a hexagon or circle the photo has the same outline as the tile, and paper has no wider lower edge: it would not
+ * look like an instant photo. Give a circle its corner radius as well: see `cornerRadiusOf`.
  */
-export function photoArea(tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined): PhotoArea {
+export function photoArea(
+  tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline = "rectangle",
+): PhotoArea {
   const radius = Math.max(0, Math.min(tileCornerRadius, tileWidth / 2, tileHeight / 2)) || 0;
   const edge = frame ? shareOf(tileWidth, tileHeight, frame.width, MOST[frame.kind]) : 0;
-  const lowerEdge = frame?.kind === "paper" ? edge * PAPER_LOWER_EDGE : edge;
+  if (outline === "hexagon") {
+    // Straight across a slanted side the frame is as wide as at the upright ones, so it takes more of the height.
+    const upperEdge = edge > 0 ? (edge * Math.hypot(tileWidth, tileHeight / 2)) / tileWidth : 0;
+    return { x: edge, y: upperEdge, width: tileWidth - edge * 2, height: tileHeight - upperEdge * 2, cornerRadius: 0 };
+  }
+  const lowerEdge = frame?.kind === "paper" && outline === "rectangle" ? edge * PAPER_LOWER_EDGE : edge;
   const width = tileWidth - edge * 2, height = tileHeight - edge - lowerEdge;
   return { x: edge, y: edge, width, height, cornerRadius: Math.max(0, Math.min(radius - edge, width / 2, height / 2)) };
 }

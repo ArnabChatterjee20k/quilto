@@ -1,4 +1,4 @@
-import type { Point, View } from "@quilto/engine";
+import type { Outline, Point, View } from "@quilto/engine";
 import { backgroundWithoutPhotos, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -49,7 +49,7 @@ export interface PhotoPicking extends PhotoCommands {
   /** Goes one step back: out of swapping, then out of the picked photo. Returns false when nothing was picked. */
   stepBack(): boolean;
   /** Puts the rings and lock marks where the photos are now. Only right after drawing, because it can copy a photo from the canvas. */
-  showMarks(cornerRadius: number, view: View): void;
+  showMarks(cornerRadius: number, outline: Outline, view: View): void;
 }
 
 const DIRECTIONS: Record<string, Point> = {
@@ -372,8 +372,9 @@ export function createPhotoPicking(
       lockedTarget = undefined;
       show(freeform.isOn ? picked : undefined);
     },
-    showMarks(cornerRadius, view) {
+    showMarks(cornerRadius, outline, view) {
       if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
+      const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !isLocked(picked);
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined;
@@ -381,10 +382,12 @@ export function createPhotoPicking(
         ring.style.transform = `translate(${box.x}px, ${box.y}px) rotate(${box.angle}deg)`;
         ring.style.width = `${box.width}px`;
         ring.style.height = `${box.height}px`;
-        ring.style.borderRadius = `${Math.min(cornerRadius, box.width / 2, box.height / 2)}px`;
+        // Handles are on the sides and corners of the whole box, so with them the ring shows the box.
+        const isBox = outline !== "rectangle" && id === picked && hasHandles;
+        ring.style.borderRadius = `${isBox ? 0 : Math.min(cornerRadius, box.width / 2, box.height / 2)}px`;
+        ring.toggleAttribute("data-is-hexagon", outline === "hexagon" && !isBox);
       }
       if (picked && !isCarrying && toolbarChoices !== editing.choices) showToolbar(picked);
-      const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !isLocked(picked);
       pickedRing.toggleAttribute("data-has-handles", hasHandles);
       if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, canvas);
       showGuides(guideLines, freeform.guides, view);
@@ -392,7 +395,7 @@ export function createPhotoPicking(
       const { lockedPhotoIds } = editing.choices;
       const locked = new Set(lockedPhotoIds);
       const markable = (freeform.isOn && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
-      drawLockMarks(lockMarks, canvas, markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, shown.collage);
+      drawLockMarks(lockMarks, canvas, markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
       lockedNote.hidden = noted === undefined;
       if (!noted) return;

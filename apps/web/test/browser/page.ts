@@ -399,7 +399,7 @@ const checks: Record<string, () => Promise<void>> = {
     expect((error as UnreadablePhotos).names.includes("photo-1.png"), `it names ${(error as UnreadablePhotos).names}`);
   },
 };
-for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 3 }] as const)
+for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 3 }, { kind: "honeycomb" }, { kind: "circles" }] as const)
   for (const scale of [0.5, 1])
     checks[`looks like the preview: ${layout.kind} at ${scale}`] = async () => {
       for (const [gap, cornerRadius] of [[13.3, 0], [13.3, 45], [0, 0], [0, 45]] as const) {
@@ -463,6 +463,7 @@ checks["names a background photo that can't be read, and shows the color without
 };
 for (const [name, changes] of Object.entries({
   "on a plain color": {}, "with round corners": { cornerRadius: 40 }, "without spacing": { gap: 0 }, "on a clear background": { background: { kind: "transparent" } },
+  "in hexagons": { outline: "hexagon" }, "in hexagons without spacing": { outline: "hexagon", gap: 0 }, "in circles": { outline: "circle" },
 } satisfies Record<string, Partial<Collage>>))
   checks[`looks like the preview: Freeform ${name}`] = async () => {
     const picture = await freeformPicture(changes);
@@ -503,11 +504,12 @@ function compareAround(saved: Uint8ClampedArray, shown: Uint8ClampedArray, width
   return result;
 }
 for (const [name, photoStyle] of Object.entries(styles))
-  for (const layout of ["Grid", "Freeform"])
+  for (const layout of ["Grid", "Honeycomb", "Circles", "Freeform"])
     checks[`looks like the preview: ${layout} with ${name}`] = async () => {
       for (const [cornerRadius, gap, scale, rows] of [[0, 13.3, 1, 301], [40, 0, 0.5, 400], [40, 13.3, 2, 700]] as const) {
         const changes: Partial<Collage> = { photoStyle, cornerRadius, gap };
-        const picture = layout === "Grid" ? await pictureOf({ ...changes, layout: { kind: "grid", columns: 3 } }) : await freeformPicture(changes);
+        const picture = layout === "Freeform" ? await freeformPicture(changes)
+          : await pictureOf({ ...changes, layout: layout === "Grid" ? { kind: "grid", columns: 3 } : { kind: layout === "Circles" ? "circles" : "honeycomb" } });
         const { width } = pictureSize(picture.collage, scale);
         const [saved, shown] = [premultiplied(await drawn(picture, scale, width * rows)), premultiplied(await preview(picture, scale))];
         const where = ({ count, most, at }: ReturnType<typeof compare>) =>

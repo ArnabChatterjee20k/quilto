@@ -1,4 +1,4 @@
-import { photoArea, visiblePhotoStyle } from "@quilto/engine";
+import { cornerRadiusOf, hexagonCorners, outlineOf, photoArea, visiblePhotoStyle, type Outline } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
@@ -86,6 +86,9 @@ interface PhotoBox {
   readonly width: number;
   readonly height: number;
   readonly radius: number;
+  readonly outline: Outline;
+  /** How far the outline lies outside, in pixels. Without a gap hexagons reach over each other, as on screen. */
+  readonly reach: number;
   /** Cosine and sine of the clockwise turn around the center. */
   readonly turn: readonly [number, number];
   /** All pixels it can touch. */
@@ -109,16 +112,17 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   let middleX = placements[index * 4]! * scaleX + width / 2;
   let middleY = placements[index * 4 + 1]! * scaleY + height / 2;
   if (!(width > 0 && height > 0)) return undefined;
-  let cornerRadius = collage.cornerRadius;
+  const outline = outlineOf(collage);
+  let cornerRadius = cornerRadiusOf(collage);
   if (frame) {
-    const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame);
+    const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame, outline);
     const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
     middleX += fromMiddleX * turn[0] - fromMiddleY * turn[1];
     middleY += fromMiddleX * turn[1] + fromMiddleY * turn[0];
     [width, height, cornerRadius] = [area.width * scaleX, area.height * scaleY, area.cornerRadius];
   }
   // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
-  if (collage.gap <= 0 && isStraight && !frame) {
+  if (collage.gap <= 0 && isStraight && !frame && outline === "rectangle") {
     const [across, down] = [width * cos + height * sin, width * sin + height * cos];
     const [left, top] = [Math.round(middleX - across / 2), Math.round(middleY - down / 2)];
     // The next photo starts here, stored as a slightly different number. Rounded up a little early, they overlap instead of leaving a line.
@@ -129,7 +133,8 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   }
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
   return {
-    x: middleX - width / 2, y: middleY - height / 2, width, height, turn,
+    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline,
+    reach: outline === "hexagon" && collage.gap <= 0 && !frame ? 0.5 : 0,
     radius: Math.max(0, Math.min(cornerRadius * scaleX, width / 2, height / 2)),
     left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
   };
@@ -137,9 +142,9 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
 
 /** Draws the rows of a photo that are in the band from `bandTop` to `bandBottom`. */
 function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, bandTop: number, bandBottom: number): void {
-  const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height);
-  const { x, y, width, height, radius, turn: [cos, sin] } = box;
-  if (radius === 0 && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
+  const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, undefined, box.outline);
+  const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
+  if (radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, ...crop, x, y, width, height);
     return;
@@ -171,7 +176,11 @@ function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitm
   shape.restore();
   shape.globalCompositeOperation = "destination-in";
   shape.beginPath();
-  shape.roundRect(-width / 2, -height / 2, width, height, radius);
+  if (outline === "hexagon") {
+    // Its slanted sides move out by as much as its upright ones.
+    const halfWidth = width / 2 + reach, halfHeight = height / 2 + (reach * Math.hypot(width, height / 2)) / width;
+    for (const [cornerX, cornerY] of hexagonCorners) shape.lineTo(cornerX * halfWidth, cornerY * halfHeight);
+  } else shape.roundRect(-width / 2, -height / 2, width, height, radius);
   shape.fill();
   context.drawImage(cutOut, left, top);
   cutOut.width = cutOut.height = 0; // Frees it now instead of at some later moment.
