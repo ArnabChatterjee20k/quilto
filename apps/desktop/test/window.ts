@@ -172,6 +172,8 @@ try {
   });
   await new Promise((done) => setTimeout(done, 2000));
   expect(!titles().includes("Save File"), "a finished picture asks for its file while the app asks whether to close");
+  const saveNow = (name: string) => inPage((name) => window.saveFile!(new File(["picture"], name), name, new AbortController().signal).then(() => "saved", (error: DOMException) => error.name), name);
+  expect(await saveNow("second.png") === "UnknownError", "a second picture is not refused while the first waits for its file");
   closeTopmost("Quilto"); // The question, which keeps the app open.
   await until(async () => titles().includes("Save File"), "the picture doesn't ask for its file after the app stays open");
   closeTopmost("Quilto");
@@ -179,6 +181,7 @@ try {
   expect(!isAsked(), "the app asks whether to close while the picture asks for its file");
   closeTopmost("Save File");
   await until(() => inPage(() => window.folderChosen === "none"), "the picture's dialog doesn't close");
+  for (const name of ["", "a\0b.png"]) expect(await saveNow(name) === "UnknownError", `${JSON.stringify(name)} is not refused as a file name`);
   await inPage(() => {
     window.onbeforeunload = null;
   });
