@@ -48,6 +48,8 @@ export interface DrawnLayout {
   readonly rowsOrColumns: number;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
+  /** From the smallest to the largest size of the large photos that there is room for. Finding them can take longer than a frame. */
+  readonly largeSizes: () => { readonly min: number; readonly max: number };
   readonly outline: Outline;
 }
 
@@ -64,6 +66,7 @@ export function createSettings(
   const largeSize = slider("large-size");
   largeSize.format = (size) => (size === 0 ? "Usual" : size > 0 ? `+${size}` : `${size}`);
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
+  let largeSizesTimer: ReturnType<typeof setTimeout> | undefined;
   let shownCount = "";
   let shownPhotoCount = 0;
   /** The key that began the current drag. */
@@ -124,7 +127,7 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
-    show(choices, { ids: { length: photoCount }, placements, rowsOrColumns: drawnCount, startsInCorner, outline }) {
+    show(choices, { ids: { length: photoCount }, placements, rowsOrColumns: drawnCount, startsInCorner, largeSizes, outline }) {
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
@@ -139,12 +142,26 @@ export function createSettings(
       const large = choices.isFreeform || choices.layout.kind !== "feature" ? undefined : choices.layout;
       document.querySelector<HTMLElement>("#large-photo")!.hidden = large === undefined;
       // The layout does that when a few photos would lose too much around the middle.
-      document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = large?.at !== "center" || !startsInCorner;
-      document.querySelector<HTMLElement>("#spreads-several")!.hidden = large?.at !== "spread" || largeInFront(choices.photoIds, choices.largePhotoIds).length > 1 || photoCount < 2;
+      const isOneSpread = large?.at === "spread" && largeInFront(choices.photoIds, choices.largePhotoIds).length < 2;
+      document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = !(large?.at === "center" || isOneSpread) || !startsInCorner;
+      document.querySelector<HTMLElement>("#spreads-several")!.hidden = !isOneSpread || startsInCorner;
+      clearTimeout(largeSizesTimer);
       if (large) {
         if (largeAt.value !== large.at) largeAt.value = large.at;
-        const size = large.size ?? 0;
-        if (largeSize.value !== size) largeSize.value = size;
+        const showSize = () => {
+          const size = Math.max(largeSize.min ?? 0, Math.min(largeSize.max ?? 0, large.size ?? 0));
+          if (largeSize.value !== size) largeSize.value = size;
+        };
+        showSize();
+        // Not with every photo that arrives, and never under the finger. The end of a drag comes here again.
+        if (!isDragging) largeSizesTimer = setTimeout(() => {
+          const { min, max } = largeSizes();
+          largeSize.hidden = min === max;
+          if (min === max) return;
+          if (largeSize.min !== min) largeSize.min = min;
+          if (largeSize.max !== max) largeSize.max = max;
+          showSize();
+        }, 200);
       }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";

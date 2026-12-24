@@ -1,6 +1,6 @@
 import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
 import type { Collage, Layout, Photo, Placements, TilePlacements } from "./collage.ts";
-import { featureInPlaces } from "./feature.ts";
+import { featureInPlaces, largeSizesIn } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
@@ -25,19 +25,32 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
   return place(photos, collage).placements;
 }
 
+/**
+ * From the smallest to the largest size of the large photos that this collage has room for, for a slider that never does
+ * nothing. Both are 0 when only the usual size fits, and in other layouts. Finding them takes longer than a layout, but only once.
+ */
+export function largeSizesFor(photos: readonly Photo[], collage: Collage): { readonly min: number; readonly max: number } {
+  return collage.layout.kind === "feature" ? largeSizesIn(photos, collage.layout, roomFor(collage).shape) : { min: 0, max: 0 };
+}
+
+/** Where the photos go. `shape` is the width over height that they are arranged for. */
+function roomFor({ canvas, margin: requestedMargin, titleRoom }: Collage) {
+  const canvasWidth = usableCanvasSide(canvas.width);
+  const canvasHeight = usableCanvasSide(canvas.height);
+  const margin = usableMargin(requestedMargin, canvasWidth, canvasHeight);
+  const width = canvasWidth - margin * 2;
+  const titleHeight = titleRoom ? usableTitleHeight(titleRoom.height, canvasHeight - margin * 2) : 0;
+  const height = canvasHeight - margin * 2 - titleHeight;
+  return { margin, top: titleRoom?.side === "top" ? margin + titleHeight : margin, width, height, titleHeight, shape: arrangementShape(canvasWidth / canvasHeight, width / height) };
+}
+
 function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {
   const count = photos.length;
   const placements = new Float32Array(count * 4);
   if (count === 0) return { placements };
 
-  const canvasWidth = usableCanvasSide(collage.canvas.width);
-  const canvasHeight = usableCanvasSide(collage.canvas.height);
-  const margin = usableMargin(collage.margin, canvasWidth, canvasHeight);
-  const width = canvasWidth - margin * 2;
+  const { margin, top, width, height, titleHeight, shape } = roomFor(collage);
   const { titleRoom } = collage;
-  const titleHeight = titleRoom ? usableTitleHeight(titleRoom.height, canvasHeight - margin * 2) : 0;
-  const top = titleRoom?.side === "top" ? margin + titleHeight : margin;
-  const height = canvasHeight - margin * 2 - titleHeight;
   const requestedGap = lengthOrZero(collage.gap);
 
   const { layout } = collage;
@@ -45,7 +58,6 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
   }
   if (layout.kind !== "grid") {
-    const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
     if (layout.kind === "scatter") {
       const within = (inset: number) => scatterPhotos(photos, shape, margin, titleRoom?.side === "top" ? top + inset : top, width, height - inset);
       return titleHeight > 0 && titleRoom!.keepsCornersOut ? withoutCornersIn(titleRoom!.side, titleRoom!.side === "top" ? top : top + height, within) : within(0);
