@@ -1,6 +1,8 @@
 import type { CollageText } from "@quilto/engine";
-import { sizeName } from "./collage-choices.ts";
+import { sheetOf, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
+import type { pictureScales } from "./picture.ts";
+import { paperOf } from "./print-note.ts";
 
 /** A system allows 255 bytes for a whole name. */
 const MOST_TITLE_BYTES = 120;
@@ -17,14 +19,25 @@ const DEVICE_NAMES = /^(con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]) ?\. ?/iu;
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const bytes = new TextEncoder();
 
-/** The name of a saved picture, without the ending: the title or else the first text, and the size, or the size and the day, such as "Quilto story 2026-12-24". */
-export function pictureName(size: ChosenSize, texts: readonly CollageText[], now: Date): string {
-  const sizeInName = sizeName(size).replace(/ \d+:\d+$/, "").replace("×", "x").replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
+/**
+ * The name of a saved picture, without the ending: the title or else the first text, and the size, or the size and the day,
+ * such as "Quilto story 2026-12-24". Each choice in the export dialog has its own, so nobody sends the small one to a print shop.
+ */
+export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date): string {
+  const sizeInName = sizeOfFile(size, choice, scale).replace(/ \d+:\d+$/, "").replace("×", "x").replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
   const titleFirst = [...texts.filter(({ titleAt }) => titleAt), ...texts.filter(({ titleAt }) => !titleAt)];
   const title = titleFirst.map(({ words }) => titleFrom(words)).find((title) => title !== "");
   if (title) return `${title}, ${sizeInName}`;
   const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => `${part}`.padStart(2, "0")).join("-");
   return `Quilto ${sizeInName} ${day}`;
+}
+
+function sizeOfFile(size: ChosenSize, choice: keyof typeof pictureScales, scale: number): string {
+  if (choice === "quick-share") return "small";
+  if (choice === "full-quality") return sizeName(size);
+  if (sheetOf(size)) return paperOf(size, scale);
+  if (typeof size === "string") return `${size.replace(/ \d+:\d+$/, "")} large print`;
+  return sizeName({ ...size, width: Math.round(size.width * scale), height: Math.round(size.height * scale) });
 }
 
 function titleFrom(words: string): string {
