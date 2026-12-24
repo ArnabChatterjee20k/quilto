@@ -9,6 +9,7 @@ import type { JoinDrags } from "./settings.ts";
 import { onOtherCanvas } from "./text-fitting.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
+import { writtenNumber } from "./written-number.ts";
 
 export interface SizeSettings {
   show(choices: CollageChoices): void;
@@ -97,6 +98,25 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
       },
     });
   }
+  // Two cells of a table, beside each other or one above the other.
+  fields.width.addEventListener("paste", (event) => {
+    const cells = event.clipboardData?.getData("text/plain").trim().split(/\t|\r?\n/) ?? [];
+    const [across, down] = cells.map((cell) => writtenNumber(cell, unitsFor(asSeen(editing.choices.size).unit)));
+    if (cells.length !== 2 || across === undefined || down === undefined) return;
+    event.preventDefault();
+    fields.width.removeAttribute("data-typed"); // What was typed there before is gone.
+    typed = [{ side: "width", value: across }, { side: "height", value: down }];
+    typedFor = editing.choices.size;
+    takeTyped();
+  });
+  element("size-sides").addEventListener("keydown", (event) => {
+    const isUndo = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z";
+    if (!isUndo || typed.length === 0 || typedFor !== editing.choices.size || (event.target as HTMLElement).closest("[data-typed]")) return; // There it undoes typing.
+    event.preventDefault();
+    const { side } = typed.at(-1)!;
+    typed = typed.slice(0, -1);
+    fields[side].value = asSeen(editing.choices.size)[side];
+  });
   element("size-sides").addEventListener("focusout", ({ relatedTarget }) => {
     if (!Object.values(fields).some((field) => field.contains(relatedTarget as Node | null))) takeTyped();
   });
@@ -111,6 +131,11 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   function takeTyped(label?: string): void {
     if (typed.length === 0) return;
     const before = asSeen(editing.choices.size);
+    if (typedFor !== editing.choices.size) { // Undo or a tile was faster.
+      typed = [];
+      showNumbers(before);
+      return;
+    }
     const changed = typed.filter(({ side, value }) => value !== before[side]);
     const after = changed.reduce((size, { side, value }) => withSide(size, side, value), before);
     // The same number alone would leave text that wasn't taken.
@@ -132,11 +157,17 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     field.step = isWhole ? 1 : 1 / sideLimits[asSeen(editing.choices.size).unit].steps;
   }
 
-  /** Doesn't write a number that is already there: the next one may be typed or selected in that field by now. */
+  /** Doesn't write a number that is already there: the next one may be typed or selected in that field by now. Text that is half typed stays. */
   function showNumbers(size: OwnSize): void {
     for (const side of ["width", "height"] as const) {
       setStep(fields[side], false);
-      if (fields[side].value !== size[side]) fields[side].value = size[side];
+      if (fields[side].value === size[side]) continue;
+      const input = fields[side].querySelector("input")!;
+      const { value: text, selectionStart, selectionEnd } = input;
+      fields[side].value = size[side]; // Escape brings this one back.
+      if (!fields[side].hasAttribute("data-typed")) continue;
+      input.value = text;
+      input.setSelectionRange(selectionStart, selectionEnd);
     }
   }
 
