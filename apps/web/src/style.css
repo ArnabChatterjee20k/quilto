@@ -106,7 +106,8 @@ button.icon {
   padding: 0;
 }
 
-button.icon svg {
+button.icon svg,
+[data-photo="remove"] svg {
   display: block;
   width: 20px;
   margin: auto;
@@ -582,6 +583,18 @@ h1 {
   stroke-dasharray: 8 6;
 }
 
+#swap-target-ring[data-takes-drop] {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+#swap-target-ring[data-is-hexagon][data-takes-drop] {
+  background: none;
+
+  & .hexagon {
+    fill: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+}
+
 /* The handles that resize and turn the picked photo in Freeform. The canvas gets their presses. */
 .ring i {
   position: absolute;
@@ -787,6 +800,10 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* In one row with usual letters. Wider ones get a second row. */
+[data-photo="remove"] svg {
+  display: none;
+}
+
 #photo-toolbar {
   flex-wrap: wrap;
   justify-content: center;
@@ -820,7 +837,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped, #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #kept-note) {
   display: none;
 }
 
@@ -867,6 +884,19 @@ ui-progress-indicator {
 /* Above any other message, so it can always be canceled and read. */
 #stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
   bottom: var(--room-for-messages);
+}
+
+/* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped {
+  bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+}
+
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 #saving {
@@ -966,6 +996,29 @@ details.names ul {
 
 [data-dragging-files] #drop-hint {
   opacity: 1;
+}
+
+#drop-hint .on-photos {
+  display: none;
+}
+
+/* One file can replace a photo, so the photos stay in sight. */
+[data-dragging-files="one"]:not([data-empty]) #drop-hint {
+  align-content: start;
+  background: none;
+
+  & .on-photos {
+    display: block;
+    margin: 12px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: rgb(22 22 23 / 94%);
+    font-size: 16px;
+  }
+
+  & :not(.on-photos) {
+    display: none;
+  }
 }
 
 /* Presets */
@@ -2006,10 +2059,18 @@ body[data-keyboard] {
     max-width: calc(100% - 216px);
     margin: 0;
   }
+
+  #photo-toolbar {
+    column-gap: 0;
+  }
+
+  #photo-toolbar button {
+    padding: 0 9px;
+  }
 }
 
 /* With Make large or Bring to front in it, the toolbar needs more room. */
-@container (width < 1180px) {
+@container (width < 1280px) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
     column-gap: 0;
 
@@ -2024,7 +2085,14 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 740px) {
+@container (width < 1120px) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
+    max-width: calc(100% - 216px);
+    margin: 0;
+  }
+}
+
+@container (width < 800px) {
   #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -2035,15 +2103,19 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 800px) {
+/* So that all buttons are in one row. */
+@container (width < 660px) {
   #photo-toolbar {
-    column-gap: 0;
+    max-width: calc(100% - 24px);
+    margin: 0 auto;
   }
 
-  #photo-toolbar button {
-    padding: 0 9px;
+  #photo-toolbar:not([hidden]) ~ #zoom {
+    display: none;
   }
+}
 
+@container (width < 880px) {
   :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
@@ -2134,14 +2206,36 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 480px) {
+@container (width < 520px) {
   #photo-toolbar button {
     min-width: 42px;
     padding: 0 4px;
   }
+
+  [data-photo="remove"] span {
+    display: none;
+  }
+
+  #photo-toolbar [data-photo="remove"] svg {
+    display: block;
+  }
 }
 
+/* All buttons fit from 390 pixels on. */
 @container (width < 400px) {
+  #photo-toolbar {
+    padding-inline: 6px;
+  }
+
+  #photo-toolbar button {
+    padding: 0 3px;
+    font-size: 13px;
+  }
+
+  #photo-toolbar [data-photo="done"] {
+    right: -6px;
+  }
+
   #crop-toolbar button {
     padding: 0 10px;
   }

@@ -152,10 +152,14 @@
         <button type="button" class="quiet" data-photo="enlarge" aria-label="Make large" hidden><span class="more">Make </span><span>large</span></button>
         <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
         <button type="button" class="quiet" data-photo="crop">Crop</button>
+        <button type="button" class="quiet" data-photo="replace" aria-label="Replace with another photo">Replace</button>
         <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
         <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
         <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
-        <button type="button" class="quiet" data-photo="remove">Remove</button>
+        <button type="button" class="quiet" data-photo="remove" aria-label="Remove">
+          <span>Remove</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10M8.5 9v4.5M11.5 9v4.5" /></svg>
+        </button>
         <button type="button" class="quiet accent" data-photo="done">Done</button>
       </div>
 
@@ -703,8 +707,9 @@
       <p id="credits">Faces are found with <a href="./licenses/yunet.txt" target="_blank" rel="noopener">YuNet</a>, on this device only.</p>
     </aside>
 
-    <div id="drop-hint" aria-hidden="true">Drop to add photos</div>
+    <div id="drop-hint" aria-hidden="true"><span>Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span></div>
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
+    <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
   </body>
 </html>

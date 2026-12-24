@@ -8,7 +8,8 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { collageFrom, photosInPlaces, placesAllAnew, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
+import type { DropTargets } from "./chosen-files.ts";
+import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -51,6 +52,8 @@ const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
 const progress = document.querySelector("ui-progress")!;
 const skipped = element("skipped");
+/** What was picked when the message about skipped files came. */
+let skippedDuring: string | undefined;
 const removed = element("removed");
 const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
@@ -81,6 +84,10 @@ let facesAreDue = false;
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
 let timesStartedOver = 0;
+/** Photos that are on their way, and the ones they will replace. Those stay until then, so a file that can't be read costs nothing. */
+const replacements = new Map<string, string>();
+/** Those that did. They count as replaced, not as added. */
+const replaced = new Set<string>();
 /** Photos of an earlier visit are getting their thumbnails. */
 let isComingBack = false;
 
@@ -133,6 +140,7 @@ function showChange(before: CollageChoices): void {
     settings.show(choices, drawn);
     presetStrip.show(choices);
     showScreen();
+    if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
     return;
   }
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
@@ -153,7 +161,7 @@ function showChange(before: CollageChoices): void {
   }
   picking.stopCropping(); // Its frame is about to be somewhere else.
   if (choices.photoIds !== before.photoIds) {
-    library.show(choices.photoIds, choices.background.kind === "photo" ? choices.background.photoId : undefined);
+    loadPhotos();
     if (choices.photoIds.length > 0) removed.hidden = true;
     else backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
@@ -162,13 +170,20 @@ function showChange(before: CollageChoices): void {
   layoutChanged = true;
   requestFrame();
 }
+
+/** Makes sure that all photos of the collage have thumbnails, and those that will come into it. */
+function loadPhotos(): void {
+  const { photoIds, background } = editing.choices;
+  library.show([...photoIds, ...replacements.keys()], background.kind === "photo" ? background.photoId : undefined);
+}
+
 let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
 
 /** The readable photos as the engine should arrange them. The same list until something changes. */
 function photosNow(): readonly Photo[] {
   const { choices } = editing;
   const readable = library.photosOf(choices.photoIds);
-  if (inPlaces?.readable !== readable || inPlaces.choices.placesTaken !== choices.placesTaken)
+  if (inPlaces?.readable !== readable || inPlaces.choices.placesTaken !== choices.placesTaken || inPlaces.choices.replacedShapes !== choices.replacedShapes)
     inPlaces = { choices, readable, photos: photosInPlaces(readable, choices) };
   return inPlaces.photos;
 }
@@ -251,6 +266,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
+  onReplace: replacePhoto,
 }, announce, requestFrame);
 const textPicking = createTextPicking(canvas, editing, picking, {
   get canvas() {
@@ -288,7 +304,15 @@ const exporting = createExporting({
   if (facesAreDue) requestFrame();
 });
 
-listenForFiles(async (files) => {
+const dropTargets: DropTargets = {
+  photoAt({ target, clientX, clientY }) {
+    if (target !== canvas) return undefined;
+    const { left, top } = canvas.getBoundingClientRect();
+    return idAt({ x: clientX - left, y: clientY - top });
+  },
+  show: (photoId) => picking.showDropTarget(photoId),
+};
+listenForFiles(dropTargets, async (files, droppedOn) => {
   const timesBefore = timesStartedOver;
   const chosen = await files;
   await comeBack;
@@ -296,7 +320,8 @@ listenForFiles(async (files) => {
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
-  if (others.length > 0) addPhotos(others);
+  if (others.length === 1 && droppedOn && photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
+  else if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
@@ -433,16 +458,44 @@ function addPhotos(files: readonly File[]): void {
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
   editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
-  library.keepOnly(reachablePhotoIds(editing.history));
+  library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
   keepFocus(showScreen);
+}
+
+/** Once the file is read. Until then the photo stays. */
+function replacePhoto(photoId: string, file: File): void {
+  isComingBack = false;
+  keepingNotes.hideOpened();
+  keepFocus(() => (skipped.hidden = true));
+  for (const [newId, goneId] of replacements) if (goneId === photoId) replacements.delete(newId); // Another choice for the same place.
+  replacements.set(library.add([file])[0]!, photoId);
+  loadPhotos();
+  library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
+  announce("Replacing the photo");
+  showScreen();
+  requestFrame();
+}
+
+/** Puts new photos that can be shown now in their places. */
+function finishReplacing(): void {
+  if (isPressed || editing.history.gesture) return; // The next frame after it tries again.
+  for (const [newId, goneId] of replacements) {
+    if (!library.hasThumbnail(newId)) continue;
+    replacements.delete(newId);
+    if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
+    const picture = library.pictureOf(goneId);
+    editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, picture && picture.width / picture.height));
+    replaced.add(newId);
+    picking.noteReplaced(goneId, newId);
+    announce("Photo replaced");
+  }
 }
 
 /** These photos have their originals now. */
 function finishPhotos(completedIds: readonly string[]): void {
   for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
-  const { photoIds, background } = editing.choices;
-  library.show(photoIds, background.kind === "photo" ? background.photoId : undefined); // Some may have been unreadable.
+  loadPhotos(); // Some may have been unreadable.
   exporting.noteChange();
   layoutChanged = true;
   requestFrame();
@@ -458,7 +511,8 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, ...withoutPersonalThings(editing.choices) });
+  replacements.clear();
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ...withoutPersonalThings(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -723,7 +777,9 @@ function drawCollageFrame(): void {
   isCollageDue = false;
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
+  finishReplacing();
   showProgress();
+  letSkippedGiveWay();
   const withNewFaces = mayUseFaces() ? library.takeFaces() : [];
   if (withNewFaces.length > 0) {
     cropsChanged = true;
@@ -777,13 +833,15 @@ function requestFrameForArrivals(): void {
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): void {
+function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
   if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
+  const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
+  for (const id of unreadableIds) replacements.delete(id);
   editing.forgetPhotos(unreadableIds);
   if (editing.choices.photoIds.length === 0) {
     textPanel.stopTyping();
@@ -901,8 +959,24 @@ function showSkipped(names: readonly string[]): string {
       return item;
     }),
   );
+  skippedDuring = whatIsPicked();
+  skipped.toggleAttribute("data-is-new", skippedDuring !== undefined);
   skipped.hidden = false;
   return summary;
+}
+
+/** The photo or text whose buttons show now, and whether it is being cropped. */
+function whatIsPicked(): string | undefined {
+  const text = textPicking.picked?.id;
+  return cropping.photoId ? `cropping ${cropping.photoId}` : picking.pickedId ? `photo ${picking.pickedId}` : text && `text ${text}`;
+}
+
+/** A new message is shown above the buttons of what is picked. It gives way to the buttons of anything picked later. */
+function letSkippedGiveWay(): void {
+  if (skippedDuring !== undefined && whatIsPicked() !== skippedDuring) {
+    skippedDuring = undefined;
+    skipped.removeAttribute("data-is-new");
+  }
 }
 
 function announce(text: string): void {

@@ -21,7 +21,7 @@ const FILES_PER_MESSAGE = 8;
 const MESSAGES_UNDERWAY = 8;
 
 export interface FinishedImport {
-  readonly openedCount: number;
+  readonly openedIds: readonly string[];
   /** Photos whose file could not be opened, in collage order. */
   readonly unreadableIds: readonly string[];
   /** Those of an earlier visit. They were fine then, so they stay in the collage, and the next visit tries again. */
@@ -328,11 +328,11 @@ export function createPhotoLibrary(
       if (importIds.length === 0 || loading.size > 0) return undefined;
       performance.mark("import-finished");
       const failedIds = importIds.filter((id) => library.get(id)!.unreadable);
-      const openedCount = importIds.length - failedIds.length;
+      const openedIds = importIds.filter((id) => !library.get(id)!.unreadable);
       importIds = [];
       const keptIds = failedIds.filter((id) => library.get(id)!.isKept);
       for (const id of keptIds) library.get(id)!.isNamed = true;
-      return { openedCount, unreadableIds: failedIds.filter((id) => !library.get(id)!.isKept), keptIds };
+      return { openedIds, unreadableIds: failedIds.filter((id) => !library.get(id)!.isKept), keptIds };
     },
   };
 }

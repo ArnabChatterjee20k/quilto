@@ -1090,6 +1090,18 @@ test.describe("on a phone that can share files", () => {
     expect(await shared(page)).toEqual([]);
   });
 
+  test("a finished picture can't be shared once a photo in it was replaced", async ({ page }) => {
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("Your collage is ready to share");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Replace with another photo" }).tap()]);
+    await chooser.setFiles((await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#101010" }]))[0]!);
+    await expect(page.locator(result)).toContainText(outdated);
+    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
+    expect(await shared(page)).toEqual([]);
+  });
+
   test("a picture that the phone doesn't take can be saved instead", async ({ page }) => {
     await answerWith(page, "too large");
     await prepare(page, "PNG");
