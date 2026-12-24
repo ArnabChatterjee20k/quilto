@@ -12,6 +12,8 @@ export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";
 export { adjustmentAmounts, adjustmentLimits, adjustPixels, noAdjustments, photoLooks } from "./photo-adjustments.ts";
 export { parsePhotoAdjustments } from "./parse-photo-adjustments.ts";
+export { averageColor, cellColors, cellTint, matchPhotomosaic, photomosaicGrid } from "./photomosaic.ts";
+export type { CellTint, PhotomosaicGrid, PhotomosaicMatch } from "./photomosaic.ts";
 export { stackLevels } from "./stack-levels.ts";
 export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms } from "./background-colors.ts";
 export type { GradientExtent } from "./background-colors.ts";
