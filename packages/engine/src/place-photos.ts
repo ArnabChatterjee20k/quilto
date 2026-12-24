@@ -30,10 +30,10 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
  * nothing. Both are 0 when only the usual size fits, and in other layouts. Finding them takes longer than a layout, but only once.
  */
 export function largeSizesFor(photos: readonly Photo[], collage: Collage): { readonly min: number; readonly max: number } {
-  return collage.layout.kind === "feature" ? largeSizesIn(photos, collage.layout, roomFor(collage).shape) : { min: 0, max: 0 };
+  return collage.layout.kind === "feature" ? largeSizesIn(photos, collage.layout, roomFor(collage)) : { min: 0, max: 0 };
 }
 
-/** Where the photos go. `shape` is the width over height that they are arranged for. */
+/** Where the photos go. `shape` is the width over height that they are arranged for, and `untitledShape` what it would be without a title. */
 function roomFor({ canvas, margin: requestedMargin, titleRoom }: Collage) {
   const canvasWidth = usableCanvasSide(canvas.width);
   const canvasHeight = usableCanvasSide(canvas.height);
@@ -41,7 +41,11 @@ function roomFor({ canvas, margin: requestedMargin, titleRoom }: Collage) {
   const width = canvasWidth - margin * 2;
   const titleHeight = titleRoom ? usableTitleHeight(titleRoom.height, canvasHeight - margin * 2) : 0;
   const height = canvasHeight - margin * 2 - titleHeight;
-  return { margin, top: titleRoom?.side === "top" ? margin + titleHeight : margin, width, height, titleHeight, shape: arrangementShape(canvasWidth / canvasHeight, width / height) };
+  const shapeIn = (height: number) => arrangementShape(canvasWidth / canvasHeight, width / height);
+  return {
+    margin, top: titleRoom?.side === "top" ? margin + titleHeight : margin, width, height, titleHeight,
+    shape: shapeIn(height), untitledShape: shapeIn(canvasHeight - margin * 2),
+  };
 }
 
 function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {
@@ -49,7 +53,8 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const placements = new Float32Array(count * 4);
   if (count === 0) return { placements };
 
-  const { margin, top, width, height, titleHeight, shape } = roomFor(collage);
+  const room = roomFor(collage);
+  const { margin, top, width, height, titleHeight, shape } = room;
   const { titleRoom } = collage;
   const requestedGap = lengthOrZero(collage.gap);
 
@@ -63,7 +68,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
       return titleHeight > 0 && titleRoom!.keepsCornersOut ? withoutCornersIn(titleRoom!.side, titleRoom!.side === "top" ? top : top + height, within) : within(0);
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)
-      : layout.kind === "feature" ? featureInPlaces(photos, layout, shape)
+      : layout.kind === "feature" ? featureInPlaces(photos, layout, room)
       : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
