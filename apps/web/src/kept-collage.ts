@@ -56,9 +56,10 @@ type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
-  // The entries of these two are checked below, against the photos.
+  // The entries of these three are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
+  replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   enlargedPhotoId: (value) => (value === null ? null : photoId(value)),
   layout,
   isFreeform: yesOrNo,
@@ -125,8 +126,10 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
 
   const inCollage = new Set(choices.photoIds);
   const placesTaken = swapsAmong(inCollage, choices.placesTaken);
-  const crops = cropsOf(inCollage, choices.crops);
-  isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length;
+  const crops = usableEntries(inCollage, choices.crops, photoCrop);
+  const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
+  isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
+    || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length;
   const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
@@ -135,6 +138,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
     placesTaken,
+    replacedShapes,
     enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
     background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
   };
@@ -149,10 +153,10 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
 }
 
 /** A broken one costs only itself. */
-function cropsOf(photoIds: ReadonlySet<string>, crops: Readonly<Record<string, unknown>>): Record<string, PhotoCrop> {
-  return Object.fromEntries(Object.entries(crops).flatMap(([id, crop]) => {
+function usableEntries<Value>(photoIds: ReadonlySet<string>, entries: Readonly<Record<string, unknown>>, read: (value: unknown) => Value): Record<string, Value> {
+  return Object.fromEntries(Object.entries(entries).flatMap(([id, value]) => {
     try {
-      return photoIds.has(id) ? [[id, photoCrop(crop)] as const] : [];
+      return photoIds.has(id) ? [[id, read(value)] as const] : [];
     } catch {
       return [];
     }

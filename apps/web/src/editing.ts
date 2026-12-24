@@ -138,7 +138,8 @@ function isSamePlacesTaken(first: CollageChoices["placesTaken"], second: Collage
 function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   const isSameList = (one: readonly string[], other: readonly string[]) => one === other || (one.length === other.length && one.every((id, i) => id === other[i]));
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
-    && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
+    && isSameEntries(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
+    && isSameEntries(first.replacedShapes, second.replacedShapes)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && first.background === second.background
@@ -146,7 +147,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
-function isSameCrops(one: CollageChoices["crops"], other: CollageChoices["crops"]): boolean {
+function isSameEntries(one: Readonly<Record<string, unknown>>, other: Readonly<Record<string, unknown>>): boolean {
   if (one === other) return true;
   const ids = Object.keys(one);
   return ids.length === Object.keys(other).length && ids.every((id) => one[id] === other[id]);
