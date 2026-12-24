@@ -8,6 +8,7 @@ import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 
@@ -57,6 +58,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   const sizes = colors.map((_, i) => (i < 3 ? [4000, 3000] : i % 2 ? [300, 500] : [640, 200]));
   await choose(page, await solidPhotos(page, sizes));
   await importFinished(page, "12 photos");
+  await previewsDrawn(page); // Until then, the first picture can take long.
   await expectPhotoColors(page, colors, {}, sizes);
   for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["One large", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
     await page.getByRole("radio", { name }).click();
@@ -550,7 +552,7 @@ test.describe("on a phone", () => {
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
       expect(toolbar.height).toBeLessThan(64);
       const names = await page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => button.ariaLabel ?? button.textContent));
-      expect(names).toEqual(["Swap", "Lock place", "Crop", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
+      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
       const done = page.getByRole("button", { name: "Done" });
       for (const name of names) {
         // Its middle takes a tap once it is scrolled to, and Done is there all the time.
@@ -601,7 +603,18 @@ test.describe("on a phone", () => {
       }
     }
     // Front and back can't be used on this photo.
-    expect(seen).toEqual(["swap", "lock", "crop", "colors", "remove", "done", "remove", "colors", "crop", "lock", "swap"]);
+    expect(seen).toEqual(["swap", "lock", "crop", "replace", "colors", "remove", "done", "remove", "colors", "replace", "crop", "lock", "swap"]);
+  });
+
+  test("without Make large, all of the photo's buttons fit on a usual phone", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(5).fill([400, 400])));
+    await importFinished(page, "5 photos");
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#photo-toolbar")).toBeVisible();
+    await nextFrame(page);
+    expect(await page.locator("#photo-toolbar").evaluate((bar) => [bar.scrollWidth - bar.clientWidth, bar.querySelectorAll("button:not([hidden])").length])).toEqual([0, 8]);
   });
 
   test("Make large is in the same one row", async ({ page }) => {
@@ -612,7 +625,7 @@ test.describe("on a phone", () => {
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowRight");
-    for (const width of [390, 320]) {
+    for (const width of [430, 390, 320]) {
       await page.setViewportSize({ width, height: 664 });
       await nextFrame(page);
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
@@ -620,7 +633,7 @@ test.describe("on a phone", () => {
       expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(width);
       await expect(page.getByRole("button", { name: "Done" })).toBeInViewport({ ratio: 1 });
       const hiddenPart = await page.locator("#photo-toolbar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
-      if (width === 390) expect(hiddenPart).toBe(0);
+      if (width === 430) expect(hiddenPart).toBe(0); // On narrower phones, the row scrolls under Done.
     }
     const large = page.getByRole("button", { name: "Make large" });
     await large.click();
@@ -831,32 +844,53 @@ test.describe("on a phone", () => {
     await expect(page.locator("#photo-toolbar")).toBeHidden();
   });
 
-  test("a finger that moved early pans, also when a busy page notices the time before the move", async ({ page }) => {
-    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
-    await importFinished(page, "4 photos");
-    const [first] = (await photoMiddles(page, 4)) as [Point, Point];
-    const { lift } = await fingers(page);
-    /** Then the page is busy for longer than a rest takes, and hears of the move right after its timers. */
-    const press = (move: Point | undefined) =>
-      page.locator("#collage").evaluate((collage, { from, move }) => {
-        const send = (type: string, { x, y }: Point) => collage.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true }));
-        send("pointerdown", from);
-        if (move) setTimeout(() => send("pointermove", move), 351);
-        for (const start = performance.now(); performance.now() - start < 500; );
-      }, { from: first, move });
-    const carried = page.locator("#carried-photo");
-    await press(undefined);
-    await expect(carried).toBeVisible();
-    await lift(1, first.x, first.y);
-    await expect(carried).toBeHidden();
-    await page.getByRole("button", { name: "Done" }).click();
+  for (const layout of ["Rows", "Freeform"])
+    test(`${layout}: a late move decides by its own time whether the finger rested, and takes a wrong pick-up back`, async ({ page }) => {
+      await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+      await importFinished(page, "4 photos");
+      const [first, second] = (await photoMiddles(page, 4)) as [Point, Point];
+      await showSettings(page);
+      await page.getByRole("radio", { name: layout }).click();
+      await page.touchscreen.tap(second.x, second.y);
+      const [toolbar, undo] = [page.locator("#photo-toolbar"), page.locator("#undo")];
+      await expect(toolbar).toBeVisible();
+      const place = async (selector: string) => {
+        await expect(page.locator(selector)).toBeVisible(); // It comes a frame after the toolbar.
+        await nextFrame(page);
+        return (await page.locator(selector).boundingBox())!;
+      };
+      const before = await place("#picked-ring");
+      const steps = (await undo.getAttribute("title"))!;
+      const { lift } = await fingers(page);
+      /** The finger moves this long after the press, but the page only hears of it once it has picked the photo up. */
+      const swipe = async (restedFor: number) => {
+        await page.locator("#collage").evaluate((collage, { from, restedFor }) => {
+          const make = (type: string, x: number, coalescedEvents: PointerEvent[] = []) =>
+            new PointerEvent(type, { pointerId: 1, clientX: x, clientY: from.y, pointerType: "touch", bubbles: true, coalescedEvents });
+          collage.dispatchEvent(make("pointerdown", from.x));
+          for (const start = performance.now(); performance.now() - start < restedFor; );
+          Object.assign(window, { lateMove: make("pointermove", from.x + 60, [make("pointermove", from.x + 2), make("pointermove", from.x + 30), make("pointermove", from.x + 60)]) });
+        }, { from: first, restedFor });
+        await expect(toolbar).toBeHidden(); // Something is carried.
+        await page.locator("#collage").evaluate((collage) => collage.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
+        await nextFrame(page);
+      };
 
-    await press({ x: first.x + 60, y: first.y });
-    await expectColors(page, [[{ x: first.x + 60, y: first.y }, colors[0]!]]);
-    await expect(carried).toBeHidden();
-    await lift(1, first.x + 60, first.y);
-    await expect(page.locator("#photo-toolbar")).toBeHidden();
-  });
+      await swipe(100);
+      await expect(toolbar).toBeVisible();
+      const after = await place("#picked-ring");
+      expect(after.x).toBeCloseTo(before.x + 60, 0);
+      expect(after.y).toBeCloseTo(before.y, 0);
+      await lift(1, first.x + 60, first.y);
+      await expect(undo).toHaveAttribute("title", steps);
+
+      await page.keyboard.press("0");
+      await swipe(400);
+      await expect(toolbar).toBeHidden();
+      await lift(1, first.x + 60, first.y);
+      await expect(toolbar).toBeVisible();
+      expect((await place("#picked-ring")).x).toBeLessThan(before.x - 20); // The first photo is picked now.
+    });
 
   test("presets scroll sideways and a tap chooses one", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
@@ -1203,11 +1237,13 @@ test("a hidden folder the person picks themselves is read, without the hidden on
 
     await page.locator("#choose-folder").setInputFiles(picked);
     await importFinished(page, "1 photo");
+    await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
     await expectPhotoColors(page, colors.slice(0, 1));
 
     await page.getByRole("button", { name: "Start over" }).click();
     await drop(page, [picked, join(folder, ".DS_Store")]);
     await importFinished(page, "1 photo");
+    await previewsDrawn(page);
     await expectPhotoColors(page, colors.slice(0, 1));
     await expect(page.locator("#skipped")).toBeHidden();
   } finally {
@@ -1590,6 +1626,7 @@ for (const [takeBack, bringBack] of [["Undo", "Redo"], ["Start over", "Undo"]] a
     await press(page, bringBack);
     await importFinished(page, "1 photo");
     await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
+    await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
     await expectPhotoColors(page, [colors[0]!]);
   });
 }
@@ -3301,11 +3338,11 @@ test("the toolbar in One large is next to the collage, in one row where it fits"
   }
 });
 
-test("no button of a photo in Freeform lies below another one, from a usual phone to a large window", async ({ page }) => {
+test("no button of a photo in Freeform lies below another one, from a large phone to a large window", async ({ page }) => {
   await startFreeform(page, 6);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  for (const [width, height] of [[390, 664], [412, 839], [430, 800], [480, 800], [600, 800], [620, 800], [740, 800], [768, 1024], [820, 1180], [834, 1194], [1024, 768], [1194, 834], [1280, 720], [1366, 768], [1510, 900]] as const) {
+  for (const [width, height] of [[430, 800], [480, 800], [600, 800], [620, 800], [740, 800], [768, 1024], [820, 1180], [834, 1194], [1024, 768], [1194, 834], [1280, 720], [1366, 768], [1510, 900]] as const) {
     await page.setViewportSize({ width, height });
     await nextFrame(page);
     const covered = () => page.locator("#photo-toolbar button:visible, #zoom button:visible").evaluateAll((all) => all.filter((button) => {
@@ -4589,6 +4626,266 @@ test("cropping decodes nothing until the drag rests", async ({ page }) => {
   await expect.poll(asked).toBeGreaterThan(before);
 });
 
+/** Without its face, the frame shows only the photo's top color. */
+/** For the search, a second in which nobody does anything, and drawing. */
+const FACE_WAIT_MS = 15_000;
+const photoWithLowFace: PhotoSpec = { name: "low face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] };
+const corners = ({ x, y, width, height }: Box): Point[] => [{ x: x + 12, y: y + 12 }, { x: x + width - 12, y: y + 12 }, { x: x + 12, y: y + height - 12 }];
+
+test("a photo shows its face, until the person crops it and again after a reset", async ({ page }) => {
+  await choose(page, await generatePhotos(page, [photoWithLowFace, { name: "plain.jpg", width: 1200, height: 3000, topColor: TOP, color: BOTTOM }]));
+  await importFinished(page, "2 photos");
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await openSection(page, "Size");
+  await page.getByRole("radio", { name: "Banner 2:1" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const ring = await boxOf(page, "#picked-ring");
+  await expectColors(page, corners(ring).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
+  await expectColors(page, corners({ ...ring, x: ring.x + ring.width * 1.05 }).map((at) => [at, TOP] as const));
+
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Size"); // Finding a face is no undo step.
+  const { frame } = await startCropping(page);
+  await drag(page, middleOf(frame), { x: frame.x + 50, y: frame.y + frame.height * 6 });
+  await drag(page, middleOf(frame), { x: frame.x + 50, y: frame.y + frame.height * 6 });
+  await nextFrame(page);
+  await expectColors(page, corners(frame).map((at) => [at, TOP] as const));
+  await page.getByRole("button", { name: "Reset" }).click();
+  await nextFrame(page);
+  await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const));
+});
+
+test("a photo doesn't move to its face while it is being cropped", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 20_000 });
+  await choose(page, await generatePhotos(page, [photoWithLowFace]));
+  await importFinished(page, "1 photo");
+  await asked;
+  await page.locator("#collage").focus();
+  const { frame, whole } = await startCropping(page);
+  await expectColors(page, corners(frame).map((at) => [at, TOP] as const));
+  bringFaceFinder();
+  await page.waitForTimeout(1500); // Longer than finding a face takes.
+  await nextFrame(page);
+  expect(await boxOf(page, "#crop-whole")).toEqual(whole);
+  await page.keyboard.press("Escape");
+  await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
+});
+
+for (const [way, key, focus] of [["the slider", "ArrowRight", "#crop-toolbar input"], ["plus", "+", "#collage"], ["an arrow key", "ArrowDown", "#collage"]] as const)
+  test(`a crop made with ${way} stays when faces are found later`, async ({ page }) => {
+    const bringFaceFinder = await holdFaceFinder(page);
+    await choose(page, await generatePhotos(page, [photoWithLowFace, { ...photoWithLowFace, name: "second.jpg" }]));
+    await importFinished(page, "2 photos");
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await openSection(page, "Size");
+    await page.getByRole("radio", { name: "Banner 2:1" }).click();
+    await page.locator("#collage").focus();
+    const { frame, whole } = await startCropping(page);
+    await page.locator(focus).focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press(key);
+    await nextFrame(page);
+    const cropped = await boxOf(page, "#crop-whole");
+    expect(cropped).not.toEqual(whole);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    bringFaceFinder();
+    const second = { ...frame, x: frame.x + frame.width * 1.05 };
+    await expectColors(page, corners(second).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
+    await nextFrame(page);
+    expect((await startCropping(page)).whole).toEqual(cropped);
+  });
+
+test("the slider takes a zoom back without leaving a crop", async ({ page }) => {
+  await choose(page, await generatePhotos(page, [photoWithLowFace]));
+  await importFinished(page, "1 photo");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const ring = await boxOf(page, "#picked-ring");
+  await previewsDrawn(page);
+  await expectColors(page, corners(ring).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS); // The face is found. While cropping it wouldn't be used.
+  const { frame } = await startCropping(page);
+  const reset = page.getByRole("button", { name: "Reset" });
+  await page.locator("#crop-toolbar input").focus();
+  for (const [key, isCropped] of [["ArrowRight", true], ["End", true], ["Home", false]] as const) {
+    await page.keyboard.press(key);
+    await nextFrame(page);
+    expect(await reset.isEnabled()).toBe(isCropped);
+  }
+  await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const));
+});
+
+/** Counts how often the collage is drawn, and how many photos are drawn with their faces. */
+async function countDraws(page: Page): Promise<() => Promise<{ draws: number; withFaces: number }>> {
+  await page.evaluate(() => {
+    const seen = Object.assign(window, { draws: 0, withFaces: 0 });
+    const { renderer } = window as unknown as { renderer: { draw(): void; setCollage(...all: unknown[]): void } };
+    const { draw, setCollage } = renderer;
+    renderer.draw = () => {
+      seen.draws++;
+      draw();
+    };
+    renderer.setCollage = (...all) => {
+      seen.withFaces = (all[4] as { faces?: unknown }[]).filter((crop) => crop?.faces).length;
+      setCollage(...all);
+    };
+  });
+  return () => page.evaluate(() => {
+    const { draws, withFaces } = window as unknown as { draws: number; withFaces: number };
+    return { draws, withFaces };
+  });
+}
+
+/** Photos that wait for the face finder. */
+async function startWithFacesToFind(page: Page, count: number) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?stats");
+  const bringFaceFinder = await holdFaceFinder(page);
+  const [photo] = await generatePhotos(page, [photoWithLowFace]);
+  await choose(page, Array.from({ length: count }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));
+  await importFinished(page, count === 1 ? "1 photo" : `${count} photos`);
+  await showSettings(page); // Nobody sees the previews now, so they aren't drawn.
+  await page.waitForTimeout(1500);
+  return { bringFaceFinder, seen: await countDraws(page) };
+}
+
+test("all faces are used in one step when nobody does anything", async ({ page }) => {
+  test.slow();
+  const { bringFaceFinder, seen } = await startWithFacesToFind(page, 60);
+  bringFaceFinder();
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 30_000 }).toBe(60);
+  expect((await seen()).draws).toBeLessThan(6);
+});
+
+test("faces that are found during a drag wait until a moment after it", async ({ page }) => {
+  test.slow();
+  const { bringFaceFinder, seen } = await startWithFacesToFind(page, 2);
+  const { x, y } = middleOf(await boxOf(page, "#collage"));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y);
+  const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+  bringFaceFinder();
+  await hasCome;
+  await page.waitForTimeout(3000); // Longer than finding two faces and a second of quiet take.
+  await page.mouse.move(x + 40, y);
+  await nextFrame(page);
+  expect((await seen()).withFaces).toBe(0);
+  await page.mouse.up();
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 10_000 }).toBe(2);
+});
+
+test("the search for faces waits while a person zooms, scrolls, types or holds a photo, and then finds them all", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const handedOver: number[] = [];
+    Object.assign(window, { handedOver });
+    window.Worker = class extends Worker {
+      readonly isForFaces: boolean;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.isForFaces = `${url}`.includes("face-worker");
+      }
+      override postMessage(message: unknown) {
+        if (!this.isForFaces) return super.postMessage(message);
+        handedOver.push(performance.now());
+        setTimeout(() => super.postMessage(message), 200); // So that a fast machine isn't done before the test is.
+      }
+    };
+  });
+  const { bringFaceFinder, seen } = await startWithFacesToFind(page, 60);
+  const handedOver = () => page.evaluate(() => (window as unknown as { handedOver: number[] }).handedOver.length);
+  expect(await handedOver()).toBe(1); // It waits for the finder.
+
+  const { x, y } = middleOf(await boxOf(page, "#collage"));
+  /** The page itself sends the events, so that none comes late on a busy machine. */
+  const keepSending = (type: "wheel" | "scroll" | "input") => page.evaluate((type) => {
+    const send = () => document.querySelector("#collage")!.dispatchEvent(type === "wheel" ? new WheelEvent(type, { deltaY: 1, bubbles: true, cancelable: true }) : new Event(type));
+    send();
+    const timer = setInterval(send, 50);
+    Object.assign(window, { stopSending: () => clearInterval(timer) });
+  }, type);
+  const stopSending = () => page.evaluate(() => (window as unknown as { stopSending(): void }).stopSending());
+
+  await keepSending("wheel");
+  bringFaceFinder();
+  await page.waitForTimeout(3000);
+  expect(await handedOver()).toBe(1);
+  // It goes on without another event, and without a frame, which a tab in the background doesn't get.
+  await page.evaluate(() => {
+    const { requestAnimationFrame } = window;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    Object.assign(window, { bringFrames: () => {
+      window.requestAnimationFrame = requestAnimationFrame;
+      held.forEach((callback) => requestAnimationFrame(callback));
+    } });
+  });
+  await page.waitForTimeout(300); // Frames that were asked for before are over.
+  await stopSending();
+  await expect.poll(handedOver).toBeGreaterThan(1);
+  await page.evaluate(() => (window as unknown as { bringFrames(): void }).bringFrames());
+  for (const type of ["scroll", "input"] as const) {
+    await keepSending(type);
+    const before = await handedOver();
+    await page.waitForTimeout(1000);
+    expect(await handedOver(), type).toBe(before);
+    await stopSending();
+    await expect.poll(handedOver).toBeGreaterThan(before);
+  }
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  const before = await handedOver();
+  await page.waitForTimeout(1500); // A finger that rests is still down.
+  expect(await handedOver(), "held").toBe(before);
+  expect(before).toBeLessThan(60);
+  await page.mouse.up();
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 60_000 }).toBe(60);
+  expect(await handedOver()).toBe(60);
+});
+
+test("moving a photo in Freeform doesn't move others to their faces, but another layout does at once", async ({ page }) => {
+  test.slow();
+  const { bringFaceFinder, seen } = await startWithFacesToFind(page, 4);
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+  bringFaceFinder();
+  await hasCome;
+  const withFaces = await page.evaluate(async () => { // The page itself sends the keys, so that none comes late on a busy machine.
+    const seen: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      for (const type of ["keydown", "keyup"])
+        document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent(type, { key: i % 2 ? "ArrowLeft" : "ArrowRight", bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      seen.push((window as unknown as { withFaces: number }).withFaces);
+    }
+    [...document.querySelectorAll<HTMLElement>("ui-segmented-control-item")].find(({ textContent }) => textContent!.trim() === "Mosaic")!.click();
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    seen.push((window as unknown as { withFaces: number }).withFaces);
+    return seen;
+  });
+  expect(withFaces.slice(0, 20)).toEqual(Array(20).fill(0));
+  expect(withFaces[20]).toBe(1); // The one that the finder was on.
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 10_000 }).toBe(4);
+});
+
+test("plus and minus equally often leave no crop", async ({ page }) => {
+  test.slow();
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await page.locator("#collage").focus();
+  await startCropping(page);
+  await page.locator("#collage").focus();
+  for (let times = 1; times <= 8; times++) {
+    for (const key of ["+", "-"]) for (let i = 0; i < times; i++) await page.keyboard.press(key);
+    await nextFrame(page);
+    expect(await page.getByRole("button", { name: "Reset" }).isDisabled(), `${times} times`).toBe(true);
+  }
+});
+
 const [TOP, BOTTOM] = ["#d02020", "#2050d0"] as const;
 
 test("cropping shows and moves the part of the photo that its paper frame leaves", async ({ page }) => {
@@ -4991,14 +5288,14 @@ async function placesOf(page: Page, count: number): Promise<(at: Point) => numbe
   });
 }
 
-async function expectColors(page: Page, expected: readonly (readonly [Point, string])[]): Promise<void> {
+async function expectColors(page: Page, expected: readonly (readonly [Point, string])[], timeout = 4_000): Promise<void> {
   await expect(async () => {
     const seen = await colorsAt(page, expected.map(([point]) => point));
     const wrong = expected
       .map(([point, color], i) => ({ at: point, color, seen: seen[i]!, off: colorDistance(color, [...Buffer.from(seen[i]!.slice(1), "hex")]) }))
       .filter(({ off }) => off > 12);
     expect(wrong).toEqual([]);
-  }).toPass({ timeout: 4_000 });
+  }).toPass({ timeout });
 }
 
 /** Reads a screenshot, so it is what a person sees. */

@@ -1,7 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import { adjustmentAmounts, adjustPixels, isSame, noAdjustments, photoLooks } from "@quilto/engine";
 import type { PhotoAdjustments, Thumbnail } from "@quilto/engine";
-import { withoutIds } from "./collage-choices.ts";
+import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { showFromTop, showWithin, slider, summarize } from "./settings.ts";
@@ -56,7 +56,7 @@ export function createPhotoColorsPanel(
     showFromTop(section); // It can be open already, but scrolled away.
   });
   sameButton.addEventListener("click", () => {
-    editing.change("Same colors as the collage", { ownAdjustments: withoutIds(editing.choices.ownAdjustments, new Set([picked!])) });
+    editing.change("Same colors as the collage", { ownAdjustments: entriesWithout(editing.choices.ownAdjustments, new Set([picked!])) });
     show();
     colorsFor.querySelector<HTMLElement>("[data-checked]")?.focus(); // The button can't be used now.
   });
