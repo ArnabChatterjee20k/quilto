@@ -2642,6 +2642,24 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
   }
 });
 
+test("on the smallest phones held sideways, the number of photos and the size lie over no button", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await showSettings(page);
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "A3" }).click();
+  for (const [width, height] of [[480, 320], [500, 320], [533, 320], [551, 320], [552, 320], [568, 320], [599, 340], [600, 340]] as const) {
+    await page.setViewportSize({ width, height });
+    const hidden = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#show-size, #show-all-photos, #zoom button, header button")].filter((button) => {
+      const { left, right, top, height, width } = button.getBoundingClientRect();
+      return width > 0 && ![left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+    }).map(({ id, ariaLabel }) => id || ariaLabel));
+    await expect.poll(hidden, `${width} x ${height}`).toEqual([]);
+    await expect(page.locator("#photo-count")).toBeInViewport({ ratio: 1 });
+    expect((await boxOf(page, "#show-size")).height).toBeGreaterThanOrEqual(44);
+  }
+});
+
 test("on a phone held sideways, a save leaves the collage as large as it was", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");

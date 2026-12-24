@@ -2534,8 +2534,15 @@ body[data-keyboard] {
   }
 }
 
-/* There, the rest scrolls below Shuffle. */
+/* There, the rest scrolls below Shuffle, and the header has more room than there is beside the zoom buttons. */
 @media (480px <= width < 552px) and (height <= 520px) {
+  #collage-facts {
+    position: static;
+    max-width: none;
+    margin: -2px 0; /* The header stays as high as it is. */
+    background: none;
+  }
+
   #shuffle {
     position: sticky;
     right: 4px;
