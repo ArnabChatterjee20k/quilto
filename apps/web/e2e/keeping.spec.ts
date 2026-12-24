@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { placeLayout } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
@@ -491,6 +491,64 @@ test("the next visit opens the collage that was open last, or none after New, an
   const last = await openTab(context);
   await expect(last.locator("#kept-collages li")).toContainText(["2 photos", "3 photos"]);
   await expect(last.locator("#collage")).toBeHidden();
+});
+
+test("the list shows a small picture of the whole collage, never with a photo that was removed", async ({ page }) => {
+  test.slow();
+  const all = await photos(page, 2);
+  await choose(page, all);
+  await kept(page);
+  expect(await storedCollagePictures(page)).toBe(0); // Nothing is drawn for it while somebody edits.
+
+  await hide(page);
+  await expect.poll(() => storedCollagePictures(page)).toBe(1);
+  await removeFirstPhoto(page);
+  await expect.poll(() => storedCollagePictures(page)).toBe(0);
+  await page.locator("#undo").click();
+  await expectPhotos(page, 2);
+  await kept(page);
+
+  // Removed while the picture is being drawn.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await Promise.all([hide(page), page.keyboard.press("Delete")]);
+  await expectPhotos(page, 1);
+  await kept(page, 1500);
+  expect(await storedCollagePictures(page)).toBe(0);
+  await page.locator("#undo").click();
+  await expectPhotos(page, 2);
+  await kept(page);
+
+  await page.locator("#new-collage").click();
+  const picture = page.locator("#kept-collages .collage-picture img");
+  await expect(picture).toHaveCount(1);
+  expect(await colorsOf(picture)).toEqual([true, true]);
+  await page.locator("#kept-collages .kept-collage").click();
+  await expectPhotos(page, 2);
+  await removeFirstPhoto(page);
+  await page.locator("#new-collage").click();
+  await expect(picture).toHaveCount(1);
+  expect(await colorsOf(picture)).toEqual([false, true]);
+
+  await page.locator("#kept-collages li").getByRole("button", { name: /^Delete/ }).click();
+  await expect.poll(() => storedCollagePictures(page), { timeout: 30_000 }).toBe(0);
+
+  /** Which of the two photos are in it. */
+  function colorsOf(image: Locator): Promise<boolean[]> {
+    return image.evaluate(async (element: HTMLImageElement, wanted) => {
+      await element.decode();
+      const canvas = new OffscreenCanvas(element.naturalWidth, element.naturalHeight);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(element, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      return wanted.map((color) => {
+        const parts = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) if (parts.every((part, channel) => Math.abs(part - data[i + channel]!) < 16)) count++;
+        return count > 100;
+      });
+    }, colors.slice(0, 2));
+  }
 });
 
 test("a collage is called by its first text, or by its title", async ({ page }) => {
@@ -2057,7 +2115,9 @@ for (const makesRoom of [true, false])
     await page.reload();
     await choose(page, await photos(page, 3));
     await kept(page, 2000); // The originals too.
-    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+    await hide(page);
+    await expect.poll(() => storedCollagePictures(page)).toBe(1);
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 3 }); // One is the small picture of the collage.
     await page.evaluate(() => new BroadcastChannel("disk").postMessage(""));
     page.on("dialog", (dialog) => void dialog.accept());
     await removeFirstPhoto(page);
@@ -2324,6 +2384,17 @@ function change(page: Page, script: string): Promise<unknown> {
 }
 
 const read = (page: Page, value: string) => change(page, `return ${value}`);
+
+/** As when another tab is chosen. */
+function hide(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete (document as { visibilityState?: unknown }).visibilityState;
+  });
+}
+
+const storedCollagePictures = (page: Page) => read(page, `(await ask(stores("pictures").getAllKeys())).filter(([owner]) => owner === "collage picture").length`);
 
 async function storedIds(page: Page): Promise<{ collages: number; pictures: number; originals: number }> {
   return (await change(page, `return { collages: await ask(stores("collages").count()), pictures: await ask(stores("pictures").count()), originals: await ask(stores("originals").count()) }`)) as never;

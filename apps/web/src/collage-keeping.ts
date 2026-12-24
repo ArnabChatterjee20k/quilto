@@ -53,6 +53,8 @@ export interface CollageKeeping {
   whenKept(isMoreComing: () => boolean): Promise<void>;
   /** Starts the page again with this kept collage, or with a new one. */
   leaveFor(collageId?: string): void;
+  /** For the list of kept collages. `draw` draws the collage as it is now. */
+  keepPicture(draw: () => Promise<Blob | undefined>): Promise<void>;
   readonly state: KeepingState;
   /** Removes at once what Undo could still bring back. Then the program can close. */
   prepareToClose(): Promise<void>;
@@ -217,6 +219,14 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       rememberId(id);
       noteOpen(true);
       location.reload();
+    },
+    async keepPicture(draw) {
+      write();
+      const drawnFor = written;
+      if (!drawnFor?.photoIds.length) return;
+      const picture = await draw();
+      // It could show a photo that was removed meanwhile.
+      if (picture && !unwritten && written === drawnFor) ask({ task: "keep collage picture", picture });
     },
     get state() {
       return state;
