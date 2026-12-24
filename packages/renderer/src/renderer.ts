@@ -1,7 +1,9 @@
-import type { Background, Collage, PhotoCrop, Placements, View } from "@quilto/engine";
-import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture } from "./background-drawing.ts";
-import { buildProgram } from "./program.ts";
-import { FRAGMENT_SHADER, VERTEX_SHADER } from "./shaders.ts";
+import {
+  frameMaterial, photoArea, photoShadow, stackLevels, type Background, type Collage, type PhotoCrop, type PhotoStyle, type Placements, type View,
+} from "@quilto/engine";
+import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
+import { buildProgram, premultiplied } from "./program.ts";
+import { fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
 import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
   type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
@@ -84,6 +86,13 @@ export interface Renderer {
   resize(width: number, height: number, pixelRatio: number): void;
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
+  /**
+   * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
+   * under the photos of one level of `stackLevels`: on level 0 the background, and on each level its shadows and frames.
+   * The rest is left clear. So start with level 0, and on each level lay this over the picture and then the level's
+   * photos, each in its `photoArea`. No thumbnails are needed.
+   */
+  drawUnderPhotos(level: number): void;
   readonly stats: RendererStats;
   dispose(): void;
 }
@@ -104,6 +113,8 @@ interface PlacedCopy extends Square {
 
 /** The crop, the sharper copy and the turn of one photo. */
 const FLOATS_PER_CROP = 16;
+/** Where the photo is in its tile, its shadow and the radius of its corners. */
+const FLOATS_PER_STYLING = 7;
 const SHARPER_UNIT = MAX_CHUNKS;
 /** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
 const BACKGROUND_UNIT = SHARPER_UNIT + 1;
@@ -139,6 +150,14 @@ export function createRenderer(
   let placements: Placements = new Float32Array();
   let angles: Float32Array | undefined;
   let photoCrops: readonly (PhotoCrop | undefined)[] | undefined;
+  let photoStyle: PhotoStyle = {};
+  /** The size of each photo without its frame, at the places of `placements`. */
+  let photoPlacements: Placements = placements;
+  /** Set while only what lies under the photos of this level is drawn. */
+  let levelToDraw: number | undefined;
+  /** What the buffers hold for a style: shadows and photos, the lowest first. */
+  let styledCount = 0;
+  let uploadedLevel: number | undefined;
   let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
   let pixelRatio = 1;
   let placementsChanged = false;
@@ -147,7 +166,9 @@ export function createRenderer(
   let drawMs = 0;
   let disposed = false;
 
-  let resources = createResources(gl);
+  let resources = createResources(gl, false);
+  /** Built when a style is first drawn. */
+  let styledResources: ReturnType<typeof createResources> | undefined;
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
   let chunkTextures: WebGLTexture[] = [];
 
@@ -267,13 +288,7 @@ export function createRenderer(
     }
   }
 
-  function uploadPlacements(): void {
-    gl!.bindBuffer(gl!.ARRAY_BUFFER, resources.placementBuffer);
-    gl!.bufferData(gl!.ARRAY_BUFFER, placements, gl!.DYNAMIC_DRAW);
-    placementsChanged = false;
-  }
-
-  function uploadCrops(): void {
+  function cropsOfPhotos(): Float32Array {
     const crops = new Float32Array(photoIds.length * FLOATS_PER_CROP);
     photoIds.forEach((photoId, i) => {
       crops.set(turnOf(angles?.[i]), i * FLOATS_PER_CROP + 14);
@@ -285,7 +300,7 @@ export function createRenderer(
       const { slot, width, height } = thumbnail;
       // The original's size, because a wide panorama's thumbnail is rounded to a slightly different shape.
       const photo = thumbnail.photoSize ?? thumbnail;
-      const [x, y, cropWidth, cropHeight] = coverCrop(photo.width, photo.height, placements[i * 4 + 2]!, placements[i * 4 + 3]!, photoCrops?.[i]);
+      const [x, y, cropWidth, cropHeight] = coverCrop(photo.width, photo.height, photoPlacements[i * 4 + 2]!, photoPlacements[i * 4 + 3]!, photoCrops?.[i]);
       const scaleX = width / photo.width, scaleY = height / photo.height;
       crops.set([
         slot.x + x * scaleX, slot.y + y * scaleY, cropWidth * scaleX, cropHeight * scaleY, slot.chunk, slot.layer,
@@ -298,9 +313,135 @@ export function createRenderer(
         placed.x, placed.y, copy.copyWidth, copy.copyHeight,
       ], i * FLOATS_PER_CROP + 6);
     });
-    gl!.bindBuffer(gl!.ARRAY_BUFFER, resources.cropBuffer);
-    gl!.bufferData(gl!.ARRAY_BUFFER, crops, gl!.DYNAMIC_DRAW);
-    cropsChanged = false;
+    return crops;
+  }
+
+  function upload(buffer: WebGLBuffer, values: Float32Array): void {
+    gl!.bindBuffer(gl!.ARRAY_BUFFER, buffer);
+    gl!.bufferData(gl!.ARRAY_BUFFER, values, gl!.DYNAMIC_DRAW);
+  }
+
+  /** Fills the buffers for a style. Each level's shadows come before its photos, so all can be drawn at once. */
+  function uploadStyled(target: NonNullable<typeof styledResources>, photoCount: number): void {
+    const { shadow, frame } = photoStyle;
+    const levels = shadow || levelToDraw !== undefined
+      ? stackLevels(placements.subarray(0, photoCount * 4), angles) : new Uint32Array(photoCount);
+    const byLevel: number[][] = [];
+    levels.forEach((level, i) => (byLevel[level] ??= []).push(i));
+    const shown = levelToDraw === undefined ? byLevel : [byLevel[levelToDraw] ?? []];
+    const drawsPhotos = levelToDraw === undefined || frame !== undefined;
+    const drawn = shown.flatMap((photos) => [
+      ...(shadow ? photos.map((photo) => ({ photo, isShadow: true })) : []),
+      ...(drawsPhotos ? photos.map((photo) => ({ photo, isShadow: false })) : []),
+    ]);
+    const inOrder = (values: Float32Array, size: number) => {
+      const ordered = new Float32Array(drawn.length * size);
+      drawn.forEach(({ photo }, i) => ordered.set(values.subarray(photo * size, (photo + 1) * size), i * size));
+      return ordered;
+    };
+    const stylings = new Float32Array(drawn.length * FLOATS_PER_STYLING);
+    drawn.forEach(({ photo, isShadow }, i) => {
+      const width = placements[photo * 4 + 2]!, height = placements[photo * 4 + 3]!;
+      const area = photoArea(width, height, collage!.cornerRadius, frame);
+      const { deviation, distance } = isShadow ? photoShadow(width, height, shadow!) : { deviation: -1, distance: 0 };
+      stylings.set([area.x, area.y, area.width, area.height, deviation, distance, area.cornerRadius], i * FLOATS_PER_STYLING);
+    });
+    upload(target.placementBuffer, inOrder(placements, 4));
+    upload(target.cropBuffer, inOrder(cropsOfPhotos(), FLOATS_PER_CROP));
+    upload(target.stylingBuffer!, stylings);
+    styledCount = drawn.length;
+    uploadedLevel = levelToDraw;
+  }
+
+
+  function draw(): void {
+    if (disposed) return;
+    const startedAt = performance.now();
+    drawCalls = 0;
+    if (collage) backgroundDrawing.prepare(background, collage.canvas);
+    gl!.viewport(0, 0, element.width, element.height);
+    gl!.disable(gl!.SCISSOR_TEST);
+    gl!.clearColor(0, 0, 0, 0);
+    gl!.clear(gl!.COLOR_BUFFER_BIT);
+    if (collage) {
+      const scale = view.scale * pixelRatio;
+      const offsetX = view.offsetX * pixelRatio;
+      const offsetY = view.offsetY * pixelRatio;
+      const right = offsetX + collage.canvas.width * scale;
+      const bottom = offsetY + collage.canvas.height * scale;
+      const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
+      gl!.enable(gl!.SCISSOR_TEST);
+      // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
+      const left = Math.floor(offsetX);
+      const lowest = Math.ceil(bottom);
+      gl!.scissor(left, element.height - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
+      if (levelToDraw) {
+        // The background is on level 0.
+      } else if (background.kind === "solid" && background.grain <= 0 && checkerPx === 0) {
+        const [red, green, blue, opacity] = background.color;
+        gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
+        gl!.clear(gl!.COLOR_BUFFER_BIT);
+      } else {
+        backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, element.height, checkerPx);
+        drawCalls++;
+      }
+
+      const photoCount = Math.min(photoIds.length, placements.length / 4);
+      if (photoCount > 0) drawPhotos(collage, photoCount, { scale, offsetX, offsetY });
+
+      // Fading the finished picture once, not each photo, keeps what is covered from showing through.
+      for (const { at, covered } of partlyCovered(offsetX, right)) {
+        gl!.scissor(at, 0, 1, element.height);
+        backgroundDrawing.fade(covered);
+        drawCalls++;
+      }
+      for (const { at, covered } of partlyCovered(offsetY, bottom)) {
+        gl!.scissor(0, element.height - at - 1, element.width, 1);
+        backgroundDrawing.fade(covered);
+        drawCalls++;
+      }
+    }
+    drawMs = performance.now() - startedAt;
+  }
+
+  function drawPhotos({ canvas, cornerRadius, gap }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): void {
+    const { shadow, frame } = photoStyle;
+    const isStyled = shadow !== undefined || frame !== undefined;
+    if (!isStyled && levelToDraw !== undefined) return;
+    const { program, uniforms, vertexArray, placementBuffer, cropBuffer } = isStyled ? (styledResources ??= createResources(gl!, true)) : resources;
+    if (isStyled) {
+      if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadStyled(styledResources!, photoCount);
+      if (styledCount === 0) return;
+    } else {
+      if (placementsChanged) upload(placementBuffer, placements);
+      if (cropsChanged) upload(cropBuffer, cropsOfPhotos());
+    }
+    placementsChanged = cropsChanged = false;
+    gl!.useProgram(program);
+    gl!.bindVertexArray(vertexArray);
+    gl!.uniform2f(uniforms.elementPx, element.width, element.height);
+    gl!.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
+    gl!.uniform2f(uniforms.canvasSize, canvas.width, canvas.height);
+    gl!.uniform1f(uniforms.cornerRadius, cornerRadius);
+    // Two antialiased edges that touch would let the background through as a thin line.
+    gl!.uniform1i(uniforms.softEdges, gap > 0 ? 1 : 0);
+    if (isStyled) {
+      const strength = shadow?.strength ?? 0;
+      gl!.uniform1f(uniforms.shadowStrength, strength);
+      // Further out it changes a color by less than half a step.
+      gl!.uniform1f(uniforms.shadowReach, Math.sqrt(2 * Math.log(Math.max(1, strength * 255 / 2))) + 0.1);
+      gl!.uniform1i(uniforms.hasFrame, frame ? 1 : 0);
+      gl!.uniform1i(uniforms.leavesOutPhotos, levelToDraw === undefined ? 0 : 1);
+      if (frame) {
+        const { color, isPaper } = frameMaterial(frame);
+        gl!.uniform4fv(uniforms.frameColor, premultiplied(color));
+        gl!.uniform1i(uniforms.isPaper, isPaper ? 1 : 0);
+      }
+    }
+    gl!.enable(gl!.BLEND);
+    gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
+    gl!.drawArraysInstanced(gl!.TRIANGLE_STRIP, 0, isStyled ? VERTICES.styled : VERTICES.plain, isStyled ? styledCount : photoCount);
+    drawCalls++;
   }
 
   function onContextLost(event: Event): void {
@@ -308,7 +449,8 @@ export function createRenderer(
   }
 
   function onContextRestored(): void {
-    resources = createResources(gl!);
+    resources = createResources(gl!, false);
+    styledResources = undefined;
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunkTextures = [];
     chunkLayers.forEach((layers, chunk) => addChunkTexture(chunk, layers));
@@ -365,6 +507,8 @@ export function createRenderer(
       placements = nextPlacements;
       angles = nextAngles;
       photoCrops = nextCrops;
+      photoStyle = visibleStyle(nextCollage.photoStyle);
+      photoPlacements = placementsOfPhotos(nextPlacements, nextCollage.cornerRadius, photoStyle.frame);
       placementsChanged = cropsChanged = true;
     },
 
@@ -396,7 +540,7 @@ export function createRenderer(
       if (disposed || gl.isContextLost()) return [];
       sharperTextureSize ||= Math.min(LARGEST_TEXTURE_SIZE, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)));
       const shown = collage && hasRoomForSharper
-        ? photosNeedingMore(collage, photoIds, placements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize, angles, photoCrops)
+        ? photosNeedingMore(collage, photoIds, photoPlacements, view, pixelRatio, element, (photoId) => thumbnails.get(photoId)?.photoSize, angles, photoCrops)
         : new Map<string, ShownPhoto>();
       const sides = shareTexture(shown, sharperTextureSize);
       let freeArea = [...sides.values()].reduce((area, side) => area - side * side, sharperTextureSize ** 2);
@@ -466,68 +610,12 @@ export function createRenderer(
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    draw() {
-      if (disposed) return;
-      const startedAt = performance.now();
-      drawCalls = 0;
-      if (collage) backgroundDrawing.prepare(background, collage.canvas);
-      gl.viewport(0, 0, element.width, element.height);
-      gl.disable(gl.SCISSOR_TEST);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      if (collage) {
-        const scale = view.scale * pixelRatio;
-        const offsetX = view.offsetX * pixelRatio;
-        const offsetY = view.offsetY * pixelRatio;
-        const right = offsetX + collage.canvas.width * scale;
-        const bottom = offsetY + collage.canvas.height * scale;
-        const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
-        gl.enable(gl.SCISSOR_TEST);
-        // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
-        const left = Math.floor(offsetX);
-        const lowest = Math.ceil(bottom);
-        gl.scissor(left, element.height - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
-        if (background.kind === "solid" && background.grain <= 0 && checkerPx === 0) {
-          const [red, green, blue, opacity] = background.color;
-          gl.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
-          gl.clear(gl.COLOR_BUFFER_BIT);
-        } else {
-          backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, element.height, checkerPx);
-          drawCalls++;
-        }
+    draw,
 
-        const photoCount = Math.min(photoIds.length, placements.length / 4);
-        if (photoCount > 0) {
-          if (placementsChanged) uploadPlacements();
-          if (cropsChanged) uploadCrops();
-          const { program, uniforms, vertexArray } = resources;
-          gl.useProgram(program);
-          gl.bindVertexArray(vertexArray);
-          gl.uniform2f(uniforms.elementPx, element.width, element.height);
-          gl.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
-          gl.uniform2f(uniforms.canvasSize, collage.canvas.width, collage.canvas.height);
-          gl.uniform1f(uniforms.cornerRadius, collage.cornerRadius);
-          // Two antialiased edges that touch would let the background through as a thin line.
-          gl.uniform1i(uniforms.softEdges, collage.gap > 0 ? 1 : 0);
-          gl.enable(gl.BLEND);
-          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, photoCount);
-          drawCalls++;
-        }
-
-        // Fading the finished picture once, not each photo, keeps what is covered from showing through.
-        for (const { at, covered } of partlyCovered(offsetX, right)) {
-          gl.scissor(at, 0, 1, element.height);
-          backgroundDrawing.fade(covered);
-          drawCalls++;
-        }
-        for (const { at, covered } of partlyCovered(offsetY, bottom)) {
-          gl.scissor(0, element.height - at - 1, element.width, 1);
-          backgroundDrawing.fade(covered);
-          drawCalls++;
-        }
-      }
-      drawMs = performance.now() - startedAt;
+    drawUnderPhotos(level) {
+      levelToDraw = level;
+      draw();
+      levelToDraw = undefined;
     },
 
     get stats() {
@@ -549,15 +637,17 @@ export function createRenderer(
       chunkTextures.forEach((texture) => gl.deleteTexture(texture));
       releaseSharperTexture();
       backgroundDrawing.dispose();
-      gl.deleteBuffer(resources.placementBuffer);
-      gl.deleteBuffer(resources.cropBuffer);
-      gl.deleteVertexArray(resources.vertexArray);
-      gl.deleteProgram(resources.program);
+      for (const { placementBuffer, cropBuffer, stylingBuffer, vertexArray, program } of [resources, styledResources].filter((used) => used !== undefined)) {
+        for (const buffer of [placementBuffer, cropBuffer, stylingBuffer]) if (buffer) gl.deleteBuffer(buffer);
+        gl.deleteVertexArray(vertexArray);
+        gl.deleteProgram(program);
+      }
       thumbnails.clear();
       freeSlots.length = chunkLayers.length = chunkTextures.length = 0;
       collage = undefined;
       photoIds = [];
-      placements = new Float32Array();
+      placements = photoPlacements = new Float32Array();
+      photoStyle = {};
       angles = undefined;
       photoCrops = undefined;
     },
@@ -566,6 +656,22 @@ export function createRenderer(
 
 function asBackground(background: Collage["background"]): Background {
   return "kind" in background ? background : { kind: "solid", color: background, grain: 0 };
+}
+
+/** Leaves out what would not show, so that it costs nothing. */
+function visibleStyle({ shadow, frame }: PhotoStyle = {}): PhotoStyle {
+  return { ...(shadow && shadow.strength > 0 ? { shadow } : {}), ...(frame && frame.width > 0 ? { frame } : {}) };
+}
+
+/** Each photo's size without its frame. The middle hardly differs from the tile's, and only the size decides what is cropped. */
+function placementsOfPhotos(placements: Placements, cornerRadius: number, frame: PhotoStyle["frame"]): Placements {
+  if (!frame) return placements;
+  const inside = Float32Array.from(placements);
+  for (let i = 0; i + 3 < inside.length; i += 4) {
+    const { x, y, width, height } = photoArea(inside[i + 2]!, inside[i + 3]!, cornerRadius, frame);
+    inside.set([inside[i]! + x, inside[i + 1]! + y, width, height], i);
+  }
+  return inside;
 }
 
 /** The texture all sharper copies share, and what is needed to make its mipmaps. */
@@ -593,14 +699,20 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
 }
 
 /** Everything on the GPU except the thumbnails. */
-function createResources(gl: WebGL2RenderingContext) {
-  const program = buildProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
+function createResources(gl: WebGL2RenderingContext, isStyled: boolean) {
+  const program = buildProgram(gl, vertexShader(isStyled), fragmentShader(isStyled));
   const uniforms = {
     elementPx: gl.getUniformLocation(program, "elementPx"),
     viewPx: gl.getUniformLocation(program, "viewPx"),
     canvasSize: gl.getUniformLocation(program, "canvasSize"),
     cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
     softEdges: gl.getUniformLocation(program, "softEdges"),
+    shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
+    shadowReach: gl.getUniformLocation(program, "shadowReach"),
+    hasFrame: gl.getUniformLocation(program, "hasFrame"),
+    frameColor: gl.getUniformLocation(program, "frameColor"),
+    isPaper: gl.getUniformLocation(program, "isPaper"),
+    leavesOutPhotos: gl.getUniformLocation(program, "leavesOutPhotos"),
   };
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));
@@ -624,5 +736,13 @@ function createResources(gl: WebGL2RenderingContext) {
   perPhotoAttribute(4, 4, FLOATS_PER_CROP, 10);
   perPhotoAttribute(5, 2, FLOATS_PER_CROP, 14);
 
-  return { program, uniforms, vertexArray, placementBuffer, cropBuffer };
+  let stylingBuffer: WebGLBuffer | undefined;
+  if (isStyled) {
+    stylingBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, stylingBuffer);
+    perPhotoAttribute(6, 4, FLOATS_PER_STYLING, 0);
+    perPhotoAttribute(7, 3, FLOATS_PER_STYLING, 4);
+  }
+
+  return { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer };
 }
