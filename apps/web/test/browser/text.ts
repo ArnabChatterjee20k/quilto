@@ -165,10 +165,13 @@ export const textChecks: Record<string, () => Promise<void>> = {
     }
   },
   "texts: a shadow fades out instead of ending at an edge": async () => {
-    const text = { ...plain, words: "Me", size: 0.2 };
-    const [shadow, letters] = [inkOf(await drawn([{ ...text, backing: { kind: "shadow", color: [0, 0, 0, 1] } }])), inkOf(await drawn([text]))];
-    const reach = (letters.left - shadow.left) / (text.size * CANVAS.width);
-    expect(reach > 0.32 && reach < 0.5, `it reaches ${reach} times the text's size`);
+    // The second one is so long that its shadow is kept coarser.
+    for (const [words, size] of [["Me", 0.2], ["Me and you ".repeat(40), 0.03]] as const) {
+      const text = { ...plain, words, size, width: 0.8 };
+      const [shadow, letters] = [inkOf(await drawn([{ ...text, backing: { kind: "shadow", color: [0, 0, 0, 1] } }])), inkOf(await drawn([text]))];
+      const reach = (letters.left - shadow.left) / (size * CANVAS.width);
+      expect(reach > 0.32 && reach < 0.5, `at size ${size} it reaches ${reach} times the text's size`);
+    }
   },
   "texts: Hebrew and Arabic are written from right to left": async () => {
     // The mark after the last word is on the left, so the letters stay where they are without one.
