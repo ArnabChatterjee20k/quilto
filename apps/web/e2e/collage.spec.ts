@@ -1534,9 +1534,13 @@ function previewColor(page: Page, name: string, x: number, y: number): Promise<s
 
 /** Which photo's color a pixel of a preview has. JPEG can change it by a step. */
 async function photoColorIn(page: Page, name: string, x: number, y: number): Promise<string | undefined> {
+  const seen = await previewColor(page, name, x, y);
+  return colors.find((color) => isAlmost(seen, color));
+}
+
+function isAlmost(seen: string, color: string): boolean {
   const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-  const seen = channels(await previewColor(page, name, x, y));
-  return colors.find((color) => channels(color).every((value, i) => Math.abs(value - seen[i]!) <= 2));
+  return channels(color).every((value, i) => Math.abs(value - channels(seen)[i]!) <= 2);
 }
 
 test("a preset sets everything at once, keeps the size, and is one undo step", async ({ page }) => {
@@ -1859,6 +1863,42 @@ test("previews show swapped photos in each other's place, and Shuffle gives ever
     await expectColors(page, [[at(fraction), colors[0]!]]);
     expect(await photoColorIn(page, "Gallery", (x + width * fraction) / canvas.width, (y + height / 2) / canvas.height)).toBe(colors[0]);
   }
+});
+
+test("previews show photos cropped, and drawing them leaves the crop in the collage", async ({ page }) => {
+  await startWithTallPhotos(page, 1, 1200);
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.locator("#collage").focus();
+  const { frame } = await startCropping(page);
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await page.getByRole("button", { name: "Done" }).click();
+  await previewsDrawn(page);
+  expect(isAlmost(await previewColor(page, "Gallery", 0.5, 0.5), BOTTOM)).toBe(true);
+  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+
+  // Other previews are drawn again now, and the collage in between.
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await previewsDrawn(page);
+  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+});
+
+test("with Keep layout on, previews turn the photos like Scatter does", async ({ page }) => {
+  const sizes = [[600, 400], [600, 400]] as [number, number][];
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "2 photos");
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await previewsDrawn(page);
+  const collage = collageFrom({ ...startingChoices, layout: { kind: "scatter" } }, 2);
+  const { placements, angles } = placeLayout(sizes.map(([width, height], i) => ({ id: `${i}`, width, height })), collage);
+  // Just inside a corner of the photo on top, where a straight one doesn't reach.
+  const [x, y, width, height] = placements.subarray(4) as unknown as [number, number, number, number];
+  const turn = (angles[1]! * Math.PI) / 180;
+  expect(Math.abs(angles[1]!)).toBeGreaterThan(2);
+  const [dx, dy] = [(Math.sign(turn) * width) / 2 * 0.95, (height / 2) * 0.985];
+  const corner = { x: x + width / 2 + dx * Math.cos(turn) - dy * Math.sin(turn), y: y + height / 2 + dx * Math.sin(turn) + dy * Math.cos(turn) };
+  expect(corner.y).toBeGreaterThan(y + height);
+  expect(await photoColorIn(page, "Gallery", corner.x / collage.canvas.width, corner.y / collage.canvas.height)).toBe(colors[1]);
 });
 
 test("a preset with the first photo, blurred, behind the others shows in its preview what it gives", async ({ page }) => {

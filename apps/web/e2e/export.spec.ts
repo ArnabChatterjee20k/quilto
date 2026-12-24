@@ -678,7 +678,7 @@ async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Pro
 }
 
 async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<Buffer> {
-  const [download] = await Promise.all([page.waitForEvent("download"), startExport(page, type, scale)]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), startExport(page, type, scale)]);
   expect(download.suggestedFilename()).toBe(type === "PNG" ? "collage.png" : "collage.jpg");
   return readFile(await download.path());
 }
