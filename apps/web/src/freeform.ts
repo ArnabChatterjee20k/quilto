@@ -16,6 +16,8 @@ const KEY_STEP = 0.01;
 /** The collage as it is now. */
 export interface ArrangedCollage {
   readonly photos: readonly Photo[];
+  /** In their places with other choices, such as those of an undo step. */
+  photosOf(choices: CollageChoices): readonly Photo[];
   readonly collage: Collage;
   readonly view: View;
   readonly windowWidth: number;
@@ -39,6 +41,8 @@ export interface Freeform {
   readonly isOn: boolean;
   /** Where every photo is now, the bottom one first. Until something is changed by hand, that is where the layout has them. */
   readonly arrangement: Arrangement;
+  /** Where the photos are with these choices, which can be those of an undo step, when nobody moved them. */
+  placesOf(choices: CollageChoices): Arrangement;
   /** What to write down when photos come or go, so the others stay where they are. Null if nothing was changed by hand. */
   readonly kept: Arrangement | null;
   /** The lines that the dragged photo is snapped to. */
@@ -77,12 +81,14 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
   function fromLayout(): Arrangement {
     const { choices } = editing;
     const { photos } = now;
-    if (laidOut?.choices !== choices || laidOut.photos !== photos) {
-      const collage = collageFrom(choices, photos.length); // `now.collage` can still be for the number drawn before.
-      const { placements, angles } = places.place(photos, choices);
-      laidOut = { choices, photos, arrangement: arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage)) };
-    }
+    if (laidOut?.choices !== choices || laidOut.photos !== photos) laidOut = { choices, photos, arrangement: layOut(choices, photos) };
     return laidOut.arrangement;
+  }
+
+  function layOut(choices: CollageChoices, photos: readonly Photo[]): Arrangement {
+    const collage = collageFrom(choices, photos.length); // `now.collage` can still be for the number drawn before.
+    const { placements, angles } = places.place(photos, choices);
+    return arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage));
   }
 
   /** An arrangement that has exactly these photos, so a drag step doesn't go through all of them again. */
@@ -128,6 +134,8 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     get arrangement() {
       return arrangementNow();
     },
+    // On screen are the places from before a font changed how high the title is.
+    placesOf: (choices) => (choices === editing.choices ? fromLayout() : layOut(choices, now.photosOf(choices))),
     get kept() {
       return editing.choices.isFreeform ? handMade() : editing.choices.arrangement;
     },
