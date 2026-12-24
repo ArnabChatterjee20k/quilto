@@ -22,7 +22,7 @@ describe("pictureScales", () => {
 it.each<[ChosenSize, string, string]>([
   ["20 × 15 cm", "For printing, 20 × 15 cm", "For a larger print, 40 × 30 cm"],
   ["80 × 60 cm", "For printing, 80 × 60 cm", "For a larger print, 97.8 × 73.3 cm"],
-  ["A4 print", "For printing, A4", "For a larger print, 42 × 59.4 cm"],
+  ["A4 print", "For printing, A4 portrait", "For a larger print, 42 × 59.4 cm"],
   [{ width: 8.25, height: 6, unit: "in" }, "For printing, 8.25 × 6 in", "For a larger print, 16.5 × 12 in"],
   ["Story 9:16", "Full quality, to post or keep", "Large print"],
   [{ width: 1000, height: 1000, unit: "px" }, "Full quality, to post or keep", "Large print"],

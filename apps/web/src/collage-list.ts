@@ -24,7 +24,7 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
   let pictureUrls: string[] = [];
 
   function itemFor(collage: OtherCollage): HTMLLIElement {
-    const { id, isOpen, isDeleted, firstPhotos } = collage;
+    const { id, isOpen, isDeleted, firstPhotos, picture } = collage;
     const { name, line } = describe(collage, new Date());
     const item = document.createElement("li");
     item.dataset.id = id;
@@ -32,8 +32,8 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
     const main = document.createElement(canOpen ? "button" : "div");
     main.className = "kept-collage";
     const pictures = document.createElement("span");
-    pictures.className = "first-photos";
-    pictures.append(...firstPhotos.map((photo) => {
+    pictures.className = picture ? "collage-picture" : "first-photos";
+    pictures.append(...(picture ? [picture] : firstPhotos).map((photo) => {
       const image = new Image();
       image.alt = "";
       image.src = URL.createObjectURL(photo);
@@ -60,7 +60,7 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
   }
 
   return (collages) => {
-    const now = JSON.stringify([new Date().toDateString(), ...collages.map(({ firstPhotos: _, ...rest }) => rest)]);
+    const now = JSON.stringify([new Date().toDateString(), ...collages.map(({ firstPhotos: _, picture, ...rest }) => ({ ...rest, hasPicture: picture !== undefined }))]);
     if (now === shown) return; // Nobody should lose a button that is about to be pressed.
     shown = now;
     const focused = document.activeElement;
