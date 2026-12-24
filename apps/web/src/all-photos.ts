@@ -4,7 +4,7 @@ import type { Renderer } from "@quilto/renderer";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
-import { cellAt, indexAt, isOnTick, listAsCollage, photoCountText, placeList, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
+import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, photoCountText, placeList, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 
 /** What it needs to know about the page. */
@@ -45,16 +45,15 @@ export interface AllPhotos {
 
 /** The longer side of the picture until the large one is there. The graphics card has no more of a photo. */
 const SMALL_PICTURE = 256;
-/** A finger that rests this long on a photo shows it large. */
-const HOLD_MS = 450;
-/** Until it has moved this far. */
-const HOLD_REACH = 10;
-
+/** Two of them, that point away from each other. */
+const ARROWS = "M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5";
+const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
   renderer: Renderer, listed: ListedPhotos, onOpened: () => void, onClosed: (picked: string | undefined) => void, announce: (text: string) => void, requestFrame: () => void,
 ): AllPhotos {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [section, scroller, names] = [element("all-photos"), element("photo-list"), element<HTMLCanvasElement>("photo-names")];
+  const stage = element("stage");
   const order = element<HTMLElementTagNameMap["ui-segmented-control"]>("photo-order");
   const inScroller = scroller.firstElementChild as HTMLElement;
   const dateText = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
@@ -64,7 +63,7 @@ export function createAllPhotos(
     // At once, so that the number that is said is the new one.
     if (isByDate() && !placePhotos()) return;
     if (saidWithoutDate !== undefined && saidWithoutDate === currentId) {
-      bringIntoSight(indexOf(currentId));
+      if (!look.isOpen) bringIntoSight(indexOf(currentId));
       say(currentId, saidBefore); // It may still be read out.
     } else if (isByDate()) announce("Photos are in the order of their dates");
     hasScrolled = true;
@@ -99,9 +98,6 @@ export function createAllPhotos(
   let removedFromLook: string | undefined;
   /** The photo under the mouse. */
   let hoveredId: string | undefined;
-  let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
-  /** The finger that showed a photo large is still down, and letting go is no tap. */
-  let wasHeld = false;
   let placements: Placements = new Float32Array();
   let locked = new Set<string>();
   /** They stay ticked while the list is closed, so that people can look at one in the collage. */
@@ -176,9 +172,9 @@ export function createAllPhotos(
 
   function close(picked?: string): void {
     if (!isOpen) return;
-    stopHolding();
     look.close();
     scroller.inert = false;
+    gatherStage();
     keptScroll = scroller.scrollTop;
     isOpen = false;
     dates.stop();
@@ -312,6 +308,18 @@ export function createAllPhotos(
     return [`${numbers.format(index + 1)} of ${numbers.format(photos.length)}`, listed.fileOf(id).name, locked.has(id) && "locked"].filter(Boolean).join(" · ");
   }
 
+  /** A large photo gets all of the page below the header. The list under it keeps its size, so that it stays at its place. */
+  function spreadStage(): void {
+    gatherStage();
+    const { width, height, right, bottom } = stage.getBoundingClientRect();
+    [section.style.width, section.style.height] = [`${width}px`, `${height}px`];
+    stage.style.margin = `0 ${right - innerWidth}px ${bottom - innerHeight}px 0`;
+  }
+
+  function gatherStage(): void {
+    section.style.width = section.style.height = stage.style.margin = "";
+  }
+
   function lookAt(photoId: string): void {
     if (isDue) placePhotos();
     const index = indexOf(photoId);
@@ -320,6 +328,7 @@ export function createAllPhotos(
     range = undefined;
     removedFromLook = undefined;
     scroller.inert = true;
+    spreadStage();
     look.show(photoId, photos[index - 1]?.id, photos[index + 1]?.id, titleOf(index), ticked.has(photoId));
     say(photoId);
   }
@@ -329,17 +338,14 @@ export function createAllPhotos(
     if (isDue) placePhotos();
     look.close();
     scroller.inert = false;
+    gatherStage();
+    placePhotos(); // The window can have another size now.
     marked = currentId;
     if (currentId !== undefined) bringIntoSight(indexOf(currentId));
     scroller.focus({ preventScroll: true });
     showTicked(); // None can be ticked now.
     hasScrolled = true;
     requestFrame();
-  }
-
-  function stopHolding(): void {
-    clearTimeout(hold?.timer);
-    hold = undefined;
   }
 
   /** Only one, so no photo has an element. */
@@ -396,31 +402,18 @@ export function createAllPhotos(
     const { left, top } = scroller.getBoundingClientRect();
     const [x, y] = [clientX - left, clientY - top + scroller.scrollTop];
     const index = indexAt(list, x, y);
-    return index === undefined ? undefined : { index, id: photos[index]!.id, isOnTick: isOnTick(placements.subarray(index * 4, index * 4 + 4), x, y) };
+    if (index === undefined) return undefined;
+    const placement = placements.subarray(index * 4, index * 4 + 4);
+    return { index, id: photos[index]!.id, isOnTick: isOnTick(placement, x, y), isOnLook: isOnLook(placement, x, y) };
   };
 
   scroller.addEventListener("scroll", () => {
-    stopHolding();
     hasScrolled = true;
     requestFrame();
   });
-  scroller.addEventListener("pointerdown", (event) => {
-    stopHolding();
-    wasHeld = usesKeys = false;
+  scroller.addEventListener("pointerdown", () => {
+    usesKeys = false;
     requestFrame();
-    if (event.pointerType === "mouse" || !event.isPrimary) return;
-    const id = photoAt(event)?.id;
-    if (id === undefined) return;
-    const timer = setTimeout(() => {
-      stopHolding();
-      wasHeld = true;
-      lookAt(id);
-    }, HOLD_MS);
-    hold = { timer, x: event.clientX, y: event.clientY };
-  });
-  for (const type of ["pointerup", "pointercancel"] as const) scroller.addEventListener(type, stopHolding);
-  scroller.addEventListener("contextmenu", (event) => {
-    if (hold || wasHeld) event.preventDefault(); // A resting finger opens it on some phones.
   });
   scroller.addEventListener("pointerleave", () => {
     hoveredId = undefined;
@@ -432,13 +425,13 @@ export function createAllPhotos(
   });
   scroller.addEventListener("click", (event) => {
     const photo = photoAt(event);
-    if (!photo || wasHeld) return;
+    if (!photo) return;
+    if (hasTouch && photo.isOnLook) return lookAt(photo.id);
     if (event.shiftKey && ticked.size > 0) tickUpTo(photo.index, lastTicked !== undefined && ticked.has(lastTicked) ? lastTicked : currentId!);
     else if (photo.isOnTick || event.shiftKey || event.ctrlKey || event.metaKey || ticked.size > 0) tick(photo.index); // Once one is ticked, all of a photo is the target.
     else close(marked = currentId = photo.id);
   });
   scroller.addEventListener("pointermove", (event) => {
-    if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_REACH) stopHolding();
     if (event.pointerType !== "mouse") return;
     const photo = photoAt(event);
     if (hoveredId !== photo?.id) requestFrame();
@@ -494,6 +487,9 @@ export function createAllPhotos(
     usesKeys = false;
     dates.stop();
     placeAnew();
+  });
+  addEventListener("resize", () => {
+    if (look.isOpen) spreadStage();
   });
   element("all-photos-done").addEventListener("click", () => close());
   element("remove-ticked").addEventListener("click", () => {
@@ -570,6 +566,7 @@ export function createAllPhotos(
       const accent = getComputedStyle(names).getPropertyValue("--accent");
       const [first, end] = shownBetween(list, from, from + scroller.clientHeight);
       const padlock = new Path2D(PADLOCK);
+      const arrows = new Path2D(ARROWS);
       const showsCurrent = usesKeys && scroller.contains(document.activeElement);
       placeLookButton(showsCurrent ? currentId : hoveredId);
       for (let i = first; i < end; i++) {
@@ -593,6 +590,7 @@ export function createAllPhotos(
           context.fillRect(...placement);
         }
         drawTick(context, placement, isTicked, accent);
+        if (hasTouch) drawLookButton(context, arrows, placement);
         if (locked.has(id)) drawPadlock(context, padlock, placement[0] + placement[2] - TICK_SIZE - 6, placement[1] + 6, TICK_SIZE);
         const isCurrent = showsCurrent && id === currentId;
         if (id !== marked && !isCurrent) continue;
@@ -604,6 +602,24 @@ export function createAllPhotos(
       }
     },
   };
+}
+
+/** For fingers. A mouse has a real button on the photo under it. */
+function drawLookButton(context: CanvasRenderingContext2D, arrows: Path2D, placement: ArrayLike<number>): void {
+  const { x, y } = lookButtonAt(placement);
+  context.save();
+  context.translate(x, y);
+  context.beginPath();
+  context.roundRect(0, 0, LOOK_BUTTON_SIZE, LOOK_BUTTON_SIZE, 8);
+  context.fillStyle = "rgb(22 22 23 / 70%)";
+  context.fill();
+  context.scale(LOOK_BUTTON_SIZE / 26, LOOK_BUTTON_SIZE / 26);
+  context.translate(3, 3);
+  context.lineWidth = 1.8;
+  context.lineCap = context.lineJoin = "round";
+  context.strokeStyle = "#f4f3f1";
+  context.stroke(arrows);
+  context.restore();
 }
 
 function drawTick(context: CanvasRenderingContext2D, placement: ArrayLike<number>, isTicked: boolean, accent: string): void {

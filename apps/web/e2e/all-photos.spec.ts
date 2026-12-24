@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
@@ -484,6 +484,26 @@ test("the keyboard leads to a photo shown large, where it is removed, and Undo s
   await expect(page.locator("#empty")).toBeVisible();
 });
 
+test("a photo whose file is gone is shown as its small copy, and says so", async ({ page }, testInfo) => {
+  await mkdir(testInfo.outputDir, { recursive: true });
+  const [photo] = await photosOf(page, 1);
+  const paths = ["one.jpg", "two.jpg"].map((name) => testInfo.outputPath(name));
+  for (const path of paths) await writeFile(path, photo!.buffer);
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await expect(page.locator("#import-progress")).toBeHidden();
+  await rm(paths[0]!);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#look-note")).toBeVisible();
+  await expect(page.locator("#look-photos canvas[data-photo=small]")).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#look-note")).toBeHidden();
+  await expect(page.locator("#look-photos canvas[data-photo=large]")).toHaveCount(1);
+});
+
 test("only the ticked photos are listed, and then all again at the same place", async ({ page }) => {
   await addPhotos(page, 120);
   await page.getByRole("button", { name: "All photos" }).click();
@@ -519,29 +539,25 @@ test("only the ticked photos are listed, and then all again at the same place", 
 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
-  test("a finger that rests shows a photo large, swipes go on, and nothing is ticked by it", async ({ page }) => {
+  test("a small button on each photo shows it large, swipes go on, and nothing is ticked by it", async ({ page }) => {
     await addPhotos(page, 60);
     await page.getByRole("button", { name: "All photos" }).tap();
     const session = await page.context().newCDPSession(page);
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
     const look = page.getByRole("dialog");
-
-    // A swipe scrolls, also when the finger goes slowly.
-    await touch("touchStart", 60, 500);
-    for (let i = 1; i <= 10; i++) {
-      await touch("touchMove", 60, 500 - i * 20);
-      await page.waitForTimeout(60);
-    }
-    await touch("touchEnd");
-    await expect(look).toBeHidden();
-    expect(await scrolled(page)).toBeGreaterThan(100);
-    await expect(page.locator("#ticked-photos")).toBeHidden();
-
-    await page.waitForTimeout(500);
-    const before = await scrolled(page);
-    await touch("touchStart", 190, 400);
+    await list(page).evaluate((element) => element.scrollTo(0, 300));
+    await expect.poll(() => scrolled(page)).toBe(300);
+    const before = 300;
+    // The second photo of three in a row: 115 wide and 98 high, with 10 between them, and drawn 300 by 260.
+    const { x: left, y: top } = (await list(page).boundingBox())!;
+    const cell = (await list(page).evaluate(({ clientWidth }) => clientWidth - 24 - 20)) / 3;
+    const height = Math.round(cell * 0.85);
+    const photo = { x: left + 12 + cell + 10, y: top + 8 + 3 * (height + 34) - 300 };
+    const width = height * (300 / 260);
+    const button = { x: photo.x + (cell + width) / 2 - 19, y: photo.y + height - 19 };
+    await page.touchscreen.tap(button.x, button.y);
     await expect(look).toBeVisible();
-    await touch("touchEnd");
+    await expect(page.locator("#look-title")).toContainText("11 of 60");
     const title = page.locator("#look-title");
     const first = Number(/\d+/.exec((await title.textContent())!)![0]);
     await expect(page.locator("#look-photos canvas[data-photo=large]")).toHaveCount(3);
@@ -565,8 +581,11 @@ test.describe("on a phone", () => {
     await expect(look).toBeHidden();
     expect(await scrolled(page)).toBe(before);
     await expect(page.getByRole("button", { name: "Remove 1 photo" })).toBeVisible();
-    await page.touchscreen.tap(190, 400); // A tap still ticks.
+    await page.touchscreen.tap(photo.x + cell / 2, photo.y + height / 2 - 10); // Beside the button, a tap still ticks.
     await expect(page.locator("#ticked-photos")).toBeHidden();
+    await page.touchscreen.tap(photo.x + cell / 2, photo.y + height / 2 - 10); // Without ticks it picks.
+    await expect(status(page)).toHaveText(/^Photo 11 of 60/);
+    await expect(list(page)).toBeHidden();
   });
 });
 
