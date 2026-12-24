@@ -14,7 +14,31 @@ describe("coverCrop", () => {
         const usual = coverCrop(width, height, frameWidth, frameHeight);
         expect(coverCrop(width, height, frameWidth, frameHeight, { zoom: 1 })).toEqual(usual);
         expect(usual[0]).toBe((width - usual[2]) / 2);
-        expect(usual[1]).toBeCloseTo((height - usual[3]) / 3, 9);
+        expect(usual[1]).toBeCloseTo(Math.min((height - usual[3]) / 3, height * 0.08), 9);
+      }
+  });
+
+  it("keeps a head near the top of an upright photo, however wide the frame is", () => {
+    // A standing person: the head goes from 10% to 25% of the height.
+    for (const [width, height] of [[1080, 1920], [2000, 3000], [3000, 4000]] as const)
+      for (const shape of [1, 3 / 2, 16 / 9, 2]) {
+        const [, top, , shownHeight] = coverCrop(width, height, shape, 1);
+        expect(top / height).toBeLessThan(0.1);
+        expect((top + shownHeight) / height).toBeGreaterThan(0.25);
+      }
+  });
+
+  it("zooms in from the usual part without a jump, and stays inside it", () => {
+    for (const [width, height] of sizes)
+      for (const [frameWidth, frameHeight] of frames) {
+        let [, top, , shownHeight] = coverCrop(width, height, frameWidth, frameHeight);
+        for (let zoom = 1.01; zoom <= 8; zoom *= 1.01) {
+          const [, nextTop, , nextHeight] = coverCrop(width, height, frameWidth, frameHeight, { zoom });
+          expect(nextTop).toBeGreaterThanOrEqual(top - 1e-9 * height);
+          expect(nextTop + nextHeight).toBeLessThanOrEqual(top + shownHeight + 1e-9 * height);
+          expect(nextTop - top).toBeLessThan(height * 0.01);
+          [top, shownHeight] = [nextTop, nextHeight];
+        }
       }
   });
 
