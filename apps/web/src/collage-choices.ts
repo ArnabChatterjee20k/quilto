@@ -1,5 +1,5 @@
-import { arrangementOf, collagePresets, isSame, spacesOf } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, noAdjustments, spacesOf } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -44,6 +44,8 @@ export interface CollageChoices {
   readonly cornersFrom: string | null;
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
+  /** The colors of all photos. Presets and Shuffle leave them alone. */
+  readonly adjustments: PhotoAdjustments;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -114,6 +116,7 @@ export const startingChoices: CollageChoices = {
   spacesFrom: "gallery",
   cornersFrom: "gallery",
   photoStyle: {},
+  adjustments: noAdjustments,
   background: solid("#ffffff"),
   texts: [],
   presetId: "gallery",
@@ -218,6 +221,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     margin: pixels(marginFor(choices)),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
     photoStyle: styleInCanvasPixels(choices.photoStyle, pixels),
+    adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvas),
   };
 }

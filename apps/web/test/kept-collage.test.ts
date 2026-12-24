@@ -18,6 +18,7 @@ const choices: CollageChoices = {
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
+  adjustments: { brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }],
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
@@ -130,9 +131,9 @@ describe("readCollage", () => {
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
-    const { corners: _, ...older } = choices;
+    const { corners: _, photoStyle: __, ...older } = choices;
     const { choices: opened, isRepaired } = read({ ...stored, choices: { ...older, sparkles: 3 } });
-    expect(opened).toEqual({ ...choices, corners: startingChoices.corners });
+    expect(opened).toEqual({ ...choices, corners: startingChoices.corners, photoStyle: {} });
     expect(isRepaired).toBe(false);
   });
 
@@ -214,8 +215,9 @@ describe("readCollage", () => {
       gap: ["wide", -1, NaN, 1e9],
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
-      photoStyle: [null, "paper", { frame: { kind: "glow", width: 3 } }, { shadow: { strength: 2, softness: 1, distance: 1 } }, { frame: { kind: "print", width: 1e9 } }],
+      photoStyle: [null, 4, { shadow: { strength: 2, softness: 1, distance: 1 } }, { shadow: {} }, { frame: { kind: "gold", width: 4 } }, { frame: { kind: "border", width: 4 } }, { frame: { kind: "print", width: -1 } }],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
+      adjustments: [null, 4, "vivid", []],
       texts: [null, "Hi", {}, { length: 1 }],
       presetId: [3, {}],
       spacesFrom: [3, {}],
