@@ -1,4 +1,10 @@
-import "@ui-sdk/web/progress";
+import "./controls/segmented-control.ts";
+import "./controls/slider.ts";
+import "./controls/color-picker.ts";
+import "./controls/number-input.ts";
+import "./controls/dialog.ts";
+import "./controls/checkbox.ts";
+import "./controls/progress.ts";
 import { cornerRadiusOf, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Outline, Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
@@ -392,6 +398,7 @@ function showOpened({ choices, pictures }: Awaited<ReturnType<typeof keeping.ope
 }
 
 function startRenderer(): Renderer {
+  const sayUnavailable = () => (element("empty").textContent = "Quilto needs WebGL 2, which isn’t available here or is turned off.");
   try {
     return createRenderer(canvas, {
       showsCheckerboard: true,
@@ -400,9 +407,13 @@ function startRenderer(): Renderer {
         sharperPhotos.postpone();
         requestFrame();
       },
+      onFailed(error) {
+        sayUnavailable();
+        console.error(error);
+      },
     });
   } catch (error) {
-    element("empty").textContent = "Quilto needs WebGL 2, which isn’t available here or is turned off.";
+    sayUnavailable();
     throw error;
   }
 }

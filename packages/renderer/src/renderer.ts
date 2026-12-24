@@ -3,7 +3,7 @@ import {
   type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
-import { buildProgram, premultiplied } from "./program.ts";
+import { createTexture, premultiplied, startProgram, type StartedProgram } from "./program.ts";
 import { fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
 import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
@@ -148,14 +148,17 @@ const SHARPER_UNIT = MAX_CHUNKS;
 const BACKGROUND_UNIT = SHARPER_UNIT + 1;
 /** In CSS pixels. */
 const CHECK_SIZE = 8;
+/** Between asking whether the shaders are built. */
+const ASK_AGAIN_MS = 10;
 
 /**
  * Throws when WebGL2 is unavailable. Restores itself after a lost context, calling `onRestored` so the caller can redraw.
  * When GPU memory runs out, further photos stay placeholders and are missing from `thumbnailCount`.
+ * `onFailed` hears of shaders that don't build, which can turn out after this has returned.
  * `showsCheckerboard` draws one wherever the background lets something through. Leave it out for an export.
  */
 export function createRenderer(
-  element: HTMLCanvasElement | OffscreenCanvas, options: { onRestored(): void; readonly showsCheckerboard?: boolean },
+  element: HTMLCanvasElement | OffscreenCanvas, options: { onRestored(): void; onFailed?(error: unknown): void; readonly showsCheckerboard?: boolean },
 ): Renderer {
   const gl = (element as HTMLCanvasElement).getContext("webgl2", {
     antialias: false, depth: false, stencil: false, powerPreference: "high-performance",
@@ -202,10 +205,10 @@ export function createRenderer(
   let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
 
-  const plainResources = createResources(gl, false, false);
-  warmUp(gl, plainResources);
-  /** With and without a style and adjustments, each built when it is first drawn. Plain photos are always first. */
-  let resources = new Map([["plain", plainResources]]);
+  /** With and without a style and adjustments, each built when it is first drawn. */
+  let resources = new Map<string, Resources>();
+  /** Nearly every collage needs it, so it is built ahead. */
+  let plainProgram = startPhotoProgram(gl, false, false);
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
   let chunkTextures: WebGLTexture[] = [];
 
@@ -498,8 +501,21 @@ export function createRenderer(
   function resourcesFor(isStyled: boolean, isAdjusted: boolean): Resources {
     const name = (isStyled ? "styled" : "plain") + (isAdjusted ? " adjusted" : "");
     let found = resources.get(name);
-    if (!found) resources.set(name, (found = createResources(gl!, isStyled, isAdjusted)));
+    if (!found) resources.set(name, (found = createResources(gl!, name === "plain" ? plainProgram : startPhotoProgram(gl!, isStyled, isAdjusted), isStyled, isAdjusted)));
     return found;
+  }
+
+  /** Waits for the plain program only where the browser can't say when it is built. */
+  function warmUpWhenReady(program: StartedProgram): void {
+    if (disposed || program !== plainProgram) return;
+    if (!program.isReady) return void setTimeout(warmUpWhenReady, ASK_AGAIN_MS, program);
+    try {
+      program.check();
+    } catch (error) {
+      if (!options.onFailed) throw error;
+      return options.onFailed(error);
+    }
+    if (resources.size === 0) warmUp(gl!, resourcesFor(false, false)); // Otherwise something was drawn already.
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
@@ -603,7 +619,9 @@ export function createRenderer(
   }
 
   function onContextRestored(): void {
-    resources = new Map([["plain", createResources(gl!, false, false)]]);
+    resources = new Map();
+    plainProgram = startPhotoProgram(gl!, false, false);
+    warmUpWhenReady(plainProgram);
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunkTextures = [];
     chunkLayers.forEach((layers, chunk) => addChunkTexture(chunk, layers));
@@ -617,9 +635,7 @@ export function createRenderer(
 
   element.addEventListener("webglcontextlost", onContextLost);
   element.addEventListener("webglcontextrestored", onContextRestored);
-
-  const gpuNameParameter = gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER;
-  const gpuName = String(gl.getParameter(gpuNameParameter));
+  warmUpWhenReady(plainProgram);
 
   return {
     setThumbnail(photoId, bitmap, photoSize) {
@@ -790,7 +806,7 @@ export function createRenderer(
         sharperCopyCount: sharperCopies.size,
         textureBytes: chunkLayers.reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0),
         drawMs,
-        gpuName,
+        gpuName: String(gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)), // Not ahead: the page would wait until the shaders are built.
       };
     },
 
@@ -807,6 +823,7 @@ export function createRenderer(
         gl.deleteVertexArray(vertexArray);
         gl.deleteProgram(program);
       }
+      gl.deleteProgram(plainProgram.program);
       thumbnails.clear();
       freeSlots.length = chunkLayers.length = chunkTextures.length = 0;
       collage = undefined;
@@ -888,8 +905,8 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
 }
 
 /**
- * Draws one small placeholder and clears it. Graphics drivers finish compiling at the first draw, and the first frame
- * with photos would wait for that.
+ * Draws one small placeholder where nobody sees it. Graphics drivers finish compiling at the first draw, and the first
+ * frame with photos would wait for that.
  */
 function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer }: Resources): void {
   const crop = new Float32Array(FLOATS_PER_CROP);
@@ -905,16 +922,28 @@ function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, pl
   gl.uniform2f(uniforms.canvasSize, 8, 8);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  // Not in the element, which can show something by now.
+  const texture = createTexture(gl, SHARPER_UNIT, gl.LINEAR);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 8, 8);
+  const framebuffer = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  gl.bindTexture(gl.TEXTURE_2D, null); // The shader can read this unit.
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, VERTICES.plain, 1);
-  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.deleteFramebuffer(framebuffer);
+  gl.deleteTexture(texture);
   gl.flush();
 }
 
 /** Everything on the GPU except the thumbnails. */
 type Resources = ReturnType<typeof createResources>;
 
-function createResources(gl: WebGL2RenderingContext, isStyled: boolean, isAdjusted: boolean) {
-  const program = buildProgram(gl, vertexShader(isStyled, isAdjusted), fragmentShader(isStyled, isAdjusted));
+const startPhotoProgram = (gl: WebGL2RenderingContext, isStyled: boolean, isAdjusted: boolean) =>
+  startProgram(gl, vertexShader(isStyled, isAdjusted), fragmentShader(isStyled, isAdjusted));
+
+/** Waits for the program. */
+function createResources(gl: WebGL2RenderingContext, { program, check }: StartedProgram, isStyled: boolean, isAdjusted: boolean) {
+  check();
   const uniforms = {
     elementPx: gl.getUniformLocation(program, "elementPx"),
     viewPx: gl.getUniformLocation(program, "viewPx"),

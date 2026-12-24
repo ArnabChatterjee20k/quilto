@@ -44,11 +44,11 @@ export type BackgroundDrawing = ReturnType<typeof createBackgroundDrawing>;
 export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: number) {
   const [colorsUnit, pictureUnit, blurredUnit, sourceUnit, linearUnit] = [0, 1, 2, 3, 4].map((i) => firstUnit + i) as [number, number, number, number, number];
   const vertexArray = gl.createVertexArray();
-  const main = startBackgroundProgram(gl, BACKGROUND_FRAGMENT_SHADER);
-  main.use();
-  gl.uniform1i(main.uniform("colors"), colorsUnit);
-  gl.uniform1i(main.uniform("picture"), pictureUnit);
-  gl.uniform1i(main.uniform("blurredPicture"), blurredUnit);
+  const main = startBackgroundProgram(gl, BACKGROUND_FRAGMENT_SHADER, ({ uniform }) => {
+    gl.uniform1i(uniform("colors"), colorsUnit);
+    gl.uniform1i(uniform("picture"), pictureUnit);
+    gl.uniform1i(uniform("blurredPicture"), blurredUnit);
+  });
   let colorsTexture: WebGLTexture | undefined;
   /** The stops or points in colorsTexture. */
   let colorsOf: GradientBackground["stops"] | MeshBackground["points"] | undefined;
@@ -191,7 +191,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
 
     /** Leaves this share of what the scissored part of the element shows. */
     fade(share: number): void {
-      gl.useProgram(main.program);
+      main.use();
       gl.bindVertexArray(vertexArray);
       gl.uniform1i(main.uniform("kind"), SHAPE_KINDS.solid);
       gl.uniform1f(main.uniform("grain"), 0);

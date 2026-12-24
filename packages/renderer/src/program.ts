@@ -1,8 +1,10 @@
 import type { Color } from "@quilto/engine";
 import { BACKGROUND_VERTEX_SHADER } from "./background-shaders.ts";
 
+export type StartedProgram = ReturnType<typeof startProgram>;
+
 /** Starts building without waiting. `check` waits, and throws with the browser's messages when the shaders don't build. */
-function startProgram(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string) {
+export function startProgram(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string) {
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fragmentShader]] as const) {
     const shader = gl.createShader(type)!;
@@ -12,20 +14,19 @@ function startProgram(gl: WebGL2RenderingContext, vertexShader: string, fragment
     gl.deleteShader(shader); // freed together with the program
   }
   gl.linkProgram(program);
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
   return {
     program,
+    /** False while the browser builds alongside, and asking for anything would wait. Always true where it can't say. */
+    get isReady(): boolean {
+      return !parallel || gl.isContextLost() || gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR) === true;
+    },
     check(): void {
       if (gl.getProgramParameter(program, gl.LINK_STATUS) || gl.isContextLost()) return; // quiet while the context is lost
       const shaderLogs = (gl.getAttachedShaders(program) ?? []).map((shader) => gl.getShaderInfoLog(shader));
       throw new Error(`Shaders failed to build: ${[gl.getProgramInfoLog(program), ...shaderLogs].join("\n")}`);
     },
   };
-}
-
-export function buildProgram(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string): WebGLProgram {
-  const { program, check } = startProgram(gl, vertexShader, fragmentShader);
-  check();
-  return program;
 }
 
 export interface ProgramWithUniforms {
@@ -36,23 +37,25 @@ export interface ProgramWithUniforms {
   uniform(name: string): WebGLUniformLocation | null;
 }
 
-/** A program that draws one triangle over the whole target. */
-export function startBackgroundProgram(gl: WebGL2RenderingContext, fragmentShader: string): ProgramWithUniforms {
+/** A program that draws one triangle over the whole target. `setUp` is for what stays the same, at the first use. */
+export function startBackgroundProgram(gl: WebGL2RenderingContext, fragmentShader: string, setUp?: (program: ProgramWithUniforms) => void): ProgramWithUniforms {
   const { program, check } = startProgram(gl, BACKGROUND_VERTEX_SHADER, fragmentShader);
   const locations = new Map<string, WebGLUniformLocation | null>();
   let isChecked = false;
-  return {
+  const started: ProgramWithUniforms = {
     program,
     use() {
       if (!isChecked) check();
-      isChecked = true;
       gl.useProgram(program);
+      if (!isChecked) setUp?.(started);
+      isChecked = true;
     },
     uniform(name) {
       if (!locations.has(name)) locations.set(name, gl.getUniformLocation(program, name));
       return locations.get(name)!;
     },
   };
+  return started;
 }
 
 export function createTexture(gl: WebGL2RenderingContext, unit: number, filter: number): WebGLTexture {
