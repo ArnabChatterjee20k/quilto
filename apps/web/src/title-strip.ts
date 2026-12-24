@@ -13,6 +13,8 @@ const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
 /** What letters that need more than that leave free, above and below together. */
 const LEAST_BESIDE_LETTERS = 0.004;
+/** Canvas pixels. Browsers can calculate a little differently. */
+const UNSEEN = 0.5;
 /** Apps for stories put their own buttons over this share of the height, at the top and at the bottom. */
 const COVERED_BY_APPS = 250 / 1920;
 
@@ -32,8 +34,10 @@ export function coveredByApps({ width, height }: CanvasSize): number {
 const placed = new WeakMap<CollageText, Map<string, PlacedTitle>>();
 /** Where titles were in the device's font, because their own hasn't arrived. */
 const placedEarly = new WeakMap<CollageText, Map<string, PlacedTitle>>();
-/** An earlier visit had their font, so that is where their photos belong. */
+/** Kept without its room: an earlier visit had its font, so that is where its photos belong. */
 const openedTitles = new WeakSet<CollageText>();
+/** What the photos of the opened collage left free for its title. */
+let keptRoom: { readonly for: string; readonly room: TitleRoom } | undefined;
 let usesEarly = false;
 
 /** Lays photos out with the room that titles had before their font arrived, until `forgetEarlyRooms`. */
@@ -51,10 +55,15 @@ export function forgetEarlyRooms(titles: Iterable<CollageText>): void {
   for (const title of titles) placedEarly.delete(title);
 }
 
-export function noteOpenedTitle(title: CollageText): void {
-  openedTitles.add(title);
-  placedEarly.delete(title);
+/** Call it before the title is placed. It keeps the room it had until something changes that its height goes by, so a font that arrives moves no photo. */
+export function noteOpenedTitle(title: CollageText, canvas: CanvasSize, margin: number, room: TitleRoom | undefined): void {
+  const isItsRoom = room?.side === title.titleAt && room?.keepsCornersOut === title.clearOfApps;
+  keptRoom = room && isItsRoom ? { for: heightGoesBy(title, canvas, margin), room } : undefined;
+  if (!keptRoom) openedTitles.add(title);
 }
+
+const heightGoesBy = ({ id, words, size, font, backing, titleAt, clearOfApps }: CollageText, { width, height }: CanvasSize, margin: number) =>
+  JSON.stringify([id, words, size, font, backing.kind, titleAt, clearOfApps, width, height, margin]);
 
 /** The title between the canvas's edge and the photos. It takes part of the margin, so it isn't farther from the photos than from the edge. `margin` is in canvas pixels. */
 export function placeTitle(title: CollageText, canvas: CanvasSize, margin: number): PlacedTitle {
@@ -79,14 +88,16 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
   let text = withWholeWords({ ...title, x: 0.5, angle: 0, width: WIDEST }, WIDEST);
   const beside = Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE);
   const covered = title.clearOfApps ? coveredByApps(canvas) : 0;
+  const kept = keptRoom?.for === heightGoesBy(title, canvas, margin) ? keptRoom.room : undefined;
   const highest = (canvas.height - margin * 2) * MOST_FOR_TITLE + margin;
-  const isTooHigh = () => textFrame(text, canvas).height + beside * 2 > highest || sumOf(halvesOf(text, canvas, beside, covered)) > highest; // The first is much faster.
+  const isTooHigh = () => kept ? sumOf(halvesOf(text, canvas, beside, covered)) > kept.height + margin + UNSEEN : textFrame(text, canvas).height + beside * 2 > highest || sumOf(halvesOf(text, canvas, beside, covered)) > highest; // The first is much faster.
   while (isTooHigh() && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
   const halves = halvesOf(text, canvas, beside, covered);
-  const middle = halves.toEdge / canvas.height;
+  const free = kept && kept.height > 0 ? Math.max(0, kept.height + margin - sumOf(halves)) : 0; // In another font it can be lower than its room.
+  const middle = (halves.toEdge + free / 2) / canvas.height;
   return {
     text: { ...text, width: Math.max(textLimits.minWidth, Math.min(WIDEST, textFit(text).width)), y: side === "top" ? middle : 1 - middle },
-    room: { side, height: Math.max(0, sumOf(halves) - margin), ...(title.clearOfApps && { keepsCornersOut: true }) },
+    room: kept ?? { side, height: Math.max(0, sumOf(halves) - margin), ...(title.clearOfApps && { keepsCornersOut: true }) },
   };
 }
 

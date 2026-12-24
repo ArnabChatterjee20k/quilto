@@ -1063,6 +1063,74 @@ test("in Freeform, no photo moves when the usual font of a title that was typed 
   await expect(redo).toBeDisabled();
 });
 
+/** In its own font it takes two lines at size 5, in the device's font one. */
+const WIDER_IN_ITS_FONT = "WWW MMM ".repeat(3).trim();
+
+for (const layout of ["Rows", "Freeform"]) for (const [when, first] of [["comes late in the second visit", "comes"], ["came late in the first visit, too", "is late"], ["never came in the first visit", "fails"]] as const)
+  test(`no photo of a kept collage in ${layout} moves when the font of its title ${when}`, async ({ page }) => {
+    test.slow();
+    let letIn = first === "is late" ? await holdFont(page, /montserrat.*woff2/) : () => {};
+    if (first === "fails") await page.route(/montserrat.*woff2/, (route) => route.abort());
+    await startTitle(page);
+    await page.keyboard.type(WIDER_IN_ITS_FONT);
+    await page.keyboard.press("Escape");
+    await page.locator("#text-size").getByRole("slider").focus();
+    await page.keyboard.press("Home"); // 2
+    for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+    await page.locator("summary", { hasText: "Layout" }).click();
+    await page.getByRole("radio", { name: layout }).click();
+    if (first === "is late") {
+      await page.waitForTimeout(1200); // It is kept in the device's font first.
+      letIn();
+    }
+    if (first !== "fails") await expect.poll(() => hasFont(page, "montserrat")).toBe(true);
+    await page.waitForTimeout(1200); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    const before = await photoFrame(page);
+
+    await page.unrouteAll();
+    letIn = await holdFont(page, /montserrat.*woff2/);
+    await page.reload();
+    await expect(page.locator("#text-summary")).toHaveText(WIDER_IN_ITS_FONT);
+    await expect(page.locator("#photo-count")).toHaveText("6 photos");
+    expect(await photoFrame(page)).toEqual(before);
+    expect(await hasFont(page, "montserrat")).toBe(false);
+    letIn();
+    await expect.poll(() => hasFont(page, "montserrat")).toBe(true);
+    await nextFrame(page);
+    expect(await photoFrame(page)).toEqual(before);
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  });
+
+test("the places that photos get when a title's font arrives after a change are kept", async ({ page }) => {
+  test.slow();
+  const reload = async () => {
+    await page.waitForTimeout(1200); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await page.unrouteAll();
+    const letIn = await holdFont(page, /montserrat.*woff2/);
+    await page.reload();
+    await expect(page.locator("#text-summary")).toHaveText(WIDER_IN_ITS_FONT);
+    return letIn;
+  };
+  await startTitle(page);
+  await page.keyboard.type(WIDER_IN_ITS_FONT);
+  await page.keyboard.press("Escape");
+  await page.locator("#text-size").getByRole("slider").focus();
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+  const letIn = await reload();
+  await page.locator("#margin").getByRole("slider").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(1200); // It is kept in the device's font first.
+  const early = await photoFrame(page);
+  letIn();
+  await expect.poll(() => photoFrame(page)).not.toEqual(early);
+  const before = await photoFrame(page);
+  await reload();
+  expect(await photoFrame(page)).toEqual(before);
+});
+
 test("Undo and Redo give up a font that is still on its way, and what can be redone stays", async ({ page }) => {
   test.slow();
   const letIn = await holdFont(page, /caveat.*woff2/);
@@ -1203,6 +1271,18 @@ async function startTitle(page: Page): Promise<void> {
   await page.locator("#add-title").click();
   await expect(page.locator("#text-words")).toBeFocused();
   await nextFrame(page);
+}
+
+/** Picks a photo, whose frame is part of the page. Pictures of the page would wait for fonts. */
+async function photoFrame(page: Page): Promise<string[]> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape"); // Lets go of a picked text.
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#picked-ring")).toBeVisible();
+  await nextFrame(page);
+  const frame = await page.locator("#picked-ring").evaluate(({ style }: HTMLElement) => [style.transform, style.width, style.height]);
+  await page.keyboard.press("Escape");
+  return frame;
 }
 
 /** Where the colorful photos begin and end in the window, seen near the left edge of a white collage. No short title is there. */
