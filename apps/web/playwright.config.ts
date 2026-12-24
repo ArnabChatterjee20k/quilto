@@ -1,8 +1,10 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, webkit } from "@playwright/test";
+import { useOwnProfiles } from "./e2e/own-profile.ts";
 
 const port = 4183;
 /** "firefox" or "webkit" instead of Chromium. GitHub's workflow "Other browsers" sets it. */
 const { QUILTO_BROWSER } = process.env as { QUILTO_BROWSER?: "firefox" | "webkit" };
+if (QUILTO_BROWSER === "webkit") useOwnProfiles(webkit);
 
 export default defineConfig({
   testDir: "e2e",

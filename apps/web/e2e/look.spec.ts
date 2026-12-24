@@ -78,3 +78,60 @@ test("export", async ({ page, browserName }) => {
     if (download) await measure(page, `saved ${browserName} ${type}`, await readFile(await download.path()), `image/${type.toLowerCase()}`);
   }
 });
+
+for (let round = 0; round < 6; round++)
+  test(`a click right after the import ${round}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto("/");
+    await page.evaluate(() => {
+      const w = window as any; w.said = []; const t0 = performance.now(); let last = t0, lastFrame = t0;
+      const at = () => Math.round(performance.now() - t0);
+      setInterval(() => { const now = performance.now(); if (now - last > 200) w.said.push(`${at()} page stood still ${Math.round(now - last)}`); last = now; }, 10);
+      const frame = () => { const now = performance.now(); if (now - lastFrame > 200) w.said.push(`${at()} no frame for ${Math.round(now - lastFrame)}`); lastFrame = now; requestAnimationFrame(frame); };
+      frame();
+      for (const kind of ["pointermove", "pointerdown", "pointerup", "click"]) addEventListener(kind, (e) => w.said.push(`${at()} ${kind}, waited ${Math.round(performance.now() - e.timeStamp)}`), true);
+      w.note = (text: string) => w.said.push(`${at()} ${text}`);
+    });
+    const colors = ["#c03030", "#30a050", "#3060d0", "#e0b030", "#8030c0", "#30b0b0"];
+    const files = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: i % 2 ? 900 : 1600, height: 1200, color, topColor: "#f0e8d8", noisy: true })));
+    await page.locator("#choose-photos").setInputFiles(files);
+    await expect(page.locator("#export")).toBeEnabled();
+    const box = (await page.locator("#export").boundingBox())!;
+    if (round % 2) await page.screenshot();
+    await page.evaluate(() => (window as any).note("enabled"));
+    const start = Date.now();
+    if (round < 4) await page.locator("#export").click({ timeout: 20_000 }).catch((error) => console.log(String(error).split("\n")[0]));
+    else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const took = Date.now() - start;
+    await page.waitForTimeout(500);
+    console.log(`round ${round}, ${round % 2 ? "after a screenshot" : "at once"}, ${round < 4 ? "locator" : "mouse"}: ${took} ms\n  ${(await page.evaluate(() => (window as any).said)).join("\n  ")}`);
+  });
+
+test("how pictures reach the graphics card", async ({ page }) => {
+  await page.goto("/");
+  console.log(await page.evaluate(async () => {
+    const drawing = new OffscreenCanvas(4, 4);
+    const context = drawing.getContext("2d")!;
+    context.fillStyle = "rgb(200 100 50 / 0.4)";
+    context.fillRect(0, 0, 4, 4);
+    const blob = await drawing.convertToBlob();
+    const bitmaps = {
+      "from a file": await createImageBitmap(blob), "from a file, premultiply": await createImageBitmap(blob, { premultiplyAlpha: "premultiply" }),
+      "from a file, resized": await createImageBitmap(blob, { resizeWidth: 2, resizeHeight: 2, resizeQuality: "high" }), "from a bitmap": await createImageBitmap(await createImageBitmap(blob)),
+      "from a canvas": await createImageBitmap(drawing), "handed over by a canvas": drawing.transferToImageBitmap(),
+    };
+    const gl = document.createElement("canvas").getContext("webgl2")!;
+    const out: string[] = ["multiplied would be 80 40 20 102, straight 200 100 50 102"];
+    for (const [name, bitmap] of Object.entries(bitmaps)) for (const multiplies of [false, true]) {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, multiplies);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0);
+      const pixel = new Uint8Array(4);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      out.push(`${name}, multiply ${multiplies}: ${pixel.join(" ")}`);
+    }
+    return out.join("\n");
+  }));
+});
