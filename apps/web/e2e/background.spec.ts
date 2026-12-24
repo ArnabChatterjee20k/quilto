@@ -1045,7 +1045,7 @@ async function recordPictureSteps(page: Page): Promise<void> {
     } satisfies Partial<Renderer>);
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
-      if (message.request?.task === "decode") steps.push("read file");
+      if (message?.request?.task === "decode") steps.push("read file");
       post.call(this, message, ...rest);
     };
   });

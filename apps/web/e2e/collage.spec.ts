@@ -2048,7 +2048,7 @@ test("colors from the photos that are found late still reach the previews", asyn
     const post = Worker.prototype.postMessage;
     const held: (() => void)[] = [];
     Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
-      if (message.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
+      if (message?.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
       else post.call(this, message, ...rest);
     };
     (window as unknown as { findColors: () => number }).findColors = () => {
@@ -2080,7 +2080,7 @@ test("a preset chosen while previews still wait for a pause has the colors from 
     window.setTimeout = ((run: () => void, ms?: number) => (ms === 300 ? 0 : wait(run, ms))) as typeof window.setTimeout;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message: { id?: number; request?: { task?: string } }, ...rest: []) {
-      if (message.request?.task === "find colors")
+      if (message?.request?.task === "find colors")
         this.addEventListener("message", ({ data }) => {
           if (data.id === message.id) document.body.dataset.foundColors = "";
         });
