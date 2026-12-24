@@ -8,10 +8,10 @@ publish = false
 [workspace]
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = "2"
+tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 fs4 = "1"
 serde = { version = "1", features = ["derive"] }
