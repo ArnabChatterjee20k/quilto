@@ -248,10 +248,11 @@ float shadowAt(vec2 point, vec2 halfSize, float radius, float deviation) {
     float from = max(straight, y - deviation * 3.5);
     float to = min(halfSize.y, y + deviation * 3.5);
     if (from >= to) continue;
-    // The slanted sides of a hexagon change the width of many rows, so they take twice as many places.
+    // The slanted sides of a hexagon are long. Those many times as long as the blur take twice as many places.
     float end = to;
-    if (isHexagon) to = (from + to) * 0.5;
-    for (int part = isHexagon ? 0 : 1; part < 2; part++) {
+    bool isLong = isHexagon && deviation * 7.0 < halfSize.y;
+    if (isLong) to = (from + to) * 0.5;
+    for (int part = isLong ? 0 : 1; part < 2; part++) {
       float middle = (from + to) * 0.5, reach = (to - from) * 0.5;
       for (int i = -2; i <= 2; i++) {
         float place = i == 0 ? 0.0 : abs(i) == 1 ? 0.53846931 : 0.90617985;
@@ -315,6 +316,7 @@ void main() {
     return;
   }
 #endif
-  color = photoColor() * coverage;
+  // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.
+  color = hexagonReach > 0.0 && coverage == 0.0 ? vec4(0) : photoColor() * coverage;
 }`;
 }
