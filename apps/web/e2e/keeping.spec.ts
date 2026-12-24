@@ -2311,7 +2311,7 @@ test("a kept collage opens although old files can't be deleted, and they are del
   await beforeKeepingWorker(next, `IDBObjectStore.prototype.delete = function () { this.transaction.abort(); throw new DOMException("", "UnknownError"); };`);
   await next.goto("/");
   await expectPhotos(next, 3);
-  await expect(next.locator("#kept-note")).toBeHidden();
+  await expect(next.locator("#kept-note-text")).toHaveText("Your last collage is back. It stays on this device.");
   expect((await storedIds(next)).originals).toBe(5);
   await next.close();
   const later = await openTab(context);
