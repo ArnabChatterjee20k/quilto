@@ -747,6 +747,26 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   expect(await seenIn(preview)).toEqual([true, false]);
 });
 
+test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  const colorMix = page.locator("#preset-strip").getByRole("radio", { name: "Color mix" });
+  await colorMix.click();
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await expect(colorMix).toBeChecked();
+  await expect(page.locator("#preset-name")).toHaveText("Color mix");
+
+  await setSlider(page, "Space around the edge", 2);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await expect(colorMix).not.toBeChecked();
+});
+
 test("a crop is back after a reload", async ({ page }) => {
   await choose(page, await photos(page, 2));
   const frame = async () => {

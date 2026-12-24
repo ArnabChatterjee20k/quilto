@@ -33,6 +33,8 @@ export interface PresetStrip {
 
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
 const PAUSE_MS = 300;
+/** How long it is said that nothing changed. */
+const NOTE_MS = 6000;
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
@@ -54,10 +56,9 @@ export function createPresetStrip(
   });
   strip.append(...previews.map(({ item }) => item));
 
-  /** Which preset made these choices. Later choices with the same look keep it. */
-  const presetOf = new WeakMap<CollageChoices, string>();
+  const note = element("nothing-new-note");
+  let noteTimer: number | undefined;
   let shown = editing.choices;
-  presetOf.set(shown, "gallery");
   /** The photos in the previews: the first ones, in the collage's order. With this few photos, the big one here is the big one there. */
   let sample: readonly Photo[] = [];
   let colors: readonly PhotoColor[] = [];
@@ -77,8 +78,12 @@ export function createPresetStrip(
 
   function choose(presetId: string): void {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
-    editing.change("Preset", chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))));
-    presetOf.set(editing.choices, presetId);
+    const chosen = { ...chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))), presetId };
+    if (editing.choices.keepLayout && keepBackground.checked && !changesPicture(chosen)) {
+      show(editing.choices); // The strip has marked the preset already.
+      return sayNothingNew("Presets change nothing here.");
+    }
+    editing.change("Preset", chosen);
     if (!keepBackground.checked) onBackground();
     show(editing.choices);
   }
@@ -100,26 +105,64 @@ export function createPresetStrip(
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
-    editing.change("Shuffle", {
+    const shuffled = (): Partial<CollageChoices> => ({
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random), placesTaken: {} }),
     });
+    let next = shuffled();
+    // Another look can put locked photos where they are already. Then the next one hardly will.
+    for (let i = 0; i < 9 && !changesPicture(next); i++) next = shuffled();
+    if (!changesPicture(next)) return sayNothingNew("Nothing left to shuffle.");
+    editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");
   });
+
+  /** Whether anyone would see it. */
+  function changesPicture(changed: Partial<CollageChoices>): boolean {
+    return pictureOf(editing.choices) !== pictureOf({ ...editing.choices, ...changed });
+  }
+
+  /** All that these choices can change about what is drawn. */
+  function pictureOf(choices: CollageChoices): string {
+    const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
+    const collage = drawnCollage(choices, photos.length, choices.isFreeform);
+    const { photoIds, placements, angles } = choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage);
+    return JSON.stringify([choices.background, outlineOf(collage), cornerRadiusOf(collage), photoIds, [...placements], [...angles]]);
+  }
+
+  /** An arrangement can have started from another layout than the one that is chosen now. */
+  function drawnCollage(choices: CollageChoices, photoCount: number, isArranged: boolean): Collage {
+    const collage = collageFrom(choices, photoCount);
+    return isArranged ? { ...collage, outline: freeform.arrangement.outline ?? "rectangle" } : collage;
+  }
+
+  function sayNothingNew(what: string): void {
+    note.textContent = `${what} Turn off Keep layout or Keep background.`;
+    note.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = window.setTimeout(hideNote, NOTE_MS);
+    announce(note.textContent);
+  }
+  function hideNote(): void {
+    note.hidden = true;
+  }
+
   keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
-  keepBackground.addEventListener("checkedchange", () => queueMicrotask(() => show(editing.choices)));
+  keepBackground.addEventListener("checkedchange", () => {
+    hideNote();
+    queueMicrotask(() => show(editing.choices));
+  });
   // A mouse wheel only turns up and down.
   strip.addEventListener("wheel", (event) => {
     if (event.deltaX === 0 && !event.ctrlKey) strip.scrollLeft += event.deltaY;
   }, { passive: true });
 
   function show(choices: CollageChoices): void {
-    const name = presetOf.get(shown);
-    if (name && !presetOf.has(choices) && hasSameLook(choices, shown)) presetOf.set(choices, name);
+    if (choices !== shown) hideNote();
     shown = choices;
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
-    const current = previews.find(({ preset }) => preset.id === presetOf.get(choices));
+    const current = previews.find(({ preset }) => preset.id === choices.presetId);
     if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
     isOutdated = true;
@@ -161,8 +204,7 @@ export function createPresetStrip(
     const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
-      const fromChoices = collageFrom(choices, sample.length);
-      const collage = keepsPlaces ? { ...fromChoices, outline: freeform.arrangement.outline ?? "rectangle" as const } : fromChoices;
+      const collage = drawnCollage(choices, sample.length, keepsPlaces);
       const drawnFor = JSON.stringify([collage, devicePixelRatio]) + places;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
@@ -270,8 +312,4 @@ function isInOrder(some: readonly Photo[], photos: readonly Photo[]): boolean {
   let found = 0;
   for (const { id } of photos) if (id === some[found]?.id) found++;
   return found === some.length;
-}
-
-function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
-  return one.layout === other.layout && one.isFreeform === other.isFreeform && one.gap === other.gap && one.margin === other.margin && one.corners === other.corners && one.background === other.background;
 }

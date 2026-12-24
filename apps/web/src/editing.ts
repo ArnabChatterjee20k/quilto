@@ -1,13 +1,13 @@
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { EditHistory, EditStep, Tile } from "@quilto/engine";
-import { withoutPhotos } from "./collage-choices.ts";
+import { hasSameLook, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
 export interface Editing {
   readonly choices: CollageChoices;
   readonly history: EditHistory<CollageChoices>;
-  /** One undo step named `label`, or part of the open drag when that has the same label. */
+  /** One undo step named `label`, or part of the open drag when that has the same label. Another look has no preset, unless `changed` names one. */
   change(label: string, changed: Partial<CollageChoices>): void;
   /** Changes with this label are one undo step until `endDrag`. */
   startDrag(label: string): void;
@@ -43,7 +43,11 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     },
     change(label, changed) {
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
-      else moveTo(recordEdit(history, { ...history.current, ...changed }, label));
+      else {
+        const next = { ...history.current, ...changed };
+        const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
+        moveTo(recordEdit(history, isFromPreset ? next : { ...next, presetId: null }, label));
+      }
     },
     startDrag(label) {
       isCancelled = false;

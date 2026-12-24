@@ -1,3 +1,4 @@
+import { isSame } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
@@ -33,6 +34,8 @@ export interface CollageChoices {
   readonly corners: number;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
+  /** The preset that the look came from, until something about the look changes. */
+  readonly presetId: string | null;
 }
 
 export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
@@ -61,10 +64,17 @@ export const startingChoices: CollageChoices = {
   margin: 56,
   corners: 0,
   background: solid("#ffffff"),
+  presetId: "gallery",
 };
 
+export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
+  return isSame(lookIn(one), lookIn(other));
+}
+
+const lookIn = ({ layout, isFreeform, gap, margin, corners, background }: CollageChoices) => [layout, isFreeform, gap, margin, corners, background];
+
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it. */
-export function backgroundWithoutPhotos({ background }: CollageChoices): Background {
+export function backgroundWithoutPhotos({ background }: Pick<CollageChoices, "background">): Background {
   return background.kind === "photo" || background.kind === "image" ? startingChoices.background : background;
 }
 

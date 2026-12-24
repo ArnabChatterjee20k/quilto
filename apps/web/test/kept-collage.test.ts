@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { collagePresets, lookOf } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { cornersChoice, mostSpacing, startingChoices, widestMargin } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -11,7 +12,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" },
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
+  keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground, presetId: null,
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
 const pictures = new Set(["photo-3", "photo-0", "photo-12", "photo-7"]);
@@ -111,6 +112,19 @@ describe("readCollage", () => {
     expect(isRepaired).toBe(false);
   });
 
+  it("keeps the preset only while the look is as it was stored", () => {
+    for (const preset of collagePresets) {
+      const look = lookOf(preset, { ids: ["photo-3"], colors: [{ color: [0.2, 0.5, 0.9, 1], share: 1 }] });
+      const fromPreset = { ...choices, isFreeform: false, ...look, presetId: preset.id };
+      const presetIn = (changed: object, ids = pictures) => read(JSON.parse(JSON.stringify({ ...stored, choices: { ...fromPreset, ...changed } })), ids).choices.presetId;
+      expect(presetIn({}), preset.id).toBe(preset.id);
+      expect(presetIn({ corners: -1 })).toBeNull();
+      expect(presetIn({ presetId: "from a later Quilto" })).toBeNull();
+      expect(presetIn({ presetId: undefined })).toBeNull(); // Stored before it was kept.
+      if (look.background.kind === "photo") expect(presetIn({}, new Set(["photo-0"]))).toBeNull();
+    }
+  });
+
   it("keeps every kind of layout", () => {
     const layouts: { [Kind in Layout["kind"]]: Extract<Layout, { kind: Kind }> } = {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
@@ -146,6 +160,7 @@ describe("readCollage", () => {
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
+      presetId: [3, {}],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {

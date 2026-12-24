@@ -22,6 +22,17 @@ test("a cancelled drag leaves no step, and the rest of it is ignored until it en
   expect(editing.cancelDrag()).toBe(false);
 });
 
+test("the preset goes when the look changes, and comes back with undo", () => {
+  const editing = startEditing();
+  editing.change("Preset", { corners: 5, presetId: "blush" });
+  editing.change("Lock", { lockedPhotoIds: ["a"], corners: 5 });
+  expect(editing.choices.presetId).toBe("blush");
+  editing.change("Corners", { corners: 6 });
+  expect(editing.choices.presetId).toBeNull();
+  editing.undo();
+  expect(editing.choices.presetId).toBe("blush");
+});
+
 test("redo waits while a drag has changed something", () => {
   const editing = startEditing();
   editing.change("Gap", { gap: 20 });
