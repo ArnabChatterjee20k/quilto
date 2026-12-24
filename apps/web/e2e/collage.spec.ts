@@ -1591,7 +1591,7 @@ test("previews show the person's own photos, and only change when choosing one w
   expect((await pictures(page)).opened).toBe(opened);
 
   // Colors from the photos follow the photos.
-  const picture = () => preset(page, "Color mix").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, 8).data].join());
+  const picture = () => preset(page, "Centerpiece").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, 8).data].join());
   const before = await picture(); // Only its upper edge, where no photo is.
   await choose(page, (await solidPhotos(page, [[200, 200], [200, 200], [200, 200]])).slice(1));
   await importFinished(page, "3 photos");
@@ -1606,7 +1606,7 @@ test("the colors from the photos come from all of them once an import is done", 
   await choose(page, [...Array(12).fill(grey), ...Array(60).fill(red)]);
   await importFinished(page, "72 photos");
   await previewsDrawn(page);
-  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Color mix", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
+  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Centerpiece", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
   expect(redness - blueness).toBeGreaterThan(25);
 });
 
@@ -1707,15 +1707,15 @@ test("choosing the marked preset again gives what its preview shows now, once", 
   await expect(preset(page, "Sunshine")).toBeChecked();
 
   // The colors of photos that came later.
-  await preset(page, "Color mix").click();
+  await preset(page, "Centerpiece").click();
   await choose(page, await solidPhotos(page, Array(9).fill([200, 200])));
   await importFinished(page, "13 photos");
   await previewsDrawn(page);
   expect(await undoTitle(page)).toBe("Undo: Add 9 photos");
-  await preset(page, "Color mix").press("Space");
+  await preset(page, "Centerpiece").press("Space");
   expect(await undoTitle(page)).toBe("Undo: Preset");
-  await preset(page, "Color mix").press("Space");
-  await preset(page, "Color mix").click();
+  await preset(page, "Centerpiece").press("Space");
+  await preset(page, "Centerpiece").click();
   await page.keyboard.press("Control+z");
   expect(await undoTitle(page)).toBe("Undo: Add 9 photos");
 });

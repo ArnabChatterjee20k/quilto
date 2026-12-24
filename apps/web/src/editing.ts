@@ -115,7 +115,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
+    && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && first.background === second.background;
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */

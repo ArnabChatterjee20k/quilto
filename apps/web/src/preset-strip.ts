@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, lookOf, placePhotos, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, lookOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -65,8 +65,8 @@ export function createPresetStrip(
   const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), colors });
 
   /** The look without what stays as it is. */
-  function chosenPart({ layout, gap, margin, corners, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(keepBackground.checked ? {} : { background }) };
+  function chosenPart({ layout, gap, margin, corners, photoStyle, background }: CollageLook): Partial<CollageChoices> {
+    return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(keepBackground.checked ? {} : { background }) };
   }
 
   function choose(presetId: string): void {
@@ -144,7 +144,7 @@ export function createPresetStrip(
       void findColors(samples);
       return false;
     }
-    const places = JSON.stringify(keepsPlaces ? freeform.arrangement : sample);
+    const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       const collage = collageFrom(choices, sample.length);
@@ -152,7 +152,7 @@ export function createPresetStrip(
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : { photoIds: sample.map(({ id }) => id), placements: placePhotos(sample, collage) };
+      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(sample, collage);
       drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
@@ -182,9 +182,9 @@ export function createPresetStrip(
    * Draws in the corner of the collage's own canvas and reads that back, so it takes no decoding and no thumbnails of its
    * own. The picture is smaller than asked when the canvas is.
    */
-  function drawAndRead(collage: Collage, { photoIds, placements, angles }: PlacedPhotos, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
+  function drawAndRead(collage: Collage, { photoIds, placements, angles }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     const fit = Math.min(1, canvas.width / width, canvas.height / height);
-    renderer.setCollage(collage, photoIds, placements, angles);
+    renderer.setCollage(collage, photoIds, placements, angles, photoIds.map((id) => shown.crops[id]));
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
     underway++;
@@ -225,11 +225,10 @@ export function createPresetStrip(
   };
 }
 
-type PlacedPhotos = Omit<TilePlacements, "angles"> & Partial<TilePlacements>;
 type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
 
-/** Puts the background behind the photos in the picture. */
-function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: PlacedPhotos, { canvas, cornerRadius }: Collage): void {
+/** Puts the background behind the photos in the picture, and their shadows on it. */
+function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: TilePlacements, { canvas, cornerRadius, photoStyle }: Collage): void {
   const { width, height } = picture;
   const context = picture.getContext("2d")!;
   const front = new OffscreenCanvas(width, height);
@@ -242,8 +241,18 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
     const photo = new Path2D();
     photo.roundRect(-photoWidth / 2, -photoHeight / 2, photoWidth, photoHeight, Math.min(cornerRadius, photoWidth / 2, photoHeight / 2));
-    photos.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles?.[i / 4] ?? 0));
+    const turned = new Path2D();
+    turned.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles[i / 4]!));
+    photos.addPath(turned);
+    if (photoStyle?.shadow) {
+      const { deviation, distance } = photoShadow(photoWidth, photoHeight, photoStyle.shadow);
+      context.shadowColor = `rgb(0 0 0 / ${photoStyle.shadow.strength})`;
+      context.shadowBlur = deviation * 2 * scale;
+      context.shadowOffsetY = distance * scale;
+      context.fill(turned);
+    }
   }
+  context.shadowColor = "transparent";
   context.clip(photos);
   context.drawImage(front, 0, 0);
   context.restore();
@@ -257,5 +266,5 @@ function isInOrder(some: readonly Photo[], photos: readonly Photo[]): boolean {
 }
 
 function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
-  return one.layout === other.layout && one.isFreeform === other.isFreeform && one.gap === other.gap && one.margin === other.margin && one.corners === other.corners && one.background === other.background;
+  return one.layout === other.layout && one.isFreeform === other.isFreeform && one.gap === other.gap && one.margin === other.margin && one.corners === other.corners && JSON.stringify(one.photoStyle) === JSON.stringify(other.photoStyle) && one.background === other.background;
 }

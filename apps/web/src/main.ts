@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, photoArea, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -103,6 +103,7 @@ const editing = createEditing(startingChoices, (before) => {
   if (differsOnlyInCrops(choices, before)) {
     cropsChanged = true;
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     requestFrame();
     return;
@@ -161,7 +162,12 @@ const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, setti
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf,
-  boxOf,
+  boxOf(id) {
+    const index = drawn.indexes.get(id);
+    if (index === undefined) return undefined;
+    const { placement, cornerRadius } = photoPlacementOf(index);
+    return { ...onScreen(placement, drawn.angles[index]!), cornerRadius: cornerRadius * view.scale };
+  },
   wholeBoxOf(id) {
     const whole = wholePlacementOf(id);
     return whole && onScreen(whole, drawn.angles?.[drawn.indexes.get(id)!] ?? 0);
@@ -447,11 +453,23 @@ function photoOf(photoId: string) {
 
 const cropOf = (photoId: string) => editing.choices.crops[photoId];
 
-/** Where all of the photo would be, also what its frame cuts off. */
+/** Where the photo is inside its tile: all of it, or what a frame around it leaves. */
+function photoPlacementOf(index: number): { placement: [number, number, number, number]; cornerRadius: number } {
+  const { cornerRadius: tileRadius, photoStyle } = collageNow();
+  const [tileX, tileY, tileWidth, tileHeight] = Array.from(drawn.placements.subarray(index * 4, index * 4 + 4)) as [number, number, number, number];
+  const { x, y, width, height, cornerRadius } = photoArea(tileWidth, tileHeight, tileRadius, photoStyle?.frame);
+  const angle = (drawn.angles[index]! * Math.PI) / 180;
+  const [fromMiddleX, fromMiddleY] = [x + (width - tileWidth) / 2, y + (height - tileHeight) / 2];
+  const middleX = tileX + tileWidth / 2 + fromMiddleX * Math.cos(angle) - fromMiddleY * Math.sin(angle);
+  const middleY = tileY + tileHeight / 2 + fromMiddleX * Math.sin(angle) + fromMiddleY * Math.cos(angle);
+  return { placement: [middleX - width / 2, middleY - height / 2, width, height], cornerRadius };
+}
+
+/** Where all of the photo would be, also what is cut off. */
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
+  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, photoPlacementOf(index).placement, drawn.angles[index]!);
 }
 
 function reveal(photoId: string): void {
@@ -500,7 +518,7 @@ function drawFrame(): void {
   drawnView = view;
   // Previews wait while the view or a photo moves, so that it moves smoothly.
   if (viewMoved && presetStrip.isOutdated) requestFrame();
-  else if (!picking.isCarrying && presetStrip.drawNext()) renderer.setCollage(collageNow(), drawn.ids, drawn.placements, drawn.angles);
+  else if (!picking.isCarrying && presetStrip.drawNext()) sendCollage();
   viewMoved = false;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);

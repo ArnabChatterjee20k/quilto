@@ -31,6 +31,7 @@ export const patternChoices: readonly BackgroundChoice[] = [
   pattern("Picnic", "checks", 48, 1, 0, "#d9604c", "#fbf1e4"),
   pattern("Harlequin", "checks", 56, 1, 45, "#e7b04a", "#2f5a60"),
   pattern("Slate tiles", "checks", 44, 0.86, 45, "#4b5560", "#39424c"),
+  pattern("Wood", "lines", 95, 0.03, 90, "#5b3d29", "#8d6547"),
 ];
 
 /** Lets an unblurred photo behind sharp ones never be the first thing a person sees. */
