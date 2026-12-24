@@ -212,7 +212,7 @@ describe.each(["justified", "masonry", "mosaic", "feature"] as const)("%s", (kin
 
   it("places 1,000 photos far inside one frame", () => {
     const input = photos(1000);
-    const part = partOfAllowedTime(10, 40, (run) => placePhotos(input, collage({ width: 4000, height: 3000 }, auto, 4, 20 + run)));
+    const part = partOfAllowedTime(10, 10, (run) => placePhotos(input, collage({ width: 4000, height: 3000 }, auto, 4, 20 + run)));
     expect(part).toBeLessThan(1);
   });
 });

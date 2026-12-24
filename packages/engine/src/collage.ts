@@ -113,11 +113,19 @@ export type Layout =
  */
 export type Outline = "rectangle" | "hexagon" | "circle";
 
+/** A strip along the top or bottom, between the margin and the photos. However high it is, some of the canvas stays for photos. */
+export interface TitleRoom {
+  readonly side: "top" | "bottom";
+  readonly height: number;
+}
+
 /** Every length is in canvas pixels. */
 export interface Collage {
   readonly canvas: CanvasSize;
   readonly layout: Layout;
   readonly margin: number;
+  /** Layouts leave this free for a title. Photos in freeform stay where they are. */
+  readonly titleRoom?: TitleRoom;
   readonly gap: number;
   readonly cornerRadius: number;
   /** Unset, the layout decides. In freeform, give the arrangement's. */

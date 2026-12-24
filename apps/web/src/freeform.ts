@@ -141,7 +141,8 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       snaps = value;
     },
     start() {
-      if (!editing.choices.isFreeform) editing.change("Freeform layout", { isFreeform: true, keepLayout: true });
+      const { isFreeform, keepLayout } = editing.choices;
+      if (!isFreeform) editing.change("Freeform layout", { isFreeform: true, ...(keepLayout ? {} : { keepLayout: true, keepsLayoutForFreeform: true }) });
     },
     startAgain: () => editing.change("Start again", { arrangement: null }),
     placeOf,

@@ -1,6 +1,6 @@
 import type { CollageText } from "@quilto/engine";
 import { describe, expect, it } from "vitest";
-import { movedText, placeOnCanvas, resizedText, SMALLEST_TEXT, turnedText } from "../src/text-dragging.ts";
+import { isCutOff, movedText, placeOnCanvas, resizedText, SMALLEST_TEXT, turnedText } from "../src/text-dragging.ts";
 
 const canvas = { width: 1000, height: 500 };
 const text: CollageText = {
@@ -10,10 +10,40 @@ const frameAt = (angle: number) => ({ x: 400, y: 300, width: 300, height: 100, a
 
 describe("dragging a text", () => {
   it("moves it by canvas pixels, and to the middle when it is near", () => {
-    expect(movedText(text, canvas, 50, -100, 0)).toEqual({ place: { x: 0.45, y: 0.4 }, guides: [] });
-    const { place, guides } = movedText(text, canvas, 94, -45, 7);
+    expect(movedText(text, frameAt(0), canvas, 50, -100, 0)).toEqual({ place: { x: 0.45, y: 0.4 }, guides: [] });
+    const { place, guides } = movedText(text, frameAt(0), canvas, 94, -45, 7);
     expect(place).toEqual({ x: 0.5, y: 0.5 });
     expect(guides.map(({ axis, at }) => [axis, at])).toEqual([["x", 500], ["y", 250]]);
+  });
+
+  it("catches at every edge, also when it is turned, but can be pulled over it", () => {
+    for (const angle of [0, 90, 30]) {
+      const frame = frameAt(angle);
+      const turn = (angle * Math.PI) / 180;
+      const [halfWide, halfHigh] = [(300 * Math.cos(turn) + 100 * Math.sin(turn)) / 2, (300 * Math.sin(turn) + 100 * Math.cos(turn)) / 2];
+      for (const [toX, toY, dx, dy, axis] of [[halfWide, 300, -1, 0, "x"], [1000 - halfWide, 300, 1, 0, "x"], [400, halfHigh, 0, -1, "y"], [400, 500 - halfHigh, 0, 1, "y"]] as const) {
+        const at = (by: number) => {
+          const { place, guides } = movedText(text, frame, canvas, toX - 400 + dx * by, toY - 300 + dy * by, 7);
+          return { x: place.x! * 1000, y: place.y! * 500, guides: guides.filter((guide) => guide.axis === axis).length };
+        };
+        const startsOver = Math.max(halfHigh - 300, 300 + halfHigh - 500) > 0 && axis === "y";
+        for (const by of startsOver ? [-6, 6] : [-6, 0, 20, 27]) {
+          expect(at(by).x).toBeCloseTo(toX, 6);
+          expect(at(by).y).toBeCloseTo(toY, 6);
+          expect(at(by).guides).toBe(1);
+        }
+        expect(at(40)).toMatchObject({ guides: 0 });
+        expect(at(40)[axis]).toBeCloseTo((axis === "x" ? toX : toY) + 40 * (dx + dy), 6);
+      }
+    }
+  });
+
+  it("is cut off only when something of it is outside", () => {
+    expect(isCutOff(frameAt(0), canvas)).toBe(false);
+    expect(isCutOff({ ...frameAt(0), y: 450 }, canvas)).toBe(false); // Exactly at the edge.
+    for (const over of [{ y: 455 }, { y: 45 }, { x: 145 }, { x: 855 }]) expect(isCutOff({ ...frameAt(0), ...over }, canvas)).toBe(true);
+    expect(isCutOff({ ...frameAt(90), y: 345 }, canvas)).toBe(false);
+    expect(isCutOff({ ...frameAt(90), y: 355 }, canvas)).toBe(true);
   });
 
   it("keeps the opposite corner in place at every angle and size", () => {
