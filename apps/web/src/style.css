@@ -1166,10 +1166,6 @@ ui-checkbox svg {
   gap: 8px;
 }
 
-#layout {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .tiles ui-segmented-control-item {
   display: flex;
   flex-direction: column;
@@ -1195,6 +1191,19 @@ ui-checkbox svg {
 
 .tiles svg {
   fill: #a9a7a3;
+}
+
+/* Lower on phones, where a third row would hide that there is more below. */
+@media (width < 600px), (height <= 520px) {
+  #layout ui-segmented-control-item {
+    gap: 3px;
+    padding: 6px 2px 5px;
+  }
+
+  #layout svg {
+    width: 36px;
+    height: 28px;
+  }
 }
 
 #size ui-segmented-control-item {

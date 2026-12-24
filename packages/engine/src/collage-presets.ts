@@ -105,7 +105,7 @@ function colorFromHex(hex: string): Color {
  * Photos get smaller as there are more of them, so from 24 on, gaps shrink along with their sides. Corners don't here:
  * they shrink when they are drawn, however they were chosen.
  */
-export function lookOf(preset: CollagePreset, photos: PhotosToSuit): CollageLook {
+export function lookOf(preset: Omit<CollagePreset, "id" | "name">, photos: PhotosToSuit): CollageLook {
   const { layout, margin, corners } = preset;
   const smaller = Math.min(1, Math.sqrt(24 / Math.max(1, photos.ids.length)));
   const gap = preset.gap === 0 ? 0 : Math.max(1, Math.round(preset.gap * smaller));

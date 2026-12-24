@@ -1,7 +1,7 @@
 import type { Background } from "./background.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
 import { blurredPhoto, collagePresets, lookOf, presetPatterns } from "./collage-presets.ts";
-import type { Backdrop, CollageLook, PhotosToSuit } from "./collage-presets.ts";
+import type { Backdrop, CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
 
 /** What Shuffle must leave as it is. */
@@ -29,6 +29,12 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
   return photoIds.map((id) => (locked.has(id) ? id : movable[next++]!));
 }
 
+/** Arrangements that only Shuffle and the layout buttons have. Their gaps are for up to 24 photos, like a preset's. */
+const ownArrangements: readonly Omit<CollagePreset, "id" | "name">[] = [
+  { layout: { kind: "honeycomb" }, gap: 10, margin: 40, corners: 0, background: { kind: "transparent" }, suits: ["Neutral", "Dark", "Soft", "From photos"] },
+  { layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
+];
+
 /** Another look: one preset's arrangement in front of a background that suits it. */
 export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: KeptParts, random: Random): CollageLook {
   const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
@@ -37,7 +43,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   const currentBackdrop = current.background.kind === "photo" ? "From photos"
     : [...backdrops].find(([, choices]) => choices.some((choice) => isSameBackground(choice, current.background)))?.[0];
 
-  const arrangements = collagePresets.map((preset) => ({ suits: preset.suits, look: lookOf(preset, photos) })).filter(({ suits, look }) => {
+  const arrangements = [...collagePresets, ...ownArrangements].map((preset) => ({ suits: preset.suits, look: lookOf(preset, photos) })).filter(({ suits, look }) => {
     if (keep.layout) return suits.length > 0 && look.corners !== current.corners;
     // With so few photos, other layouts put them in the same places.
     const looksAlike = look.margin === current.margin && look.corners === current.corners && (photoCount < 4 || look.layout.kind === current.layout.kind);

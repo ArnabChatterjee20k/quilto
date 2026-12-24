@@ -58,7 +58,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   await choose(page, await solidPhotos(page, sizes));
   await importFinished(page, "12 photos");
   await expectPhotoColors(page, colors, {}, sizes);
-  for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["One large", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }]] as const) {
+  for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["One large", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
     await page.getByRole("radio", { name }).click();
     await expectPhotoColors(page, colors, { layout }, sizes);
   }
@@ -1133,31 +1133,6 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
   await expectPhotoColors(page, [red, green, blue, yellow]);
 });
-
-for (const kind of ["honeycomb", "circles"] as const)
-  test(`the copy that follows a drag in ${kind} and the ring around the other photo have the photos' outline`, async ({ page }) => {
-    await choose(page, await solidPhotos(page, Array(7).fill([200, 200])));
-    await importFinished(page, "7 photos");
-    // These layouts have no button yet, so this stands in for a click on one.
-    await page.locator("#layout").evaluate((layout, value) => layout.dispatchEvent(new CustomEvent("valuechange", { detail: { value } })), kind);
-    await expectPhotoColors(page, colors.slice(0, 7), { layout: { kind } });
-    const middles = await photoMiddles(page, 7, { layout: { kind } });
-    await page.mouse.move(middles[1]!.x, middles[1]!.y);
-    await page.mouse.down();
-    await page.mouse.move(middles[4]!.x, middles[4]!.y, { steps: 6 });
-    const ring = page.locator("#swap-target-ring");
-    await expect(ring).toBeVisible();
-    const alpha = await page.locator("#carried-photo").evaluate((canvas: HTMLCanvasElement) => {
-      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-      return [2 * canvas.width + 2, Math.floor(canvas.height / 2) * canvas.width + Math.floor(canvas.width / 2)].map((at) => data[at * 4 + 3]);
-    });
-    expect(alpha, "in a corner and in the middle").toEqual([0, 255]);
-    const rings = await ring.evaluate((element) => ({
-      box: getComputedStyle(element).outlineStyle, isRound: parseFloat(getComputedStyle(element).borderRadius) > 20, hexagon: getComputedStyle(element.querySelector("svg")!).display,
-    }));
-    expect(rings).toEqual(kind === "honeycomb" ? { box: "none", isRound: false, hexagon: "block" } : { box: "dashed", isRound: true, hexagon: "none" });
-    await page.mouse.up();
-  });
 
 test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
   // Trading 6 and 7 in the order alone would fill the columns in the same way again.
@@ -2478,6 +2453,173 @@ test("the copy that follows a drag in Scatter is turned like its photo, and show
   await page.mouse.up();
 });
 
+for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Circles", "circles", "Circles"]] as const) {
+  const choices = { layout: { kind } } as const;
+  const isHexagon = kind === "honeycomb";
+
+  test(`photos in ${name} are picked where they are seen and swapped, unless one is locked`, async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(7).fill([200, 200])));
+    await importFinished(page, "7 photos");
+    await page.getByRole("radio", { name }).click();
+    await expect(page.locator("#layout-summary")).toHaveText(`${name}, gap 14`);
+    const seen = colors.slice(0, 7);
+    await expectPhotoColors(page, seen, choices);
+    const middles = await photoMiddles(page, 7, choices);
+
+    // A corner of a photo's box shows the background, and a click there picks nothing.
+    const { scale } = await wholeCanvas(page, choices);
+    const placements = placeLayout(Array.from({ length: 7 }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom({ ...startingChoices, ...choices }, 7)).placements;
+    const [halfWidth, halfHeight] = [(placements[2]! * scale) / 2, (placements[3]! * scale) / 2];
+    const corner = { x: middles[0]!.x - halfWidth * 0.9, y: middles[0]!.y - halfHeight * 0.9 };
+    await expectColors(page, [[corner, "#ffffff"]]);
+    const ring = page.locator("#picked-ring");
+    await page.mouse.click(middles[0]!.x, middles[0]!.y - halfHeight * 0.85);
+    await expect(ring).toBeVisible();
+    await page.mouse.click(corner.x, corner.y);
+    await expect(ring).toBeHidden();
+
+    // What follows the pointer, and the ring around the other photo, have that shape too.
+    await page.mouse.move(middles[1]!.x, middles[1]!.y);
+    await page.mouse.down();
+    await page.mouse.move(middles[4]!.x, middles[4]!.y, { steps: 6 });
+    await expect(page.locator("#swap-target-ring")).toBeVisible();
+    const copied = await page.locator("#carried-photo").evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      return [2 * canvas.width + 2, Math.floor(canvas.height / 2) * canvas.width + Math.floor(canvas.width / 2)].map((at) => data[at * 4 + 3]);
+    });
+    expect(copied).toEqual([0, 255]);
+    const target = await page.locator("#swap-target-ring").evaluate((element) => {
+      const { borderRadius, outlineStyle } = getComputedStyle(element);
+      return { radius: parseFloat(borderRadius), outlineStyle, hexagon: getComputedStyle(element.querySelector("svg")!).display };
+    });
+    if (isHexagon) expect(target).toEqual({ radius: 0, outlineStyle: "none", hexagon: "block" });
+    else expect(target).toEqual({ radius: expect.closeTo(halfWidth, 0), outlineStyle: "dashed", hexagon: "none" });
+    await page.mouse.up();
+    const swapped = seen.with(1, seen[4]!).with(4, seen[1]!);
+    await expectPhotoColors(page, swapped, choices);
+    await page.keyboard.press("Escape");
+
+    await page.mouse.click(middles[4]!.x, middles[4]!.y);
+    await expect(page.getByRole("button", { name: "Make large" })).toBeHidden(); // All are as large.
+    await page.getByRole("button", { name: "Lock place" }).click();
+    await drag(page, middles[2]!, middles[4]!);
+    await expect(page.locator("#locked-note")).toBeVisible();
+    await page.mouse.click(middles[0]!.x, middles[0]!.y);
+    await page.keyboard.press("Delete");
+    await expect(page.locator("#photo-count")).toHaveText("6 photos");
+    // The locked one is still fifth.
+    await expectPhotoColors(page, [seen[4]!, seen[2]!, seen[3]!, seen[5]!, seen[1]!, seen[6]!], choices);
+    await page.keyboard.press("Control+z");
+    await expectPhotoColors(page, swapped, choices);
+  });
+
+  test(`cropping in ${name} shows its shape, and the crop stays with the photo`, async ({ page }) => {
+    await startWithTallPhotos(page, 3);
+    await page.getByRole("radio", { name }).click();
+    await expectPhotoColors(page, [TOP, TOP, TOP], choices);
+    await page.locator("#collage").focus();
+    const { frame, whole } = await startCropping(page);
+    await expect.poll(() => page.locator("#crop-frame").evaluate((element) => {
+      const { borderRadius, boxShadow } = getComputedStyle(element);
+      return [parseFloat(borderRadius) > 0, boxShadow !== "none", getComputedStyle(element.querySelector("svg")!).display];
+    })).toEqual(isHexagon ? [false, false, "block"] : [true, true, "none"]);
+    // The photo is dimmed beside the shape and not in it.
+    const middle = middleOf(frame);
+    const dimmed = `#${Buffer.from([0xd0, 0x20, 0x20].map((channel, i) => Math.round(channel * 0.32 + [12, 12, 13][i]! * 0.68))).toString("hex")}`;
+    await expectColors(page, [[{ x: middle.x, y: frame.y + 8 }, TOP], [{ x: frame.x + 6, y: frame.y + 8 }, dimmed]]);
+    // It follows the pointer from the first step on, without a jump.
+    await drag(page, middle, { x: middle.x, y: middle.y - 20 });
+    await nextFrame(page);
+    expect((await boxOf(page, "#crop-whole")).y).toBeCloseTo(whole.y - 20, 0);
+    await drag(page, middle, { x: middle.x, y: middle.y - 4000 });
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Crop photo");
+    await page.getByRole("button", { name: "Done" }).click();
+    await expectPhotoColors(page, [BOTTOM, TOP, TOP], choices);
+    await page.getByRole("radio", { name: isHexagon ? "Circles" : "Honeycomb" }).click();
+    const other = { layout: { kind: isHexagon ? "circles" : "honeycomb" } } as const;
+    await expectPhotoColors(page, [BOTTOM, TOP, TOP], other);
+    await page.keyboard.press("Escape");
+    const [first, , third] = await photoMiddles(page, 3, other);
+    await drag(page, first!, third!);
+    await expectPhotoColors(page, [TOP, TOP, BOTTOM], other);
+  });
+
+  test(`Freeform from ${name} keeps the shape of the photos, also of new ones and next to another layout`, async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(5).fill([200, 200])));
+    await importFinished(page, "5 photos");
+    await page.getByRole("radio", { name }).click();
+    await expectPhotoColors(page, colors.slice(0, 5), choices);
+    const [first] = await photoMiddles(page, 5, choices);
+    await page.mouse.click(first!.x, first!.y);
+    await page.getByRole("button", { name: "Move and resize" }).click();
+    await expect(page.getByRole("button", { name: `Start again from ${name}` })).toBeVisible();
+    await expectPhotoColors(page, colors.slice(0, 5), choices);
+    await dragHandle(page, "se", { x: 60, y: 60 });
+    const box = await boxOf(page, "#picked-ring");
+    const [inCorner, onEdge] = [{ x: box.x + 12, y: box.y + 12 }, { x: box.x + box.width / 2, y: box.y + 12 }];
+    await expectColors(page, [[inCorner, "#ffffff"], [onEdge, colors[0]!]]);
+
+    // The shape stays that of the photos on the canvas when presets change the look around them.
+    await expect(page.locator("#keep-layout")).toHaveAttribute("data-checked", "");
+    await preset(page, "Sunshine").click();
+    await expectColors(page, [[inCorner, "#ffd447"], [onEdge, colors[0]!]]);
+    await page.getByRole("radio", { name: "Rows" }).click();
+    await expectPhotoColors(page, colors.slice(0, 5));
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await expectColors(page, [[inCorner, "#ffd447"], [onEdge, colors[0]!]]);
+
+    await choose(page, await generatePhotos(page, [{ name: "wide.jpg", width: 600, height: 200, color: "#101010" }]));
+    await importFinished(page, "6 photos");
+    await page.keyboard.press("Escape");
+    const { x, y, width, height } = await wholeCanvas(page);
+    const middle = { x: x + width / 2, y: y + height / 2 };
+    await expectColors(page, [[middle, "#101010"]]);
+    await page.mouse.click(middle.x, middle.y);
+    await expect(page.locator("#status")).toContainText("Photo 6 of 6");
+    const added = await boxOf(page, "#picked-ring");
+    expect(added.width / added.height).toBeCloseTo(isHexagon ? Math.sqrt(3) / 2 : 1, 1);
+  });
+
+  test(`Photo style says why ${name} has no corners slider`, async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+    await importFinished(page, "4 photos");
+    await openSection(page, "Photo style");
+    const slider = page.getByRole("slider", { name: "Rounded corners" });
+    await slider.press("End");
+    await openSection(page, "Layout");
+    await page.getByRole("radio", { name }).click();
+    await expect(page.locator("#photo-style-summary")).toHaveText(shape);
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await expect(page.locator("#photo-style-summary")).toHaveText(shape);
+    await openSection(page, "Photo style");
+    await expect(slider).toBeHidden();
+    await expect(page.getByText(`${shape} have no corners to round.`)).toBeVisible();
+    // The corners the person chose are back with the next layout.
+    await openSection(page, "Layout");
+    await page.getByRole("radio", { name: "Rows" }).click();
+    await expect(page.locator("#photo-style-summary")).toHaveText("Corners 80");
+    await openSection(page, "Photo style");
+    await expect(slider).toBeVisible();
+  });
+}
+
+test("Keep layout has previews with hexagons, also in front of a blurred photo", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
+  await importFinished(page, "3 photos");
+  await page.getByRole("radio", { name: "Honeycomb" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await previewsDrawn(page);
+  const { placements } = placeLayout(Array.from({ length: 3 }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom({ ...startingChoices, layout: { kind: "honeycomb" } }, 3));
+  const [x, y, width, height] = [4, 5, 6, 7].map((i) => placements[i]!) as [number, number, number, number];
+  const at = (partX: number, partY: number) => [(x + width * partX) / 2400, (y + height * partY) / 1600] as const;
+  for (const name of ["Gallery", "Daydream"]) {
+    const [middle, corner] = await Promise.all([previewColor(page, name, ...at(0.5, 0.5)), previewColor(page, name, ...at(0.08, 0.06))]);
+    const channels = (hex: string) => [...Buffer.from(hex.slice(1), "hex")];
+    expect(colorDistance(colors[1]!, channels(middle)), name).toBeLessThan(12);
+    expect(colorDistance(colors[1]!, channels(corner)), name).toBeGreaterThan(30);
+  }
+});
+
 test("zoomed in, the arrow keys bring all of a turned photo into view", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
   await importFinished(page, "12 photos");
@@ -3560,6 +3702,7 @@ test("on a phone the photo's buttons fit in one row, and two fingers zoom the ph
 });
 
 test("a drag goes no further once its crop has ended, also when an import ends it", async ({ page }) => {
+  test.slow(); // Eight endings, and the previews are drawn again after each.
   await watchPictures(page);
   await choose(page, await solidPhotos(page, Array(4).fill([200, 600])));
   await page.getByRole("radio", { name: "Grid" }).click();
