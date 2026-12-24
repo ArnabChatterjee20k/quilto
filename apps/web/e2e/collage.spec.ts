@@ -2280,7 +2280,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     await page.getByRole("radio", { name }).click();
     await expectPhotoColors(page, [TOP, TOP, TOP], choices);
     await page.locator("#collage").focus();
-    const { frame } = await startCropping(page);
+    const { frame, whole } = await startCropping(page);
     await expect.poll(() => page.locator("#crop-frame").evaluate((element) => {
       const { borderRadius, boxShadow } = getComputedStyle(element);
       return [parseFloat(borderRadius) > 0, boxShadow !== "none", getComputedStyle(element.querySelector("svg")!).display];
@@ -2289,12 +2289,21 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     const middle = middleOf(frame);
     const dimmed = `#${Buffer.from([0xd0, 0x20, 0x20].map((channel, i) => Math.round(channel * 0.32 + [12, 12, 13][i]! * 0.68))).toString("hex")}`;
     await expectColors(page, [[{ x: middle.x, y: frame.y + 8 }, TOP], [{ x: frame.x + 6, y: frame.y + 8 }, dimmed]]);
+    // It follows the pointer from the first step on, without a jump.
+    await drag(page, middle, { x: middle.x, y: middle.y - 20 });
+    await nextFrame(page);
+    expect((await boxOf(page, "#crop-whole")).y).toBeCloseTo(whole.y - 20, 0);
     await drag(page, middle, { x: middle.x, y: middle.y - 4000 });
     await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Crop photo");
     await page.getByRole("button", { name: "Done" }).click();
     await expectPhotoColors(page, [BOTTOM, TOP, TOP], choices);
     await page.getByRole("radio", { name: isHexagon ? "Circles" : "Honeycomb" }).click();
-    await expectPhotoColors(page, [BOTTOM, TOP, TOP], { layout: { kind: isHexagon ? "circles" : "honeycomb" } });
+    const other = { layout: { kind: isHexagon ? "circles" : "honeycomb" } } as const;
+    await expectPhotoColors(page, [BOTTOM, TOP, TOP], other);
+    await page.keyboard.press("Escape");
+    const [first, , third] = await photoMiddles(page, 3, other);
+    await drag(page, first!, third!);
+    await expectPhotoColors(page, [TOP, TOP, BOTTOM], other);
   });
 
   test(`Freeform from ${name} keeps the shape of the photos, also of new ones and next to another layout`, async ({ page }) => {

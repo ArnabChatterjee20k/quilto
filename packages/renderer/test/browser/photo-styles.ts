@@ -278,7 +278,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
             expectAt(area.x + area.width - 3, area.y + area.height * y, BLUE);
           }
           // The crop is that of the photo's area: how much of the white top is left.
-          const [, cropY, , cropHeight] = coverCrop(100, 100, area.width, area.height);
+          const [, cropY, , cropHeight] = coverCrop(100, 100, area.width, area.height, undefined, "rectangle");
           const whiteUntil = Math.max(0, (10 - cropY) / cropHeight * area.height);
           expectAt(area.x + 20, area.y + whiteUntil + 4, RED);
           if (whiteUntil > 5) expectAt(area.x + 20, area.y + whiteUntil - 4, WHITE);
@@ -388,7 +388,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
           const [offX, offY] = [area.x + area.width / 2 - 40, area.y + area.height / 2 - 30];
           const middle = [40 + offX * cos - offY * sin, 50 + offX * sin + offY * cos] as const;
           const whole = wholePhotoPlacement(
-            { id: "photo-0", width: 64, height: 64, crop }, [middle[0] - area.width / 2, middle[1] - area.height / 2, area.width, area.height], angle);
+            { id: "photo-0", width: 64, height: 64, crop }, [middle[0] - area.width / 2, middle[1] - area.height / 2, area.width, area.height], angle, "rectangle");
           const draw = (isWhole: boolean) => {
             stage.renderer.setCollage(
               collage, inOrder("photo-0", "photo-1"), Float32Array.from(inOrder([0, 20, 80, 60], [80, 20, 40, 60]).flat()), Float32Array.from(inOrder(angle, 0)),

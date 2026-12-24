@@ -23,7 +23,7 @@ export function usablePhotoZoom(crop: PhotoCrop | undefined): number {
  * The photo's size can be that of the original or of any smaller copy; the answer is in the same pixels.
  */
 export function coverCrop(
-  photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number, crop?: PhotoCrop, outline: Outline = "rectangle",
+  photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number, crop: PhotoCrop | undefined, outline: Outline,
 ): [number, number, number, number] {
   const zoom = usablePhotoZoom(crop);
   const width = Math.min(photoWidth, photoHeight * cellWidth / cellHeight) / zoom;
@@ -48,7 +48,7 @@ function partStart(whole: number, part: number, usualLoss: number, point: number
  * It gives a crop also when nothing moved, so don't store the answer for a click: that would be an undo step without a change.
  */
 export function movePhotoInFrame(
-  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, dx: number, dy: number, outline?: Outline,
+  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, dx: number, dy: number, outline: Outline,
 ): PhotoCrop {
   const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop, outline);
   // The photo's own directions, in the photo's pixels.
@@ -77,7 +77,7 @@ export function movePhotoInFrame(
  * It gives a crop also when nothing changed, like `movePhotoInFrame`.
  */
 export function zoomPhotoInFrame(
-  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, factor: number, at: Point, outline?: Outline,
+  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, factor: number, at: Point, outline: Outline,
 ): PhotoCrop {
   const zoom = usablePhotoZoom({ zoom: usablePhotoZoom(photo.crop) * factor });
   const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop, outline);
@@ -95,7 +95,7 @@ export function zoomPhotoInFrame(
 }
 
 /** Where all of the photo is, also what the frame at `placement` cuts off, before turning around its own center. */
-export function wholePhotoPlacement(photo: Photo, placement: ArrayLike<number>, angle: number, outline?: Outline): [number, number, number, number] {
+export function wholePhotoPlacement(photo: Photo, placement: ArrayLike<number>, angle: number, outline: Outline): [number, number, number, number] {
   const [frameX, frameY, frameWidth, frameHeight] = Array.from(placement) as [number, number, number, number];
   const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, frameWidth, frameHeight, photo.crop, outline);
   const scale = frameWidth / partWidth;
