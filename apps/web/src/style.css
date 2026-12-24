@@ -740,6 +740,33 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   pointer-events: none;
 }
 
+/* Close to the presets, and over everything else for the short time. */
+#nothing-new-note {
+  position: absolute;
+  bottom: 14px;
+  left: 12px;
+  right: 12px;
+  z-index: 1;
+  width: fit-content;
+  max-width: calc(100% - 408px); /* Beside the zoom buttons. */
+  margin: 0 auto;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--floating);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+/* Above them. */
+@container (width < 700px) {
+  #nothing-new-note {
+    bottom: 74px;
+    max-width: none;
+  }
+}
+
 /* In one row with usual letters. Wider ones get a second row. */
 #photo-toolbar {
   flex-wrap: wrap;
