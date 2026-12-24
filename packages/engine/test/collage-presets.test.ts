@@ -30,15 +30,12 @@ describe("collagePresets", () => {
     }
   });
 
-  it("tighten with many photos, but never lose a gap or a rounded corner", () => {
+  it("tighten with many photos, but never lose a gap", () => {
     for (const preset of collagePresets) {
       const few = lookOf(preset, photos(24));
       const many = lookOf(preset, photos(1000));
       expect(few).toMatchObject({ gap: preset.gap, corners: preset.corners });
-      for (const length of ["gap", "corners"] as const) {
-        expect(many[length]).toBeLessThanOrEqual(few[length]);
-        expect(many[length] > 0).toBe(few[length] > 0);
-      }
+      expect(many.gap).toBe(few.gap === 0 ? 0 : Math.max(1, Math.round(few.gap * Math.sqrt(24 / 1000))));
     }
   });
 

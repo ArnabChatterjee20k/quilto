@@ -17,7 +17,7 @@ export interface CollageLook {
 /** Backgrounds that Shuffle treats alike. */
 export type Backdrop = BackgroundGroup | "Pattern" | "From photos";
 
-/** `gap` and `corners` are for up to 24 photos; `lookOf` makes them smaller along with the photos. */
+/** `gap` and `corners` are for up to 24 photos. `lookOf` makes the gap smaller along with the photos. */
 export interface CollagePreset extends Omit<CollageLook, "background"> {
   readonly id: string;
   readonly name: string;
@@ -101,12 +101,15 @@ function colorFromHex(hex: string): Color {
   return [channel(1), channel(3), channel(5), 1];
 }
 
-/** Photos get smaller as there are more of them, so from 24 on gaps and corners shrink along with their sides. */
+/**
+ * Photos get smaller as there are more of them, so from 24 on, gaps shrink along with their sides. Corners don't here:
+ * they shrink when they are drawn, however they were chosen.
+ */
 export function lookOf(preset: CollagePreset, photos: PhotosToSuit): CollageLook {
-  const { layout, margin } = preset;
+  const { layout, margin, corners } = preset;
   const smaller = Math.min(1, Math.sqrt(24 / Math.max(1, photos.ids.length)));
-  const shrunk = (length: number) => (length === 0 ? 0 : Math.max(1, Math.round(length * smaller)));
-  return { layout, margin, gap: shrunk(preset.gap), corners: shrunk(preset.corners), background: backgroundOf(preset.background, photos) };
+  const gap = preset.gap === 0 ? 0 : Math.max(1, Math.round(preset.gap * smaller));
+  return { layout, margin, gap, corners, background: backgroundOf(preset.background, photos) };
 }
 
 function backgroundOf(background: CollagePreset["background"], { ids, colors }: PhotosToSuit): Background {

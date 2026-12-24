@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { placePhotos } from "@quilto/engine";
+import { collagePresets, lookOf, placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -45,6 +45,32 @@ describe("collageFrom", () => {
 it("mostSpacing allows the whole range with few photos", () => {
   expect(mostSpacing(startingChoices, 12)).toEqual({ gap: 50, corners: 80 });
   expect(mostSpacing(startingChoices, 1000).gap).toBeLessThan(10);
+});
+
+describe("cornersFor", () => {
+  it("looks alike with many photos, and comes back with few", () => {
+    const chosen = { ...startingChoices, size: "Post 4:5", corners: cornersChoice(25, 24) };
+    expect([0, 1, 24, 100, 1000].map((count) => cornersFor(chosen, count))).toEqual([25, 25, 25, 12, 4]);
+  });
+
+  it("draws exactly what was chosen for the current photos", () => {
+    for (const count of [1, 24, 25, 40, 333, 1000])
+      for (let corners = 0; corners <= mostSpacing(startingChoices, count).corners; corners++)
+        expect(cornersFor({ ...startingChoices, corners: cornersChoice(corners, count) }, count)).toBe(corners);
+  });
+});
+
+it("the spacing of presets shrinks once for the number of photos", () => {
+  for (const preset of collagePresets) {
+    for (const count of [12, 100, 1000]) {
+      const smaller = Math.min(1, Math.sqrt(24 / count));
+      const choices = { ...startingChoices, ...lookOf(preset, { ids: Array<string>(count).fill(""), colors: [] }) };
+      const { canvas, gap, cornerRadius } = collageFrom(choices, count);
+      const drawn = [gap, cornerRadius].map((length) => Math.round((length / canvas.width) * 1000));
+      const once = [preset.gap, preset.corners].map((length) => (length === 0 ? 0 : Math.max(1, Math.round(length * smaller))));
+      expect(drawn, `${preset.name} with ${count} photos`).toEqual(once);
+    }
+  }
 });
 
 describe("gapFor", () => {
