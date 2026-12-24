@@ -1,4 +1,4 @@
-import { coverCrop, isInOutline, photoArea, photoShadow, placePhotos, stackLevels, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle } from "@quilto/engine";
+import { coverCrop, isInOutline, photoArea, photoShadow, placePhotos, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle } from "@quilto/engine";
 import {
   BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
@@ -264,7 +264,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
             const [dx, dy] = [x - width / 2, y - height / 2];
             expectPixel(stage, pixels, Math.floor(130 + dx * cos - dy * sin), Math.floor(130 + dx * sin + dy * cos), color, tolerance);
           };
-          const area = photoArea(width, height, 0, frame);
+          const area = photoArea(width, height, 0, frame, "rectangle");
           const color: Color = frame.kind === "border" ? GREEN : frame.kind === "print" ? WHITE : [251, 249, 242, 255];
           const [left, top, right, bottom] = [area.x, area.y, width - area.x - area.width, height - area.y - area.height];
           if (left < 7 || bottom < left || (frame.kind === "paper") !== bottom > left * 3) throw new Error("the frame has another shape");
@@ -307,7 +307,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
     expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies still asked for");
     // It asks for what a tile of the photo's own size would.
-    const wide = photoArea(360, 100, 0, PAPER);
+    const wide = photoArea(360, 100, 0, PAPER, "rectangle");
     const [framed, alone] = [[style, [20, 20, 360, 100]], [undefined, [20, 20, wide.width, wide.height]]].map(([photoStyle, tile]) => {
       stage.renderer.removeThumbnail("photo-0");
       stage.renderer.setThumbnail("photo-0", bitmap, { width: 4096, height: 3072 });
@@ -341,7 +341,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
           levels.forEach((of, i) => {
             if (of !== level) return;
             const [x, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
-            const area = photoArea(width, height, cornerRadius, frame);
+            const area = photoArea(width, height, cornerRadius, frame, "rectangle");
             picture.save();
             picture.translate(x + width / 2, y + height / 2);
             picture.rotate(angles[i]! * Math.PI / 180);
@@ -365,6 +365,59 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
               throw new Error(`${frame?.kind}, radius ${cornerRadius}: pixel ${x >> 2},${y} is ${actual[at]}, expected ${expected[at]}`);
             }
           }
+        }
+      }
+    }
+  },
+
+  async "a photo shown whole goes past its frame and the canvas, and its frame and shadow stay at its tile"() {
+    const stage = openStage(200, 200);
+    await stage.set("photo-0", photo(64, 64, (x) => (x % 32 < 16 ? RED : BLUE)), { width: 64, height: 64 });
+    await stage.set("photo-1", plain(YELLOW));
+    stage.renderer.setView({ scale: 1, offsetX: 40, offsetY: 40 });
+    for (const angle of [0, 30]) {
+      // Turned, it covers its neighbor a little. Usually the later one is on top.
+      const index = angle === 0 ? 0 : 1;
+      const inOrder = <T>(shown: T, neighbor: T) => (index === 0 ? [shown, neighbor] : [neighbor, shown]);
+      for (const frame of [undefined, BORDER, PRINT, PAPER]) {
+        for (const shadow of [undefined, SHADOW]) {
+          const collage = collageOf(120, 120, { gap: 1, background: LIGHT, photoStyle: { ...(frame && { frame }), ...(shadow && { shadow }) } });
+          const crop = { zoom: 1.5, x: 0.6, y: 0.5 };
+          const area = photoArea(80, 60, 0, frame, "rectangle");
+          const [sin, cos] = [Math.sin(angle * Math.PI / 180), Math.cos(angle * Math.PI / 180)];
+          const [offX, offY] = [area.x + area.width / 2 - 40, area.y + area.height / 2 - 30];
+          const middle = [40 + offX * cos - offY * sin, 50 + offX * sin + offY * cos] as const;
+          const whole = wholePhotoPlacement(
+            { id: "photo-0", width: 64, height: 64, crop }, [middle[0] - area.width / 2, middle[1] - area.height / 2, area.width, area.height], angle, "rectangle");
+          const draw = (isWhole: boolean) => {
+            stage.renderer.setCollage(
+              collage, inOrder("photo-0", "photo-1"), Float32Array.from(inOrder([0, 20, 80, 60], [80, 20, 40, 60]).flat()), Float32Array.from(inOrder(angle, 0)),
+              inOrder(crop, undefined), isWhole ? { index, placement: whole } : undefined);
+            return stage.pixels();
+          };
+          const usual = draw(false), pixels = draw(true);
+          expectSame(draw(false), usual);
+          const at = (picture: Uint8Array, x: number, y: number) => [...picture.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
+          let outside = 0;
+          for (let y = 1; y < 200; y += 3) {
+            for (let x = 1; x < 200; x += 3) {
+              const place = `${frame?.kind}, ${shadow ? "shadow" : "no shadow"}, turned ${angle}: pixel ${x},${y}`;
+              const along = (toX: number, toY: number) => [(x + 0.5 - toX) * cos + (y + 0.5 - toY) * sin, (y + 0.5 - toY) * cos - (x + 0.5 - toX) * sin] as const;
+              const isOnCanvas = x >= 40 && x < 160 && y >= 40 && y < 160;
+              const [tileX, tileY] = along(80, 90), [wholeX, wholeY] = along(40 + whole[0] + whole[2] / 2, 40 + whole[1] + whole[3] / 2);
+              const past = Math.max(Math.abs(tileX) - 40, Math.abs(tileY) - 30), pastWhole = Math.max(Math.abs(wholeX) - whole[2] / 2, Math.abs(wholeY) - whole[3] / 2);
+              const [red, green, blue] = at(pixels, x, y) as [number, number, number];
+              if (isOnCanvas && past < -1) at(usual, x, y).forEach((value, i) => expectNear(at(pixels, x, y)[i]!, value, 6, place));
+              else if (pastWhole > 1 && !isOnCanvas) expectPixel(stage, pixels, x, y, [0, 0, 0, 0]);
+              else if (pastWhole < -1 && (!isOnCanvas || past > 1)) {
+                outside++;
+                // Only the shadow darkens it, and only on the canvas.
+                if (green > 2) throw new Error(`${place} is ${red},${green},${blue}: not the photo`);
+                if (!(isOnCanvas && shadow)) expectNear(red + blue, 255, 2, place);
+              }
+            }
+          }
+          if (outside < 100) throw new Error(`only ${outside} pixels of the photo show past its tile`);
         }
       }
     }

@@ -1,5 +1,6 @@
 import { cornerRadiusOf, hexagonCorners, outlineOf, photoArea, visiblePhotoStyle, type Outline } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
+import type { PhotoCrop } from "@quilto/engine";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 
@@ -63,7 +64,7 @@ export async function drawPicture(
         drawUpTo(levels[indexes[at]!]!);
         // Whole rows only, so a photo comes out the same in every band.
         context.setTransform(1, 0, 0, 1, 0, -top);
-        drawPhoto(context, bitmap, boxes[indexes[at]!]!, top, bottom);
+        drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], top, bottom);
         context.resetTransform();
         advance(photoSteps);
       });
@@ -141,8 +142,8 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
 }
 
 /** Draws the rows of a photo that are in the band from `bandTop` to `bandBottom`. */
-function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, bandTop: number, bandBottom: number): void {
-  const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, undefined, box.outline);
+function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, bandTop: number, bandBottom: number): void {
+  const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, photoCrop, box.outline);
   const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
   if (radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
     context.imageSmoothingQuality = "high";

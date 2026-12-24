@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom } from "../src/index.ts";
+import { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePhotoPlacement, zoomPhotoInFrame } from "../src/index.ts";
 import type { Photo, PhotoCrop } from "../src/index.ts";
 
 const sizes = [[4000, 3000], [3000, 4000], [1, 5000], [5000, 1], [12000, 2000], [100, 100]] as const;
@@ -141,6 +141,58 @@ describe("movePhotoInFrame", () => {
         const shown = coverCrop(400, 300, 50, 40, moved, "rectangle");
         expect(shown.every(Number.isFinite) && shown[0] >= 0 && shown[0] + shown[2] <= 400, JSON.stringify([size, frame, angle, scale, move, moved])).toBe(true);
       }
+    }
+  });
+});
+
+describe("zoomPhotoInFrame", () => {
+  /** The place in the photo that is at a point on screen, from the middle of the frame. */
+  const placeAt = (photo: Photo, frame: { width: number; height: number }, angle: number, at: { x: number; y: number }) => {
+    const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop, "rectangle");
+    const radians = (-angle * Math.PI) / 180;
+    const across = (at.x * Math.cos(radians) - at.y * Math.sin(radians)) / view.scale;
+    const down = (at.x * Math.sin(radians) + at.y * Math.cos(radians)) / view.scale;
+    return [x + (across / frame.width + 0.5) * width, y + (down / frame.height + 0.5) * height];
+  };
+
+  it("keeps what is under the pointer there, turned or not, and comes back when it is undone", () => {
+    const frame = { width: 300, height: 200 };
+    for (const crop of [undefined, { zoom: 2, x: 0.4, y: 0.55 }]) for (const angle of [0, 30, -90, 180]) for (const at of [{ x: 0, y: 0 }, { x: 40, y: -25 }]) {
+      const photo: Photo = { id: "a", width: 4000, height: 3000, ...(crop && { crop }) };
+      const nearer = { ...photo, crop: zoomPhotoInFrame(photo, frame, angle, view, 1.7, at, "rectangle") };
+      expect(nearer.crop.zoom).toBeCloseTo((crop?.zoom ?? 1) * 1.7, 9);
+      const [before, after] = [placeAt(photo, frame, angle, at), placeAt(nearer, frame, angle, at)];
+      after.forEach((value, i) => expect(value).toBeCloseTo(before[i]!, 6));
+      const back = { ...photo, crop: zoomPhotoInFrame(nearer, frame, angle, view, 1 / 1.7, at, "rectangle") };
+      placeAt(back, frame, angle, at).forEach((value, i) => expect(value).toBeCloseTo(before[i]!, 6));
+    }
+  });
+
+  it("stays within the limits and gives usable numbers, whatever is asked for", () => {
+    for (const [width, height] of sizes) for (const [frameWidth, frameHeight] of frames)
+      for (const factor of [0.01, 1, 3, 1000, ...bad]) for (const at of [{ x: 0, y: 0 }, { x: 1e4, y: -1e4 }]) {
+        const { zoom, x, y } = zoomPhotoInFrame({ id: "a", width, height, crop: { zoom: 2, x: 0.1 } }, { width: frameWidth, height: frameHeight }, 20, view, factor, at, "rectangle");
+        expect(zoom).toBeGreaterThanOrEqual(photoZoomLimits.min);
+        expect(zoom).toBeLessThanOrEqual(photoZoomLimits.max);
+        for (const point of [x ?? 0, y ?? 0]) if (!(point >= 0 && point <= 1)) expect.fail(`${point}`);
+      }
+  });
+});
+
+describe("wholePhotoPlacement", () => {
+  it("has the frame's part of the photo exactly over the frame", () => {
+    for (const angle of [0, 37, -90]) for (const crop of [undefined, { zoom: 3, x: 0.2, y: 0.9 }]) {
+      const photo: Photo = { id: "a", width: 4000, height: 3000, ...(crop && { crop }) };
+      const frame = [100, 50, 200, 250] as const;
+      const [x, y, width, height] = wholePhotoPlacement(photo, frame, angle, "rectangle");
+      expect(width / height).toBeCloseTo(4 / 3, 9);
+      // From the photo's middle to the middle of the part that shows, turned.
+      const [partX, partY, partWidth, partHeight] = coverCrop(4000, 3000, 200, 250, crop, "rectangle");
+      expect(width / 4000).toBeCloseTo(200 / partWidth, 9);
+      const [dx, dy] = [(partX + partWidth / 2 - 2000) * (width / 4000), (partY + partHeight / 2 - 1500) * (width / 4000)];
+      const radians = (angle * Math.PI) / 180;
+      expect(x + width / 2 + dx * Math.cos(radians) - dy * Math.sin(radians)).toBeCloseTo(200, 6);
+      expect(y + height / 2 + dx * Math.sin(radians) + dy * Math.cos(radians)).toBeCloseTo(175, 6);
     }
   });
 });

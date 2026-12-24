@@ -1,10 +1,11 @@
 import type { Outline, Point, View } from "@quilto/engine";
-import { backgroundWithoutPhotos, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, photoMadeLarge, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { drawLockMarks } from "./lock-marks.ts";
 import { outlinePath } from "./outline-path.ts";
+import type { PhotoCropping } from "./photo-cropping.ts";
 import { cursorFor, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import type { DragSource, PhotoCommands } from "./view-input.ts";
@@ -46,9 +47,11 @@ export interface ShownPhotos {
 export interface PhotoPicking extends PhotoCommands {
   readonly pickedId: string | undefined;
   unpick(): void;
+  /** The photo stays picked. */
+  stopCropping(): void;
   /** Ends a drag or swap before undo or redo. The photo stays picked if it is still there afterwards. */
   settle(): void;
-  /** Goes one step back: out of swapping, then out of the picked photo. Returns false when nothing was picked. */
+  /** Goes one step back: out of cropping or swapping, then out of the picked photo. Returns false when nothing was picked. */
   stepBack(): boolean;
   /** Puts the rings and lock marks where the photos are now. Only right after drawing, because it can copy a photo from the canvas. */
   showMarks(cornerRadius: number, outline: Outline, view: View): void;
@@ -63,15 +66,16 @@ const DIRECTIONS: Record<string, Point> = {
 
 /**
  * Picking a photo with its toolbar, and swapping two photos by dragging, with the toolbar or with the keyboard.
- * In Freeform, drags and arrow keys move, resize and turn the photo instead.
+ * In Freeform, drags and arrow keys move, resize and turn the photo instead. While a photo is cropped, they move it in its frame.
  */
 export function createPhotoPicking(
-  canvas: HTMLCanvasElement, editing: Editing, freeform: Freeform, shown: ShownPhotos, announce: (text: string) => void, requestFrame: () => void,
+  canvas: HTMLCanvasElement, editing: Editing, freeform: Freeform, cropping: PhotoCropping, shown: ShownPhotos, announce: (text: string) => void, requestFrame: () => void,
 ): PhotoPicking {
   const toolbar = document.querySelector<HTMLElement>("#photo-toolbar")!;
   const button = (action: string) => toolbar.querySelector<HTMLButtonElement>(`[data-photo=${action}]`)!;
   const swapButton = button("swap");
   const lockButton = button("lock");
+  const enlargeButton = button("enlarge");
   const arrangeButton = button("arrange");
   const frontButton = button("front");
   const backButton = button("back");
@@ -86,6 +90,7 @@ export function createPhotoPicking(
   /** The person chose Swap, and the next photo they pick trades places with the picked one. */
   let isSwapping = false;
   let isCarrying = false;
+  /** Where the copy of a carried photo is. There is none while the photo itself moves, in Freeform or in its frame. */
   let carriedAt: Point | undefined;
   let swapTarget: string | undefined;
   /** The photo under the carried one, which can't be swapped. */
@@ -100,11 +105,12 @@ export function createPhotoPicking(
   const isLocked = (id: string) => editing.choices.lockedPhotoIds.includes(id);
 
   function show(nextPicked: string | undefined): void {
+    if (cropping.photoId && nextPicked !== cropping.photoId) endCrop();
     if (nextPicked && nextPicked !== picked) announce(shown.describe(nextPicked));
     picked = nextPicked;
     if (!picked) isSwapping = false;
     if (!isSwapping && !isCarrying) swapTarget = undefined;
-    toolbar.hidden = picked === undefined || isCarrying;
+    toolbar.hidden = picked === undefined || isCarrying || cropping.photoId !== undefined;
     if (!picked) canvas.style.cursor = "";
     toolbarChoices = undefined;
     requestFrame();
@@ -115,7 +121,11 @@ export function createPhotoPicking(
     swapButton.disabled = isLocked(id);
     swapButton.ariaPressed = `${isSwapping}`;
     swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
-    lockButton.textContent = isLocked(id) ? "Unlock" : "Lock place";
+    lockButton.ariaLabel = isLocked(id) ? "Unlock" : "Lock place";
+    lockButton.firstElementChild!.textContent = isLocked(id) ? "Unlock" : "Lock";
+    lockButton.querySelector<HTMLElement>(".place")!.hidden = isLocked(id);
+    enlargeButton.hidden = freeform.isOn || editing.choices.layout.kind !== "feature";
+    enlargeButton.disabled = isLocked(id) || id === shown.ids[0];
     arrangeButton.hidden = freeform.isOn;
     frontButton.hidden = backButton.hidden = !freeform.isOn;
     if (!freeform.isOn) return;
@@ -125,7 +135,7 @@ export function createPhotoPicking(
 
   /** The handle of the picked photo at a point. */
   function handleOfPicked(at: Point, reach: number): FrameHandle | undefined {
-    const box = freeform.isOn && picked && !isSwapping && !isLocked(picked) ? shown.boxOf(picked) : undefined;
+    const box = freeform.isOn && picked && !isSwapping && !cropping.photoId && !isLocked(picked) ? shown.boxOf(picked) : undefined;
     return box && handleAt(box, at, reach, canvas);
   }
 
@@ -142,7 +152,6 @@ export function createPhotoPicking(
     endKeyDrag();
     isSwapping = false;
     isCarrying = true;
-    carriedAt = undefined; // The photo itself moves, so no copy does.
     show(id);
     freeform.startDrag(id, at, handle);
     return "carries photo";
@@ -151,21 +160,26 @@ export function createPhotoPicking(
   /** Zoomed in, photos fill the window, so only a picked one is meant to be carried. */
   const isForView = (id: string, source: DragSource) => shown.isZoomedIn && source !== "rested finger" && (id !== picked || isLocked(id));
 
-  function swap(first: string, second: string): void {
+  function swap(first: string, second: string, trade = photosSwapped): void {
     isSwapping = false;
     if (isLocked(second)) sayLocked(second);
     else {
-      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : { photoIds: photosSwapped(editing.choices, first, second) });
+      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : trade(editing.choices, first, second));
       announce("Swapped");
     }
     show(first);
+  }
+
+  function endCarry(): void {
+    isCarrying = false;
+    carriedAt = lockedTarget = undefined;
   }
 
   function showCarried(): void {
     const box = isCarrying && picked && carriedAt ? shown.boxOf(picked) : undefined;
     if (carriedPhoto.hidden && box) copyFromCanvas(box);
     carriedPhoto.hidden = box === undefined;
-    if (box) carriedPhoto.style.transform = `translate(${carriedAt!.x}px, ${carriedAt!.y}px) translate(-50%, -50%)`;
+    if (box) carriedPhoto.style.transform = `translate(${carriedAt!.x}px, ${carriedAt!.y}px) translate(-50%, -50%) rotate(${box.angle}deg)`;
   }
 
   /** The part of the photo that is in the window. */
@@ -178,14 +192,16 @@ export function createPhotoPicking(
     carriedPhoto.style.width = `${width * scale}px`;
     carriedPhoto.width = Math.max(1, Math.round(width * scale * pixelRatio));
     carriedPhoto.height = Math.max(1, Math.round(height * scale * pixelRatio));
+    // Turned back, so a photo that is turned fills the copy. The copy is then turned as a whole.
     const context = carriedPhoto.getContext("2d")!;
+    const middle = middleOf(box);
     context.scale(carriedPhoto.width / width, carriedPhoto.height / height);
-    context.translate(box.x + box.width / 2 - left, box.y + box.height / 2 - top);
+    context.translate(middle.x - left, middle.y - top);
+    context.rotate((-box.angle * Math.PI) / 180);
     // Around a hexagon or a circle the canvas shows the photos next to it.
-    const isCutOut = shown.outline !== "rectangle";
-    carriedPhoto.toggleAttribute("data-is-cut-out", isCutOut);
-    if (isCutOut) context.clip(outlinePath(shown.outline, box.width, box.height, Infinity));
-    context.drawImage(canvas, -box.x - box.width / 2, -box.y - box.height / 2, canvas.clientWidth, canvas.clientHeight);
+    carriedPhoto.toggleAttribute("data-is-cut-out", shown.outline !== "rectangle");
+    if (shown.outline !== "rectangle") context.clip(outlinePath(shown.outline, box.width, box.height, Infinity));
+    context.drawImage(canvas, -middle.x, -middle.y, canvas.clientWidth, canvas.clientHeight);
   }
 
   function sayLocked(id: string): void {
@@ -226,6 +242,35 @@ export function createPhotoPicking(
     else editing.change("Lock photo", { lockedPhotoIds: [...lockedPhotoIds, id] });
     show(id);
   });
+  enlargeButton.addEventListener("click", () => {
+    swap(picked!, shown.ids[0]!, photoMadeLarge); // The first photo is the large one.
+    canvas.focus({ preventScroll: true });
+  });
+  function crop(): void {
+    isSwapping = false;
+    cropping.start(picked!);
+    show(picked);
+    canvas.focus({ preventScroll: true });
+  }
+  function endCrop(): void {
+    endKeyDrag();
+    cropping.stop();
+    endCarry(); // A drag that goes on must not carry the photo to another place.
+  }
+  function stopCropping(): void {
+    endCrop();
+    show(picked);
+  }
+  /** The person is done, so the keyboard goes back to the collage. */
+  function finishCropping(): void {
+    stopCropping();
+    canvas.focus({ preventScroll: true });
+  }
+  button("crop").addEventListener("click", crop);
+  document.querySelector("#crop-done")!.addEventListener("click", finishCropping);
+  canvas.addEventListener("dblclick", () => {
+    if (picked && !cropping.photoId) crop();
+  });
   arrangeButton.addEventListener("click", () => {
     isSwapping = false;
     freeform.start();
@@ -250,7 +295,10 @@ export function createPhotoPicking(
   canvas.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isCarrying) return;
     const direction = DIRECTIONS[event.key];
-    if (event.key === "Enter" && freeform.isOn && picked && !isSwapping) pickNext(event.shiftKey ? -1 : 1);
+    if (cropping.photoId) {
+      if (event.key === "Enter") finishCropping();
+      else if (!pressToCrop(event.key)) return;
+    } else if (event.key === "Enter" && freeform.isOn && picked && !isSwapping) pickNext(event.shiftKey ? -1 : 1);
     else if (event.key === "Enter") pickOrSwap(picked ? (swapTarget ?? picked) : firstInView(shown, canvas));
     else if (!picked) return;
     else if (direction && freeform.isOn && !isSwapping) nudge(event.key, direction, event.shiftKey);
@@ -265,6 +313,13 @@ export function createPhotoPicking(
     } else if (event.key === "Delete" || event.key === "Backspace") remove();
     else return;
     event.preventDefault();
+  });
+
+  // Also with the focus on the slider or a button. Before the view's own keys, which leave alone what was used here.
+  addEventListener("keydown", (event) => {
+    if (!cropping.photoId || isCarrying || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!/^[+=-]$/.test(event.key) || (event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return;
+    if (pressToCrop(event.key)) event.preventDefault();
   });
 
   /** Arrow keys move the photo in Freeform, so Enter goes on to another one. */
@@ -286,12 +341,21 @@ export function createPhotoPicking(
     } else if (heldKey !== undefined && gesture && gesture.label !== label) editing.startDrag(label); // After Escape there is none.
     freeform.nudge(picked!, direction, resizes);
   }
+  /** Everything while the key is down is one undo step. */
+  function pressToCrop(key: string): boolean {
+    const isFirst = heldKey === undefined && !editing.history.gesture;
+    if (isFirst) editing.startDrag("Crop photo");
+    const isUsed = cropping.press(key);
+    if (isFirst && isUsed) heldKey = key;
+    else if (isFirst) editing.endDrag();
+    return isUsed;
+  }
   function endKeyDrag(): void {
     if (heldKey === undefined) return;
     heldKey = undefined;
     const { gesture } = editing.history;
     editing.endDrag();
-    const place = picked && gesture && gesture.state !== editing.choices ? freeform.placeOf(picked) : undefined;
+    const place = picked && freeform.isOn && !cropping.photoId && gesture && gesture.state !== editing.choices ? freeform.placeOf(picked) : undefined;
     if (!place) return;
     const percent = (part: number) => `${Math.round(part * 100)}%`;
     announce(gesture!.label === "Move photo"
@@ -304,7 +368,7 @@ export function createPhotoPicking(
   addEventListener("blur", endKeyDrag);
 
   canvas.addEventListener("pointermove", (event) => {
-    if (event.buttons !== 0 || !picked) return;
+    if (event.buttons !== 0 || !picked || cropping.photoId) return;
     const { left, top } = canvas.getBoundingClientRect();
     const handle = handleOfPicked({ x: event.clientX - left, y: event.clientY - top }, HANDLE_REACH);
     canvas.style.cursor = handle ? cursorFor(handle, shown.boxOf(picked)!.angle) : "";
@@ -318,27 +382,54 @@ export function createPhotoPicking(
       freeform.drop();
       show(undefined);
     },
+    stopCropping() {
+      if (cropping.photoId) stopCropping();
+    },
     settle() {
       endKeyDrag();
       freeform.drop();
-      isCarrying = isSwapping = false;
-      lockedTarget = undefined;
+      cropping.endDrag();
+      endCarry();
+      isSwapping = false;
       show(picked);
     },
     stepBack() {
       if (!picked) return false;
+      if (cropping.photoId) {
+        finishCropping();
+        return true;
+      }
       const wasSwapping = isSwapping;
       isSwapping = false;
       show(wasSwapping ? picked : undefined);
       return true;
     },
+    get isCropping() {
+      return cropping.photoId !== undefined;
+    },
+    startPinch(at) {
+      isCarrying = true;
+      cropping.startPinch(at);
+    },
+    pinch: cropping.pinch,
+    wheel: cropping.wheel,
     press(at) {
+      if (cropping.photoId) {
+        if (!cropping.isOnPhoto(at)) finishCropping();
+        return;
+      }
       const id = shown.idAt(at);
       // Handles only take drags, so a click on one picks the other photo that is seen there.
       if ((id === undefined || id === picked) && handleOfPicked(at, HANDLE_REACH)) return;
       pickOrSwap(id);
     },
     pickUp(at, source) {
+      if (cropping.photoId) {
+        endKeyDrag();
+        isCarrying = true;
+        cropping.startDrag(at);
+        return "carries photo";
+      }
       if (freeform.isOn) return pickUpTile(at, source);
       if (source === "finger") return "moves view";
       const id = shown.idAt(at);
@@ -356,6 +447,7 @@ export function createPhotoPicking(
     },
     carry(at) {
       if (!isCarrying) return; // Undo ended it.
+      if (cropping.photoId) return cropping.dragTo(at);
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
       const over = shown.idAt(at);
@@ -365,26 +457,34 @@ export function createPhotoPicking(
       requestFrame();
     },
     drop() {
+      if (cropping.photoId) {
+        endCarry();
+        cropping.endDrag();
+        return;
+      }
       freeform.drop();
       const target = swapTarget ?? lockedTarget;
-      isCarrying = false;
-      lockedTarget = undefined;
+      endCarry();
       if (picked && target) swap(picked, target);
       else show(picked);
     },
     putBack() {
       if (!isCarrying) return;
+      if (cropping.photoId) {
+        endCarry();
+        cropping.putBack();
+        return;
+      }
       freeform.putBack();
-      isCarrying = false;
-      lockedTarget = undefined;
+      endCarry();
       show(freeform.isOn ? picked : undefined);
     },
     showMarks(cornerRadius, outline, view) {
       if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
-      const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !isLocked(picked);
+      const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !cropping.photoId && !isLocked(picked);
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
-        ring.hidden = box === undefined;
+        ring.hidden = box === undefined || cropping.photoId !== undefined;
         if (!box) continue;
         ring.style.transform = `translate(${box.x}px, ${box.y}px) rotate(${box.angle}deg)`;
         ring.style.width = `${box.width}px`;
@@ -398,11 +498,13 @@ export function createPhotoPicking(
       pickedRing.toggleAttribute("data-has-handles", hasHandles);
       if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, canvas);
       showGuides(guideLines, freeform.guides, view);
+      cropping.showMarks();
       showCarried();
       const { lockedPhotoIds } = editing.choices;
       const locked = new Set(lockedPhotoIds);
-      const markable = (freeform.isOn && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
-      drawLockMarks(lockMarks, canvas, markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage);
+      const canOverlap = freeform.isOn || editing.choices.layout.kind === "scatter";
+      const markable = (canOverlap && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
+      drawLockMarks(lockMarks, canvas, cropping.photoId ? [] : markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
       lockedNote.hidden = noted === undefined;
       if (!noted) return;

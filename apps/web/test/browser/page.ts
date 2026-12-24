@@ -1,10 +1,12 @@
 import { gradientPresets, meshPresets, placePhotos, placeTiles } from "@quilto/engine";
-import type { Arrangement, Background, Collage, PhotoStyle } from "@quilto/engine";
+import type { Arrangement, Background, Collage, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
+import { drawnScale } from "../../src/picture-background.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
+import { textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
 
@@ -91,7 +93,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, backgroundPhoto: undefined };
+  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -102,9 +104,12 @@ async function freeformPicture(changes: Partial<Collage> = {}): Promise<Picture>
     tile(5, -300, -150, 620, 470, 0), tile(1, 180, 60, 260, 520, -24.5), tile(0, -120, 120, 480, 180, 12), tile(3, 60, -40, 210, 200, 45),
     tile(6, 560, 300, 330, 240, 170), tile(2, 420, -250, 380, 300, 90), tile(4, -520, 260, 300, 330, -90),
   ] };
-  const { photoIds, placements, angles } = placeTiles(arrangement, CANVAS);
+  const { photoIds, placements, angles } = placeTiles(arrangement, changes.canvas ?? CANVAS);
   return { ...(await pictureOf(changes)), photos: photoIds.map((id) => all[Number(id)]!), placements, angles };
 }
+
+/** Parts the person chose, and photos without one in between. */
+const chosenCrops: readonly (PhotoCrop | undefined)[] = [{ zoom: 2.5, x: 0.8, y: 0.3 }, undefined, { zoom: 1, x: 0 }, { zoom: 1.4 }, undefined, { zoom: 4, x: 1, y: 1 }, { zoom: 1.2, y: 0.9 }];
 
 const PHOTO_BACKGROUND: Background = { kind: "photo", photoId: "behind", blur: 0, color: [0, 0, 1, 1], grain: 0 };
 const IMAGE_BACKGROUND: Background = { kind: "image", imageId: "behind", fit: "cover", blur: 0, color: [0, 0, 1, 1], grain: 0 };
@@ -129,18 +134,18 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), angles: undefined, backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "angles" | "backgroundPhoto"> & Partial<Pick<Picture, "angles" | "backgroundPhoto">>;
+type SimplePicture = Omit<Picture, "angles" | "backgroundPhoto" | "crops"> & Partial<Pick<Picture, "angles" | "backgroundPhoto" | "crops">>;
 
 async function drawn(picture: SimplePicture, scale: number, bandPixels?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await drawPicture({ angles: undefined, crops: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -152,7 +157,7 @@ async function drawn(picture: SimplePicture, scale: number, bandPixels?: number)
 }
 
 /** What the app shows, with one screen pixel for each pixel of the file. */
-async function preview({ collage, photos: all, placements, angles, backgroundPhoto }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+async function preview({ collage, photos: all, placements, angles, crops, backgroundPhoto }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { width, height } = pictureSize(collage, scale);
   const element = document.createElement("canvas");
   const renderer = createRenderer(element, { onRestored() {} });
@@ -163,7 +168,7 @@ async function preview({ collage, photos: all, placements, angles, backgroundPho
     const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "high" });
     renderer.setThumbnail(`${i}`, small, original);
   }
-  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles);
+  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops);
   const { background } = collage;
   if (backgroundPhoto && "kind" in background && (background.kind === "photo" || background.kind === "image")) {
     const bitmap = await create(backgroundPhoto.file);
@@ -171,7 +176,7 @@ async function preview({ collage, photos: all, placements, angles, backgroundPho
     const isTaken = renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: "behind", bitmap, width: bitmap.width, height: bitmap.height });
     expect(isTaken, "the preview has no background picture");
   }
-  renderer.setView({ scale: width / collage.canvas.width, offsetX: 0, offsetY: 0 });
+  renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
     const canvas = new OffscreenCanvas(copy.copyWidth, copy.copyHeight);
     const part = canvas.getContext("2d")!;
@@ -209,6 +214,7 @@ function expect(holds: boolean, what: string): void {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  ...textChecks,
   "never lets the background through between photos that touch": async () => {
     for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 3 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 5 }] as const) {
       const all = Array.from({ length: 11 }, (_, i) => i);
@@ -366,7 +372,7 @@ const checks: Record<string, () => Promise<void>> = {
   },
   "is the same whatever the height of the bands": async () => {
     for (const [changes, angles] of [[{ cornerRadius: 30 }, []], [{ gap: 0 }, []], [{ cornerRadius: 30 }, [0, 20, 0, -35, 0, 90, 0]]] as const) {
-      const picture = { ...(await pictureOf(changes)), angles: Float32Array.from(angles) };
+      const picture = { ...(await pictureOf(changes)), angles: Float32Array.from(angles), crops: chosenCrops };
       const whole = await drawn(picture, 1);
       for (const rows of [64, 101, 400]) {
         // Chromium rounds some colors one step differently at another height, and smooths a few pixels of a curved or turned edge differently.
@@ -464,9 +470,10 @@ checks["names a background photo that can't be read, and shows the color without
 for (const [name, changes] of Object.entries({
   "on a plain color": {}, "with round corners": { cornerRadius: 40 }, "without spacing": { gap: 0 }, "on a clear background": { background: { kind: "transparent" } },
   "in hexagons": { outline: "hexagon" }, "in hexagons without spacing": { outline: "hexagon", gap: 0 }, "in circles": { outline: "circle" },
+  "with photos that were cropped": { cornerRadius: 40 }, "in hexagons that were cropped": { outline: "hexagon" },
 } satisfies Record<string, Partial<Collage>>))
   checks[`looks like the preview: Freeform ${name}`] = async () => {
-    const picture = await freeformPicture(changes);
+    const picture = { ...(await freeformPicture(changes)), crops: name.includes("cropped") ? chosenCrops : [] };
     for (const scale of [0.5, 1]) {
       const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
       const { width } = pictureSize(picture.collage, scale);
@@ -508,8 +515,9 @@ for (const [name, photoStyle] of Object.entries(styles))
     checks[`looks like the preview: ${layout} with ${name}`] = async () => {
       for (const [cornerRadius, gap, scale, rows] of [[0, 13.3, 1, 301], [40, 0, 0.5, 400], [40, 13.3, 2, 700]] as const) {
         const changes: Partial<Collage> = { photoStyle, cornerRadius, gap };
-        const picture = layout === "Freeform" ? await freeformPicture(changes)
+        const uncropped = layout === "Freeform" ? await freeformPicture(changes)
           : await pictureOf({ ...changes, layout: layout === "Grid" ? { kind: "grid", columns: 3 } : { kind: layout === "Circles" ? "circles" : "honeycomb" } });
+        const picture = { ...uncropped, crops: scale === 1 ? [] : chosenCrops };
         const { width } = pictureSize(picture.collage, scale);
         const [saved, shown] = [premultiplied(await drawn(picture, scale, width * rows)), premultiplied(await preview(picture, scale))];
         const where = ({ count, most, at }: ReturnType<typeof compare>) =>
@@ -537,6 +545,15 @@ checks["shadows and frames are the same whatever the height of the bands"] = asy
   for (const rows of [64, 101, 400]) {
     const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
     expect(count <= 2000 && most <= 24, `bands of ${rows} rows: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
+  }
+};
+checks["shadows and frames stay with their photos when the sides of the file are rounded"] = async () => {
+  // 500.5 x 166.5 becomes 501 x 167, so the sides have different scales. The last row is left out: the file fills it, and the screen fades it.
+  for (const [name, photoStyle] of Object.entries(styles)) {
+    const picture = { ...(await freeformPicture({ canvas: { width: 1001, height: 333 }, photoStyle, cornerRadius: 10 })), crops: chosenCrops };
+    const [saved, shown] = [await drawn(picture, 0.5), await preview(picture, 0.5)].map((pixels) => premultiplied(pixels).subarray(0, 166 * 501 * 4)) as [Uint8ClampedArray, Uint8ClampedArray];
+    const { count, most, at } = compare(saved, shown, 30);
+    expect(count <= 60, `${name}: ${count} pixels are off by over 30, most ${most} at ${at % 501},${Math.floor(at / 501)}`);
   }
 };
 checks["a shadow goes on in a band that its photo doesn't reach"] = async () => {
@@ -618,13 +635,14 @@ window.runChecks = async (only) => {
   return results;
 };
 /** On a plain color, which needs no graphics card by itself. */
-const styledPicture = () => freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]! });
-window.save = async (choices, isStyled) => savePicture(await (isStyled ? styledPicture() : pictureOf({ cornerRadius: 20 })), choices, 300, () => {}).result;
+const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]! })), crops: chosenCrops });
+const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });
+window.save = async (choices, isStyled) => savePicture(await (isStyled ? styledPicture() : savedPicture()), choices, 300, () => {}).result;
 window.saveOnClear = async (format) => savePicture(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 }, 300, () => {}).result;
 window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;
 window.compareSaved = async (base64, choices, isStyled) => {
   const { data: saved } = await openSaved(base64);
-  const { most } = compare(saved, await drawn(await (isStyled ? styledPicture() : pictureOf({ cornerRadius: 20 })), choices.scale), 0);
+  const { most } = compare(saved, await drawn(await (isStyled ? styledPicture() : savedPicture()), choices.scale), 0);
   return most <= (choices.format === "png" ? 0 : 60) ? "" : `off by ${most}`;
 };
 

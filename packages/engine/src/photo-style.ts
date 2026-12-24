@@ -1,3 +1,4 @@
+import { turned } from "./arrangement.ts";
 import type { Color } from "./background.ts";
 import type { Outline } from "./collage.ts";
 
@@ -72,13 +73,13 @@ export interface PhotoArea {
 }
 
 /**
- * The part of a tile the photo fills. Without a frame that is all of it. Give its size to `coverCrop` and
- * `movePhotoInFrame`. Its corners have the same center as the tile's, unless it is too small for that.
+ * The part of a tile the photo fills. Without a frame that is all of it. Give its size to `coverCrop`, and
+ * `photoInTile` to what moves the photo or shows all of it. Its corners have the same center as the tile's, unless it is too small for that.
  * In a hexagon or circle the photo has the same outline as the tile, and paper has no wider lower edge: it would not
  * look like an instant photo. Give a circle its corner radius as well: see `cornerRadiusOf`.
  */
 export function photoArea(
-  tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline = "rectangle",
+  tileWidth: number, tileHeight: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline,
 ): PhotoArea {
   const radius = Math.max(0, Math.min(tileCornerRadius, tileWidth / 2, tileHeight / 2)) || 0;
   const edge = frame ? shareOf(tileWidth, tileHeight, frame.width, MOST[frame.kind]) : 0;
@@ -90,6 +91,16 @@ export function photoArea(
   const lowerEdge = frame?.kind === "paper" && outline === "rectangle" ? edge * PAPER_LOWER_EDGE : edge;
   const width = tileWidth - edge * 2, height = tileHeight - edge - lowerEdge;
   return { x: edge, y: edge, width, height, cornerRadius: Math.max(0, Math.min(radius - edge, width / 2, height / 2)) };
+}
+
+/** The placement of the photo in a tile, from the placement of the tile. Like that one, it is given as it lies before turning around its own middle. */
+export function photoInTile(
+  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline,
+): [number, number, number, number] {
+  const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
+  const { x, y, width, height } = photoArea(tileWidth, tileHeight, tileCornerRadius, frame, outline);
+  const fromMiddle = turned(x + (width - tileWidth) / 2, y + (height - tileHeight) / 2, angle);
+  return [tileX + (tileWidth - width) / 2 + fromMiddle.x, tileY + (tileHeight - height) / 2 + fromMiddle.y, width, height];
 }
 
 /** The shadow of one tile. */
