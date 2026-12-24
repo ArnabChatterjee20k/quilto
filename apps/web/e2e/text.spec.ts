@@ -920,6 +920,69 @@ for (const [what, meanwhile] of [
   await expect(page.getByRole("radio", { name: isShadow ? "Shadow" : "Box", exact: true })).toBeChecked();
 });
 
+/** Holds back the file of the font Caveat, which the list of fonts asks for already. No picture can be taken until it is let in. */
+async function holdCaveat(page: Page): Promise<() => void> {
+  let letIn = () => {};
+  const isHeld = new Promise<void>((resolve) => (letIn = resolve));
+  await page.route(/caveat.*woff2/, async (route) => {
+    await isHeld;
+    await route.continue();
+  });
+  return letIn;
+}
+
+test("in Freeform, a title's font that arrives after it was let go moves no photo", async ({ page }) => {
+  const letIn = await holdCaveat(page);
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.locator("summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  await page.getByRole("radio", { name: "Caveat" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-controls")).toBeHidden();
+  letIn();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  const placed = await photosOf(page);
+  await page.locator("#undo").click();
+  await expect(page.locator("#undo")).not.toHaveAttribute("title", "Undo: Font");
+  expect(await photosOf(page)).toEqual(placed);
+});
+
+test("a font that arrives while another text is dragged stays when that drag is taken back, and is a step of its own", async ({ page }) => {
+  const letIn = await holdCaveat(page);
+  await addText(page, "Seaside");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await addText(page, "Lena");
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "Caveat" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await page.locator("#text-list button", { hasText: "Seaside" }).click();
+  const before = await ring(page);
+  await page.mouse.move(before.x, before.y);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 60, before.y + 40, { steps: 4 });
+  const arrived = page.waitForResponse(/caveat.*woff2/);
+  letIn();
+  await arrived;
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(({ family, status }) => /caveat/i.test(family) && status === "loaded"))).toBe(true);
+  await nextFrame(page);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  const after = await ring(page);
+  expect([after.x, after.y]).toEqual([before.x, before.y]);
+  await page.keyboard.press("Escape");
+  await page.locator("#text-list button", { hasText: "Lena" }).click();
+  await expect(page.getByRole("radio", { name: "Caveat" })).toBeChecked();
+});
+
 test("a text after a title gets a box on the photos, in the title's font and color", async ({ page }) => {
   await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
   await startTitle(page);

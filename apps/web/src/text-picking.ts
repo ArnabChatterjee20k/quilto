@@ -68,8 +68,8 @@ export interface TextPicking extends PhotoCommands {
   /** Puts the picked text in the strip at the top or bottom, or on the photos. */
   moveTitle(to: TitleRoom["side"] | undefined): void;
   pick(textId: string | undefined): void;
-  /** Changes the picked text. One undo step with this label, or part of the open drag with the same one. */
-  change(label: string, changes: Partial<Omit<CollageText, "id">>): void;
+  /** Changes the picked text, or the one with this id. One undo step with this label, or part of the open drag with the same one. */
+  change(label: string, changes: Partial<Omit<CollageText, "id">>, textId?: string): void;
   remove(): void;
   /** Tries again to load the fonts that the texts need. */
   loadFonts(): void;
@@ -167,10 +167,10 @@ export function createTextPicking(
     requestFrame();
   }
 
-  function change(label: string, changes: Partial<Omit<CollageText, "id">>): void {
+  function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
     const { texts } = editing.choices;
-    if (!draft) {
-      if (pickedId !== undefined) changeTexts(label, changeText(texts, pickedId, changes));
+    if (!draft || textId !== draft.id) {
+      if (textId !== undefined) changeTexts(label, changeText(texts, textId, changes));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
