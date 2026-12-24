@@ -70,12 +70,12 @@ test("a mouse moves, resizes and turns a text, each as one step, in every layout
   const [start, collage] = [await ring(page), await edge(page)];
   expect(start.x).toBeCloseTo(collage.x + collage.width / 2, 0);
 
-  await drag(page, start, { x: start.x - 150, y: start.y + 90 });
+  await drag(page, start, { x: start.x - 150, y: start.y - 290 });
   const moved = await ring(page);
   expect(moved.x).toBeCloseTo(start.x - 150, 0);
-  expect(moved.y).toBeCloseTo(start.y + 90, 0);
+  expect(moved.y).toBeCloseTo(start.y - 290, 0);
   // It jumps to the middle from a few pixels away.
-  await drag(page, moved, { x: start.x + 4, y: start.y + 70 });
+  await drag(page, moved, { x: start.x + 4, y: start.y - 270 });
   expect((await ring(page)).x).toBeCloseTo(start.x, 0);
 
   const before = await ring(page);
@@ -142,8 +142,8 @@ test("a text is picked, moved, resized and removed with the keyboard", async ({ 
 test("arrow keys say where a text is and how large", async ({ page }) => {
   await addText(page, "Kraków");
   await page.keyboard.press("Escape");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.locator("#status")).toHaveText(/^Moved to 50% across, 5[12]% down$/);
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator("#status")).toHaveText(/^Moved to 50% across, 8[12]% down$/);
   await page.keyboard.press("Shift+ArrowUp");
   await expect(page.locator("#status")).toHaveText(/^Now \d+% wide, \d+% high$/);
   const share = Number((await page.locator("#status").textContent())!.match(/\d+/)![0]) / 100;
@@ -316,9 +316,20 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
     await page.mouse.wheel(0, i % 2 ? 40 : -40);
     await nextFrame(page);
   }
-  expect(asked).toBe(1);
   await page.keyboard.press("ArrowRight"); // A change to the texts.
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+  for (let i = 0; i < 3; i++) await nextFrame(page);
+  expect(asked).toBe(1);
+
+  // Only what the person does about it, or a connection that is back, is worth another try.
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.getByRole("radio", { name: "Montserrat" }).click();
   await expect.poll(() => asked).toBe(2);
+  await expect(page.getByRole("radio", { name: "Montserrat" })).toBeChecked();
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await expect.poll(() => asked).toBe(3);
 });
 
 test("fonts, sizes, colors and what is behind a text are one step each, and typing keeps them", async ({ page }) => {
@@ -351,7 +362,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await addText(page, "Mia is 7!");
     await page.keyboard.press("Escape");
     const [start, collage] = [await ring(page), await edge(page)];
-    const y = collage.y + collage.height / 2 + side * (collage.height / 2 - start.height / 2 - 4);
+    const y = collage.y + collage.height / 2 + side * (collage.height / 2 - start.height / 2 - 10); // Any nearer, the edge catches it.
     await drag(page, start, { x: start.x + 60, y });
     const placed = await ring(page);
     expect(placed.y).toBeCloseTo(y, 0); // It didn't grow, so it is where it was dropped.
@@ -482,11 +493,11 @@ test.describe("on a phone", () => {
     await page.keyboard.type("Mia");
     await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
     const start = await ring(page);
-    await swipe(page, start, { x: start.x, y: start.y + 60 });
-    expect((await ring(page)).y).toBeCloseTo(start.y + 60, 0);
+    await swipe(page, start, { x: start.x, y: start.y - 60 });
+    expect((await ring(page)).y).toBeCloseTo(start.y - 60, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
     await page.locator("[data-text=done]").tap();
-    const [collage, middle] = [await edge(page), { x: start.x, y: start.y + 60 }];
+    const [collage, middle] = [await edge(page), { x: start.x, y: start.y - 60 }];
     await swipe(page, middle, { x: middle.x + 40, y: middle.y });
     await expect(page.locator("#text-ring")).toBeHidden(); // A finger that rests first would pick the text up instead.
     expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
@@ -521,9 +532,201 @@ test.describe("on a phone", () => {
   });
 });
 
+test("a title gets a strip of its own from the start, and photos move only when its height changes", async ({ page }) => {
+  const before = await photosOf(page);
+  await startTitle(page);
+  const waiting = await photosOf(page);
+  expect(waiting.top).toBeGreaterThan(before.top + 20);
+  expect(waiting.bottom).toBeCloseTo(before.bottom, 0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  expect(await photosOf(page)).toEqual(before);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 6 photos");
+
+  await startTitle(page);
+  await page.keyboard.type("M");
+  expect(await photosOf(page)).toEqual(waiting);
+  await page.keyboard.type("ira & Jonas");
+  expect(await photosOf(page)).toEqual(waiting);
+  await expect(page.locator("#add-title")).toBeHidden();
+  await expect(page.locator("#add-text")).toBeVisible();
+  const [title, collage] = [await ring(page), await edge(page)];
+  expect(title.x).toBeCloseTo(collage.x + collage.width / 2, 0);
+  expect(title.y + title.height / 2).toBeLessThan(waiting.top);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("12 June 2027");
+  expect((await photosOf(page)).top).toBeGreaterThan(waiting.top + 20);
+  // However long it is, the photos keep most of the collage.
+  await page.locator("#text-words").fill("All of us by the sea\n".repeat(9));
+  const crowded = await photosOf(page);
+  expect(crowded.bottom - crowded.top).toBeGreaterThan((before.bottom - before.top) * 0.58);
+  expect((await ring(page)).y + (await ring(page)).height / 2).toBeLessThan(crowded.top + 1);
+  await page.keyboard.press("Escape");
+  await page.locator("#undo").click();
+  expect(await photosOf(page)).toEqual(before);
+});
+
+test("the presets' pictures follow the title, also while it is being typed", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  const one = await previewInk(page);
+  expect(one.top).toBeGreaterThan(0);
+  expect(one.bottom).toBe(0);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("12 June 2027");
+  await expect.poll(async () => (await previewInk(page)).top, { timeout: 15_000 }).toBeGreaterThan(one.top * 1.3);
+  await expect(page.locator("#text-words")).toBeFocused();
+  await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+  await expect.poll(() => previewInk(page), { timeout: 15_000 }).toMatchObject({ top: 0 });
+  expect((await previewInk(page)).bottom).toBeGreaterThan(0);
+});
+
+test("presets, Shuffle and sizes keep the title in its strip, in a color that can be read", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  expect((await ink(page))!.colors).toContain("#1b1b1c");
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
+  await nextFrame(page);
+  expect((await ink(page))!.colors).toContain("#ffffff");
+  await page.locator("#shuffle").click();
+  await page.locator("summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  const collage = await edge(page);
+  expect((await ring(page)).y).toBeLessThan(collage.y + collage.height * 0.12);
+  // A color that the person chose stays.
+  await page.getByRole("radio", { name: "Red", exact: true }).click();
+  for (const change of [() => {}, () => page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click(), () => page.locator("#shuffle").click()]) {
+    await change();
+    await nextFrame(page);
+    expect((await ink(page))!.colors).toContain("#d2402f");
+    expect((await ink(page))!.colors).not.toContain("#ffffff");
+  }
+});
+
+test("a title that is dragged out is a text on the photos, which get the room back in the same step", async ({ page }) => {
+  const before = await photosOf(page);
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await page.keyboard.press("Escape");
+  const [title, withTitle] = [await ring(page), await photosOf(page)];
+  await drag(page, title, { x: title.x + 20, y: title.y + 10 }); // Still in the strip.
+  expect(await ring(page)).toEqual(title);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+  await drag(page, title, { x: title.x, y: title.y + 200 });
+  expect((await ring(page)).y).toBeCloseTo(title.y + 200, 0);
+  expect(await photosOf(page)).toEqual(before);
+  expect((await ink(page))!.colors).toEqual(["#1b1b1c", "#ffffff"]); // With a box, so that it can be read there.
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+  await page.locator("#undo").click();
+  expect(await photosOf(page)).toEqual(withTitle);
+
+  // The keyboard and the buttons do the same.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowDown");
+  const below = await photosOf(page);
+  expect(below.top).toBeCloseTo(before.top, 0);
+  expect(below.bottom).toBeLessThan(before.bottom - 20);
+  await page.getByRole("radio", { name: "On the photos" }).click();
+  expect(await photosOf(page)).toEqual(before);
+  await page.getByRole("radio", { name: "Top", exact: true }).click();
+  expect(await photosOf(page)).toEqual(withTitle);
+  expect(await ring(page)).toEqual(title);
+});
+
+test("in Freeform, no title moves a photo", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await page.keyboard.press("Escape");
+  await page.locator("summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  const placed = await photosOf(page);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#text-summary")).toHaveText("None");
+  expect(await photosOf(page)).toEqual(placed);
+  await startTitle(page);
+  await page.keyboard.type("Lena");
+  expect(await photosOf(page)).toEqual(placed);
+  const [title, collage] = [await ring(page), await edge(page)];
+  expect(title.y - title.height / 2).toBeLessThan(collage.y + collage.height * 0.05);
+  await expect(page.locator("#title-place")).toBeHidden();
+});
+
+test("a new text stays off the large photo, also on a phone", async ({ page }) => {
+  for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    const panel = page.locator("#panel-choice");
+    if (await panel.isVisible()) await panel.getByText("Presets").click();
+    await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
+    if (await panel.isVisible()) await panel.getByText("Text").click();
+    await addText(page, "Mia");
+    const [text, collage] = [await ring(page), await edge(page)];
+    expect(text.y - text.height / 2).toBeGreaterThan(collage.y + collage.height * 0.6);
+    expect(text.y + text.height / 2).toBeLessThan(collage.y + collage.height);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Delete");
+  }
+});
+
+test("a text goes onto one line as soon as it fits, and keeps a width that it was pulled to", async ({ page }) => {
+  await addText(page, "Mira & Jonas, 12 June 2027");
+  const size = page.getByRole("slider", { name: "Text size" });
+  await size.focus();
+  for (let i = 0; i < 30 && Number(await size.inputValue()) < 9; i++) await page.keyboard.press("ArrowRight");
+  const lines = async () => {
+    const { height } = await ring(page);
+    return height / ((Number(await size.inputValue()) / 100) * (await edge(page)).width);
+  };
+  expect(await lines()).toBeGreaterThan(2.2);
+  const twoLines = await ring(page);
+  const right = { x: twoLines.x + twoLines.width / 2, y: twoLines.y };
+  await drag(page, right, { x: right.x + 40, y: right.y }); // Not enough for one line.
+  const pulled = await ring(page);
+  expect(pulled.height).toBeCloseTo(twoLines.height, 0);
+  expect(pulled.width).toBeCloseTo(twoLines.width + 40, 0);
+  expect(pulled.x).toBeCloseTo(twoLines.x + 20, 0);
+  await page.locator("#undo").click();
+  await size.focus();
+  for (let i = 0; i < 40 && Number(await size.inputValue()) > 5; i++) await page.keyboard.press("ArrowLeft");
+  expect(await lines()).toBeLessThan(1.8);
+});
+
+test("a dragged text catches at the edge, and Export names one that was pulled over it", async ({ page }) => {
+  const note = page.locator("#cut-note");
+  const openExport = async () => {
+    await page.locator("#export").click();
+    await expect(page.locator("#save-picture")).toBeVisible();
+  };
+  await addText(page, "Summer by the lake");
+  await page.keyboard.press("Escape");
+  const [start, collage] = [await ring(page), await edge(page)];
+  const bottom = collage.y + collage.height;
+  await drag(page, start, { x: start.x + 30, y: bottom - start.height / 2 + 18 }); // A little too far.
+  const caught = await ring(page);
+  expect(caught.y + caught.height / 2).toBeCloseTo(bottom, 0);
+  await openExport();
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await page.locator("#text-section > summary").scrollIntoViewIfNeeded();
+  await drag(page, caught, { x: caught.x, y: caught.y + 60 });
+  expect((await ring(page)).y).toBeCloseTo(caught.y + 60, 0);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await openExport();
+  await expect(note).toHaveText("“Summer by the lake” is cut off at the edge.");
+  await page.getByRole("button", { name: "Show the text" }).click();
+  await expect(page.locator("#text-ring")).toBeVisible();
+  await expect(page.locator("#collage")).toBeFocused();
+});
+
 test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {
   await addText(page, "Mia");
-  await page.locator("#text-words").blur(); // Previews and their colors wait while someone types.
   const offered = () => page.locator("#text-colors [aria-label*=photos]").evaluateAll((colors) => colors.map((color) => color.outerHTML.match(/#[0-9a-f]{6}/i)?.[0]));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
   const before = await offered();
@@ -548,6 +751,45 @@ async function addText(page: Page, words: string): Promise<void> {
   await expect(page.locator("#text-words")).toBeFocused();
   await page.keyboard.type(words);
   await nextFrame(page);
+}
+
+async function startTitle(page: Page): Promise<void> {
+  if (!(await page.locator("#text-section").getAttribute("open").then((open) => open !== null))) await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await expect(page.locator("#text-words")).toBeFocused();
+  await nextFrame(page);
+}
+
+/** Where the colorful photos begin and end in the window, seen near the left edge of a white collage. No short title is there. */
+async function photosOf(page: Page): Promise<{ top: number; bottom: number }> {
+  const { x, y, width, height } = await edge(page);
+  await nextFrame(page);
+  const picture = (await page.screenshot({ clip: { x: x + width * 0.12, y, width: 1, height } })).toString("base64");
+  const [first, last] = await page.evaluate(async (picture) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+    const context = new OffscreenCanvas(1, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const { data } = context.getImageData(0, 0, 1, context.canvas.height);
+    const colorful = Array.from({ length: data.length / 4 }, (_, i) => i).filter((i) => Math.max(...data.subarray(i * 4, i * 4 + 3)) - Math.min(...data.subarray(i * 4, i * 4 + 3)) > 60);
+    return [colorful[0]!, colorful.at(-1)! + 1] as const;
+  }, picture);
+  return { top: y + first, bottom: y + last };
+}
+
+/** How many dark points the first preset's picture has in its upper and lower half. */
+function previewInk(page: Page): Promise<{ top: number; bottom: number }> {
+  return page.locator("#preset-strip canvas").first().evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const rows = Math.round(height / 2);
+    const darkIn = (y: number) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, y, width, rows);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 130) count++;
+      return count;
+    };
+    return { top: darkIn(0), bottom: darkIn(height - rows) };
+  });
 }
 
 /** The middle and size of the frame around the picked text, in the window. */

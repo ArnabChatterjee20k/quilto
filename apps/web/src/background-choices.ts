@@ -128,6 +128,9 @@ export function blendsWithPage(background: Background, pixels: Thumbnail["pixels
 /** Below this contrast ratio, two areas next to each other look like one. */
 const CLEAR_CONTRAST = 1.4;
 
+/** Large letters can be told from what is behind them. */
+export const READABLE_CONTRAST = 2.5;
+
 export function contrast(one: Color, other: Color): number {
   const [darker, lighter] = [luminance(one), luminance(other)].sort((a, b) => a - b) as [number, number];
   return (lighter + 0.05) / (darker + 0.05);
@@ -136,6 +139,30 @@ export function contrast(one: Color, other: Color): number {
 function luminance([red, green, blue]: Color): number {
   const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
   return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+export const WHITE: Color = [1, 1, 1, 1];
+/** As in a new text. */
+export const INK: Color = [0.106, 0.106, 0.11, 1];
+
+/** White or nearly black, whichever is easier to read on the background. Of a picture, only its color is known here. */
+export function clearestOn(background: Background): Color {
+  const behind = colorsOf(background);
+  const least = (color: Color) => Math.min(...behind.map((one) => contrast(color, one)));
+  return least(WHITE) > least(INK) ? WHITE : INK;
+}
+
+export function colorsOf(background: Background): readonly Color[] {
+  switch (background.kind) {
+    case "solid":
+    case "photo":
+    case "image": return [background.color];
+    case "linear-gradient":
+    case "radial-gradient": return background.stops.map(({ color }) => color);
+    case "mesh": return background.points.map(({ color }) => color);
+    case "pattern": return [background.color, background.shapeColor];
+    case "transparent": return [[1, 1, 1, 1]];
+  }
 }
 
 export function solid(hex: string, grain = 0): Background {

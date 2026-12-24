@@ -17,6 +17,8 @@ export interface KeepingNotes {
   /** A message about photos goes with them, and comes back with them. */
   follow(hasPhotos: boolean): void;
   hideOpened(): void;
+  /** The program closes when everything is written and removed. Returns what to announce. */
+  showClosing(hasPhotos: boolean): string;
   /** After files were added again. `incomplete` are names of photos that are still small copies. Returns what to announce. */
   showCompleted(count: number, incomplete: readonly string[]): string;
   /** On the start screen, because the next visit would open one of them. */
@@ -141,7 +143,7 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
       }
       const text = problemOf(state);
       const small = state.kind === "kept" ? smallCopiesIn(state) : "";
-      where.textContent = [text, small].filter((part) => part !== "").join(" ") || "Quilto keeps the collage, only on this device. Start over removes it.";
+      where.textContent = [text, small].filter((part) => part !== "").join(" ") || "Quilto keeps the collage, only on this device. Start over removes it, at the latest at your next visit.";
       showShort(text || small ? "Not all kept" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort("Not kept", true);
       if (text === problem) return;
@@ -186,6 +188,12 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
         note.hidden = true;
         putAside = text;
       }
+    },
+    showClosing(hasPhotos) {
+      removeButton.hidden = true;
+      const text = `${hasPhotos ? "Saving the last changes." : "Removing the photos from this device."} Then Quilto closes.`;
+      say(text);
+      return text;
     },
     hideOpened() {
       if (isAboutOpening) note.hidden = true;

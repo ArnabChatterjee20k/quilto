@@ -1,4 +1,4 @@
-import { dateTaken } from "./photo-shape.ts";
+import { dateTaken } from "./photo-date.ts";
 
 /** Cameras write the date at the start, before a small preview. */
 const BYTES_READ = 64 * 1024;

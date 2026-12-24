@@ -55,7 +55,7 @@ export function pictureSize({ canvas }: Collage, scale: number): PictureSize {
   return { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
 }
 
-/** A picture for a `sheet`, in cm, keeps its size on paper at every scale. Other pictures print larger when they have more pixels. */
+/** A picture for a `sheet`, in cm, keeps its size on paper when it has fewer pixels. With more of them, and for other sizes, it prints larger. */
 export function pictureDpi({ canvas }: Collage, scale: number, sheet: CanvasSize | undefined): number {
-  return sheet ? Math.round((canvas.width * scale * CM_PER_INCH) / sheet.width) : PRINT_DPI;
+  return sheet ? Math.round((canvas.width * Math.min(1, scale) * CM_PER_INCH) / sheet.width) : PRINT_DPI;
 }

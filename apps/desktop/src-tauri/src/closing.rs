@@ -1,15 +1,25 @@
-//! Asks before the window closes, in the cases in which the page would ask in a browser.
+//! Asks before the window closes, in the cases in which the page would ask in a browser. Then lets the page finish.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{WebviewWindow, WindowEvent};
 
 /// The page can be busy for a moment, or not work any more.
 const WAIT_FOR_PAGE: Duration = Duration::from_secs(2);
+
+/// Longer than removing 1,000 photos takes. What is left then goes at the next start.
+const WAIT_FOR_REMOVING: Duration = Duration::from_secs(60);
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+
+/// The page removes the photos that only Undo could still bring back.
+const PREPARE: &str = "
+    window.isReadyToClose = false;
+    Promise.resolve(window.prepareToClose?.()).catch(() => {}).then(() => { window.isReadyToClose = true; });
+";
 
 /// Tells whether the page would ask, and whether a picture is being saved.
 const WHAT_WOULD_BE_LOST: &str = "
@@ -29,19 +39,31 @@ pub fn ask_before_closing(window: &WebviewWindow) {
             if is_asking.swap(true, Ordering::Relaxed) {
                 return;
             }
-            let (tell, told) = channel();
-            let _ = window.eval_with_callback(WHAT_WOULD_BE_LOST, move |answer| drop(tell.send(answer)));
             let (window, is_asking) = (window.clone(), is_asking.clone());
             thread::spawn(move || {
                 // Without an answer, asking is safer than closing.
-                let lost = told.recv_timeout(WAIT_FOR_PAGE).unwrap_or_default();
+                let lost = ask_page(&window, WHAT_WOULD_BE_LOST).unwrap_or_default();
                 if lost.contains("nothing") || wants_to_close(&window, lost.contains("picture")) {
+                    let _ = window.eval(PREPARE);
+                    let start = Instant::now();
+                    while start.elapsed() < WAIT_FOR_REMOVING
+                        && ask_page(&window, "window.isReadyToClose").is_some_and(|answer| answer.contains("false"))
+                    {
+                        thread::sleep(LOOK_EVERY);
+                    }
                     let _ = window.destroy();
                 }
                 is_asking.store(false, Ordering::Relaxed);
             });
         }
     });
+}
+
+/// Nothing when the page doesn't answer.
+fn ask_page(window: &WebviewWindow, script: &str) -> Option<String> {
+    let (tell, told) = channel();
+    let _ = window.eval_with_callback(script, move |answer| drop(tell.send(answer)));
+    told.recv_timeout(WAIT_FOR_PAGE).ok()
 }
 
 /// Space and Enter keep the app open, and so does closing the question itself. The dialog plugin can't tell that apart

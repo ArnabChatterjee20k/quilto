@@ -13,6 +13,8 @@ export type KeepingRequest =
   | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
   /** The page may be gone in a moment. */
   | { readonly task: "finish" }
+  /** The program closes, and waits for `isReadyToClose`: everything that Undo could bring back is removed by then. */
+  | { readonly task: "prepare to close" }
   | { readonly task: "keep picture"; readonly id: string; readonly picture: Omit<KeptPicture, "fileSize" | "fileDate">; readonly file: File }
   /** Where the faces in a picture that came before are. */
   | { readonly task: "keep faces"; readonly id: string; readonly faces: readonly FaceBox[] }
@@ -40,6 +42,7 @@ export type KeepingNews =
   /** The collage of this tab from now on. */
   | { readonly collageId: string }
   | { readonly needsRoom: true }
+  | { readonly isReadyToClose: true }
   | { readonly state: KeepingState };
 
 /** Without a `file`, the original was not kept in time. */
@@ -135,6 +138,7 @@ let letGoOfCollage = () => {};
 let isFailing = false;
 let lastPictureAt = 0;
 let isWorking = false;
+let isClosing = false;
 let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 let toldState = "";
 let asksForRoom = false;
@@ -148,6 +152,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
     case "finish": return finish();
+    case "prepare to close": return prepareToClose();
     case "keep picture": {
       lost.delete(data.id);
       // Reading these from the disk can wait for it, so the page doesn't do it.
@@ -274,7 +279,9 @@ async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
     const picture = pictureOf.get(id);
     const original = fileOf.get(id);
     const name = picture?.name ?? (nameOf.get(id) || "photo");
-    const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified: picture?.fileDate ?? 0 }) : undefined;
+    // Its own date, also when the picture can't be read now, or the photo would be another one from then on.
+    const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
+    const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     const { small, ...rest } = picture ?? {};
     return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
@@ -425,9 +432,21 @@ function finish(): void {
   void removeUnneeded(Infinity).catch(() => {});
 }
 
+/** What is being written now ends first, so nothing comes after the removing. Originals that wait are not begun any more. */
+function prepareToClose(): void {
+  isClosing = true;
+  writeFacesAt = 0;
+  for (const id of removeAt.keys()) removeAt.set(id, 0);
+  if (!isWorking) void work();
+}
+
 /** One thing at a time, the most important first. */
 async function work(): Promise<void> {
-  if (isWorking || !database) return tellState();
+  if (isWorking) return tellState();
+  if (!database) {
+    if (isClosing) tell({ isReadyToClose: true });
+    return tellState();
+  }
   isWorking = true;
   clearTimeout(wakeTimer);
   try {
@@ -439,6 +458,7 @@ async function work(): Promise<void> {
   }
   isWorking = false;
   tellState();
+  if (isClosing) tell({ isReadyToClose: true });
 }
 
 async function doNext(): Promise<boolean> {
@@ -498,6 +518,7 @@ async function writeFaces(): Promise<void> {
 }
 
 function* waitingOriginals(): Generator<string, undefined> {
+  if (isClosing) return;
   for (const id of needed) if (!storedOriginals.has(id) && !lost.has(id) && known.get(id)?.file) yield id;
 }
 
@@ -526,7 +547,9 @@ async function keepOriginal(id: string): Promise<void> {
     return;
   }
   try {
-    await write(["originals"], (stores) => void stores("originals").put(new Blob([file], { type: file.type }), [collageId, id]));
+    // Without its name, which would stay on the disk after the photo is gone: the database only deletes it at some later time.
+    const original = new File([file], "", { type: file.type, lastModified: file.lastModified });
+    await write(["originals"], (stores) => void stores("originals").put(original, [collageId, id]));
     if (owner === collageId) storedOriginals.add(id);
   } catch {
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
@@ -554,7 +577,7 @@ async function hasRoomFor(file: File): Promise<boolean> {
 
 /** It can have left the collage while it was written. */
 function removeLaterIfUnneeded(ids: readonly string[]): void {
-  for (const id of ids) if (!needed.has(id)) removeAt.set(id, Date.now() + REMOVE_AFTER_MS);
+  for (const id of ids) if (!needed.has(id)) removeAt.set(id, isClosing ? 0 : Date.now() + REMOVE_AFTER_MS);
 }
 
 async function removeUnneeded(until: number): Promise<boolean> {

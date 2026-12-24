@@ -117,5 +117,5 @@ it("still covers everything with whatever shapes were swapped", () => {
 it("places 1,000 photos with many swaps as fast as without", () => {
   let input: readonly Photo[] = photos(1000);
   for (let i = 0; i < 100; i++) input = swapPhotos(input, `${i}`, `${999 - i}`);
-  for (const layout of [layouts[1]!, layouts[4]!, layouts[7]!]) expect(partOfAllowedTime(10, 50, (run) => placeLayout(input, collage(layout, canvases[0]!, run)))).toBeLessThan(1);
+  for (const layout of [layouts[1]!, layouts[4]!, layouts[7]!]) expect(partOfAllowedTime(10, 10, (run) => placeLayout(input, collage(layout, canvases[0]!, run)))).toBeLessThan(1);
 });

@@ -579,7 +579,7 @@ export function createPhotoPicking(
       const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !cropping.photoId && !isLocked(picked);
       for (const [ring, id] of [[pickedRing, picked], [targetRing, dropTarget ?? swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
-        ring.hidden = box === undefined || cropping.photoId !== undefined;
+        ring.hidden = box === undefined || (cropping.photoId !== undefined && (ring === pickedRing || dropTarget === undefined));
         if (!box) continue;
         ring.style.transform = `translate(${box.x}px, ${box.y}px) rotate(${box.angle}deg)`;
         ring.style.width = `${box.width}px`;
