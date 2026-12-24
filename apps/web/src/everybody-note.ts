@@ -56,6 +56,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     clearTimeout(timer);
     timer = undefined;
     photoIds = photos.find();
+    console.log("ZZ", photoIds.join());
     dismissedIds = new Set(photoIds.filter((id) => dismissedIds.has(id)));
     show();
     onFound();
