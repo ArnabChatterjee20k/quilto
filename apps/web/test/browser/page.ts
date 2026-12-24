@@ -1,14 +1,18 @@
 import { adjustmentAmounts, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
-import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
+import { drawPicture } from "../../src/picture-drawing.ts";
 import { drawnScale } from "../../src/picture-background.ts";
+import { UnreadablePhotos } from "../../src/picture-problem.ts";
+import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
+import type { OpenTiles } from "../../src/picture-tiles.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
-import type { PictureProblem } from "../../src/picture-worker.ts";
-import { download, savePicture } from "../../src/save-picture.ts";
-import { textChecks } from "./text.ts";
+import type { PictureProblem } from "../../src/picture-problem.ts";
+import { savePicture, saveToFolder } from "../../src/save-picture.ts";
+import { loadTextFonts } from "../../src/text-fonts.ts";
+import { mixedTexts, textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
 
@@ -30,8 +34,8 @@ declare global {
     saveOnClear(format: "png" | "jpeg"): Promise<unknown>;
     /** The color of the first pixel. */
     cornerOf(base64: string): Promise<string>;
-    /** Compares a saved file with the same picture drawn at once. */
-    compareSaved(base64: string, choices: PictureChoices, isStyled?: boolean): Promise<string>;
+    /** Compares a saved file with the same picture drawn at once. By default a PNG has to be the same. */
+    compareSaved(base64: string, choices: PictureChoices, isStyled?: boolean, mostOff?: number): Promise<string>;
   }
 }
 
@@ -142,7 +146,7 @@ async function onlyBackground(background: Background): Promise<Picture> {
 /** Most checks have photos that are not turned, on a color. */
 type SimplePicture = Omit<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts"> & Partial<Pick<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts">>;
 
-async function drawn(picture: SimplePicture, scale: number, bandPixels?: number): Promise<Uint8ClampedArray> {
+async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
@@ -153,7 +157,7 @@ async function drawn(picture: SimplePicture, scale: number, bandPixels?: number)
   }, (part) => {
     if (part < progress || part > 1) throw new Error(`progress went from ${progress} to ${part}`);
     progress = part;
-  }, bandPixels);
+  }, bandPixels, openTiles);
   if (at !== pixels.length || progress !== 1) throw new Error(`${at} of ${pixels.length} bytes drawn, progress ${progress}`);
   return pixels;
 }
@@ -440,6 +444,27 @@ for (const [name, background] of Object.entries(backgrounds))
     }
   };
 
+/** As for a worker without WebGL2. */
+async function drawnWithPageTiles(picture: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+  const { port1, port2 } = new MessageChannel();
+  const stop = drawTilesFor(port2);
+  try {
+    return await drawn(picture, scale, undefined, (request) => openTilesOnPage(port1, request));
+  } finally {
+    stop();
+  }
+}
+
+checks["is the same when the page draws for a worker without WebGL2"] = async () => {
+  await loadTextFonts(mixedTexts);
+  const pictures = [["shadows, frames and texts", { ...(await styledPicture()), texts: mixedTexts }] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
+  const { collage, ...turned } = await freeformPicture({ background: backgrounds.mesh!, photoStyle: styles["a sharp shadow and a border"]! });
+  for (const { name, adjustments } of photoLooks) pictures.push([name, { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments }]);
+  for (const [name, picture] of pictures) {
+    const { most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), 0);
+    expect(most <= 1, `${name} is off by ${most}`); // See-through shadows can be rounded differently.
+  }
+};
 checks["covers the last pixels of sides that were rounded"] = async () => {
   const picture = await onlyBackground(backgrounds.mesh!);
   for (const canvas of [{ width: 4961, height: 3508 }, { width: 1001, height: 333 }]) {
@@ -683,18 +708,18 @@ const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), 
 async function saveAndDownload(picture: Picture, choices: PictureChoices): Promise<"saved" | PictureProblem> {
   const outcome = await savePicture(picture, choices, 300, () => {}).result;
   if (outcome.kind !== "finished") return outcome;
-  download(outcome.file);
+  const place = await saveToFolder(outcome.file, new AbortController().signal);
   outcome.release();
-  return "saved";
+  return place !== "canceled" && place.kind !== "saved" ? place : "saved";
 }
 
 window.save = async (choices, isStyled) => saveAndDownload(await (isStyled ? styledPicture() : savedPicture()), choices);
 window.saveOnClear = async (format) => saveAndDownload(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 });
 window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;
-window.compareSaved = async (base64, choices, isStyled) => {
+window.compareSaved = async (base64, choices, isStyled, mostOff) => {
   const { data: saved } = await openSaved(base64);
   const { most } = compare(saved, await drawn(await (isStyled ? styledPicture() : savedPicture()), choices.scale), 0);
-  return most <= (choices.format === "png" ? 0 : 60) ? "" : `off by ${most}`;
+  return most <= (mostOff ?? (choices.format === "png" ? 0 : 60)) ? "" : `off by ${most}`;
 };
 
 async function openSaved(base64: string): Promise<ImageData> {

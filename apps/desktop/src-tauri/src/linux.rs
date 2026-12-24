@@ -1,0 +1,118 @@
+use std::ffi::{CStr, c_char, c_int};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use gtk::glib;
+use gtk::glib::translate::ToGlibPtr;
+use gtk::prelude::*;
+use gtk::{FileChooserAction, FileChooserNative, ResponseType, Window};
+use tauri::{DragDropEvent, WindowEvent};
+use webkit2gtk::{FileChooserRequest, FileChooserRequestExt, Settings, WebView, WebViewExt};
+
+/// The private storage of the page, which is still off by default in WebKitGTK. WebGL in workers is off too and has to
+/// stay so: in 2.52 it can empty the page's own canvas.
+const NEEDED: [&CStr; 2] = [c"FileSystem", c"StorageAPI"];
+
+pub fn prepare(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    // WebKitGTK tells the page of dropped files only as links. So a drop opens the page's own chooser for a folder,
+    // which gets the dropped files and folders as its answer, without a dialog.
+    let dropped = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+    window.on_window_event({
+        let (window, dropped) = (window.clone(), dropped.clone());
+        move |event| {
+            let WindowEvent::DragDrop(event) = event else { return };
+            let is_over = matches!(event, DragDropEvent::Enter { .. } | DragDropEvent::Over { .. });
+            let mut script = "";
+            if let DragDropEvent::Drop { paths, .. } = event {
+                // A dropped link comes as a path too.
+                let files: Vec<_> = paths.iter().filter(|path| path.exists()).cloned().collect();
+                if !files.is_empty() {
+                    *dropped.lock().unwrap() = files;
+                    script = "document.querySelector('#choose-folder').click()";
+                }
+            }
+            // Also on every move, because the page hides its hint whenever WebKitGTK says that a part was left.
+            let _ = window.eval(format!(
+                "document.body.toggleAttribute('data-dragging-files', {is_over}); {script}"
+            ));
+        }
+    });
+    window.with_webview(move |webview| {
+        let webview = webview.inner();
+        if let Some(settings) = WebViewExt::settings(&webview) {
+            turn_on_needed(&settings);
+        }
+        webview.connect_run_file_chooser(move |webview, request| {
+            let dropped = std::mem::take(&mut *dropped.lock().unwrap());
+            if !dropped.is_empty() {
+                select(request, &dropped);
+                return true;
+            }
+            // WebKitGTK doesn't say that a folder is wanted and shows a dialog for files. The page's only chooser that
+            // takes any kind of file is the one for a folder.
+            let wants_folder = request.mime_types().is_empty();
+            if wants_folder {
+                choose_folder(webview, request);
+            }
+            wants_folder
+        });
+    })
+}
+
+/// WebKitGTK gives the page the files in the folder.
+fn choose_folder(webview: &WebView, request: &FileChooserRequest) {
+    let window = webview.toplevel().and_downcast::<Window>();
+    let dialog = FileChooserNative::new(
+        Some("Choose a folder"),
+        window.as_ref(),
+        FileChooserAction::SelectFolder,
+        None,
+        None,
+    );
+    let request = request.clone();
+    glib::spawn_future_local(async move {
+        let response = dialog.run_future().await;
+        match dialog.filename().filter(|_| response == ResponseType::Accept) {
+            Some(folder) => select(&request, &[folder]),
+            None => request.cancel(),
+        }
+    });
+}
+
+fn select(request: &FileChooserRequest, paths: &[PathBuf]) {
+    let paths: Vec<_> = paths.iter().filter_map(|path| path.to_str()).collect();
+    request.select_files(&paths);
+}
+
+#[repr(C)]
+struct FeatureList(std::marker::PhantomData<u8>, [u8; 0]);
+#[repr(C)]
+struct Feature(std::marker::PhantomData<u8>, [u8; 0]);
+
+// WebKitGTK 2.42 and later have these, the webkit2gtk crate doesn't yet.
+unsafe extern "C" {
+    fn webkit_settings_get_all_features() -> *mut FeatureList;
+    fn webkit_feature_list_get_length(list: *mut FeatureList) -> usize;
+    fn webkit_feature_list_get(list: *mut FeatureList, index: usize) -> *mut Feature;
+    fn webkit_feature_list_unref(list: *mut FeatureList);
+    fn webkit_feature_get_identifier(feature: *mut Feature) -> *const c_char;
+    fn webkit_settings_set_feature_enabled(
+        settings: *mut webkit2gtk::ffi::WebKitSettings,
+        feature: *mut Feature,
+        enabled: c_int,
+    );
+}
+
+fn turn_on_needed(settings: &Settings) {
+    // SAFETY: the list owns its features and is freed last. Names are C strings that live as long as their feature.
+    unsafe {
+        let list = webkit_settings_get_all_features();
+        for i in 0..webkit_feature_list_get_length(list) {
+            let feature = webkit_feature_list_get(list, i);
+            if NEEDED.contains(&CStr::from_ptr(webkit_feature_get_identifier(feature))) {
+                webkit_settings_set_feature_enabled(settings.to_glib_none().0, feature, 1);
+            }
+        }
+        webkit_feature_list_unref(list);
+    }
+}

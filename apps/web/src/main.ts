@@ -391,7 +391,7 @@ function startRenderer(): Renderer {
       },
     });
   } catch (error) {
-    element("empty").textContent = "Quilto needs WebGL 2, which this browser doesn’t have or has turned off.";
+    element("empty").textContent = "Quilto needs WebGL 2, which isn’t available here or is turned off.";
     throw error;
   }
 }
