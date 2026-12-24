@@ -27,11 +27,14 @@ test("a look changes all photos and can be changed further, each in one undo ste
   await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
   await expect(slider(page, "Saturation")).toHaveValue("-100");
 
-  await slider(page, "Warmth").focus();
+  await expect(slider(page, "Warmth")).toBeDisabled(); // It would change nothing.
+  await expect(page.locator("#no-warmth")).toHaveText("Black and white photos have no warmth to change.");
+
+  await slider(page, "Fade").focus();
   await page.keyboard.down("ArrowRight");
   for (let i = 0; i < 3; i++) await page.keyboard.down("ArrowRight");
   await page.keyboard.up("ArrowRight");
-  await expect(slider(page, "Warmth")).toHaveValue("4");
+  await expect(slider(page, "Fade")).toHaveValue("4");
   await expect(summary).toHaveText("Your own");
   await expect(page.locator("#photo-looks").getByRole("radio", { checked: true })).toHaveCount(0);
   await undo.click();
@@ -39,6 +42,8 @@ test("a look changes all photos and can be changed further, each in one undo ste
   await undo.click();
   await expect(look(page, "Original")).toBeChecked();
   await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await expect(slider(page, "Warmth")).toBeEnabled();
+  await expect(page.locator("#no-warmth")).toBeHidden();
 });
 
 test("a preset and Shuffle keep the colors of the photos, and so does the next visit", async ({ page }) => {
@@ -140,6 +145,26 @@ test("on a small phone, the colors of one photo open under the collage", async (
   expect(photo!.y).toBeGreaterThan(50);
   expect(photo!.y + photo!.height).toBeLessThan(toolbar!.y); // It stays in sight while its colors change.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("a slider that goes both ways is filled from its middle, and Warmth keeps its value while there is no color", async ({ page }) => {
+  const filled = (name: string) => page.locator(`#${name} ui-slider-track`).evaluate((track) => {
+    const stops = [...getComputedStyle(track).backgroundImage.matchAll(/([\d.]+)%/g)].map(([, percent]) => Number(percent));
+    return [Math.min(...stops), Math.max(...stops)];
+  });
+  expect(await filled("warmth")).toEqual([50, 50]);
+  await slider(page, "Warmth").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => filled("warmth")).toEqual([50, 52]);
+  await slider(page, "Saturation").focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => filled("saturation")).toEqual([49, 50]);
+  await page.keyboard.press("Home");
+  await expect(slider(page, "Warmth")).toBeDisabled();
+  await expect(slider(page, "Warmth")).toHaveValue("4");
+  await page.keyboard.press("ArrowRight");
+  await expect(slider(page, "Warmth")).toBeEnabled();
+  await expect(slider(page, "Warmth")).toHaveValue("4");
 });
 
 test("every look is shown on the person's own photo", async ({ page }) => {

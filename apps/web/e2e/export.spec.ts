@@ -362,6 +362,30 @@ test("print sizes keep their size on paper, and JPEG names the work it is based 
   expect([saved.width, saved.height, saved.dpi]).toEqual([2481, 1754, 150]);
 });
 
+test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says how many it gets", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "40");
+  await typeSide(page, "Height", "30");
+  await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
+  const dialog = page.getByRole("dialog", { name: "Export your collage" });
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(dialog.locator("#print-note")).toHaveText("Prints 40 × 30 cm at 300 dpi, enough to look sharp up close.");
+  await dialog.getByRole("radio", { name: "Quick share" }).click();
+  await expect(dialog.locator("#print-note")).toHaveText("Prints 40 × 30 cm at 150 dpi, a little soft up close, good on a wall.");
+  await page.keyboard.press("Escape");
+  const saved = await openSaved(page, await exportPicture(page, "JPEG", "Full quality"));
+  expect([saved.width, saved.height, saved.dpi]).toEqual([4724, 3543, 300]);
+
+  await typeSide(page, "Width", "300");
+  await typeSide(page, "Height", "200");
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(dialog.locator("#print-note")).toHaveText("Prints 300 × 200 cm at 103 dpi, soft up close, good from a few steps away.");
+  await expect(dialog.getByRole("radio", { name: "Large print" })).toBeHidden(); // It would have no more pixels.
+});
+
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
@@ -1015,6 +1039,11 @@ async function setSlider(page: Page, name: string, section: string, key: string,
   await page.locator("aside > details > summary", { hasText: section }).click();
   await page.getByRole("slider", { name }).focus();
   for (let i = 0; i < times; i++) await page.keyboard.press(key);
+}
+
+async function typeSide(page: Page, name: "Width" | "Height", text: string): Promise<void> {
+  await page.getByRole("textbox", { name, exact: true }).fill(text);
+  await page.keyboard.press("Enter");
 }
 
 async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {

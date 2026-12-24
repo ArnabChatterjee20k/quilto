@@ -1,9 +1,10 @@
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import type { PhotoFrame, Placements } from "@quilto/engine";
+import { isSame } from "@quilto/engine";
+import type { PhotoFrame, PhotoShadow, Placements } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
-import { canvasSizes } from "./collage-choices.ts";
+import { canvasOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { hidesShadows, shadowChoiceOf, widestUsefulFrame, withFrame, withShadow } from "./photo-style-choices.ts";
@@ -25,14 +26,22 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
   const note = element("shadow-note");
   /** The last frame of each kind, so that going back to one brings its width and color along. */
   const earlier = new Map<FrameChoice, PhotoFrame>();
+  /** The shadow that came with a frame. It goes with that frame too, unless the person chose one meanwhile. */
+  let broughtShadow: PhotoShadow | undefined;
   const current = () => editing.choices.photoStyle;
 
   joinDrags(shadow, "Shadow");
-  shadow.addEventListener("valuechange", (event) => editing.change("Shadow", { photoStyle: withShadow(current(), event.detail.value as ShadowChoice) }));
+  shadow.addEventListener("valuechange", (event) => {
+    broughtShadow = undefined;
+    editing.change("Shadow", { photoStyle: withShadow(current(), event.detail.value as ShadowChoice) });
+  });
   joinDrags(frame, "Frame");
   frame.addEventListener("valuechange", (event) => {
     const choice = event.detail.value as FrameChoice;
-    editing.change("Frame", { photoStyle: withFrame(current(), choice, editing.choices.background, earlier.get(choice)) });
+    const chosen = broughtShadow && isSame(current().shadow, broughtShadow) ? withShadow(current(), "none") : current();
+    const photoStyle = withFrame(chosen, choice, editing.choices.background, earlier.get(choice));
+    broughtShadow = chosen.shadow ? undefined : photoStyle.shadow;
+    editing.change("Frame", { photoStyle });
   });
   changesInDrags(width, "Frame width", (value) => {
     const { frame: shown } = current();
@@ -56,7 +65,7 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
       if (frame.value !== frameChoice) frame.value = frameChoice;
       note.hidden = shadowChoice === "none" || shown !== undefined || !hidesShadows(background);
       width.hidden = !shown;
-      if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasSizes[size]!.width));
+      if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasOf(size).width));
       picker.hidden = shown?.kind !== "border";
       if (shown?.kind === "border" && picker.value.slice(0, 7).toLowerCase() !== hexOf(shown.color)) picker.value = hexOf(shown.color);
     },

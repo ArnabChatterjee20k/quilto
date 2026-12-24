@@ -43,8 +43,14 @@ describe("collageFrom", () => {
   });
 });
 
+it("draws no wider margin than a low canvas has room for, and keeps the chosen one", () => {
+  const low = { ...startingChoices, margin: 140, size: { width: 4000, height: 1000, unit: "px" } } as const;
+  expect(collageFrom(low, 1).margin).toBe(280);
+  expect(collageFrom({ ...low, size: "Banner 2:1" }, 1).margin).toBe(420);
+});
+
 it("mostSpacing allows the whole range with few photos", () => {
-  expect(mostSpacing(startingChoices, 12)).toEqual({ gap: 50, corners: 80 });
+  expect(mostSpacing(startingChoices, 12)).toEqual({ margin: 140, gap: 50, corners: 80 });
   expect(mostSpacing(startingChoices, 1000).gap).toBeLessThan(10);
 });
 
