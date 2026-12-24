@@ -316,9 +316,20 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
     await page.mouse.wheel(0, i % 2 ? 40 : -40);
     await nextFrame(page);
   }
-  expect(asked).toBe(1);
   await page.keyboard.press("ArrowRight"); // A change to the texts.
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+  for (let i = 0; i < 3; i++) await nextFrame(page);
+  expect(asked).toBe(1);
+
+  // Only what the person does about it, or a connection that is back, is worth another try.
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.getByRole("radio", { name: "Montserrat" }).click();
   await expect.poll(() => asked).toBe(2);
+  await expect(page.getByRole("radio", { name: "Montserrat" })).toBeChecked();
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await expect.poll(() => asked).toBe(3);
 });
 
 test("fonts, sizes, colors and what is behind a text are one step each, and typing keeps them", async ({ page }) => {

@@ -55,9 +55,11 @@ export function createTextPanel(
   let sectionBefore: HTMLDetailsElement | undefined;
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
-  section.addEventListener("toggle", () => {
-    if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" }))).catch(() => undefined);
-  });
+  const loadForButtons = (retries: boolean) => {
+    if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+  };
+  section.addEventListener("toggle", () => loadForButtons(false));
+  addEventListener("online", () => loadForButtons(true));
   for (const name of textFonts) {
     const item = document.createElement("ui-segmented-control-item");
     item.value = name;
@@ -167,7 +169,7 @@ export function createTextPanel(
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
-    await loadTextFonts([{ font: name, words }]).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
+    await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
     const text = texts.picked;
     if (text?.id !== id || font.value !== name) return;
     const again = () => withFont(text, name, canvasSize());

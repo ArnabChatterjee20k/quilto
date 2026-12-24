@@ -282,14 +282,16 @@ export function createTextPicking(
     canvas.focus({ preventScroll: true });
   });
 
-  function loadFonts(): void {
+  function loadFonts(retries = false): void {
     const { texts } = editing.choices;
     fontsFor = [texts, draft];
     const all = draft ? [...texts, seen(draft)] : texts;
     if (all.length === 0) return;
     const wasMissing = texts.length > 0 && !hasTextFonts(texts);
-    void loadTextFonts(all).then(() => wasMissing && onFontsArrived(), () => undefined).then(requestFrame); // Others can have arrived.
+    void loadTextFonts(all, retries).then(() => wasMissing && onFontsArrived(), () => undefined).then(requestFrame); // Others can have arrived.
   }
+
+  addEventListener("online", () => loadFonts(true));
 
   function putBack(): void {
     if (!drag) return photos.putBack();
@@ -309,7 +311,7 @@ export function createTextPicking(
       drawnFor = [];
       return;
     }
-    // Only after a change, and not for every step of a drag, or a file that can't be read is asked for all the time.
+    // Only after a change, and not for every step of a drag.
     if ((fontsFor[0] !== texts || fontsFor[1] !== draft) && !drag && heldKey === undefined) loadFonts();
     const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
     const needed = [texts, draft, view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
@@ -351,7 +353,7 @@ export function createTextPicking(
     pick,
     change,
     remove,
-    loadFonts,
+    loadFonts: () => loadFonts(true),
     settle() {
       endKeyDrag();
       endDrag();
