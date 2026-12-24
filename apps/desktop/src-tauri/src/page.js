@@ -1,0 +1,40 @@
+// Runs before the page. It is all that the page knows of this app: how to save a file,
+// how much room there is for its photos, and what it does without.
+{
+  const PART_BYTES = 4 * 1024 * 1024;
+  const { invoke } = window.__TAURI_INTERNALS__;
+
+  /** The app rejects with the name of the exception that the page expects. */
+  const ask = (command, input, options) => invoke(command, input, options).catch((name) => {
+    throw new DOMException("The picture was not saved", name);
+  });
+
+  // WebKit on Linux has no sharing. On a Mac and on Windows nobody has tried it in a window like this one (#419).
+  delete Navigator.prototype.canShare;
+  // The page has no use for these.
+  delete window.RTCPeerConnection;
+  delete window.webkitRTCPeerConnection;
+
+  window.roomToKeep = () => invoke("room_to_keep");
+
+  window.saveFile = async (file, name, signal) => {
+    const place = await ask("choose_picture_file", { name });
+    if (place === null) return undefined;
+    const { picture, folder } = place;
+    // At once, because a slow disk can still be busy with the last part. All that comes after it is refused.
+    const discard = () => invoke("discard_picture", { picture });
+    signal.addEventListener("abort", discard);
+    try {
+      signal.throwIfAborted();
+      for (let start = 0; start < file.size; start += PART_BYTES)
+        await ask("write_picture", await file.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture) } });
+      await ask("finish_picture", { picture });
+    } catch (error) {
+      await discard();
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", discard);
+    }
+    return folder;
+  };
+}

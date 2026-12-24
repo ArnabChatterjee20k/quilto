@@ -7,8 +7,9 @@ import {
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import type { SwatchPicture } from "./background-worker.ts";
-import { canvasSizes } from "./collage-choices.ts";
+import type { SwatchPicture } from "./swatch-drawing.ts";
+import { canvasOf, sizeName } from "./collage-choices.ts";
+import type { ChosenSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
@@ -58,13 +59,13 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   /** The tab that was last scrolled into sight. After that, the person can scroll the row as they like. */
   let tabInSight: BackgroundTab | undefined;
   let shown: Background | undefined;
-  let shownSize = "";
+  let shownSize: ChosenSize | undefined = "";
   let lastColor = "#ffffff";
   let pickedId: string | undefined;
   /** What the choices on screen were made for. */
   let builtFor: string | undefined;
   /** The canvas size for which the small pictures were drawn. */
-  let drawnSize = "";
+  let drawnSize: ChosenSize | undefined = "";
   let photoColorsOf: { photos: string; choices: readonly BackgroundChoice[] } = { photos: "", choices: [] };
   /** The tab a background is being chosen from. It stays open, also for a plain color made from the photos. */
   let choosingFrom: BackgroundTab | undefined;
@@ -77,7 +78,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   let offeredPhotos: { readonly ids: readonly string[]; readonly from: ReadonlySet<string> } = { ids: [], from: new Set() };
 
   const current = () => editing.choices.background;
-  const canvasSize = () => canvasSizes[editing.choices.size]!;
+  const canvasSize = () => canvasOf(editing.choices.size);
 
   function change(background: Background, label = "Background"): void {
     imagesChosen++;
@@ -157,7 +158,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   }
 
   function buildChoices(): void {
-    const needed = `${tab} ${tab === "photo" ? `${pickedId} ${photosNow()}` : ""} ${tab === "photo" || tab === "image" ? editing.choices.size : ""}`;
+    const needed = `${tab} ${tab === "photo" ? `${pickedId} ${photosNow()}` : ""} ${tab === "photo" || tab === "image" ? sizeName(editing.choices.size) : ""}`;
     // Undo can bring back a background that isn't in the list any more.
     const isMissing = (tab === "photo" || tab === "photo-colors") && tabOf(current()) === tab && !swatches.some(({ background }) => isSameChoice(background, current()));
     if (builtFor === needed && !isMissing) return;
@@ -374,7 +375,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
       if (shown && tabOf(shown) !== tabOf(background)) tab = choosingFrom ?? tabOf(background);
       if (background !== shown || size !== shownSize) {
         summarize("background", nameOf(background, nameOfColor));
-        pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasSizes[size]!);
+        pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasOf(size));
       }
       shown = background;
       shownSize = size;
