@@ -4,6 +4,7 @@ import type { Photo, View } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
+import { createLayoutPlaces } from "../src/layout-places.ts";
 
 const square = (id: string): Photo => ({ id, width: 100, height: 100 });
 
@@ -28,7 +29,7 @@ function startWith(ids: readonly string[], view: View = { scale: 0.5, offsetX: 1
     view,
     windowWidth: 1200,
   };
-  const freeform = createFreeform(editing, now);
+  const freeform = createFreeform(editing, createLayoutPlaces(), now);
   const placed = () => placeTiles(freeform.arrangement!, now.collage.canvas);
   /** Its middle on screen. */
   const middle = (id: string) => {

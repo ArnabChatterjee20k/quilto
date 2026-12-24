@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -8,6 +8,7 @@ import { collageFrom, gapFor, photosInPlaces, textsOf } from "./collage-choices.
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
+import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import { isTyping } from "./text-panel.ts";
@@ -46,7 +47,7 @@ const JUST_CHOSEN_MS = 1000;
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
-  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
+  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
   cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void, onBackground: () => void,
@@ -82,11 +83,11 @@ export function createPresetStrip(
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
 
-  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), colors });
+  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
   /** The look without what stays as it is. */
-  function chosenPart({ layout, gap, margin, corners, photoStyle, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
+  function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background }: CollageLook): Partial<CollageChoices> {
+    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
   let lastChosen = { presetId: "", at: 0 };
@@ -96,7 +97,7 @@ export function createPresetStrip(
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const { choices } = editing;
     const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
-    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen }, choices)) {
+    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
       const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
       const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
@@ -154,7 +155,7 @@ export function createPresetStrip(
   function placed(choices: CollageChoices): PlacedCollage {
     const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
     const collage = drawnCollage(choices, photos.length, choices.isFreeform);
-    return { collage, tiles: choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage) };
+    return { collage, tiles: choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : places.place(photos, choices) };
   }
 
   /** An arrangement can have started from another layout than the one that is chosen now. */
@@ -231,16 +232,18 @@ export function createPresetStrip(
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return;
-    const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => cropOf(id, shown.crops))]);
+    const sampleNow = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => cropOf(id, shown.crops))]);
     for (const preview of previews) {
-      const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
+      const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
+      // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
+      const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, keepsPlaces);
       const title = textsOf(choices).filter(({ titleAt }) => titleAt); // Without its words, the strip would look like a mistake.
-      const drawnFor = JSON.stringify([collage, title, devicePixelRatio, title.length > 0 && loadedFileCount()]) + places;
+      const drawnFor = JSON.stringify([collage, title, devicePixelRatio, title.length > 0 && loadedFileCount()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(sample, collage);
+      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
       drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {

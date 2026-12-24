@@ -351,7 +351,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await addText(page, "Mia is 7!");
     await page.keyboard.press("Escape");
     const [start, collage] = [await ring(page), await edge(page)];
-    const y = collage.y + collage.height / 2 + side * (collage.height / 2 - start.height / 2 - 4);
+    const y = collage.y + collage.height / 2 + side * (collage.height / 2 - start.height / 2 - 10); // Any nearer, the edge catches it.
     await drag(page, start, { x: start.x + 60, y });
     const placed = await ring(page);
     expect(placed.y).toBeCloseTo(y, 0); // It didn't grow, so it is where it was dropped.
@@ -589,10 +589,12 @@ test("presets, Shuffle and sizes keep the title in its strip, in a color that ca
   expect((await ring(page)).y).toBeLessThan(collage.y + collage.height * 0.12);
   // A color that the person chose stays.
   await page.getByRole("radio", { name: "Red", exact: true }).click();
-  const red = (await ink(page))!.colors;
-  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click();
-  await nextFrame(page);
-  expect((await ink(page))!.colors).toEqual(red);
+  for (const change of [() => {}, () => page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click(), () => page.locator("#shuffle").click()]) {
+    await change();
+    await nextFrame(page);
+    expect((await ink(page))!.colors).toContain("#d2402f");
+    expect((await ink(page))!.colors).not.toContain("#ffffff");
+  }
 });
 
 test("a title that is dragged out is a text on the photos, which get the room back in the same step", async ({ page }) => {
