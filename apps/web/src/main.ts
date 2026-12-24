@@ -11,7 +11,7 @@ import { listenForFiles } from "./chosen-files.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -98,6 +98,7 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   requestFrame();
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
 const editing = createEditing(startingChoices, (before) => {
+  if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
   keeping.noteChange(editing.choices, editing.history.gesture !== null);
 });
@@ -395,6 +396,7 @@ function finishPhotos(completedIds: readonly string[]): void {
   for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
   const { photoIds, background } = editing.choices;
   library.show(photoIds, background.kind === "photo" ? background.photoId : undefined); // Some may have been unreadable.
+  exporting.noteChange();
   layoutChanged = true;
   requestFrame();
   sharperPhotos.tryAgain();
