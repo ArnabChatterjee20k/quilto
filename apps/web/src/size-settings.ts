@@ -32,13 +32,13 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
 
   tiles.addEventListener("valuechange", ({ detail }) => {
     const name = String(detail.value);
-    editing.change("Size", { size: name === "own" ? lastOwn ?? inOwnNumbers(editing.choices.size) : name });
+    resize("Size", name === "own" ? lastOwn ?? inOwnNumbers(editing.choices.size) : name);
   });
   unit.addEventListener("valuechange", ({ detail }) => {
     const { size } = editing.choices;
-    editing.change("Unit", { size: inUnit(canvasOf(size), sheetOf(size), detail.value as SizeUnit) });
+    resize("Unit", inUnit(canvasOf(size), sheetOf(size), detail.value as SizeUnit));
   });
-  turn.addEventListener("click", () => editing.change("Turn collage", { size: turned(inOwnNumbers(editing.choices.size)) }));
+  turn.addEventListener("click", () => resize("Turn collage", turned(inOwnNumbers(editing.choices.size))));
   for (const side of ["width", "height"] as const) {
     const label = side === "width" ? "Width" : "Height";
     joinDrags(fields[side], label);
@@ -51,9 +51,13 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
       const isSame = after.width === before.width && after.height === before.height;
       explained = { size: isSame ? editing.choices.size : after, text: whyNot(before, after, side, value) };
       hint.textContent = explained.text;
-      if (!isSame) editing.change(label, { size: after });
+      if (!isSame) resize(label, after);
       showNumbers(after);
     });
+  }
+
+  function resize(label: string, size: ChosenSize): void {
+    editing.change(label, { size });
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {
