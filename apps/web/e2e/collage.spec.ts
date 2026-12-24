@@ -8,6 +8,8 @@ import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { unitsFor } from "../src/own-size.ts";
+import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -4289,6 +4291,130 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
     await expect(undo).toHaveAttribute("title", `Undo: ${label}`);
     await page.keyboard.press("Control+z");
   }
+});
+
+test("a field keeps every sign that is typed, and takes the number that the text says or none", async ({ page }) => {
+  test.slow();
+  const [first] = await startFreeform(page, 4);
+  await page.locator("#size-section > summary").click();
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
+  await page.mouse.click(first.x, first.y);
+  await page.locator("summary", { has: page.getByText("Layout", { exact: true }) }).click();
+  const width = page.getByRole("textbox", { name: "Photo width in cm" });
+  const [least, most] = [0.6, 36]; // On 30 cm.
+  const inCm = unitsFor("cm");
+  let seed = 11;
+  const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
+  const parts = ["1", "2", "8", "12", "1/2", "½", " ", " ", ".", ",", "/", "-", "+", "'", '"', "in", "ft", "cm", "mm", "x", "kg", "é", "~", "(", "€", "8 1/2 in", "4 in"];
+  let understood = 0;
+  for (let i = 0; i < 40; i++) {
+    const text = Array.from({ length: 1 + below(4) }, () => parts[below(parts.length)]).join("");
+    await width.fill("10");
+    await width.press("Enter");
+    await expect(width).toHaveValue("10 cm");
+    await width.press("Control+a");
+    await page.keyboard.type(text);
+    await expect(width).toHaveValue(text.replaceAll(",", "."));
+    await width.press("Enter");
+    const says = writtenNumber(text.replaceAll(",", "."), inCm);
+    if (says !== undefined) understood++;
+    const number = says === undefined || says < 0 ? 10 : Math.min(most, Math.max(least, says));
+    expect(Math.abs(parseFloat(await width.inputValue()) - number), `"${text}" became ${await width.inputValue()}`).toBeLessThan(0.051);
+  }
+  expect(understood).toBeGreaterThan(5);
+});
+
+test("a photo's width and height count in cm or inches when the collage does, and no unit is read as another", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  const openSection = (name: string) => page.locator("summary", { has: page.getByText(name, { exact: true }) }).click();
+  await openSection("Size");
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
+  await page.getByRole("button", { name: "Turn" }).click();
+  await openSection("Layout");
+  const canvasBox = await wholeCanvas(page, { size: "40 × 30 cm" });
+  await page.mouse.click(first.x, first.y);
+  const ring = page.locator("#picked-ring");
+  const [width, height] = ["Photo width in cm", "Photo height in cm"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator];
+  const typeIn = async (field: Locator, text: string) => {
+    await field.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+  };
+  // While the shape is kept, the other side follows in the same unit.
+  const cmIn = async (field: Locator) => parseFloat(await field.inputValue());
+  const shape = (await cmIn(width)) / (await cmIn(height));
+  await typeIn(width, "12 cm");
+  await expect(width).toHaveValue("12 cm");
+  await expect.poll(async () => Math.abs((await cmIn(height)) - 12 / shape)).toBeLessThan(0.15);
+  await expect(height).toHaveValue(/^[\d.]+ cm$/);
+  await typeIn(height, "4 in");
+  await expect(height).toHaveValue("10.2 cm");
+  await expect.poll(async () => Math.abs((await cmIn(width)) - 10.16 * shape)).toBeLessThan(0.15);
+  await page.getByRole("button", { name: "Keep shape" }).click();
+  await typeIn(width, "10 cm");
+  await expect(width).toHaveValue("10 cm");
+  await expect.poll(async () => (await ring.boundingBox())!.width).toBeCloseTo(canvasBox.width / 4, 0);
+  await expect(page.getByRole("slider", { name: "Photo width" })).toHaveAttribute("aria-valuetext", "10 cm");
+  for (const [text, shown] of [["12,5", "12.5 cm"], ["4 in", "10.2 cm"], ["85 mm", "8.5 cm"], ["25%", "10 cm"], ["7 kg", "10 cm"], ["cm", "10 cm"], ["999", "48 cm"]] as const) {
+    await typeIn(width, text);
+    await expect(width).toHaveValue(shown);
+  }
+  await typeIn(height, "50 %");
+  await expect(height).toHaveValue("15 cm");
+  await expect.poll(async () => (await ring.boundingBox())!.height).toBeCloseTo(canvasBox.height / 2, 0);
+  await page.getByRole("slider", { name: "Photo height" }).press("ArrowRight");
+  await expect(height).toHaveValue("15.1 cm");
+  // Leaving the field takes the unit too, and turning the photo changes neither number.
+  await height.fill("6 in");
+  await page.keyboard.press("Tab");
+  await expect(height).toHaveValue("15.2 cm");
+  await height.fill("6 in"); // And the number can still be changed in front of it.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Delete");
+  await page.keyboard.type("5");
+  await page.keyboard.press("Enter");
+  await expect(height).toHaveValue("12.7 cm");
+  await height.fill("15.2");
+  await page.keyboard.press("Enter");
+  await typeIn(page.getByRole("textbox", { name: "Angle in degrees" }), "30°");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("30°");
+  await expect(height).toHaveValue("15.2 cm");
+  await typeIn(page.getByRole("textbox", { name: "Angle in degrees" }), "10 cm");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("30°");
+
+  // The collage's own sides understand units too, in inches here.
+  await openSection("Size");
+  await page.locator("#size-unit").getByRole("radio", { name: "Inches" }).click();
+  await typeIn(page.locator("#size-width input"), "50.8 cm");
+  await expect(page.locator("#size-width input")).toHaveValue("20");
+  await typeIn(page.locator("#size-width input"), "19 1/2 in");
+  await expect(page.locator("#size-width input")).toHaveValue("19.5");
+  await typeIn(page.locator("#size-width input"), "20");
+  await typeIn(page.locator("#size-width input"), "300 px");
+  await expect(page.locator("#size-width input")).toHaveValue("20");
+  await openSection("Layout");
+  const inInches = page.getByRole("textbox", { name: "Photo width in inches" });
+  await typeIn(inInches, "3.25");
+  await expect(inInches).toHaveValue("3.25 in");
+  await typeIn(inInches, "5.08 cm");
+  await expect(inInches).toHaveValue("2 in");
+
+  for (const [text, shown] of [["2 1/2 in", "2.5 in"], ["3½", "3.5 in"], ["1/2 in", "0.5 in"], ["2-3/4 in", "2.75 in"], ["1'", "12 in"], ["1' 2\"", "14 in"], ["8 12 in", "14 in"]] as const) {
+    await typeIn(inInches, text);
+    await expect(inInches).toHaveValue(shown);
+  }
+
+  // Without a real size it is percent, and cm say nothing there.
+  await openSection("Size");
+  await page.locator("#size").getByRole("radio", { name: "Square", exact: true }).click();
+  await openSection("Layout");
+  const inPercent = page.getByRole("textbox", { name: "Photo width in percent" });
+  await typeIn(inPercent, "20");
+  await typeIn(inPercent, "10 cm");
+  await expect(inPercent).toHaveValue("20%");
+  await typeIn(inPercent, "30 %");
+  await expect(inPercent).toHaveValue("30%");
 });
 
 test("arrow keys in a photo's number field change the number, not where the photo is", async ({ page }) => {
