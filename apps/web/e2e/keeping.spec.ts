@@ -742,6 +742,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   const before = await screenshotOf(page);
 
   await page.reload();
+  await kept(page, 0); // Opening can take a while.
   await expectPhotos(page, 3);
   await expect(page.getByRole("radio", { name: "Freeform" })).toBeChecked();
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
@@ -751,9 +752,11 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
 test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 3));
-  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
   const centerpiece = page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" });
   await centerpiece.click();
+  await expect(page.locator("#layout-summary")).toContainText("One large");
+  await nextFrame(page);
   // One photo made large as well: both are kept, and neither ends the other.
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -765,6 +768,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await kept(page);
   const before = await page.locator("#background-summary").textContent();
   await page.reload();
+  await kept(page, 0); // Opening can take a while.
   await expectPhotos(page, 3);
   for (const box of keepBoxes) await expect(box).toBeChecked();
   await expect(centerpiece).toBeChecked();
@@ -781,6 +785,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expect(page.locator("#preset-name")).toHaveText("Your own mix");
   await kept(page);
   await page.reload();
+  await kept(page, 0); // Opening can take a while.
   await expectPhotos(page, 3);
   await expect(page.locator("#preset-name")).toHaveText("Your own mix");
   await expect(centerpiece).not.toBeChecked();
