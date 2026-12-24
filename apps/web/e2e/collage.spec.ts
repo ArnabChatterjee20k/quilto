@@ -4146,10 +4146,20 @@ test("a photo in Freeform keeps its shape with the fields and sliders, until the
     await nextFrame(page);
     expect((await numbers())[0]).toBeCloseTo(before[0] + 0.1, 5);
     expect(Math.abs((await ratio()) / shape - 1)).toBeLessThan(0.01);
+    // The slider shows the size the photo has, also when it can't get smaller.
+    await page.getByRole("slider", { name: "Photo width" }).press("Home");
+    await nextFrame(page);
+    const smallest = await numbers();
+    await page.getByRole("slider", { name: "Photo width" }).press("Home");
+    await nextFrame(page);
+    expect(await numbers()).toEqual(smallest);
+    expect(await page.locator("#tile-width input[type=range]").inputValue()).toBe(`${smallest[0]}`);
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
   }
 
+  await page.keyboard.press("Enter");
+  await height.fill("30");
   await page.keyboard.press("Enter");
   await lock.focus();
   await page.keyboard.press("Space");

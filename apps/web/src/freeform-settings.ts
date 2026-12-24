@@ -44,6 +44,8 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
     const field = fieldOf(slider);
     slider.format = format; // For screen readers.
     changesInDrags(slider, label, (value) => ({ arrangement: reshaped(value) }));
+    // At the smallest size nothing changes, so no frame would bring the slider back. It takes its new number after this event.
+    slider.addEventListener("valuechange", () => queueMicrotask(showShape));
     joinDrags(field, label);
     createTypedNumber(field, format, (value) => {
       const arrangement = reshaped(value);
