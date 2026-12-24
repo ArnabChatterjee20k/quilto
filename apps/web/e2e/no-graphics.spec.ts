@@ -69,3 +69,90 @@ test("graphics that stop during work and don't come back are told, and a new try
   }, picture.toString("base64")));
   await expect.poll(colorInMiddle).toEqual([0, 128, 128]);
 });
+
+test("photos come back with the background, texts and sharper copies when the graphics stop, also in the middle of an import and a drag, and undo goes on", async ({ page }) => {
+  test.slow();
+  await page.goto("/?stats");
+  const colors = ["#d02020", "#2050d0", "#20a040", "#d0a020"];
+  const photos = (from: number, count: number) => generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${from + i}.jpg`, width: 900, height: 700, color: colors[i % 4]! })));
+  await page.locator("#choose-photos").setInputFiles(await photos(0, 4));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.evaluate(() => {
+    const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    Object.assign(window, {
+      async restartGraphics() {
+        lost.loseContext();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        lost.restoreContext();
+      },
+    });
+  });
+  const restartGraphics = () => page.evaluate(() => (window as unknown as { restartGraphics(): Promise<void> }).restartGraphics());
+  const picture = () => page.locator("#collage").screenshot().then((taken) => taken.toString("base64"));
+  const sharp = () => page.evaluate(() => window.rendererStats().sharperCopyCount);
+  await expect.poll(sharp).toBe(4);
+  const before = await picture();
+  await restartGraphics();
+  await expect.poll(sharp).toBe(4);
+  await expect.poll(async () => (await picture()) === before).toBe(true);
+
+  // During a drag of one photo onto another.
+  const box = (await page.locator("#collage").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.35);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.65, { steps: 5 });
+  await restartGraphics();
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "Undo" }).first()).toBeEnabled();
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Escape"); // The photo is still picked.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur()); // The focus has a ring.
+  await page.mouse.move(5, 5);
+  await expect.poll(async () => (await picture()) === before, { timeout: 15_000 }).toBe(true);
+
+  // During an import.
+  await page.locator("#choose-photos").setInputFiles(await photos(4, 30));
+  await restartGraphics();
+  await expect(page.locator("#photo-count")).toHaveText("34 photos");
+  await expect.poll(() => page.evaluate(() => window.rendererStats().thumbnailCount), { timeout: 30_000 }).toBe(34);
+  await expect(page.locator("#import-progress")).toBeHidden();
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect.poll(async () => (await picture()) === before, { timeout: 15_000 }).toBe(true);
+});
+
+test("when the graphics memory is full, the page says how many photos stay grey, and they come once others are gone", async ({ page }) => {
+  test.slow();
+  // Room for 256 thumbnails.
+  await page.addInitScript(() => {
+    const { texStorage3D, getError } = WebGL2RenderingContext.prototype;
+    let used = 0, isOut = false;
+    WebGL2RenderingContext.prototype.texStorage3D = function (...options) {
+      if (used > 0) return void (isOut = true);
+      used = 1;
+      texStorage3D.apply(this, options);
+    };
+    WebGL2RenderingContext.prototype.getError = function () {
+      if (!isOut) return getError.call(this);
+      isOut = false;
+      return this.OUT_OF_MEMORY;
+    };
+  });
+  await page.goto("/?stats");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: 260 }, (_, i) => ({ name: `${i}.jpg`, width: 30, height: 20, color: "teal" }))));
+  const message = page.locator("#without-room");
+  await expect(message).toContainText("so 4 photos show as grey tiles. They stay in the collage and in what you export.", { timeout: 60_000 });
+  await expect(page.locator("#photo-count")).toHaveText("260 photos");
+  await expect(page.locator("#export")).toBeEnabled();
+
+  const collage = (await page.locator("#collage").boundingBox())!;
+  for (const _ of Array.from({ length: 5 })) {
+    await page.mouse.click(collage.x + collage.width / 2, collage.y + collage.height * 0.35);
+    await page.keyboard.press("Delete");
+  }
+  await expect(page.locator("#photo-count")).toHaveText("255 photos");
+  await page.keyboard.press("Escape");
+  await expect(message).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.rendererStats().thumbnailCount), { timeout: 15_000 }).toBe(256); // One is kept for undo.
+});
