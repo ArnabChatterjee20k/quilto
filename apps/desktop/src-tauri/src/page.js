@@ -1,4 +1,4 @@
-// Runs before the page. It is all that the page knows of this app: how to save a file.
+// Runs before the page. It is all that the page knows of this app: how to save a file, and what it does without.
 {
   const PART_BYTES = 4 * 1024 * 1024;
   const { invoke } = window.__TAURI_INTERNALS__;
@@ -7,6 +7,12 @@
   const ask = (command, input, options) => invoke(command, input, options).catch((name) => {
     throw new DOMException("The picture was not saved", name);
   });
+
+  // WebKit on Linux has no sharing. On a Mac and on Windows nobody has tried it in a window like this one (#419).
+  delete Navigator.prototype.canShare;
+  // The page has no use for these.
+  delete window.RTCPeerConnection;
+  delete window.webkitRTCPeerConnection;
 
   window.saveFile = async (file, name, signal) => {
     const place = await ask("choose_picture_file", { name });

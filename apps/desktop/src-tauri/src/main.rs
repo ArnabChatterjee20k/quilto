@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod closing;
 #[cfg(target_os = "linux")]
 mod linux;
 mod picture_file;
 
 use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;
-use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
     tauri::Builder::default()
@@ -36,15 +37,22 @@ fn main() {
                 })
                 .on_download(|_, _| false)
                 .on_new_window(|_, _| NewWindowResponse::Deny);
-            #[cfg(target_os = "linux")]
-            linux::prepare(&builder.build()?)?;
             // The page handles dropped files itself, as in a browser.
             #[cfg(not(target_os = "linux"))]
-            builder.disable_drag_drop_handler().build()?;
+            let builder = builder.disable_drag_drop_handler();
+            let window = builder.build()?;
+            #[cfg(target_os = "linux")]
+            linux::prepare(&window)?;
+            closing::ask_before_closing(&window);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Quilto could not open its window");
+        .build(tauri::generate_context!())
+        .expect("Quilto could not open its window")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<picture_file::OpenPicture>().discard_any();
+            }
+        });
 }
 
 /// The address of the built-in page is different on Windows.

@@ -77,6 +77,11 @@ impl OpenPicture {
     fn discard(&self, number: u32) {
         self.lock().take_if(|(open, _)| *open == number);
     }
+
+    /// Before the app ends, which drops nothing by itself.
+    pub fn discard_any(&self) {
+        *self.lock() = None;
+    }
 }
 
 fn discarded() -> io::Error {
@@ -230,6 +235,21 @@ mod tests {
         open.write(picture, b"half").unwrap();
         open.discard(picture);
         assert!(open.write(picture, b"more").is_err());
+        assert!(open.finish(picture).is_err());
+        assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
+        assert_eq!(folder.names(), ["collage.png"]);
+    }
+
+    #[test]
+    fn leaves_nothing_behind_when_the_app_ends() {
+        let folder = Folder::new("ends");
+        let chosen = folder.0.join("collage.png");
+        fs::write(&chosen, "earlier").unwrap();
+        let open = OpenPicture::default();
+        open.discard_any();
+        let picture = open.open(chosen.clone()).unwrap();
+        open.write(picture, b"half").unwrap();
+        open.discard_any();
         assert!(open.finish(picture).is_err());
         assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
         assert_eq!(folder.names(), ["collage.png"]);

@@ -31,14 +31,19 @@ const driver = spawn("WebKitWebDriver", [`--port=${PORT}`], {
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
 let session = "";
+const open = async () => {
+  const { sessionId } = await ask("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: APP, args: [] } } } });
+  session = `/session/${sessionId}`;
+  await ask("POST", `${session}/timeouts`, { script: 60_000 });
+  await until(() => inPage(() => document.querySelector("#choose-photos") !== null), "the page didn't open");
+};
+const isKeptWhole = () => inPage(() => document.querySelector("#keeping")!.textContent === "Kept on this device");
 const problems: string[] = [];
 const expect = (isRight: boolean, problem: string) => void (isRight || problems.push(problem));
 
 try {
   await until(() => ask("GET", "/status").then(() => true, () => false), "WebKitWebDriver doesn't answer");
-  const { sessionId } = await ask("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: APP, args: [] } } } });
-  session = `/session/${sessionId}`;
-  await until(() => inPage(() => document.querySelector("#choose-photos") !== null), "the page didn't open");
+  await open();
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
   const paths = [];
@@ -55,7 +60,6 @@ try {
   // WebKitGTK has WebGL2 only on the page, so the page has to draw all that isn't a plain color.
   await inPage(() => {
     document.querySelector<HTMLElement>("aside details:has(#background-tab) > summary")!.click();
-    window.saveFile = async (file) => void Object.assign(window, { savedFile: file });
   });
   const behind = await photoOf([240, 200, 40], "behind.jpg");
   for (const [tab, colors] of [["gradient", undefined], ["pattern", undefined], ["photo", COLORS], ["image", [[240, 200, 40]]]] as const) {
@@ -65,29 +69,14 @@ try {
       const swatches = [...document.querySelectorAll<HTMLCanvasElement>("#background-choices canvas")];
       return swatches.length > 0 && swatches.every((canvas) => canvas.getContext("2d")!.getImageData(48, 48, 1, 1).data[3]! > 0);
     }), `a swatch in the tab ${tab} stays empty`);
-    const { shown, saved, width, took } = await inPage(async () => {
-      const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const shown = await inPage(async () => {
       const input = document.querySelector<HTMLInputElement>("#background-choices input")!;
       input.click();
-      await wait(500);
+      await new Promise((done) => setTimeout(done, 500));
       const swatch = input.closest("label")!.querySelector("canvas")!;
-      const shown = [...swatch.getContext("2d")!.getImageData(0, 0, swatch.width, swatch.height).data];
-      document.querySelector<HTMLElement>("#export")!.click();
-      await wait(500);
-      const start = performance.now();
-      document.querySelector<HTMLElement>("#save-picture")!.click();
-      while (!("savedFile" in window)) {
-        if (performance.now() - start > 50_000) throw new Error(`Nothing was saved: ${document.querySelector("#saving-result-text")!.textContent}`);
-        await wait(100);
-      }
-      const took = performance.now() - start;
-      const picture = await createImageBitmap(window.savedFile as Blob);
-      delete window.savedFile;
-      const context = Object.assign(document.createElement("canvas"), { width: picture.width, height: 100 }).getContext("2d", { willReadFrequently: true })!;
-      context.drawImage(picture, 0, 0);
-      const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
-      return { shown, saved: inMargin, width: picture.width, took: Math.round(took) };
+      return [...swatch.getContext("2d")!.getImageData(0, 0, swatch.width, swatch.height).data];
     });
+    const { inMargin: saved, width, took } = await save();
     console.log(`${tab}: saved ${width} pixels wide in ${took} ms`);
     const seenInSwatch: readonly (readonly number[])[] = colors ?? pixelsOf(shown);
     const wrong = pixelsOf(saved).filter((pixel) => !seenInSwatch.some((color) => isNear(pixel, color)));
@@ -118,9 +107,17 @@ try {
   await new Promise((done) => setTimeout(done, 1000));
   expect(await inPage(() => location.host === "localhost"), "the page opened another site");
 
-  await inPage(() => void setTimeout(() => location.reload()));
-  await new Promise((done) => setTimeout(done, 1000));
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) expect(await inPage((unused) => !(unused in window), name), `the page has ${name}`);
+
+  // The next day it has to be complete, so that it can be saved without the files.
+  await until(isKeptWhole, "the photos were not kept whole");
+  await ask("DELETE", session);
+  for (const path of [...paths, behind]) await rm(path);
+  await open();
   await until(() => inPage(() => document.querySelector("#photo-count")?.textContent === "6 photos"), "the collage was not kept");
+  await until(isKeptWhole, "the collage came back without its whole photos");
+  const { width } = await save();
+  console.log(`after a restart: saved ${width} pixels wide`);
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
   driver.kill();
@@ -136,6 +133,31 @@ async function ask(method: string, path: string, body?: object): Promise<any> {
   const { value } = (await response.json()) as { value: any };
   if (value?.error) throw new Error(`${value.error}: ${value.message}`);
   return value;
+}
+
+/** Exports the collage with the dialog, and keeps the picture in the page instead of a file. */
+async function save(): Promise<{ inMargin: number[]; width: number; took: number }> {
+  await until(() => inPage(() => !document.querySelector<HTMLButtonElement>("#export")!.disabled), "Export stays off");
+  return inPage(async () => {
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    window.saveFile = async (file) => void Object.assign(window, { savedFile: file });
+    document.querySelector<HTMLElement>("#export")!.click();
+    await wait(500);
+    if (!document.querySelector<HTMLElement>("#share-picture")!.hidden) throw new Error("Share is offered, but the window can't share");
+    const start = performance.now();
+    document.querySelector<HTMLElement>("#save-picture")!.click();
+    while (!("savedFile" in window)) {
+      if (performance.now() - start > 50_000) throw new Error(`Nothing was saved: ${document.querySelector("#saving-result-text")!.textContent}`);
+      await wait(100);
+    }
+    const took = Math.round(performance.now() - start);
+    const picture = await createImageBitmap(window.savedFile as Blob);
+    delete window.savedFile;
+    const context = Object.assign(document.createElement("canvas"), { width: picture.width, height: 100 }).getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(picture, 0, 0);
+    const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
+    return { inMargin, width: picture.width, took };
+  });
 }
 
 async function giveFiles(input: string, paths: readonly string[]): Promise<void> {
