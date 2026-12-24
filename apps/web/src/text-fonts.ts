@@ -89,33 +89,42 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
   const words = new Map<TextFont, string>();
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
   await Promise.all(Array.from(words, async ([font, words]) => {
-    addFaces(font, retries);
+    addFaces(font, ({ status }) => retries && status === "error");
+    for (const face of facesOf(font)) if (face.status !== "loading") askedAfter.set(face, comeBacks);
+    // Each file is asked for once more at most for each time the person came back, so this ends.
     for (let isThere = false; !isThere; ) {
-      const before = comeBacks;
+      const asked = facesOf(font);
       isThere = await known.load(cssFont(font), words).then(() => true, (error: unknown) => {
-        if (comeBacks === before) throw error;
+        // Another call can already have asked again.
+        if (!facesOf(font).some((face) => failedBeforeComeBack(face) || !asked.includes(face))) throw error;
         return false;
       });
-      if (!isThere) addFaces(font, true);
+      addFaces(font, failedBeforeComeBack);
     }
   }));
 }
 
 let comeBacks = 0;
+/** How often the person had come back when a file was asked for. */
+const askedAfter = new WeakMap<FontFace, number>();
+const failedBeforeComeBack = (face: FontFace) => face.status === "error" && askedAfter.get(face)! < comeBacks;
+const facesOf = (font: TextFont) => Object.keys(LETTERS).flatMap((letters) => faces.get(`${font} ${letters}`) ?? []);
 
 /** The person is back at the texts, or the connection is back. A file that is still on its way and fails after this is asked for once more. */
 export function noteComeBack(): void {
   comeBacks++;
 }
 
-function addFaces(font: TextFont, retries: boolean): void {
+/** Those that aren't there, and new ones instead of those that are `replaced`. */
+function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
   for (const [letters, unicodeRange] of Object.entries(LETTERS)) {
     const url = files()[`./fonts/text/${font}-${letters}.woff2`];
     const added = faces.get(`${font} ${letters}`);
-    if (!url || (added && !(retries && added.status === "error"))) continue;
+    if (!url || (added && !replaced(added))) continue;
     if (added) known.delete(added); // It never tries again.
     const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
     known.add(face);
+    askedAfter.set(face, comeBacks);
     faces.set(`${font} ${letters}`, face);
   }
 }
