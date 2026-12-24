@@ -2775,10 +2775,11 @@ test("photos get sharper after zooming, panning, enlarging the window and losing
   });
   expect(await sharperCopyCount(page)).toBe(0); // Small enough for the thumbnails.
 
-  await sharpAfter(page, async () => {
-    // With the keyboard, because letting go of a button makes photos sharper too.
-    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
-  });
+  // With the keyboard, because letting go of a button makes photos sharper too. All at once: on a slow machine, photos could
+  // be still for long enough between two presses, when none is large yet.
+  await sharpAfter(page, () => page.evaluate(() => {
+    for (let i = 0; i < 6; i++) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
+  }));
   expect(await sharperCopyCount(page)).toBeGreaterThan(0);
 
   await page.mouse.move(300, 300);
