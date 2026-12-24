@@ -81,11 +81,15 @@
           </ui-segmented-control>
           <span id="photo-order-note" hidden>Reading dates…</span>
           <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
-            <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"></button>
+            <div id="ticked-actions">
+              <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"></button>
+              <button type="button" id="keep-ticked"><span>Keep only these</span> <small></small></button>
+            </div>
             <button type="button" id="untick-photos" class="quiet" aria-label="Tick none">None</button>
             <button type="button" id="show-ticked" class="quiet" aria-label="Show only the ticked photos" aria-pressed="false"><span class="more">Show </span><span>ticked</span></button>
             <span id="ticked-locks"></span>
           </div>
+          <button type="button" id="tick-all" class="quiet">Tick all</button>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
         <div id="photo-list" tabindex="0" role="application"><div><button type="button" id="look-closer" class="icon" hidden>

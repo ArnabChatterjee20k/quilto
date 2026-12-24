@@ -43,6 +43,14 @@ export interface AllPhotos {
   drawNames(): void;
 }
 
+/** A finger that rests this long on a photo ticks it, and the ones that it goes on to. */
+const HOLD_MS = 450;
+/** Until it has moved this far. Then it scrolls. */
+const HOLD_REACH = 10;
+/** So close to the top or bottom, in CSS pixels, a finger that ticks scrolls the list too. */
+const SCROLL_REACH = 70;
+/** At the very edge, in CSS pixels per millisecond. */
+const SCROLL_SPEED = 1.2;
 /** The longer side of the picture until the large one is there. The graphics card has no more of a photo. */
 const SMALL_PICTURE = 256;
 /** Two of them, that point away from each other. */
@@ -96,6 +104,12 @@ export function createAllPhotos(
   let scrollTo: number | undefined;
   /** Was removed while it was shown large, so Undo shows it again. */
   let removedFromLook: string | undefined;
+  /** A finger rests on a photo and can still turn out to scroll. */
+  let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
+  /** A finger that ticks photos, from this one on. */
+  let ticking: { readonly from: string; readonly pointerId: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
+  /** Letting go after that is no tap. */
+  let wasHeld = false;
   /** The photo under the mouse. */
   let hoveredId: string | undefined;
   let placements: Placements = new Float32Array();
@@ -150,6 +164,7 @@ export function createAllPhotos(
     locked = new Set(listed.lockedIds);
     ticked = new Set(allInOrder.map(({ id }) => id).filter((id) => ticked.has(id)));
     if (range && indexOf(range.from) < 0) range = undefined;
+    if (ticking && indexOf(ticking.from) < 0) ticking = undefined;
     showTicked();
     if (scrollTo !== undefined) scroller.scrollTop = scrollTo;
     scrollTo = undefined;
@@ -172,6 +187,7 @@ export function createAllPhotos(
 
   function close(picked?: string): void {
     if (!isOpen) return;
+    stopTicking();
     look.close();
     scroller.inert = false;
     gatherStage();
@@ -232,9 +248,32 @@ export function createAllPhotos(
       placeAnew();
     }
     if (ticked.size === 0) return;
+    const goneIds = idsNotTicked();
+    const lockedCount = goneIds.filter((id) => locked.has(id)).length;
+    element("keep-ticked").hidden = goneIds.length === 0;
+    element("keep-ticked").querySelector("small")!.textContent = `${numbers.format(goneIds.length)} ${goneIds.length === 1 ? "goes" : "go"}${lockedCount > 0 ? `, ${numbers.format(lockedCount)} locked` : ""}`;
     element("show-ticked").ariaPressed = `${onlyIds !== undefined}`;
     element("remove-ticked").textContent = `Remove ${photoCountText(ticked.size)}`;
     element("ticked-locks").textContent = locksText();
+  }
+
+  const idsNotTicked = () => allInOrder.map(({ id }) => id).filter((id) => !ticked.has(id));
+
+  /** All others go. None is ticked then, or the next Delete would remove the ones that stay. */
+  function keepTicked(): void {
+    if (isDue) placePhotos();
+    const goneIds = idsNotTicked();
+    if (ticked.size === 0 || goneIds.length === 0) return;
+    ticked.clear();
+    marked = undefined;
+    remove(goneIds);
+  }
+
+  function tickAll(): void {
+    if (isDue) placePhotos();
+    ticked = new Set([...ticked, ...photos.map(({ id }) => id)]);
+    range = undefined;
+    noteTicked(`All ${photoCountText(ticked.size)} ticked`);
   }
 
   /** Where it was before. Photos have to be placed after it. */
@@ -398,7 +437,7 @@ export function createAllPhotos(
     noteTicked("No photo is ticked");
   }
 
-  const photoAt = ({ clientX, clientY }: MouseEvent) => {
+  const photoAt = ({ clientX, clientY }: Pick<MouseEvent, "clientX" | "clientY">) => {
     const { left, top } = scroller.getBoundingClientRect();
     const [x, y] = [clientX - left, clientY - top + scroller.scrollTop];
     const index = indexAt(list, x, y);
@@ -411,10 +450,80 @@ export function createAllPhotos(
     hasScrolled = true;
     requestFrame();
   });
-  scroller.addEventListener("pointerdown", () => {
+  function stopHolding(): void {
+    clearTimeout(hold?.timer);
+    hold = undefined;
+  }
+
+  function startTicking(from: string, { pointerId, clientX, clientY }: PointerEvent): void {
+    stopHolding();
+    const index = indexOf(from);
+    if (index < 0) return;
+    wasHeld = true;
+    if (!ticked.has(from)) tick(index);
+    currentId = from;
+    range = undefined;
+    ticking = { from, pointerId, clientX, clientY, scrolledAt: performance.now() };
+  }
+
+  /** As with Shift: all from the first one on, and going back unticks again. */
+  function tickToFinger(): void {
+    const photo = photoAt(ticking!);
+    if (photo && photo.id !== currentId) tickUpTo(photo.index, ticking!.from);
+  }
+
+  function stopTicking(): void {
+    stopHolding();
+    if (!ticking) return;
+    lastTicked = currentId;
+    ticking = range = undefined;
+  }
+
+  /** At the top and bottom edges, faster the closer to them. */
+  function scrollWithFinger(): void {
+    const { top, bottom } = scroller.getBoundingClientRect();
+    const now = performance.now();
+    const passed = Math.min(50, now - ticking!.scrolledAt);
+    ticking!.scrolledAt = now;
+    const below = Math.min(1, (ticking!.clientY - (bottom - SCROLL_REACH)) / SCROLL_REACH);
+    const above = Math.min(1, (top + SCROLL_REACH - ticking!.clientY) / SCROLL_REACH);
+    const speed = below > 0 ? below : above > 0 ? -above : 0;
+    if (speed === 0) return;
+    const before = scroller.scrollTop;
+    scroller.scrollTop += speed * SCROLL_SPEED * passed;
+    if (scroller.scrollTop !== before) hasScrolled = true;
+    tickToFinger();
+    requestFrame();
+  }
+
+  scroller.addEventListener("pointerdown", (event) => {
+    stopHolding();
     usesKeys = false;
     requestFrame();
+    if (event.pointerType === "mouse") return;
+    if (!event.isPrimary) return stopTicking();
+    ticking = undefined;
+    const id = photoAt(event)?.id;
+    if (id === undefined) return;
+    hold = { timer: setTimeout(() => startTicking(id, event), HOLD_MS), x: event.clientX, y: event.clientY };
   });
+  for (const type of ["pointerup", "pointercancel"] as const) scroller.addEventListener(type, stopTicking);
+  // Else the list would scroll under a finger that ticks.
+  scroller.addEventListener("touchmove", (event) => {
+    if (ticking && event.cancelable) event.preventDefault();
+  }, { passive: false });
+  scroller.addEventListener("contextmenu", (event) => {
+    if (hold || wasHeld) event.preventDefault(); // A resting finger opens it on some phones.
+  });
+  addEventListener("pointerdown", () => {
+    wasHeld = false;
+  }, { capture: true });
+  addEventListener("click", (event) => {
+    if (!wasHeld) return;
+    wasHeld = false;
+    event.preventDefault();
+    event.stopPropagation(); // Letting go would untick it again, or press the button that came under the finger.
+  }, { capture: true });
   scroller.addEventListener("pointerleave", () => {
     hoveredId = undefined;
     requestFrame();
@@ -432,6 +541,12 @@ export function createAllPhotos(
     else close(marked = currentId = photo.id);
   });
   scroller.addEventListener("pointermove", (event) => {
+    if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_REACH) stopHolding();
+    if (ticking?.pointerId === event.pointerId) {
+      [ticking.clientX, ticking.clientY] = [event.clientX, event.clientY];
+      tickToFinger();
+      requestFrame();
+    }
     if (event.pointerType !== "mouse") return;
     const photo = photoAt(event);
     if (hoveredId !== photo?.id) requestFrame();
@@ -446,11 +561,7 @@ export function createAllPhotos(
     if (event.target !== scroller && (key === "Enter" || key === " ")) return; // The button is pressed by them.
     if ((event.ctrlKey || event.metaKey) && !event.altKey && key.toLowerCase() === "a") {
       event.preventDefault();
-      if (isDue) placePhotos();
-      ticked = new Set(photos.map(({ id }) => id));
-      range = undefined;
-      noteTicked(`All ${photoCountText(ticked.size)} ticked`);
-      return;
+      return tickAll();
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (key === " " && event.repeat) return event.preventDefault(); // Holding it would tick and untick in turn, or scroll.
@@ -496,6 +607,14 @@ export function createAllPhotos(
   element("remove-ticked").addEventListener("click", () => {
     remove([...ticked]);
     if (isOpen) scroller.focus({ preventScroll: true });
+  });
+  element("keep-ticked").addEventListener("click", () => {
+    keepTicked();
+    if (isOpen) scroller.focus({ preventScroll: true });
+  });
+  element("tick-all").addEventListener("click", () => {
+    tickAll();
+    scroller.focus({ preventScroll: true });
   });
   element("show-ticked").addEventListener("click", () => {
     showAllOrTicked();
@@ -548,6 +667,7 @@ export function createAllPhotos(
     prepare() {
       const hasMoved = isDue || hasScrolled;
       if (isDue) placePhotos();
+      if (ticking) scrollWithFinger();
       hasScrolled = false;
       renderer.setView({ scale: 1, offsetX: 0, offsetY: scroller.offsetTop - scroller.scrollTop });
       return hasMoved;

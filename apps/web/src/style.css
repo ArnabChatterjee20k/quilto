@@ -790,10 +790,52 @@ button.kept-collage:hover {
   min-width: 0;
 }
 
+#ticked-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#keep-ticked small {
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 400;
+}
+
 #ticked-locks {
   color: var(--quiet);
   font-size: 14px;
   line-height: 18px;
+}
+
+/* What is done with the ticked photos lies over the end of the list there, where a thumb reaches it. The list stays at its place. */
+@container (width < 960px) {
+  #ticked-actions {
+    position: absolute;
+    right: 12px;
+    bottom: 14px;
+    left: 12px;
+    z-index: 1;
+    width: fit-content;
+    margin: 0 auto;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--floating);
+    box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+  }
+
+  /* A message lies above it. */
+  #stage:has(#ticked-photos:not([hidden])) .message {
+    bottom: 84px;
+  }
+
+  #keep-ticked :is(span, small) {
+    display: block;
+    line-height: 17px;
+  }
+
+  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #tick-all {
+    display: none; /* No room beside the order. It comes with the first tick. */
+  }
 }
 
 #photo-list > div {
@@ -916,6 +958,8 @@ button.kept-collage:hover {
   overflow-y: scroll;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #photo-list:focus-visible {
@@ -2617,7 +2661,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round):not([hidden]))) #presets {
     display: none;
   }
 
@@ -3016,16 +3060,6 @@ body[data-keyboard] {
     & [data-photo="done"] {
       right: -4px;
       box-shadow: none;
-    }
-  }
-}
-
-@container (width < 350px) {
-  #ticked-photos {
-    margin-left: -8px;
-
-    & button {
-      padding: 0 6px !important;
     }
   }
 }
