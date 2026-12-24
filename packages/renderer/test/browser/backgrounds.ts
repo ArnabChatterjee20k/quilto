@@ -3,7 +3,7 @@ import {
   type GradientBackground, type ImageBackground, type MeshBackground, type PatternBackground,
 } from "@quilto/engine";
 import {
-  BLUE, CLEAR, collageOf, countCalls, expectEqual, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, WHITE,
+  BLUE, CLEAR, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, loseAndRestore, openStage, photo, RED, WHITE,
   type Color, type Stage,
 } from "./stage.ts";
 
@@ -79,10 +79,6 @@ function spread(pixels: Uint8Array, channel = 0): { mean: number; deviation: num
   }
   const mean = sum / (pixels.length / 4);
   return { mean, deviation: Math.sqrt(squares / (pixels.length / 4) - mean ** 2) };
-}
-
-function expectNear(actual: number, expected: number, tolerance: number, what: string): void {
-  if (!(Math.abs(actual - expected) <= tolerance)) throw new Error(`${what} is ${actual}, expected ${expected} within ${tolerance}`);
 }
 
 const srgbFromLinear = (value: number) => value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;

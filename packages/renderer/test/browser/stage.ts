@@ -132,3 +132,7 @@ export async function loseAndRestore(stage: Stage, whileLost?: () => Promise<voi
   extension.restoreContext();
   return await restoredAt - startedAt;
 }
+
+export function expectNear(actual: number, expected: number, tolerance: number, what: string): void {
+  if (!(Math.abs(actual - expected) <= tolerance)) throw new Error(`${what} is ${actual}, expected ${expected} within ${tolerance}`);
+}
