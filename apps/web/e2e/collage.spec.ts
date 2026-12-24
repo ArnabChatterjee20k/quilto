@@ -57,6 +57,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   const sizes = colors.map((_, i) => (i < 3 ? [4000, 3000] : i % 2 ? [300, 500] : [640, 200]));
   await choose(page, await solidPhotos(page, sizes));
   await importFinished(page, "12 photos");
+  await previewsDrawn(page); // Until then, the first picture can take long.
   await expectPhotoColors(page, colors, {}, sizes);
   for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["One large", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
     await page.getByRole("radio", { name }).click();
