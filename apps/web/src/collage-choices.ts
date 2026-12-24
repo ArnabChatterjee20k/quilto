@@ -22,8 +22,8 @@ export interface CollageChoices {
   readonly placesTaken: Readonly<Record<string, string>>;
   /** For each photo that replaced another, by id: that one's width divided by its height. Layouts arrange it in that shape, so no other photo moves. */
   readonly replacedShapes: Readonly<Record<string, number>>;
-  /** The photo that the person made large, until they swap it. While it is the first one, Shuffle leaves it there. */
-  readonly enlargedPhotoId: string | null;
+  /** The photos that the person made large, which are the first ones of the collage, in its order. They stay large through Shuffle and in every preset with that layout. */
+  readonly largePhotoIds: readonly string[];
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -110,7 +110,7 @@ export const startingChoices: CollageChoices = {
   crops: {},
   placesTaken: {},
   replacedShapes: {},
-  enlargedPhotoId: null,
+  largePhotoIds: [],
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -227,6 +227,23 @@ export function cornersChoice(drawn: number, photoCount: number): number {
   return drawn / shrinkFor(photoCount);
 }
 
+/** The layout with the number of photos that the person made large, if it's more than the one that always is. */
+export function drawnLayout({ layout, photoIds, largePhotoIds }: Pick<CollageChoices, "layout" | "photoIds" | "largePhotoIds">): Layout {
+  const large = largeInFront(photoIds, largePhotoIds).length;
+  return layout.kind === "feature" && large > 1 ? { ...layout, large } : layout;
+}
+
+/** Those of the large photos that are still at the start of the collage. */
+export function largeInFront(photoIds: readonly string[], largePhotoIds: readonly string[]): readonly string[] {
+  const end = photoIds.findIndex((id) => !largePhotoIds.includes(id));
+  return photoIds.slice(0, end < 0 ? photoIds.length : end);
+}
+
+/** The same list if they are the first ones already. */
+function withFirst(photoIds: readonly string[], first: readonly string[]): readonly string[] {
+  return first.every((id, i) => photoIds[i] === id) ? photoIds : [...first, ...photoIds.filter((id) => !first.includes(id))];
+}
+
 /** The title in its strip, if there is one. */
 export function titleIn(choices: CollageChoices): PlacedTitle | undefined {
   const title = choices.texts.find(({ titleAt }) => titleAt);
@@ -257,7 +274,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
   return {
     canvas,
     ...(title && { titleRoom: title.room }),
-    layout: choices.layout,
+    layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(marginFor(choices)),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
@@ -290,8 +307,10 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
+  const large = largeInFront(photoIds, choices.largePhotoIds);
+  const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
   return {
-    ...withSpacesFor(choices, left), lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
     ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds),
   };
@@ -310,7 +329,7 @@ export function entriesWithout<Value>(entries: Readonly<Record<string, Value>>, 
 export function photoReplaced(choices: CollageChoices, goneId: string, newId: string, shape: number | undefined): CollageChoices {
   const after = (id: string) => (id === goneId ? newId : id);
   const { [goneId]: shapeBefore = shape, ...replacedShapes } = choices.replacedShapes;
-  const { arrangement, enlargedPhotoId, background } = choices;
+  const { arrangement, background } = choices;
   return {
     ...choices,
     photoIds: choices.photoIds.map(after),
@@ -319,7 +338,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     ownAdjustments: entriesWithout(choices.ownAdjustments, new Set([goneId])),
     placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
     replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
-    enlargedPhotoId: enlargedPhotoId === goneId ? newId : enlargedPhotoId,
+    largePhotoIds: choices.largePhotoIds.map(after),
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
     arrangement: arrangement && { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === goneId ? { ...tile, photoId: newId } : tile)) },
   };
@@ -364,25 +383,40 @@ export function placesAllAnew(after: CollageChoices, before: CollageChoices): bo
   return after.photoIds.length === before.photoIds.length && after.photoIds.filter((id, i) => id !== before.photoIds[i]).length > 2;
 }
 
-type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "enlargedPhotoId">;
+type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "largePhotoIds">;
 
-export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, enlargedPhotoId }: CollageChoices, first: string, second: string): PhotoOrder {
-  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken, enlargedPhotoId };
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhotoIds }: CollageChoices, first: string, second: string): PhotoOrder {
+  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken, largePhotoIds };
+  const traded = (ids: readonly string[]) => ids.map((id) => (id === first ? second : id === second ? first : id));
   const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
   return {
-    photoIds: photoIds.map((id) => (id === first ? second : id === second ? first : id)),
+    photoIds: traded(photoIds),
     placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
-    enlargedPhotoId: first === enlargedPhotoId || second === enlargedPhotoId ? null : enlargedPhotoId,
+    // Without the only one, any photo can be the large one after a Shuffle again.
+    largePhotoIds: largePhotoIds.length > 1 ? traded(largePhotoIds) : largePhotoIds.filter((id) => id !== first && id !== second),
   };
 }
 
 /**
- * Trades two places like `photosSwapped`, but arranges both photos in their own shapes: the large photo should show as much
- * of itself as it can, although that moves others. Other swapped photos keep the places they took.
+ * Puts the photo right behind those of `large`, which stay large. It trades places with the photo there, but locked ones only
+ * make room. Both are arranged in their own shapes: a large photo should show as much of itself as it can, although that
+ * moves others. Other swapped photos keep the places they took.
  */
-export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): PhotoOrder & Pick<CollageChoices, "replacedShapes"> {
-  const { photoIds } = photosSwapped(choices, photoId, largeId);
-  if (photoIds === choices.photoIds) return choices;
-  const { [photoId]: _, [largeId]: __, ...placesTaken } = choices.placesTaken;
-  return { photoIds, placesTaken, replacedShapes: entriesWithout(choices.replacedShapes, new Set([photoId, largeId])), enlargedPhotoId: photoId };
+export function photoMadeLarge(choices: CollageChoices, photoId: string, large: readonly string[]): PhotoOrder & Pick<CollageChoices, "replacedShapes"> {
+  const photoIds = [...withFirst(choices.photoIds, large)];
+  const from = photoIds.indexOf(photoId);
+  let to = large.length;
+  while (to < from && choices.lockedPhotoIds.includes(photoIds[to]!)) to++;
+  const other = photoIds[to]!;
+  photoIds[from] = other;
+  photoIds.splice(to, 1);
+  photoIds.splice(large.length, 0, photoId);
+  const { [photoId]: _, [other]: __, ...placesTaken } = choices.placesTaken;
+  return { photoIds, placesTaken, replacedShapes: entriesWithout(choices.replacedShapes, new Set([photoId, other])), largePhotoIds: [...large, photoId] };
+}
+
+/** It becomes the first one behind the other large ones. */
+export function photoMadeSmall({ photoIds }: CollageChoices, photoId: string, large: readonly string[]): Pick<CollageChoices, "photoIds" | "largePhotoIds"> {
+  const largePhotoIds = large.filter((id) => id !== photoId);
+  return { photoIds: withFirst(photoIds, [...largePhotoIds, photoId]), largePhotoIds };
 }
