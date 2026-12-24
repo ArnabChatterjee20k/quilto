@@ -330,8 +330,13 @@ for (const width of [390, 1280])
     await next.locator("button.kept-collage").click();
     await expect(bar).toContainText("0 of 4");
     await expect(status).toHaveText("Your collage is open. Its photos are still being opened.");
+    if (width === 1280) {
+      // Only what is added meanwhile counts as added.
+      await next.locator("#choose-photos").setInputFiles((await photos(next, 6)).slice(4));
+      await expect(next.locator("#photo-count")).toHaveText("6 photos");
+    }
     await next.evaluate(() => new BroadcastChannel("go-on").postMessage(""));
-    await expect(status).toHaveText("All photos are open");
+    await expect(status).toHaveText(width === 1280 ? "Added 2 photos" : "All photos are open");
     await expect(bar).toBeHidden();
   });
 
@@ -385,6 +390,23 @@ test("a change just before leaving is kept, and leaving doesn't ask", async ({ p
   await page.getByRole("radio", { name: "Grid" }).click();
   await page.reload();
   await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
+});
+
+test("a click is kept although the worker ends before it hears that the page goes", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  // Firefox and WebKit do that on some reloads.
+  await page.evaluate(() => {
+    const { postMessage } = Worker.prototype;
+    let isGoing = false;
+    addEventListener("pagehide", () => (isGoing = true), true);
+    document.addEventListener("visibilitychange", () => (isGoing = true), true);
+    Worker.prototype.postMessage = function (...input: [unknown]) { if (!isGoing) postMessage.apply(this, input); };
+  });
+  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.waitForTimeout(150);
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Mosaic" })).toBeChecked();
 });
 
 test("leaving asks while the originals are still being copied", async ({ page }) => {
@@ -500,8 +522,6 @@ test("photos are deleted a minute after they left the collage, and Undo keeps th
   await page.reload();
   await choose(page, await photos(page, 3));
   await kept(page);
-  await page.reload();
-  await expectPhotos(page, 3);
   const bringBack = await removeAllPhotos(page);
   await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
   await bringBack();
@@ -511,6 +531,34 @@ test("photos are deleted a minute after they left the collage, and Undo keeps th
   await page.reload();
   await expectPhotos(page, 3);
   await exportPicture(page);
+});
+
+test("photos of an earlier visit keep their originals when Undo brings them back late, and are gone after the next start", async ({ page }) => {
+  await withShortMinute(page);
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 3);
+  const bringBack = await removeAllPhotos(page);
+  await page.waitForTimeout(1500); // More than the short minute.
+  await bringBack();
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  await kept(page);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expectPhotos(page, 3);
+  await exportPicture(page);
+
+  await removeFirstPhoto(page);
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+  await removeAllPhotos(page);
+  await expect.poll(() => storedIds(page)).toMatchObject({ collages: 0 });
+  await page.reload();
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
 });
 
 test("two collages are both there after going back and forth and after a reload", async ({ page }) => {
@@ -1756,29 +1804,33 @@ test("a collage with a title from older layout rules looks the same in every vis
   await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 });
 
-test("a kept title that was whole moves no photo, also with emoji and an outline", async ({ page }) => {
-  test.slow();
-  await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
-  await expect(page.locator("#status")).toHaveText("Added 7 photos");
-  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
-  await page.locator("#text-section > summary").click();
-  await page.locator("#add-title").click();
-  await page.keyboard.insertText("Party 🎉");
-  await page.getByRole("radio", { name: "Caveat" }).click();
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
-  await page.getByRole("radio", { name: "Outline", exact: true }).click();
-  await setSlider(page, "Text size", 12);
-  await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue("13");
-  await page.locator("#collage").focus();
-  await page.keyboard.press("Escape");
-  await kept(page);
-  const today = await screenshotOf(page);
-  await mirrorKeptPlaces(page, 489.1); // What the photos left free for it before letters could make it higher.
-  await page.reload();
-  await kept(page, 0);
-  await expectPhotos(page, 7);
-  await expect.poll(async () => differentPart(page, today, await screenshotOf(page)), { timeout: OPENING_MS }).toBeGreaterThan(0.15);
-});
+// What the photos left free for it before letters could make it higher.
+for (const [size, presses, shown, height] of [["Photo 3:2", 12, "13", 489.1], ["Square", 22, "18", 597.9]] as const)
+  test(`a kept title that was whole moves no photo, also with emoji and an outline, on ${size}`, async ({ page }) => {
+    test.slow();
+    await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
+    await expect(page.locator("#status")).toHaveText("Added 7 photos");
+    await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
+    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.locator(`ui-segmented-control-item[value="${size}"]`).click();
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.insertText("Party 🎉");
+    await page.getByRole("radio", { name: "Caveat" }).click();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+    await page.getByRole("radio", { name: "Outline", exact: true }).click();
+    await setSlider(page, "Text size", presses);
+    await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue(shown);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    await kept(page);
+    const today = await screenshotOf(page);
+    await mirrorKeptPlaces(page, height);
+    await page.reload();
+    await kept(page, 0);
+    await expectPhotos(page, 7);
+    await expect.poll(async () => differentPart(page, today, await screenshotOf(page)), { timeout: OPENING_MS }).toBeGreaterThan(0.15);
+  });
 
 /** As if older rules had put every photo on the other side, and left `titleHeight` free. It shows after a reload. */
 function mirrorKeptPlaces(page: Page, titleHeight?: number): Promise<unknown> {
@@ -2248,7 +2300,7 @@ for (const [what, change, left] of [
     await fillDisk(page);
     await change(page);
     await expectPhotos(page, left);
-    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await page.waitForTimeout(1000); // More than the short minute.
     expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
     await page.close(); // It tries once more then, and deletes what left the collage.
@@ -2261,6 +2313,7 @@ for (const [what, change, left] of [
   });
 
 test("no photo is deleted when its collage isn't stored without it, although the browser says it is", async ({ page, context }) => {
+  test.slow();
   // WebKit does that when a file can't be stored. The page closes while the worker is busy with the change.
   await withShortMinute(page, `{
     const { put } = IDBObjectStore.prototype;
@@ -2282,7 +2335,7 @@ test("no photo is deleted when its collage isn't stored without it, although the
     new BroadcastChannel("drops").postMessage("");
   });
   await removeFirstPhoto(page);
-  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 }); // It reads again for 4 seconds first.
   await page.waitForTimeout(1000); // More than the short minute.
   await page.close();
   const later = await openTab(context);
@@ -2340,6 +2393,74 @@ for (const [what, store] of [["an original", "originals"], ["a small copy", "pic
     await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
   });
 }
+
+for (const [what, method, broken] of [
+  ["reads that find nothing", "get", `(key) => get.call(store, store.name === "collages" ? "nothing" : key)`],
+  ["writes that fail", "put", `() => { store.transaction.abort(); throw new DOMException("", "UnknownError"); }`],
+] as const) for (const isAfterNew of [false, true]) {
+  test(`after ${what}, the collage is kept again without anybody touching the page${isAfterNew ? ", also after New" : ""}`, async ({ page }) => {
+    test.slow();
+    await withShortMinute(page, `{
+      const { ${method} } = IDBObjectStore.prototype;
+      let isBroken = false;
+      new BroadcastChannel("broken").onmessage = ({ data }) => (isBroken = data);
+      IDBObjectStore.prototype.${method} = function (...input) { const store = this; return isBroken ? (${broken})(...input) : ${method}.apply(this, input); };
+    }`);
+    const setBroken = (isBroken: boolean) => page.evaluate((isBroken) => new BroadcastChannel("broken").postMessage(isBroken), isBroken);
+    await page.reload();
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    if (isAfterNew) {
+      await page.locator("#new-collage").click();
+      await expectPhotos(page, 0);
+      await choose(page, await photos(page, 2));
+      await kept(page, 2000);
+    }
+    await setBroken(true);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await page.waitForTimeout(1500); // Nothing is on its way any more but the next try.
+    await setBroken(false);
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toBeHidden();
+    await page.reload();
+    await expectPhotos(page, isAfterNew ? 2 : 3);
+    await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
+  });
+}
+
+for (const [what, method, broken] of [["reads that find nothing", "get", `get.call(this, "nothing")`], ["writes that fail", "put", `this.transaction.abort()`]] as const)
+  test(`after ${what}, a change is tried at once, and once more when the program closes`, async ({ page, context }) => {
+    test.slow();
+    // The next try would come after 30 s.
+    await beforeKeepingWorker(page, `{
+      const { ${method} } = IDBObjectStore.prototype;
+      let isBroken = false;
+      new BroadcastChannel("broken").onmessage = ({ data }) => (isBroken = data);
+      IDBObjectStore.prototype.${method} = function (...input) { return isBroken && this.name === "collages" ? ${broken} : ${method}.apply(this, input); };
+    }`);
+    const setBroken = (isBroken: boolean) => page.evaluate((isBroken) => new BroadcastChannel("broken").postMessage(isBroken), isBroken);
+    await page.reload();
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    await setBroken(true);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await setBroken(false);
+    await page.getByRole("radio", { name: "Mosaic" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+
+    await setBroken(true);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await setBroken(false);
+    await page.evaluate(() => window.prepareToClose());
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.close();
+    const next = await openTab(context);
+    await expectPhotos(next, 3);
+    await expect(next.getByRole("radio", { name: "Grid" })).toBeChecked();
+  });
 
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
@@ -2474,7 +2595,7 @@ for (const [name, script] of [
     await page.reload();
     await choose(page, await photos(page, 2));
     await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.");
-    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);
   });
@@ -2484,12 +2605,12 @@ test("a window that keeps nothing says so once, and asks before it is closed or 
   await page.reload();
   await noteKeeping(page);
   await choose(page, await photos(page, 2));
-  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
   await page.getByRole("button", { name: "Dismiss" }).click();
   await page.getByRole("radio", { name: "Grid" }).click();
   await page.waitForTimeout(1500); // Changes are written after half a second.
   await expect(page.locator("#kept-note")).toBeHidden();
-  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
   expect(await said(page)).not.toContain("Kept on this device");
   for (const leave of [() => page.close({ runBeforeUnload: true }), () => page.evaluate(() => location.reload())]) {
     const asked = page.waitForEvent("dialog");
@@ -2786,6 +2907,7 @@ function changeCollage(page: Page, script: string): Promise<unknown> {
 async function beforeKeepingWorker(page: Page, script: string): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: `${script}\n${await answer.text()}` });
+    // WebKit would use this one again after `unroute`.
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${await answer.text()}` });
   });
 }

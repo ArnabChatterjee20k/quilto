@@ -7,6 +7,7 @@ import type { BackgroundPictures } from "./background-pictures.ts";
 import { collageFrom, gapFor, largeInFront, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import type { ShowEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
@@ -50,7 +51,7 @@ const JUST_CHOSEN_MS = 1000;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, showEverybody: ShowEverybody, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
@@ -144,6 +145,11 @@ export function createPresetStrip(
     let isNew = isSeen(next);
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
+    if (!keepsPlaces) {
+      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, 50);
+      const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
+      if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
+    }
     editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");
