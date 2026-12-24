@@ -1,4 +1,4 @@
-import type { CanvasSize, Collage, PhotoAdjustments, Placements } from "@quilto/engine";
+import type { CanvasSize, Collage, PhotoAdjustments, PhotoCrop, Placements } from "@quilto/engine";
 
 export interface PhotoToDraw {
   readonly file: File;
@@ -13,6 +13,8 @@ export interface Picture {
   /** `photos[i]` is drawn at `placements` index i, the bottom one first. */
   readonly photos: readonly PhotoToDraw[];
   readonly placements: Placements;
+  /** Which part of each photo shows. Undefined for the usual part. */
+  readonly crops: readonly (PhotoCrop | undefined)[];
   /** The file of a photo or image background. Without it, the background's color is drawn, as on screen. */
   readonly backgroundPhoto: PhotoToDraw | undefined;
   /** Clockwise degrees for each photo, in the freeform layout. */

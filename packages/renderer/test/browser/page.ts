@@ -856,6 +856,43 @@ const checks: Record<string, () => Promise<void>> = {
     if (!(differenceAt(0.5) < blurry / 4)) throw new Error("the new copy should show the new part");
   },
 
+  async "what hangs over the canvas shows only while asked for, also at an edge between two pixels"() {
+    const stage = openStage(100, 100);
+    await stage.set("a", photo(64, 64, () => RED));
+    stage.renderer.setView({ scale: 1, offsetX: 20.5, offsetY: 20.5 });
+    const show = (showsOutside?: boolean) => {
+      const placement = [-15, 10, 80, 20] as const;
+      stage.renderer.setCollage(collageOf(50, 50), ["a"], Float32Array.from(placement), undefined, undefined, showsOutside ? { index: 0, placement } : undefined);
+      return stage.pixels();
+    };
+    const clipped = show();
+    expectPixel(stage, clipped, 45, 40, RED);
+    for (const x of [10, 80]) expectPixel(stage, clipped, x, 40, [0, 0, 0, 0]);
+    const whole = show(true);
+    for (const x of [10, 20, 45, 70, 80]) expectPixel(stage, whole, x, 40, RED);
+    expectPixel(stage, whole, 10, 25, [0, 0, 0, 0]); // The background stays on the canvas.
+    expectSame(show(), clipped);
+  },
+
+  async "what hangs over the canvas looks and ends as it does on a canvas that holds it all"() {
+    const stage = openStage(200, 200);
+    await stage.set("a", photo(64, 64, (x, y) => [x * 4, y * 4, 128, 255]));
+    const show = (canvasAt: number, canvasSize: number, angle: number, gap: number) => {
+      stage.renderer.setView({ scale: 1, offsetX: canvasAt, offsetY: canvasAt });
+      const collage = collageOf(canvasSize, canvasSize, { gap, cornerRadius: gap, background: [0, 0, 0, 0] });
+      const placement = [50 - canvasAt, 60 - canvasAt, 100, 80] as const;
+      stage.renderer.setCollage(collage, ["a"], Float32Array.from(placement), Float32Array.of(angle), undefined, { index: 0, placement });
+      return stage.pixels();
+    };
+    for (const angle of [0, 90, 30]) {
+      for (const gap of [0, 8]) {
+        const whole = show(0, 200, angle, gap);
+        expectPixel(stage, whole, 100, 100, [128, 128, 128, 255], 12);
+        expectSame(show(80, 40, angle, gap), whole);
+      }
+    }
+  },
+
   async "a photo dragged past its sharper copy turns blurry little by little, not a wide strip at once"() {
     const large = detailedOriginal(4000, 3000, 210);
     for (const zoom of [1.5, 4]) {

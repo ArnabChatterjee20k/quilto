@@ -7,7 +7,7 @@ const WHITE_BACKGROUND: Collage["background"] = [1, 1, 1, 1];
 
 function show(stage: Stage, changes: Partial<Collage>, placements: Float32Array, own?: (PhotoAdjustments | undefined)[], angles?: number[]): Uint8Array {
   const { width, height } = stage.element;
-  stage.renderer.setCollage(collageOf(width, height, { background: WHITE_BACKGROUND, gap: 1, ...changes }), ids(placements.length / 4), placements, angles && Float32Array.from(angles), undefined, own);
+  stage.renderer.setCollage(collageOf(width, height, { background: WHITE_BACKGROUND, gap: 1, ...changes }), ids(placements.length / 4), placements, angles && Float32Array.from(angles), undefined, undefined, own);
   return stage.pixels();
 }
 
@@ -94,6 +94,22 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
         if (before[at]! > 200 && before[at + 1]! < 40) continue; // The photo itself, without a frame.
         for (let channel = 0; channel < 4; channel++) expectEqual(after[at + channel], before[at + channel], `pixel ${x},${y}`);
       }
+    }
+  },
+
+  async "a photo that is being cropped is adjusted all over, and the others keep their colors"() {
+    const stage = openStage(160, 120);
+    const red: Color = [170, 90, 80, 255];
+    for (const id of ids(3)) await stage.set(id, photo(64, 64, () => red));
+    const placements = Float32Array.of(50, 40, 30, 30, 10, 85, 30, 30, 120, 85, 30, 30);
+    for (const photoStyle of [undefined, { shadow: { strength: 0.3, softness: 4, distance: 1 }, frame: { kind: "print", width: 2 } }] as Collage["photoStyle"][]) {
+      const collage = collageOf(160, 120, { background: WHITE_BACKGROUND, gap: 1, ...(photoStyle ? { photoStyle } : {}) });
+      stage.renderer.setCollage(collage, ids(3), placements, undefined, [{ zoom: 2 }], { index: 0, placement: [35, 25, 60, 60] }, [change({ saturation: -100 }), undefined, change({ brightness: -90 })]);
+      const pixels = stage.pixels();
+      const at = (x: number, y: number) => [...pixels.slice((y * 160 + x) * 4, (y * 160 + x) * 4 + 3)] as [number, number, number];
+      for (const [x, y] of [[65, 55], [40, 30], [90, 80]] as const) if (Math.max(...at(x, y)) - Math.min(...at(x, y)) > 1 || at(x, y)[0] > 200) throw new Error(`pixel ${x},${y} is ${at(x, y)}, not grey`);
+      expectPixel(stage, pixels, 25, 100, red, 0);
+      if (!(at(135, 100)[0] < 140 && at(135, 100)[0] > at(135, 100)[2] + 20)) throw new Error(`the dark one is ${at(135, 100)}`);
     }
   },
 

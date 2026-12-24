@@ -24,6 +24,7 @@ uniform vec3 viewPx;
 uniform vec2 canvasSize;
 uniform float cornerRadius;
 uniform bool softEdges;
+uniform bool showsOutside;
 #ifdef STYLED
 layout(location = 6) in vec4 photoPart; // x, y, width and height in the tile, in canvas pixels
 layout(location = 7) in vec3 styling; // the shadow's deviation and distance, and the photo's corner radius
@@ -66,7 +67,9 @@ void main() {
   // canvas, which shows what is just inside it.
   float marginPx = !isStraight ? 2.0 : isSoft ? 0.5 : 0.0;
   vec2 cellStartPx = cell.xy * viewPx.x + viewPx.yz;
-  vec2 endPx = canvasSize * viewPx.x + viewPx.yz;
+  // What may show past the canvas's edge has no edge to keep to.
+  vec2 startPx = showsOutside ? vec2(-1e6) : viewPx.yz;
+  vec2 endPx = showsOutside ? vec2(1e6) : canvasSize * viewPx.x + viewPx.yz;
   vec2 centerPx = cellStartPx + sizePx * 0.5;
   vec2 marginsPx = (corner * 2.0 - 1.0) * marginPx;
   bool isTurned = turn != vec2(1, 0);
@@ -75,7 +78,7 @@ void main() {
     : (cell.xy + corner * cell.zw) * viewPx.x + viewPx.yz + marginsPx;
   if (isStraight) {
     // Photos at the side of the canvas reach over all of its last pixel, also when the canvas covers only part of it.
-    screenPx = min(screenPx, screenPx * 2.0 - viewPx.yz - 1.0);
+    screenPx = min(screenPx, screenPx * 2.0 - startPx - 1.0);
     screenPx = max(screenPx, screenPx * 2.0 - endPx + 1.0);
   }
   vec2 cellPoint = isTurned
@@ -90,7 +93,7 @@ void main() {
   tileTurn = turn;
   hasSoftEdges = isSoft ? 1 : 0;
   halfSizePx = sizePx * 0.5;
-  canvasStartPx = viewPx.yz - cellStartPx - halfSizePx;
+  canvasStartPx = startPx - cellStartPx - halfSizePx;
   canvasEndPx = endPx - cellStartPx - halfSizePx;
   radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
 #ifdef STYLED

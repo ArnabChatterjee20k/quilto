@@ -1,8 +1,8 @@
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import type { Layout } from "@quilto/engine";
+import type { FeatureLayout, Layout } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { gapFor, mostSpacing } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, mostSpacing } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -20,7 +20,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   justified: { name: "Rows", counts: "Rows", withCount: (rows) => ({ kind: "justified", rows }) },
   masonry: { name: "Columns", counts: "Columns", withCount: (columns) => ({ kind: "masonry", columns }) },
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
-  feature: { name: "Feature", withCount: () => ({ kind: "feature", at: "corner" }) },
+  feature: { name: "One large", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
 };
 
@@ -32,11 +32,16 @@ export type SliderChanges = (control: Slider, label: string, changed: (value: nu
 export interface Settings {
   readonly changesInDrags: SliderChanges;
   readonly joinDrags: JoinDrags;
-  /**
-   * Puts the choices in the controls. `drawnCount` is the rows or columns in the picture. Every slider stops
-   * where a bigger number would no longer change it.
-   */
-  show(choices: CollageChoices, photoCount: number, drawnCount: number): void;
+  /** Puts the choices in the controls. Every slider stops where a bigger number would no longer change it. */
+  show(choices: CollageChoices, drawn: DrawnLayout): void;
+}
+
+/** What the layout made of the choices. */
+export interface DrawnLayout {
+  readonly ids: readonly string[];
+  readonly rowsOrColumns: number;
+  /** The first photo is in the top left corner. */
+  readonly startsInCorner: boolean;
 }
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
@@ -48,8 +53,10 @@ export function createSettings(
   const gap = slider("gap");
   const margin = slider("margin");
   const corners = slider("corners");
+  const largeAt = document.querySelector<SegmentedControl>("#large-at")!;
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
   let shownCount = "";
+  let shownPhotoCount = 0;
   /** The key that began the current drag. */
   let heldKey: string | undefined;
   /** The open drag is one of these controls'. Photo drags end by themselves. */
@@ -58,14 +65,16 @@ export function createSettings(
   layout.addEventListener("valuechange", (event) => {
     if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
-    editing.change(`${name} layout`, { layout: withCount("auto"), isFreeform: false, arrangement: freeform.kept });
+    const layout = event.detail.value === "feature" ? largeIn(largeAt.value) : withCount("auto"); // It is still where it was the last time.
+    editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: largeIn(event.detail.value) }));
   size.addEventListener("valuechange", (event) => editing.change("Size", { size: String(event.detail.value) }));
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
-  changesInDrags(corners, "Rounded corners", (value) => ({ corners: value }));
+  changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -103,14 +112,23 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
-    show(choices, photoCount, drawnCount) {
+    show(choices, { ids: { length: photoCount }, rowsOrColumns: drawnCount, startsInCorner }) {
+      shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
       if (size.value !== choices.size) size.value = choices.size;
 
       count.hidden = choices.isFreeform || counts === undefined;
-      gap.hidden = margin.hidden = choices.isFreeform;
+      margin.hidden = choices.isFreeform;
+      // Photos in Scatter overlap, so there is no space between them.
+      const hasGap = !choices.isFreeform && choices.layout.kind !== "scatter";
+      gap.hidden = !hasGap;
+      const large = choices.isFreeform || choices.layout.kind !== "feature" ? undefined : choices.layout.at;
+      document.querySelector<HTMLElement>("#large-photo")!.hidden = large === undefined;
+      // The layout does that when a few photos would lose too much around the middle.
+      document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = large !== "center" || !startsInCorner;
+      if (large && largeAt.value !== large) largeAt.value = large;
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";
         const text = chosen === "auto" ? (photoCount > 1 ? `Auto (${drawnCount})` : "Auto") : `${drawnCount}`;
@@ -127,15 +145,18 @@ export function createSettings(
       const drawnGap = gapFor(choices, photoCount);
       showWithin(gap, drawnGap, most.gap);
       showWithin(margin, choices.margin, margin.max ?? 140);
-      showWithin(corners, choices.corners, most.corners);
+      const drawnCorners = cornersFor(choices, photoCount);
+      showWithin(corners, drawnCorners, most.corners);
 
-      summarize("layout", choices.isFreeform ? "Freeform" : `${name}, gap ${drawnGap}`);
+      summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, gap ${drawnGap}` : name);
       summarize("size", choices.size);
-      summarize("photo-style", `Corners ${Math.min(choices.corners, most.corners)}`);
+      summarize("photo-style", `Corners ${drawnCorners}`);
       backgroundPanel.show(choices);
     },
   };
 }
+
+const largeIn = (place: unknown): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"] });
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 function showFromTop(section: HTMLElement): void {
