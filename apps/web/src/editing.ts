@@ -143,7 +143,10 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
 
 /** Everything in the choices counts unless it's known not to show, so a new choice is never forgotten. */
 export function looksTheSame(one: CollageChoices, other: CollageChoices): boolean {
-  const unseen: CollageChoices = { ...other, lockedPhotoIds: one.lockedPhotoIds, keepLayout: one.keepLayout, enlargedPhotoId: one.enlargedPhotoId };
+  const unseen: CollageChoices = {
+    ...other,
+    lockedPhotoIds: one.lockedPhotoIds, enlargedPhotoId: one.enlargedPhotoId, keepLayout: one.keepLayout, keepBackground: one.keepBackground, presetId: one.presetId,
+  };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
 
