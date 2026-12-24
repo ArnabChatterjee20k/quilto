@@ -41,9 +41,9 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
       const { topColor, color, orientation } = photos[i]!;
       expected.push([x + 2 * scale, y + 2 * scale, "#ffffff"]); // Outside the rounded corner.
       const upright = sizes[i]!;
-      // Where the colors meet. A third of the height that doesn't fit is cut off at the top.
+      // Where the colors meet. A third of the height that doesn't fit is cut off at the top, but at most 8% of the photo.
       const lostHeight = Math.max(0, upright.height - (upright.width * height) / width);
-      const middle = y + ((upright.height / 2 - lostHeight / 3) / (upright.height - lostHeight)) * height;
+      const middle = y + ((upright.height / 2 - Math.min(lostHeight / 3, upright.height * 0.08)) / (upright.height - lostHeight)) * height;
       if (orientation === 6) expected.push([x + width * 0.45, y + height / 2, color], [x + width * 0.55, y + height / 2, topColor!]);
       // A thumbnail would blur them over many of the file's pixels.
       else expected.push([x + width / 2, middle - 5, topColor ?? color], [x + width / 2, middle + 5, color]);
