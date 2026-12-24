@@ -1046,7 +1046,7 @@ test("an open text offers the colors of new photos as soon as they are found", a
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
       // Until nothing else asks for a frame any more.
-      if (message.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
+      if (message?.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
       else post.call(this, message, ...rest);
     };
   });
