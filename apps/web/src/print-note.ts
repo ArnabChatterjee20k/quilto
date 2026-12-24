@@ -15,7 +15,7 @@ export function purposeOf(size: ChosenSize, choice: keyof typeof pictureScales, 
 }
 
 /** The paper that a size in cm or inches prints on. A file with more pixels is for larger paper. */
-function paperOf(size: ChosenSize, scale: number): string {
+export function paperOf(size: ChosenSize, scale: number): string {
   const { width, height, unit } = typeof size === "string" ? { ...sheetOf(size)!, unit: "cm" } : size;
   const [across, down] = [width, height].map((side) => (scale > 1 ? Math.round(side * scale * 10) / 10 : side));
   return `${across} × ${down} ${unit}`;

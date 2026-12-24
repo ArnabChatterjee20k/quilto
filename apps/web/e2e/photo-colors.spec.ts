@@ -179,6 +179,16 @@ test("a slider that goes both ways is filled from its middle, and Warmth keeps i
   await expect(slider(page, "Warmth")).toHaveValue("4");
 });
 
+test("a look that is undone before the page is drawn again isn't marked", async ({ page }) => {
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#photo-looks ui-segmented-control-item[value=black-and-white]")!.click();
+    document.querySelector<HTMLElement>("#undo")!.click();
+  });
+  await expect(look(page, "Original")).toBeChecked();
+  await look(page, "Black and white").click(); // It isn't taken for the chosen one.
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Black and white");
+});
+
 test("moving the collage leaves the settings alone, because each write to the page would cost every frame time", async ({ page }) => {
   await look(page, "Black and white").click();
   await expect(page.locator("#no-warmth")).toBeVisible();

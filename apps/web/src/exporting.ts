@@ -235,7 +235,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }
     const factor = pictureScales[choices.scale](picture.collage.canvas);
     const hasFonts = hasTextFonts(picture.texts);
-    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), pictureName(collage.size, picture.texts, new Date()), (part) => {
+    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), pictureName(collage.size, choices.scale, factor, picture.texts, new Date()), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
     });

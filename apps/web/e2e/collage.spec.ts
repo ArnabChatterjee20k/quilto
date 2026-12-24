@@ -3726,6 +3726,7 @@ test("a turned photo is drawn, clicked, framed and marked where it is", async ({
 test("a narrow photo has no handles on its short sides", async ({ page }) => {
   await startWithOnePhoto(page);
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
+  await page.getByRole("button", { name: "Keep shape" }).click(); // Else the height gets smaller too.
   await page.getByRole("slider", { name: "Photo width" }).press("Home");
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(7);
   for (const side of ["n", "s"]) await expect(page.locator(`#picked-ring [data-handle=${side}]`)).toBeHidden();

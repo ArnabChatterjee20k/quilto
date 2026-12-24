@@ -15,3 +15,6 @@ export function isStandIn(file: File): boolean {
 export function likenessOf({ name, size, lastModified }: Pick<File, "name" | "size" | "lastModified">): string {
   return `${size} ${lastModified} ${name}`;
 }
+
+/** For a photo whose date was lost in an earlier visit and is stored as 0. Its name and size have to do then. */
+export const undated = ({ name, size }: Pick<File, "name" | "size">) => ({ name, size, lastModified: 0 });
