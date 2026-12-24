@@ -1216,6 +1216,9 @@ test("a photo that was swapped with one that is large now stays where it is afte
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 20_000 }).toBeLessThan(0.005);
 });
 
+/** The first picture of a page that is still opening took 10 seconds on a busy machine without a graphics card. */
+const OPENING_MS = 40_000;
+
 test("a collage from older layout rules looks the same in every visit, until its layout changes", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color }))));
@@ -1229,7 +1232,7 @@ test("a collage from older layout rules looks the same in every visit, until its
     await expectPhotos(page, 5);
     await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
   };
-  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: OPENING_MS }).toBeLessThan(0.005);
   await open();
   const mirrored = await page.evaluate(async (file) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
@@ -1240,7 +1243,7 @@ test("a collage from older layout rules looks the same in every visit, until its
     return btoa(String.fromCharCode(...bytes));
   }, today.toString("base64"));
   // One color in each photo, so only the edges between pixels can differ.
-  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.05);
+  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: OPENING_MS }).toBeLessThan(0.05);
   const old = await screenshotOf(page);
   expect(await differentPart(page, today, old)).toBeGreaterThan(0.2);
 
@@ -1287,25 +1290,25 @@ test("a collage with a title from older layout rules looks the same in every vis
     return differentPart(page, from, await screenshotOf(page));
   };
   await open();
-  await expect.poll(() => difference(today), { timeout: 10_000 }).toBeGreaterThan(0.2);
+  await expect.poll(() => difference(today), { timeout: OPENING_MS }).toBeGreaterThan(0.2);
   let mirrored = await screenshotOf(page);
   await expect.poll(async () => { // Until everything is drawn.
     const last = mirrored;
     mirrored = await screenshotOf(page);
     return mirrored.equals(last);
-  }, { intervals: [500] }).toBe(true);
+  }, { timeout: OPENING_MS, intervals: [500] }).toBe(true);
   await open();
-  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Delete");
-  await expect.poll(() => difference(untitled), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(untitled), { timeout: OPENING_MS }).toBeLessThan(0.005);
   await page.locator("#undo").click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Escape");
-  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 });
 
 /** As if older rules had put every photo on the other side. It shows after a reload. */
