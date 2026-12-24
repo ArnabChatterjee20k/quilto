@@ -66,6 +66,32 @@ test("photos that were added before come from their small copies, and a broken c
   await expect.poll(() => page.evaluate((key) => window.copies.get(key)!.length, broken)).toBeGreaterThan(100);
 });
 
+test("faces are also found in a photo that comes from its small copy", async ({ page }) => {
+  await withStore(page);
+  // Counts the searches, and how many of them found a face.
+  await page.addInitScript(() => {
+    const searches: number[] = [];
+    Object.assign(window, { searches });
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (`${url}`.includes("face-worker")) this.addEventListener("message", ({ data }) => searches.push(data.faces.length));
+      }
+    };
+  });
+  await page.reload();
+  const [photo] = await generatePhotos(page, [{ name: "face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]);
+  const path = test.info().outputPath(photo!.name);
+  await writeFile(path, photo!.buffer);
+  const searches = () => page.evaluate(() => (window as unknown as { searches: number[] }).searches);
+  await choose(page, [path]);
+  await expect.poll(searches, { timeout: 20_000 }).toEqual([1]);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await choose(page, [path]);
+  await expect.poll(searches, { timeout: 20_000 }).toEqual([1, 1]);
+  expect(await page.evaluate(() => window.found.length)).toBe(1); // The second time it came from its small copy.
+});
+
 test("the small copies are removed on request, also from the start screen", async ({ page }) => {
   await withStore(page);
   await expect(note(page)).toBeHidden();
