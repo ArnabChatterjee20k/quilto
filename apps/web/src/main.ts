@@ -264,7 +264,7 @@ const exporting = createExporting({
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
     };
   },
-  get sizeName() {
+  get size() {
     return editing.choices.size;
   },
   loadFonts: () => textPicking.loadFonts(),
