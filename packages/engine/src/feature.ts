@@ -126,7 +126,7 @@ export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout,
   const size = Math.max(min, Math.min(max, layout.size || 0));
   const { shape } = shapes;
   const { inPlaces, fitted } = photosInPlaces(photos);
-  if (size === 0 && !(lastSearch?.found && lastSearch.collage === collageOf(inPlaces, layout, shapes))) return fitted(usualIn(inPlaces, arrangedIn(inPlaces, layout, shapes), shape));
+  if (size === 0 && !lastSearches.get(collageOf(inPlaces, layout, shapes))?.found) return fitted(usualIn(inPlaces, arrangedIn(inPlaces, layout, shapes), shape));
   const { slices, usual } = sizesOf(inPlaces, layout, shapes);
   const mostSteps = size < 0 ? usual : slices.length - 1 - usual;
   const steps = Math.round(Math.min(1, Math.abs(size) / Math.max(1, reachOf(mostSteps))) * mostSteps);
@@ -220,25 +220,40 @@ interface FoundSizes {
 
 /** The sizes of a collage, found one arrangement at a time. */
 interface SizeSearch {
-  readonly collage: string;
+  readonly photoCount: number;
   found: FoundSizes | undefined;
   goOn(): void;
 }
 
-/** Only saves time while the slider is dragged, or after a part of them was found: the result is the same without it. */
-let lastSearch: SizeSearch | undefined;
+/**
+ * The last used ones are at the end. Only saves time while the slider is dragged, or after a part of them was found: the
+ * result is the same without it. With "Keep layout", the previews of the presets have searches of their own, with few photos.
+ */
+const lastSearches = new Map<string, SizeSearch>();
+const MOST_SEARCHES = 60;
+const MOST_PHOTOS_IN_SEARCHES = 4000;
 
 function searchFor(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): SizeSearch {
   const collage = collageOf(photos, layout, shapes);
-  if (lastSearch?.collage === collage) return lastSearch;
-  const steps = findSizes(photos, layout, shapes);
-  return (lastSearch = {
-    collage, found: undefined,
+  const known = lastSearches.get(collage);
+  lastSearches.delete(collage);
+  const steps = known ? undefined : findSizes(photos, layout, shapes);
+  const search: SizeSearch = known ?? {
+    photoCount: photos.length, found: undefined,
     goOn() {
-      const { done, value } = steps.next();
+      const { done, value } = steps!.next();
       if (done) this.found = value;
     },
-  });
+  };
+  let photoCount = search.photoCount;
+  for (const other of lastSearches.values()) photoCount += other.photoCount;
+  for (const [oldest, other] of lastSearches) {
+    if (lastSearches.size < MOST_SEARCHES && photoCount <= MOST_PHOTOS_IN_SEARCHES) break;
+    lastSearches.delete(oldest);
+    photoCount -= other.photoCount;
+  }
+  lastSearches.set(collage, search);
+  return search;
 }
 
 function sizesOf(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): FoundSizes {

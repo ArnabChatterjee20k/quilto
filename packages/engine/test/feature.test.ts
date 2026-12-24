@@ -412,6 +412,14 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
     }
   });
 
+  it("still knows its sizes after the previews of all presets were drawn", () => {
+    const input = photos(1000, 3 / 4);
+    const collage = collageOf(canvases[1]!, layoutOf(1));
+    const expected = largeSizes(input, collage);
+    for (let i = 0; i < 40; i++) place(photos(12, 3 / 4), { width: 1200 + i * 10, height: 1200 }, layoutOf(1, -40));
+    expect(largeSizesFor(input, collage).next()).toEqual({ done: true, value: expected });
+  });
+
   it("finds its sizes in short parts, and a layout in between uses them and finds the rest", () => {
     for (const [count, large] of [[24, 6], [36, 6], [60, 4], [1000, 6]] as const) {
       const collage = collageOf(canvases[1]!, layoutOf(large));
@@ -423,7 +431,7 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
       const input = photos(count, 3 / 4);
       const expected = largeSizes(input, collage);
       const atEnd = place(input, collage.canvas, layoutOf(large, largeSizeLimits.max));
-      largeSizes(photos(3, 1), collage); // So that nothing is left of this one.
+      for (let i = 0; i < 60; i++) largeSizes(photos(3, 1 + i / 100), collage); // So that nothing is left of this one.
       const search = largeSizesFor(input, collage);
       for (let parts = 0; parts < 3; parts++) expect(search.next().done).toBe(false);
       expect(place(input, collage.canvas, layoutOf(large, largeSizeLimits.max))).toEqual(atEnd);
