@@ -23,6 +23,18 @@ test("what a system doesn't allow in a name is left out", () => {
   expect(nameOf("Square", "a\u202egnp.exe")).toBe("agnp.exe, square");
 });
 
+test("a text that can't be seen is none", () => {
+  for (const unseen of ["\u200b", "\u200d\u2060", "\u3164", "\u2800 \u00ad", "\ufe0f"]) expect(nameOf("Square", unseen, "Anna")).toBe("Anna, square");
+});
+
+test("no name of a device in Windows is before the first dot", () => {
+  expect(nameOf("Square", "con.")).toBe("con, square");
+  expect(nameOf("Square", "COM1 .txt")).toBe("COM1 txt, square");
+  expect(nameOf("Square", "Con. Smith")).toBe("Con Smith, square");
+  expect(nameOf("Square", "con")).toBe("con, square");
+  expect(nameOf("Square", "Consul. 1")).toBe("Consul. 1, square");
+});
+
 test("a long title ends after a whole word, and never inside a sign", () => {
   const long = nameOf("Desktop 16:10", "The summer we spent at the lake ".repeat(9));
   expect(long).toMatch(/^(The summer we spent at the lake )+The.*(summer|we|spent|at|the|lake), desktop$/);

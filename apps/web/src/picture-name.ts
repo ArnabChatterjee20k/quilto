@@ -9,6 +9,11 @@ const NOT_IN_NAMES = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}<>:"/\\|?*]+/gu;
 /** They turn the direction of what follows, so a name could end up looking like another one. */
 const DIRECTION_MARKS = /[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/gu;
 
+/** Something that can be seen. */
+const VISIBLE = /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** Windows keeps these for its devices, also with an ending. */
+const DEVICE_NAMES = /^(con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]) ?\. ?/iu;
+
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const bytes = new TextEncoder();
 
@@ -22,7 +27,8 @@ export function pictureName(size: ChosenSize, texts: readonly CollageText[], now
 }
 
 function titleFrom(words: string): string {
-  const usable = words.normalize("NFC").replace(DIRECTION_MARKS, "").replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").replace(/^[. ]+/, "").trim();
+  const usable = words.normalize("NFC").replace(DIRECTION_MARKS, "").replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").replace(/^[. ]+/, "").trim().replace(DEVICE_NAMES, "$1 ").trim();
+  if (!VISIBLE.test(usable)) return "";
   let [title, size] = ["", 0];
   for (const { segment } of letters.segment(usable)) {
     size += bytes.encode(segment).length;
