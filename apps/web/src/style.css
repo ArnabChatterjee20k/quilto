@@ -897,7 +897,13 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #added-twice, #kept-note) {
+  display: none;
+}
+
+/* One at a time. These last, so they wait. */
+#stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
+#stage:has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
 }
 
@@ -983,6 +989,7 @@ ui-progress-indicator {
 }
 
 #skipped,
+#added-twice,
 #removed,
 #kept-note {
   padding: 4px 4px 4px 16px;
@@ -992,6 +999,12 @@ ui-progress-indicator {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#added-twice-text {
+  max-height: 4lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 details.names summary {
@@ -2344,18 +2357,19 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  #saving-result button {
+  :is(#saving-result, #added-twice) button,
+  #added-twice summary {
     padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  #kept-note:not([hidden]) {
+  :is(#kept-note, #added-twice):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  #kept-note > span {
+  :is(#kept-note, #added-twice) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

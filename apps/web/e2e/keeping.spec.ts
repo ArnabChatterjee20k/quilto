@@ -1421,6 +1421,37 @@ test("photos stay the same ones for the page when their small copies are made ag
   await expectPhotos(page, 4);
 });
 
+test("photos that are complete again are told of once the import beside them is done", async ({ page }) => {
+  const files = await photos(page, 5);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths.slice(0, 3));
+  await expectPhotos(page, 3);
+  await kept(page);
+  await change(page, `stores("originals").delete((await ask(stores("originals").getAllKeys()))[0]);`);
+  let goOn = () => {};
+  const waiting = new Promise<void>((resolve) => (goOn = resolve));
+  await page.route(/photo-worker/, async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await page.reload();
+  const [note, bar] = [page.locator("#kept-note"), page.locator("#import-progress")];
+  await expect(note).toContainText("Only a small copy of 1 photo was kept");
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    if (width === 390) await page.locator("#choose-photos").setInputFiles(paths);
+    await expect(bar).toBeVisible();
+    await expect(note).toBeHidden();
+  }
+  goOn();
+  await expect(bar).toBeHidden({ timeout: 15_000 });
+  await expect(note).toBeVisible();
+  await expect(note).toContainText("1 photo is complete again.");
+  await expectPhotos(page, 5);
+});
+
 test("removing the only photo that can be shown leaves the others kept", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
