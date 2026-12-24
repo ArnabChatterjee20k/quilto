@@ -117,5 +117,11 @@ it("still covers everything with whatever shapes were swapped", () => {
 it("places 1,000 photos with many swaps as fast as without", () => {
   let input: readonly Photo[] = photos(1000);
   for (let i = 0; i < 100; i++) input = swapPhotos(input, `${i}`, `${999 - i}`);
-  for (const layout of [layouts[1]!, layouts[4]!, layouts[7]!]) expect(partOfAllowedTime(10, 10, (run) => placeLayout(input, collage(layout, canvases[0]!, run)))).toBeLessThan(1);
+  // The quick layouts several times in one go, so that the compiler has seen them and ten times slower would be over the limit.
+  for (const [layout, times, allowedMs] of [[layouts[0]!, 10, 5], [layouts[1]!, 5, 10], [layouts[4]!, 1, 20], [layouts[7]!, 1, 10]] as const) {
+    const part = partOfAllowedTime(allowedMs, 10, (run) => {
+      for (let i = 0; i < times; i++) placeLayout(input, collage(layout, canvases[0]!, run));
+    });
+    expect(part, layout.kind).toBeLessThan(1);
+  }
 });

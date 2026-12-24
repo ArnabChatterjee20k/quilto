@@ -159,14 +159,21 @@ test("the new photo is locked and large like the one before, but not cropped lik
   await page.getByRole("button", { name: "Crop" }).click();
   await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
   await page.keyboard.press("Escape");
-  const ring = await ringBox(page);
+  let ring = await ringBox(page);
   await page.keyboard.press("Escape");
   await page.getByRole("checkbox", { name: "Keep layout" }).click();
   await page.getByRole("checkbox", { name: "Keep background" }).click();
   for (let i = 0; i < 4; i++) {
     for (const [down, expected] of [[0.2, 0xf8], [0.8, 0x10]] as const)
       await expect.poll(async () => Math.abs((await colorAt(page, { x: ring.x + ring.width / 2, y: ring.y + ring.height * down }))[0] - expected)).toBeLessThan(20);
-    await page.getByRole("button", { name: "Shuffle" }).click(); // It stays the large one.
+    await page.getByRole("button", { name: "Shuffle" }).click();
+    // It stays the large one, in the same corner. Its size follows the order of the others, up to 1.7 times as high.
+    await page.mouse.click(ring.x + ring.width / 2, ring.y + ring.height * 0.2);
+    await expect(page.getByRole("button", { name: "Unlock" })).toBeVisible();
+    const { x, y } = ring;
+    ring = await ringBox(page);
+    expect(Math.abs(ring.x - x) + Math.abs(ring.y - y)).toBeLessThan(2);
+    await page.keyboard.press("Escape");
   }
 });
 
