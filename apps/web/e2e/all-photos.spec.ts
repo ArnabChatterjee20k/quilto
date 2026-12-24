@@ -192,6 +192,9 @@ for (const width of [390, 320])
       }
       await list(page).evaluate((element) => element.scrollTo(0, 0));
       await page.touchscreen.tap(x + 30, y + 40); // The first stays.
+      for (const id of ["remove-ticked", "keep-ticked", "untick-photos", "show-ticked", "tick-all"]) {
+        await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
+      }
       await page.getByRole("button", { name: "Remove 59 photos" }).tap();
       await expect(page.locator("#removed")).toContainText("59 photos removed");
       await expect(page.locator("#undo-removal")).toBeInViewport({ ratio: 1 });
@@ -437,6 +440,31 @@ test("after Replace, the way back to the list stays", async ({ page }) => {
   await expect(status(page)).toHaveText("Photo 12 of 12: better.jpg");
 });
 
+test("only the ticked photos are kept, in one step that Undo takes back, and all are ticked with a button", async ({ page }) => {
+  await addPhotos(page, 60);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "All photos" }).click();
+  const keep = page.locator("#keep-ticked");
+  await page.getByRole("button", { name: "Tick all" }).click();
+  await expect(status(page)).toHaveText("All 60 photos ticked");
+  await expect(page.locator("#remove-ticked")).toHaveText("Remove 60 photos");
+  await expect(keep).toBeHidden(); // All of them stay anyway.
+  await page.getByRole("button", { name: "Tick none" }).click();
+  await clickPhoto(page, 1, "tick");
+  await clickPhoto(page, 5, "middle", "Shift");
+  await expect(keep).toHaveText("Keep only these 55 go, 1 locked");
+  await keep.click();
+  await expect(status(page)).toHaveText("55 photos removed");
+  await expect(page.locator("#photo-count")).toHaveText("5 photos");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  await expect(list(page)).toBeFocused();
+  await page.locator("#removed").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("60 photos");
+});
+
 test("a photo is looked at large from the list, sharp, and the way back leads to the same place", async ({ page }) => {
   const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2000, color: "#2050d0" }]);
   await page.locator("#choose-photos").setInputFiles(Array.from({ length: 60 }, (_, i) => ({ ...large!, name: `photo-${i}.jpg` })));
@@ -563,6 +591,55 @@ test("only the ticked photos are listed, and then all again at the same place", 
 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
+  test("a finger that rests ticks a photo, going on ticks the ones along the way, and at the edge the list scrolls", async ({ page }) => {
+    await addPhotos(page, 120);
+    await page.getByRole("button", { name: "All photos" }).tap();
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    const { x: left, y: top, height } = (await list(page).boundingBox())!;
+    const remove = page.locator("#remove-ticked");
+    const [first, third] = [left + 60, left + 320];
+    const row = 132; // 98 high, and the name below.
+
+    // A finger that moves at once scrolls.
+    await touch("touchStart", first, top + 300);
+    for (let y = 280; y >= 100; y -= 20) await touch("touchMove", first, top + y);
+    await touch("touchEnd");
+    await expect.poll(() => scrolled(page)).toBeGreaterThan(50);
+    await expect(remove).toBeHidden();
+    await list(page).evaluate((element) => element.scrollTo(0, 0));
+    await expect.poll(() => scrolled(page)).toBe(0);
+    await page.waitForTimeout(300);
+
+    await touch("touchStart", first, top + 60);
+    await expect(remove).toHaveText("Remove 1 photo");
+    await touch("touchMove", third, top + 62);
+    await expect(remove).toHaveText("Remove 3 photos");
+    await touch("touchMove", first, top + 60 + 2 * row);
+    await expect(remove).toHaveText("Remove 7 photos");
+    await touch("touchMove", third, top + 60 + row); // Going back unticks.
+    await expect(remove).toHaveText("Remove 6 photos");
+    expect(await scrolled(page)).toBe(0);
+    await touch("touchEnd");
+    await page.waitForTimeout(300);
+    await expect(remove).toHaveText("Remove 6 photos"); // Letting go is no tap.
+    await expect(list(page)).toBeVisible();
+
+    // Resting near the lower end goes on without moving, and stops with the finger.
+    await touch("touchStart", first, top + 60 + 3 * row);
+    await expect(remove).toHaveText("Remove 7 photos");
+    await touch("touchMove", first, top + height - 10);
+    await expect.poll(() => scrolled(page), { timeout: 20_000 }).toBeGreaterThan(600);
+    await touch("touchEnd");
+    await page.waitForTimeout(300);
+    const [place, text] = [await scrolled(page), await remove.textContent()];
+    await page.waitForTimeout(500);
+    expect([await scrolled(page), await remove.textContent()]).toEqual([place, text]);
+    expect(Number(text!.replace(/\D/g, ""))).toBeGreaterThan(20);
+    await page.locator("#keep-ticked").tap();
+    await expect(page.locator("#photo-count")).toHaveText(`${text!.replace(/\D/g, "")} photos`);
+  });
+
   test("a small button on each photo shows it large, swipes go on, and nothing is ticked by it", async ({ page }) => {
     await addPhotos(page, 60);
     await page.getByRole("button", { name: "All photos" }).tap();
