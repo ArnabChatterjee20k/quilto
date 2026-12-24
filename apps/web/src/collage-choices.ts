@@ -77,7 +77,30 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
   "20 × 15 cm": { width: 2362, height: 1772 },
   "40 × 30 cm": { width: 4724, height: 3543 },
   "80 × 60 cm": { width: 9449, height: 7087 },
+  "Post 5:4": { width: 1350, height: 1080 },
+  "Photo 2:3": { width: 1600, height: 2400 },
+  "Banner 1:2": { width: 1500, height: 3000 },
+  "A4 landscape": { width: 3508, height: 2480 },
+  "A3 portrait": { width: 3508, height: 4961 },
+  "30 × 40 cm": { width: 3543, height: 4724 },
+  "50 × 70 cm": { width: 5906, height: 8268 },
+  "70 × 50 cm": { width: 8268, height: 5906 },
+  "60 × 80 cm": { width: 7087, height: 9449 },
+  "70 × 100 cm": { width: 8268, height: 11811 },
+  "100 × 70 cm": { width: 11811, height: 8268 },
 };
+
+/** The same size upright and lying. The others become the person's own when they are turned. */
+const turnedNames = [
+  ["Post 4:5", "Post 5:4"], ["Story 9:16", "Wide 16:9"], ["Photo 3:2", "Photo 2:3"], ["Banner 2:1", "Banner 1:2"],
+  ["A4 print", "A4 landscape"], ["A3 portrait", "A3 print"],
+  ["30 × 40 cm", "40 × 30 cm"], ["50 × 70 cm", "70 × 50 cm"], ["60 × 80 cm", "80 × 60 cm"], ["70 × 100 cm", "100 × 70 cm"],
+] as const;
+
+export function turnedName(name: string): string | undefined {
+  const names = turnedNames.find((names) => names.some((one) => one === name));
+  return names?.find((one) => one !== name);
+}
 
 /** What the print sizes above measure on paper, in cm. */
 const sheets: Readonly<Record<string, CanvasSize>> = {
@@ -86,7 +109,18 @@ const sheets: Readonly<Record<string, CanvasSize>> = {
   "20 × 15 cm": { width: 20, height: 15 },
   "40 × 30 cm": { width: 40, height: 30 },
   "80 × 60 cm": { width: 80, height: 60 },
+  "A4 landscape": { width: 29.7, height: 21 },
+  "A3 portrait": { width: 29.7, height: 42 },
+  "30 × 40 cm": { width: 30, height: 40 },
+  "50 × 70 cm": { width: 50, height: 70 },
+  "70 × 50 cm": { width: 70, height: 50 },
+  "60 × 80 cm": { width: 60, height: 80 },
+  "70 × 100 cm": { width: 70, height: 100 },
+  "100 × 70 cm": { width: 100, height: 70 },
 };
+
+/** Names in kept collages that don't say which way the sheet is. */
+const clearerNames: Readonly<Record<string, string>> = { "A4 print": "A4 portrait", "A3 print": "A3 landscape" };
 
 export function canvasOf(size: ChosenSize): CanvasSize {
   return typeof size === "string" ? canvasSizes[size]! : ownCanvas(size);
@@ -101,7 +135,7 @@ export function sheetOf(size: ChosenSize): CanvasSize | undefined {
 }
 
 export function sizeName(size: ChosenSize): string {
-  return typeof size === "string" ? size : `${size.width} × ${size.height} ${size.unit}`;
+  return typeof size === "string" ? clearerNames[size] ?? size : `${size.width} × ${size.height} ${size.unit}`;
 }
 
 export const startingChoices: CollageChoices = {

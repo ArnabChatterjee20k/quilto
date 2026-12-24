@@ -1,12 +1,19 @@
 import "@ui-sdk/web/number-input";
+import { writtenNumber } from "./written-number.ts";
+import type { Units } from "./written-number.ts";
 
 export type NumberField = HTMLElementTagNameMap["ui-number-input"];
 
 /**
  * A number that can be typed. `apply` runs on Enter, on leaving the field and at each step of an arrow key, and has to
  * put the number in the field. Text that is no number, and Escape, bring the old one back. `data-typed` is on the field while the text isn't applied.
+ * The field keeps all that is typed, and `writtenNumber` says what counts as a number.
+ * A press on one of the fields `with` it leaves it like the Tab key does. `goOn` can take the focus somewhere else after Enter, and says so.
  */
-export function createTypedNumber(field: NumberField, format: Intl.NumberFormatOptions, apply: (value: number) => void): void {
+export function createTypedNumber(
+  field: NumberField, format: Intl.NumberFormatOptions, units: () => Units, apply: (value: number, isStep: boolean) => void,
+  { with: others = [], goOn = () => false }: { readonly with?: readonly NumberField[]; goOn?(): boolean } = {},
+): void {
   const input = field.querySelector("input")!;
   let wasJustEntered = false;
   /** An arrow key is down, and Escape is for what it did. */
@@ -19,13 +26,30 @@ export function createTypedNumber(field: NumberField, format: Intl.NumberFormatO
     if (reason === "step-key" && value !== null) {
       markTyped(false);
       isStepping = true;
-      queueMicrotask(() => apply(value)); // The field takes the number after this event, and the next step starts from it.
+      queueMicrotask(() => apply(value, true)); // The field takes the number after this event, and the next step starts from it.
     } else if (reason === "input-change" || (reason === "input-commit" && value === null)) event.preventDefault();
   });
   field.addEventListener("valuecommit", ({ detail }) => {
     markTyped(false);
-    if (detail.value !== null) apply(detail.value);
+    if (detail.value !== null) apply(detail.value, detail.reason === "step-key");
   });
+  // The field would leave out what isn't part of a plain number, and the rest is another one: "8 1/2" became 812.
+  field.addEventListener("beforeinput", (event) => {
+    event.stopPropagation();
+    if (/\S\s*[\r\n]\s*\S/.test(event.data ?? "")) event.preventDefault(); // The browser would join the pasted lines.
+  }, { capture: true });
+  const read = () => {
+    if (!field.hasAttribute("data-typed")) return;
+    const value = writtenNumber(input.value, units());
+    const isUsable = value !== undefined && (value >= 0 || (field.min ?? -1) < 0);
+    // "?" is no number, so the old one comes back. The field has its limits, and a longer number would be written with an "e".
+    input.value = isUsable ? `${Number(Math.min(value, 1e9).toFixed(6))}` : "?";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  };
+  field.addEventListener("keydown", ({ key }) => {
+    if (/^(Enter|Arrow(Up|Down)|Page(Up|Down))$/.test(key)) read();
+  }, { capture: true });
+  field.addEventListener("focusout", read, { capture: true });
   field.addEventListener("input", () => {
     markTyped(true);
     // Many phones only have a comma on the number keyboard, and the field would skip it: 21,5 became 215.
@@ -49,6 +73,7 @@ export function createTypedNumber(field: NumberField, format: Intl.NumberFormatO
   field.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     markTyped(false);
+    if (goOn()) return;
     if (matchMedia("(pointer: coarse)").matches) input.blur(); // Its keyboard covers the collage.
     else input.select();
   });
@@ -63,6 +88,6 @@ export function createTypedNumber(field: NumberField, format: Intl.NumberFormatO
   field.addEventListener("focusout", () => markTyped(false));
   // A tap picks another photo before the focus moves.
   addEventListener("pointerdown", (event) => {
-    if (field.hasAttribute("data-typed") && !field.contains(event.target as Node)) input.blur();
+    if (field.hasAttribute("data-typed") && ![field, ...others].some((one) => one.contains(event.target as Node))) input.blur();
   }, { capture: true });
 }

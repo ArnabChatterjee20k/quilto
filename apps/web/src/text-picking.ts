@@ -11,7 +11,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, placeForText } from "./text-place.ts";
 import type { TakenAreas } from "./text-place.ts";
 import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
-import { asTitle, coloredTitle, placeTitle, withoutStrip } from "./title-strip.ts";
+import { asTitle, coloredTitle, coveredByApps, placeTitle, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { lookWhereItLands } from "./unreadable-texts.ts";
@@ -34,7 +34,7 @@ const startingText: Omit<CollageText, "id"> = {
 };
 
 /** On the background instead of photos, so it needs no box. */
-const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true };
+const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true, clearOfApps: true };
 
 /** The first text is mostly a title, and later ones say more. */
 const NEXT_SIZE = 0.06;
@@ -68,8 +68,8 @@ export interface TextPicking extends PhotoCommands {
   /** Puts the picked text in the strip at the top or bottom, or on the photos. */
   moveTitle(to: TitleRoom["side"] | undefined): void;
   pick(textId: string | undefined): void;
-  /** Changes the picked text. One undo step with this label, or part of the open drag with the same one. */
-  change(label: string, changes: Partial<Omit<CollageText, "id">>): void;
+  /** Changes the picked text, or the one with this id. One undo step with this label, or part of the open drag with the same one. */
+  change(label: string, changes: Partial<Omit<CollageText, "id">>, textId?: string): void;
   remove(): void;
   /** Tries again to load the fonts that the texts need. */
   loadFonts(): void;
@@ -167,10 +167,10 @@ export function createTextPicking(
     requestFrame();
   }
 
-  function change(label: string, changes: Partial<Omit<CollageText, "id">>): void {
+  function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
     const { texts } = editing.choices;
-    if (!draft) {
-      if (pickedId !== undefined) changeTexts(label, changeText(texts, pickedId, changes));
+    if (!draft || textId !== draft.id) {
+      if (textId !== undefined) changeTexts(label, changeText(texts, textId, changes));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
@@ -194,7 +194,7 @@ export function createTextPicking(
 
   /** What changes when a title becomes a text like others. */
   function onPhotos(title: CollageText): Partial<CollageText> {
-    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined };
+    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, clearOfApps: undefined };
   }
 
   function remove(): void {
@@ -301,12 +301,20 @@ export function createTextPicking(
       const last = textsOf(editing.choices).at(-1);
       draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), size: texts.length > 0 ? NEXT_SIZE : startingText.size };
       fitDraft();
-      draft = { ...draft, y: kind === "text" ? freePlace(draft) : onCanvas({ ...seen(draft), size: textLimits.minSize }, { ...seen(draft), y: 0 }, shown.canvas).y };
+      draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
       const wide = textFrame(seen({ ...draft, width: WIDEST }), shown.canvas); // Words that are typed can make it as wide as that.
       if (last) draft = { ...draft, ...lookWhereItLands(last, shown.isBesidePhotos(wide), editing.choices.background) };
     }
     pickedId = id;
     requestFrame();
+  }
+
+  /** In a story below what apps cover, also with a second line. */
+  function topPlace(text: CollageText): number {
+    const { canvas } = shown;
+    const atEdge = onCanvas({ ...seen(text), size: textLimits.minSize }, { ...seen(text), y: 0 }, canvas).y;
+    const covered = coveredByApps(canvas);
+    return covered ? (covered + textFrame(seen(text), canvas).height) / canvas.height : atEdge;
   }
 
   /** Words that are typed can make it as wide as a text gets. */

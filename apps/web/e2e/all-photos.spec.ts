@@ -242,6 +242,7 @@ test("when an undo takes the photo away, Delete does nothing before the nearest 
   const more = (await photosOf(page, 5)).slice(3);
   await page.locator("#choose-photos").setInputFiles(more);
   await expect(page.locator("#photo-count")).toHaveText("5 photos");
+  await expect(status(page)).toHaveText(/^Added 2 photos/);
   await expect(page.locator("#import-progress")).toBeHidden();
   await page.getByRole("button", { name: "All photos" }).click();
   await page.keyboard.press("End");
@@ -444,6 +445,8 @@ async function photosOf(page: Page, count: number): Promise<PhotoFile[]> {
 async function addPhotos(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await photosOf(page, count));
   await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
+  // The number is there before the photos are, and so is a hidden progress bar.
+  await expect(status(page)).toHaveText(/^Added \d+ photo/, { timeout: 15_000 });
   await expect(page.locator("#import-progress")).toBeHidden();
 }
 

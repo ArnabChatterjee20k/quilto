@@ -507,6 +507,21 @@ button.kept-collage:hover {
   white-space: nowrap;
 }
 
+/* The whole collage, however wide or tall it is. */
+.collage-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+
+.collage-picture img {
+  max-width: 64px;
+  max-height: 64px;
+  border-radius: 4px;
+}
+
 /* Two by two. Fewer photos fill the square as well. */
 .first-photos {
   display: grid;
@@ -817,6 +832,23 @@ button.kept-collage:hover {
   left: 0;
   box-shadow: 0 0 0 1px #58585c;
   pointer-events: none;
+}
+
+/* Seen on dark and light photos, and gone as soon as nothing is dragged. */
+#covered-by-apps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: solid rgb(128 128 128 / 0.3);
+  border-width: var(--covered) 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+#covered-by-apps[data-shown] {
+  opacity: 1;
 }
 
 .ring {
@@ -1636,9 +1668,28 @@ ui-checkbox svg {
   }
 }
 
+#size {
+  display: grid;
+  gap: 14px;
+}
+
+#size .tiles > span {
+  grid-column: 1 / -1;
+  color: var(--quiet);
+}
+
 #size ui-segmented-control-item {
-  min-height: 92px;
+  min-height: 80px;
   padding: 8px 4px;
+}
+
+#size #own-size ui-segmented-control-item {
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
 }
 
 #size-sides {

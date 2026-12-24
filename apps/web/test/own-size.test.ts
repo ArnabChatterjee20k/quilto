@@ -1,7 +1,7 @@
 import { collagePresets, lookOf, placeLayout } from "@quilto/engine";
 import type { Layout } from "@quilto/engine";
 import { describe, expect, it } from "vitest";
-import { canvasOf, canvasSizes, collageFrom, sheetOf, sizeName, startingChoices } from "../src/collage-choices.ts";
+import { canvasOf, canvasSizes, collageFrom, sheetOf, sizeName, startingChoices, turnedName } from "../src/collage-choices.ts";
 import { inUnit, MOST_PIXELS, ownCanvas, sideLimits, turned, withSide } from "../src/own-size.ts";
 import type { OwnSize, SizeUnit } from "../src/own-size.ts";
 
@@ -78,6 +78,17 @@ describe("inUnit", () => {
 });
 
 describe("the list of sizes", () => {
+  it("turns a size into the same one, lying or upright, and back", () => {
+    for (const [name, { width, height }] of Object.entries(canvasSizes)) {
+      const other = turnedName(name);
+      if (!other) continue;
+      expect(canvasSizes[other], name).toEqual({ width: height, height: width });
+      expect(sheetOf(other), name).toEqual(sheetOf(name) && { width: sheetOf(name)!.height, height: sheetOf(name)!.width });
+      expect(turnedName(other)).toBe(name);
+    }
+    expect(turnedName("Square")).toBeUndefined();
+  });
+
   it("has the pixels of its sheets", () => {
     for (const [name, canvas] of Object.entries(canvasSizes)) {
       const sheet = sheetOf(name);
