@@ -1585,14 +1585,39 @@ test("a collage with a title from older layout rules looks the same in every vis
   await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 });
 
-/** As if older rules had put every photo on the other side. It shows after a reload. */
-function mirrorKeptPlaces(page: Page): Promise<unknown> {
+test("a kept title that was whole moves no photo, also with emoji and an outline", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 7 photos");
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.insertText("Party 🎉");
+  await page.getByRole("radio", { name: "Caveat" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.getByRole("radio", { name: "Outline", exact: true }).click();
+  await setSlider(page, "Text size", 12);
+  await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue("13");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await kept(page);
+  const today = await screenshotOf(page);
+  await mirrorKeptPlaces(page, 489.1); // What the photos left free for it before letters could make it higher.
+  await page.reload();
+  await kept(page, 0);
+  await expectPhotos(page, 7);
+  await expect.poll(async () => differentPart(page, today, await screenshotOf(page)), { timeout: OPENING_MS }).toBeGreaterThan(0.15);
+});
+
+/** As if older rules had put every photo on the other side, and left `titleHeight` free. It shows after a reload. */
+function mirrorKeptPlaces(page: Page, titleHeight?: number): Promise<unknown> {
   return change(page, `
     const [collage] = await ask(stores("collages").getAll()), [key] = await ask(stores("collages").getAllKeys());
     const reading = collage.data.text();
     later = async () => {
       const data = JSON.parse(await reading), { placements, canvas } = data.places;
       for (let i = 0; i < placements.length; i += 4) placements[i] = canvas.width - placements[i] - placements[i + 2];
+      if (${titleHeight ?? 0}) data.places.titleRoom.height = ${titleHeight ?? 0};
       const writing = database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(data)]) }, key);
       await ask(writing);
     };
