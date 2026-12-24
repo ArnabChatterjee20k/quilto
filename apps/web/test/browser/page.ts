@@ -2,6 +2,7 @@ import { gradientPresets, meshPresets, placePhotos, placeTiles } from "@quilto/e
 import type { Arrangement, Background, Collage, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
+import { drawnScale } from "../../src/picture-background.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
@@ -103,7 +104,7 @@ async function freeformPicture(changes: Partial<Collage> = {}): Promise<Picture>
     tile(5, -300, -150, 620, 470, 0), tile(1, 180, 60, 260, 520, -24.5), tile(0, -120, 120, 480, 180, 12), tile(3, 60, -40, 210, 200, 45),
     tile(6, 560, 300, 330, 240, 170), tile(2, 420, -250, 380, 300, 90), tile(4, -520, 260, 300, 330, -90),
   ] };
-  const { photoIds, placements, angles } = placeTiles(arrangement, CANVAS);
+  const { photoIds, placements, angles } = placeTiles(arrangement, changes.canvas ?? CANVAS);
   return { ...(await pictureOf(changes)), photos: photoIds.map((id) => all[Number(id)]!), placements, angles };
 }
 
@@ -175,7 +176,7 @@ async function preview({ collage, photos: all, placements, angles, crops, backgr
     const isTaken = renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id: "behind", bitmap, width: bitmap.width, height: bitmap.height });
     expect(isTaken, "the preview has no background picture");
   }
-  renderer.setView({ scale: width / collage.canvas.width, offsetX: 0, offsetY: 0 });
+  renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
     const canvas = new OffscreenCanvas(copy.copyWidth, copy.copyHeight);
     const part = canvas.getContext("2d")!;
@@ -542,6 +543,15 @@ checks["shadows and frames are the same whatever the height of the bands"] = asy
   for (const rows of [64, 101, 400]) {
     const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
     expect(count <= 2000 && most <= 24, `bands of ${rows} rows: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
+  }
+};
+checks["shadows and frames stay with their photos when the sides of the file are rounded"] = async () => {
+  // 500.5 x 166.5 becomes 501 x 167, so the sides have different scales. The last row is left out: the file fills it, and the screen fades it.
+  for (const [name, photoStyle] of Object.entries(styles)) {
+    const picture = { ...(await freeformPicture({ canvas: { width: 1001, height: 333 }, photoStyle, cornerRadius: 10 })), crops: chosenCrops };
+    const [saved, shown] = [await drawn(picture, 0.5), await preview(picture, 0.5)].map((pixels) => premultiplied(pixels).subarray(0, 166 * 501 * 4)) as [Uint8ClampedArray, Uint8ClampedArray];
+    const { count, most, at } = compare(saved, shown, 30);
+    expect(count <= 60, `${name}: ${count} pixels are off by over 30, most ${most} at ${at % 501},${Math.floor(at / 501)}`);
   }
 };
 checks["a shadow goes on in a band that its photo doesn't reach"] = async () => {
