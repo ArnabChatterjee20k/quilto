@@ -1,5 +1,5 @@
 import { collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
+import type { Arrangement, Background, FaceBox, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -26,6 +26,8 @@ export interface KeptPicture extends SwatchPicture {
   readonly fileDate: number;
   /** The thumbnail as a JPEG or PNG file. A background image has none. */
   readonly small?: Uint8Array<ArrayBuffer>;
+  /** Where the faces are, the largest first. Undefined until they were looked for. */
+  readonly faces?: readonly FaceBox[];
 }
 
 export type ReadCollage =
@@ -40,6 +42,8 @@ export type ReadCollage =
   };
 
 const MOST_PHOTOS = 100_000;
+/** More than can be found in a picture of 256 pixels. */
+const MOST_FACES = 2000;
 const LONGEST_NAME = 1000;
 const LARGEST_NUMBER = 1e7;
 
@@ -177,13 +181,27 @@ function swapsAmong(photoIds: ReadonlySet<string>, placesTaken: Readonly<Record<
 /** Undefined when a part of it is broken. */
 export function readPicture(value: unknown): KeptPicture | undefined {
   try {
-    const { name, width, height, fileSize, fileDate, sample, small } = fieldsOf(value) ?? {};
+    const { name, width, height, fileSize, fileDate, sample, small, faces } = fieldsOf(value) ?? {};
     if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
+    const boxes = faceBoxes(faces);
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
       fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
-      sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }),
+      sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
     };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Undefined when one is broken, so they are looked for again. */
+function faceBoxes(value: unknown): FaceBox[] | undefined {
+  if (!Array.isArray(value) || value.length > MOST_FACES) return undefined;
+  try {
+    return Array.from(value, (face) => {
+      const { x, y, width, height } = fieldsOf(face) ?? {};
+      return { x: number(x, -10, 10), y: number(y, -10, 10), width: number(width, 0, 10), height: number(height, 0, 10) };
+    });
   } catch {
     return undefined;
   }

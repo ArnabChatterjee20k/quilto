@@ -47,12 +47,31 @@ try {
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
   const paths = [];
-  for (const [i, color] of COLORS.entries()) paths.push(await photoOf(color, `${i}.jpg`));
+  for (const [i, color] of COLORS.entries()) paths.push(await photoOf(color, `${i}.jpg`, i === COLORS.length - 1));
   await giveFiles("#choose-photos", paths);
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
   const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
+
+  // The face finder comes with the app. What it found is kept with the photo.
+  const facesOfPhotos = () => inPage(async () => {
+    const files = await new Promise<Blob[]>((tell, fail) => {
+      const opening = indexedDB.open("quilto");
+      opening.onerror = () => fail(opening.error);
+      opening.onsuccess = () => {
+        const pictures = opening.result.transaction("pictures").objectStore("pictures").getAll();
+        pictures.onsuccess = () => {
+          opening.result.close();
+          tell(pictures.result);
+        };
+      };
+    });
+    const texts = await Promise.all(files.map((file) => file.text()));
+    return texts.flatMap((text) => /"faces":\[(\{?)/.exec(text)?.[1] ?? []);
+  });
+  await until(async () => (await facesOfPhotos()).length === COLORS.length, "faces were not looked for in all photos");
+  expect((await facesOfPhotos()).filter((start) => start === "{").length === 1, "the only face was not found, or others were");
 
   const stored = await inPage(async () => (await navigator.storage.getDirectory()).kind);
   expect(stored === "directory", "there is no private storage");
@@ -187,15 +206,34 @@ async function giveFiles(input: string, paths: readonly string[]): Promise<void>
   await ask("POST", `${session}/element/${element}/value`, { text: paths.join("\n") });
 }
 
-/** The path of a new photo in one color. */
-async function photoOf(color: readonly number[], name: string): Promise<string> {
-  const jpeg = await inPage((fill) => {
+/** The path of a new photo in one color, or with a simple face in its middle. */
+async function photoOf(color: readonly number[], name: string, hasFace = false): Promise<string> {
+  const jpeg = await inPage(({ fill, hasFace }) => {
     const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
     const context = canvas.getContext("2d")!;
     context.fillStyle = fill;
     context.fillRect(0, 0, 1600, 1200);
+    if (hasFace) {
+      const oval = (x: number, y: number, across: number, down: number, color: string) => {
+        context.fillStyle = color;
+        context.beginPath();
+        context.ellipse(800 + x * 200, 600 + y * 200, across * 200, down * 200, 0, 0, 7);
+        context.fill();
+      };
+      const [skin, hair] = ["#8a5a3c", "#2a1c14"];
+      oval(0, 1.2, 0.4, 0.7, skin);
+      oval(0, -0.25, 1.02, 1.3, hair);
+      oval(0, 0, 0.85, 1.15, skin);
+      for (const side of [-1, 1]) {
+        oval(side * 0.36, -0.32, 0.22, 0.05, hair);
+        oval(side * 0.36, -0.1, 0.17, 0.09, "#ffffff");
+        oval(side * 0.36, -0.1, 0.085, 0.09, hair);
+      }
+      oval(0, 0.25, 0.16, 0.1, "#0003");
+      oval(0, 0.58, 0.32, 0.09, "#9a4038");
+    }
     return canvas.toDataURL("image/jpeg").split(",")[1]!;
-  }, `rgb(${color})`);
+  }, { fill: `rgb(${color})`, hasFace });
   const path = join(folder, name);
   await writeFile(path, Buffer.from(jpeg, "base64"));
   return path;
