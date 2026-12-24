@@ -443,14 +443,14 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
   const changes = () => page.locator("label", { has: page.getByRole("radio", { name: "Deckchair" }) }).locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
     const { data } = canvas.getContext("2d")!.getImageData(0, 48, 96, 1);
     let count = 0;
-    for (let x = 1, isDark = data[0]! < 150; x < 96; x++) if (data[x * 4]! < 150 !== isDark) (isDark = !isDark), count++;
+    for (let x = 1, isDark = data[0]! < 215; x < 96; x++) if (data[x * 4]! < 215 !== isDark) (isDark = !isDark), count++;
     return count;
   });
   await expect.poll(changes).toBeGreaterThanOrEqual(5);
   expect(await changes()).toBeLessThanOrEqual(7);
   const patterns = page.locator("#background-choices canvas");
   const drawnCount = () => patterns.evaluateAll((all) => all.filter((canvas) => (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(48, 48, 1, 1).data[3]! > 0).length);
-  await expect.poll(drawnCount).toBe(12);
+  await expect.poll(drawnCount).toBe(patternChoices.length);
 
   await openTab(page, "Color");
   await page.evaluate(() => {
@@ -476,7 +476,7 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
   }, files[0]!.buffer.toString("base64"));
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   await openTab(page, "Pattern");
-  await expect.poll(drawnCount).toBe(12);
+  await expect.poll(drawnCount).toBe(patternChoices.length);
 });
 
 test("a photo picked while the Photo tab is open comes first, and focus stays in a list that is built again", async ({ page }) => {
