@@ -540,6 +540,38 @@ test("a saved picture is kept for an hour and removed on a later visit", async (
   await expect.poll(() => storedPictures(page)).toBe(0);
 });
 
+test("a program with its own way to save gets the picture, and the message says what came of it", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.evaluate(() => {
+    const answers = ["<b>Trips</b>", undefined, new DOMException("", "QuotaExceededError"), new DOMException("", "NoModificationAllowedError")];
+    window.saveFile = async (file, name) => {
+      Object.assign(window, { given: [name, file.type, file.size > 1000] });
+      const answer = answers.shift();
+      if (answer instanceof DOMException) throw answer;
+      return answer;
+    };
+  });
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  const save = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("button", { name: "Save image" }).click();
+  };
+  const message = page.locator("#saving-result-text");
+  await save();
+  await expect(message).toHaveText("Your collage is now in <b>Trips</b>");
+  expect(await page.evaluate(() => (window as unknown as { given: unknown }).given)).toEqual(["collage.png", "image/png", true]);
+  await save(); // The dialog for the place is closed.
+  await expect(page.locator("#saving")).toBeVisible();
+  await expect(page.locator("#saving")).toBeHidden();
+  await expect(message).toBeHidden();
+  await save();
+  await expect(message).toContainText("There isn’t enough free space");
+  await save();
+  await expect(message).toContainText("pick another one");
+  expect(downloads).toBe(0);
+});
+
 test("a browser without private storage still saves", async ({ page }) => {
   await beforePictureWorker(page, `navigator.storage.getDirectory = () => Promise.reject(new DOMException("private window", "SecurityError"));`);
   await choose(page, await generatePhotos(page, photos));

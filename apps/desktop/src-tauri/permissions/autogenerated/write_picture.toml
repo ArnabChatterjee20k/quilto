@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-picture"
+description = "Enables the write_picture command without any pre-configured scope."
+commands.allow = ["write_picture"]
+
+[[permission]]
+identifier = "deny-write-picture"
+description = "Denies the write_picture command without any pre-configured scope."
+commands.deny = ["write_picture"]

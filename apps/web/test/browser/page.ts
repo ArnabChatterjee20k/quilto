@@ -1,7 +1,8 @@
 import { gradientPresets, meshPresets, placePhotos, placeTiles } from "@quilto/engine";
 import type { Arrangement, Background, Collage } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
-import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
+import { drawPicture } from "../../src/picture-drawing.ts";
+import { UnreadablePhotos } from "../../src/picture-problem.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
@@ -359,7 +360,8 @@ const checks: Record<string, () => Promise<void>> = {
     const canceled = savePicture({ ...long, photos: Array(200).fill(long.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, () => {});
     while ((await names()).length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
     const [first] = await names();
-    expect((await savePicture(long, { format: "jpeg", scale: 0.5 }, 300, () => {}).result) === "saved", "the other picture was not saved");
+    const other = await savePicture(long, { format: "jpeg", scale: 0.5 }, 300, () => {}).result;
+    expect(typeof other === "object" && "folder" in other, "the other picture was not saved");
     expect((await names()).length === 2, `there are ${await names()} before Cancel`);
     canceled.cancel();
     await new Promise((resolve) => setTimeout(resolve, 1500));

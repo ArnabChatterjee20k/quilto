@@ -1,0 +1,5 @@
+{
+  "name": "@quilto/desktop", "version": "0.0.0", "private": true, "type": "module",
+  "scripts": { "build": "tauri build" },
+  "devDependencies": { "@tauri-apps/cli": "^2.11.0" }
+}

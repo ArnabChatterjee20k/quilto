@@ -1,5 +1,6 @@
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { createPictureBackground } from "./picture-background.ts";
+import { UnreadablePhotos } from "./picture-problem.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 
 /** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
@@ -10,15 +11,6 @@ const STRIP_ROWS = 64;
 const MOST_DECODED_PIXELS = 50_000_000;
 const MOST_DECODED_PHOTOS = 4;
 const SPARE_ROWS = 8;
-
-/** These photos could be read when they were added and can't any more, or are other pictures now. */
-export class UnreadablePhotos extends Error {
-  readonly names: readonly string[];
-  constructor(names: readonly string[]) {
-    super(`${names.length} photos can't be read`);
-    this.names = names;
-  }
-}
 
 /**
  * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.

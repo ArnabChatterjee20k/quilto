@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discard-picture"
+description = "Enables the discard_picture command without any pre-configured scope."
+commands.allow = ["discard_picture"]
+
+[[permission]]
+identifier = "deny-discard-picture"
+description = "Denies the discard_picture command without any pre-configured scope."
+commands.deny = ["discard_picture"]

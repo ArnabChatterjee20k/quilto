@@ -1,7 +1,9 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import imagingUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
-import { drawPicture, UnreadablePhotos } from "./picture-drawing.ts";
+import { drawPicture } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
+import { problemOf } from "./picture-problem.ts";
+import type { PictureProblem } from "./picture-problem.ts";
 import { pictureSize } from "./picture.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 
@@ -18,11 +20,6 @@ export type PictureNews =
   /** Complete. Without a `file`, it is on disk under its unfinished name. */
   | { readonly file: Blob | undefined }
   | { readonly problem: PictureProblem };
-
-export type PictureProblem =
-  | { readonly kind: "unreadable photos"; readonly names: readonly string[] }
-  | { readonly kind: "no room" }
-  | { readonly kind: "unknown" };
 
 const tell = (news: PictureNews) => postMessage(news);
 
@@ -50,10 +47,4 @@ async function writePicture({ picture, format, scale, dpi, unfinishedName }: Pic
     await file.discard();
     throw error;
   }
-}
-
-function problemOf(error: unknown): PictureProblem {
-  if (error instanceof UnreadablePhotos) return { kind: "unreadable photos", names: error.names };
-  if (error instanceof DOMException && error.name === "QuotaExceededError") return { kind: "no room" };
-  return { kind: "unknown" };
 }
