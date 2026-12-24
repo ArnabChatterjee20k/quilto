@@ -9,8 +9,8 @@ const SETTLED_MS = 500;
 /** How long the browser's database may take to answer, and after that every step of reading. Then the page starts without it. */
 const ANSWER_MS = 6000;
 const READ_MS = 20_000;
-/** Survives a reload, but is this tab's own. */
-const LAST_ID = "collage";
+/** The collage to open after a reload. Survives that, but is this tab's own. */
+const WANTED_ID = "collage";
 
 declare global {
   interface Window {
@@ -25,7 +25,8 @@ declare global {
 /** Keeps the collage in this browser, so it is still there after the tab was closed. A worker does all of it. */
 export interface CollageKeeping {
   /**
-   * The last collage that no other tab has open. Without choices when there is none. Call it once, before anything else.
+   * The collage of this tab before a reload, the one the person chose, or the last one. Without choices when there is
+   * none, after `leaveFor` a new one, or when another tab has one open. Call it once, before anything else.
    * `onComing` is called as soon as one is found.
    */
   open(onComing: () => void): Promise<OpenedCollage & { readonly pictures: readonly OpenedPicture[] }>;
@@ -36,17 +37,23 @@ export interface CollageKeeping {
   addFaces(id: string, faces: readonly FaceBox[]): void;
   /** The person added a photo again whose original was missing. */
   addOriginal(id: string, file: File): void;
-  /** Asks for the kept collages that no tab has open. The answer goes to `onOthers`. */
-  findOthers(): void;
-  /** Only as they were when they were found. `onOthers` gets what is left. */
-  removeOthers(others: readonly OtherCollage[]): void;
-  /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns the kept ones. */
-  startAnew(): Promise<readonly OtherCollage[]>;
+  /** Asks for the other kept collages. The answer goes to `onOthers`. */
+  listOthers(): void;
+  /** Only as it was when it was listed. For a moment it is still in the list, and can be brought back. */
+  deleteOther(other: OtherCollage): void;
+  bringBackOther(id: string): void;
+  /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns how many are kept. */
+  startAnew(): Promise<number>;
+  /** Ends when everything is kept that can be. */
+  whenKept(): Promise<void>;
+  /** Starts the page again with this kept collage, or with a new one. */
+  leaveFor(collageId?: string): void;
+  readonly state: KeepingState;
   /** Whether closing the page now would lose something. */
   readonly isUnkept: boolean;
 }
 
-export function createCollageKeeping(nameOf: (photoId: string) => string, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[], leftCount: number) => void, onState: (state: KeepingState) => void): CollageKeeping {
+export function createCollageKeeping(nameOf: (photoId: string) => string, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void): CollageKeeping {
   const worker = new Worker(new URL("./keeping-worker.ts", import.meta.url), { type: "module" });
   const ask = (request: KeepingRequest) => worker.postMessage(request);
   const pictures: OpenedPicture[] = [];
@@ -56,7 +63,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
   let opened: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let hasAskedToStay = false;
-  let onStartedAnew: ((others: readonly OtherCollage[]) => void) | undefined;
+  let onStartedAnew: ((otherCount: number) => void) | undefined;
+  let onKept = () => {};
+  let hasGivenUp = false;
 
   function show(news: KeepingState): void {
     state = news;
@@ -80,7 +89,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
 
   function rememberId(collageId: string): void {
     try {
-      sessionStorage.setItem(LAST_ID, collageId);
+      sessionStorage.setItem(WANTED_ID, collageId);
     } catch {} // Turned off. Then a reload opens the latest collage.
   }
 
@@ -89,8 +98,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
       const giveUp = (hasFailed: boolean) => {
         clearTimeout(waiting);
         worker.terminate();
+        hasGivenUp = true;
+        onKept();
         show({ kind: "not kept" });
-        resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, others: [], hasFailed, pictures: [] });
+        resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed, pictures: [] });
       };
       let waiting = setTimeout(giveUp, ANSWER_MS, true);
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
@@ -109,16 +120,17 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
           resolve({ ...data.opened, pictures });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
-        else if ("others" in data) onOthers(data.others, data.leftCount);
-        else if ("othersAfterStart" in data) onStartedAnew?.(data.othersAfterStart);
+        else if ("others" in data) onOthers(data.others);
+        else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
+        else if ("settled" in data) onKept();
         else show(data.state);
       };
       worker.onerror = () => giveUp(false);
-      let lastId: string | undefined;
+      let wantedId: string | undefined;
       try {
-        lastId = sessionStorage.getItem(LAST_ID) || undefined;
+        wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
       } catch {}
-      ask({ task: "open", lastId, asksForRoom: window.roomToKeep !== undefined });
+      ask({ task: "open", wantedId, asksForRoom: window.roomToKeep !== undefined });
     }),
     noteChange(choices, isDragging) {
       if (choices === (unwritten ?? written)) {
@@ -139,13 +151,27 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
     },
     addFaces: (id, faces) => ask({ task: "keep faces", id, faces }),
     addOriginal: (id, file) => ask({ task: "keep original", id, file }),
-    findOthers: () => ask({ task: "find other collages" }),
-    removeOthers: (others) => ask({ task: "remove other collages", others }),
+    listOthers: () => ask({ task: "list other collages" }),
+    deleteOther: (other) => ask({ task: "delete other collage", other }),
+    bringBackOther: (id) => ask({ task: "bring back other collage", id }),
     startAnew() {
       write();
       written = opened = undefined;
       ask({ task: "start anew" });
       return new Promise((resolve) => (onStartedAnew = resolve));
+    },
+    whenKept() {
+      write();
+      if (hasGivenUp) return Promise.resolve();
+      ask({ task: "tell when settled" });
+      return new Promise((resolve) => (onKept = resolve));
+    },
+    leaveFor(collageId = crypto.randomUUID()) {
+      rememberId(collageId);
+      location.reload();
+    },
+    get state() {
+      return state;
     },
     get isUnkept() {
       return unwritten !== undefined || state.kind === "keeping" || state.kind === "not kept" || (state.kind === "kept" && state.partlyKept > 0);
