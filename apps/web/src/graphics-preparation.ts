@@ -8,7 +8,7 @@ export interface GraphicsPreparation {
 }
 
 /** So that a person gets their turn between two steps. */
-const PAUSE_MS = 100;
+const PAUSE_MS = 30;
 /** Someone who doesn't stop doing things still wants to see the previews. */
 const MOST_PATIENCE_MS = 10_000;
 

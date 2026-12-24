@@ -482,11 +482,11 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     expectSame(show(stage, {}, placements), plain);
     expectSame(show(stage, style, placements), styled);
     expectEqual(calls.linkProgram, 1, "programs");
-    await loseAndRestore(stage);
-    const lost = stage.renderer.prepareStyles();
-    await loseAndRestore(stage, () => stage.renderer.prepareStyles());
+    const other = await greenPhotos();
+    const lost = other.renderer.prepareStyles();
+    await loseAndRestore(other, () => other.renderer.prepareStyles());
     await lost;
-    await stage.renderer.prepareStyles();
-    expectSame(show(stage, style, placements), styled);
+    await other.renderer.prepareStyles();
+    expectSame(show(other, style, placements), styled);
   },
 };

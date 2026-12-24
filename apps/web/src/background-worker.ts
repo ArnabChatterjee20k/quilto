@@ -15,10 +15,13 @@ export interface DecodedPicture {
   readonly sample: Thumbnail;
 }
 
+/** Each takes a while. "worker" only loads this file. */
+export type PreparedPart = "worker" | "backgrounds" | "blur";
+
 export type BackgroundRequest =
   | { readonly task: "find colors"; readonly samples: readonly Thumbnail[] }
   | { readonly task: "decode"; readonly file: File }
-  | { readonly task: "prepare"; readonly part: "backgrounds" | "blur" }
+  | { readonly task: "prepare"; readonly part: PreparedPart }
   | ({ readonly task: "draw swatch" } & Swatch);
 
 export interface BackgroundAnswers {
@@ -73,7 +76,8 @@ function drawSwatch(swatch: Swatch): ImageBitmap | "no graphics" {
 }
 
 /** Graphics drivers build a part when something is first drawn with it. */
-function prepare(part: "backgrounds" | "blur"): undefined {
+function prepare(part: PreparedPart): undefined {
+  if (part === "worker") return;
   const canvas = { width: 1200, height: 800 };
   const picture = { sample: { width: 1, height: 1, pixels: new Uint8ClampedArray([128, 128, 128, 255]) }, width: 1200, height: 800 };
   const drawn = drawSwatch(part === "backgrounds"

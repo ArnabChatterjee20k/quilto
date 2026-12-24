@@ -53,7 +53,7 @@ const CLOSEST_SCALE = 8;
 const SAY_OPENING_AFTER_MS = 500;
 const SAY_CLOSING_AFTER_MS = 1000;
 /** So long after the page can be used. */
-const PREPARE_AFTER_MS = 300;
+const PREPARE_AFTER_MS = 100;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
@@ -161,7 +161,10 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
 /** Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. */
 const preparation = createGraphicsPreparation([
-  () => renderer.prepareStyles(),
+  () => {
+    void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
+    return renderer.prepareStyles();
+  },
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
 ], () => !isComingBack && !library.isImporting && !canvas.getContext("webgl2")!.isContextLost(),
