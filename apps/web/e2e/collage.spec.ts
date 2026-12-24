@@ -1390,6 +1390,9 @@ test("another photo becomes the large one, which can be in the middle", async ({
   await large.click();
   await expect(page.locator("#locked-note")).toBeVisible();
   await expectPhotoColors(page, swapped, corner);
+  // A small one keeps its place too.
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await expect(large).toBeDisabled();
   await page.getByRole("radio", { name: "Rows" }).click();
   await expect(large).toBeHidden();
   await expect(page.locator("#large-photo")).toBeHidden();
@@ -1432,7 +1435,7 @@ test("photos in Scatter are picked and swapped where they are seen, although the
   const [at, index] = turned.at(-1)!;
   await page.mouse.click(at.x, at.y);
   await expect(page.locator("#status")).toContainText(`Photo ${index + 1} of 6`);
-  expect(await page.locator("#picked-ring").evaluate((ring: HTMLElement) => parseFloat(ring.style.transform.split("rotate(")[1]!))).toBeCloseTo(angles[index]!, 2);
+  await expect.poll(() => page.locator("#picked-ring").evaluate((ring: HTMLElement) => parseFloat(ring.style.transform.split("rotate(")[1]!))).toBeCloseTo(angles[index]!, 2);
   await page.keyboard.press("Escape");
 
   const other = (index + 1) % 6;
@@ -1445,6 +1448,25 @@ test("the padlock isn't covered by the next photo in Scatter", async ({ page }) 
   await importFinished(page, "6 photos");
   const marked = () => page.locator("#lock-marks").evaluate((marks: HTMLCanvasElement) =>
     marks.hidden ? 0 : marks.getContext("2d")!.getImageData(0, 0, marks.width, marks.height).data.filter((value, i) => i % 4 === 3 && value > 100).length);
+  const scatter = { layout: { kind: "scatter" } } as const;
+  /** The photo on top at the middle of the padlock. */
+  const photoUnderMark = async () => {
+    const { x, y, scale } = await wholeCanvas(page, scatter);
+    const stage = (await page.locator("#stage").boundingBox())!;
+    const { placements, angles } = placeLayout(Array.from({ length: 6 }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom({ ...startingChoices, ...scatter }, 6));
+    const middle = await page.locator("#lock-marks").evaluate((marks: HTMLCanvasElement) => {
+      const { data } = marks.getContext("2d")!.getImageData(0, 0, marks.width, marks.height);
+      let [sumX, sumY, count] = [0, 0, 0];
+      for (let i = 0; i < marks.width * marks.height; i++) {
+        if (data[i * 4 + 3]! < 100) continue;
+        sumX += i % marks.width;
+        sumY += Math.floor(i / marks.width);
+        count++;
+      }
+      return { x: sumX / count / devicePixelRatio, y: sumY / count / devicePixelRatio };
+    });
+    return photoIndexAt(placements, { scale, offsetX: x - stage.x, offsetY: y - stage.y }, middle, angles);
+  };
   const lock = page.getByRole("button", { name: "Lock place" });
   const pick = async (i: number, choices: Partial<CollageChoices>) => {
     const at = (await photoMiddles(page, 6, choices))[i]!;
@@ -1457,11 +1479,86 @@ test("the padlock isn't covered by the next photo in Scatter", async ({ page }) 
   await page.locator("#undo").click();
   await page.getByRole("radio", { name: "Scatter" }).click();
   for (let i = 0; i < 6; i++) {
-    await pick(i, { layout: { kind: "scatter" } });
+    await pick(i, scatter);
     await lock.click();
     await expect.poll(marked).toBeGreaterThan(whole * 0.95);
+    expect(await photoUnderMark()).toBe(i);
     await page.getByRole("button", { name: "Unlock" }).click();
     await expect.poll(marked).toBe(0);
+  }
+});
+
+test("the copy that follows a drag in Scatter is turned like its photo, and shows nothing else", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  const scatter = { layout: { kind: "scatter" } } as const;
+  await expectPhotoColors(page, colors.slice(0, 6), scatter);
+  const { angles } = placeLayout(Array.from({ length: 6 }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom({ ...startingChoices, ...scatter }, 6));
+  const from = (await photoMiddles(page, 6, scatter))[5]!; // The last one is on top, so all of it can be seen.
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x - 60, from.y - 40, { steps: 4 });
+  const copy = page.locator("#carried-photo");
+  await expect(copy).toBeVisible();
+  const { angle, corners } = await copy.evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    return {
+      angle: parseFloat(canvas.style.transform.split("rotate(")[1]!),
+      corners: [[2, 2], [width - 3, 2], [2, height - 3], [width - 3, height - 3]].map(([x, y]) => [...canvas.getContext("2d")!.getImageData(x!, y!, 1, 1).data.slice(0, 3)]),
+    };
+  });
+  expect(angle).toBeCloseTo(angles[5]!, 2);
+  for (const corner of corners) expect(colorDistance(colors[5]!, corner)).toBeLessThan(12);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+});
+
+test("zoomed in, the arrow keys bring all of a turned photo into view", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
+  await importFinished(page, "12 photos");
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const stage = (await page.locator("#stage").boundingBox())!;
+  let steps = 0;
+  for (const key of ["ArrowUp", "ArrowUp", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight"]) {
+    const before = await page.locator("#status").textContent();
+    await page.keyboard.press(key);
+    await nextFrame(page);
+    if (await page.locator("#status").textContent() === before) continue; // There is no photo that way.
+    steps++;
+    const ring = (await page.locator("#picked-ring").boundingBox())!;
+    expect(ring.width).toBeLessThan(stage.width);
+    expect(ring.height).toBeLessThan(stage.height);
+    expect(Math.min(ring.x - stage.x, ring.y - stage.y, stage.x + stage.width - ring.x - ring.width, stage.y + stage.height - ring.y - ring.height), key).toBeGreaterThan(-3); // The ring is around the photo.
+  }
+  expect(steps).toBeGreaterThan(4);
+});
+
+test("the toolbar in One large is next to the collage, in one row where it fits", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await page.getByRole("radio", { name: "One large" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  const swap = page.locator("[data-photo=swap]");
+  for (const width of [390, 480, 600, 700, 820, 1130, 1330]) {
+    await page.setViewportSize({ width, height: 560 }); // Low, so the height limits the collage.
+    await nextFrame(page);
+    for (let i = 0; i < 2; i++) {
+      const { top, height, collageBottom } = await page.evaluate(() => {
+        const toolbar = document.querySelector<HTMLElement>("#photo-toolbar")!;
+        const { transform, height } = document.querySelector<HTMLElement>("#collage-edge")!.style;
+        return { top: toolbar.offsetTop, height: toolbar.offsetHeight, collageBottom: parseFloat(transform.split(",")[1]!) + parseFloat(height) };
+      });
+      expect(top, `${width}`).toBeGreaterThanOrEqual(collageBottom);
+      if (width >= 480) expect(height, `${width}`).toBeLessThan(60);
+      await swap.click(); // Its text is longer while the person picks the other photo.
+    }
   }
 });
 
