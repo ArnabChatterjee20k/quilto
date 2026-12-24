@@ -125,6 +125,20 @@
         <button type="button" class="primary">Try again</button>
       </section>
 
+      <section id="too-old" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1>This browser is too old for Quilto</h1>
+          <p>Quilto needs Safari 16.4, Firefox 115, Chrome 111 or Edge 111, or a newer one.</p>
+        </div>
+        <p>Update your browser and open Quilto again. On an iPhone or iPad, that means updating iOS or iPadOS, and other browsers there don’t help.</p>
+        <p>A collage you made here before is still kept.</p>
+      </section>
+      <script>
+        // Before anything else, and in words that an old browser knows. Saving draws on a canvas in a worker, which Safari
+        // got last, and Firefox got Array.prototype.with later than all else that Quilto needs.
+        if (typeof OffscreenCanvas === "undefined" || !Array.prototype.with) document.getElementById("too-old").hidden = false;
+      </script>
+
       <section id="graphics-stopped" class="no-drawing" role="alert" hidden>
         <div>
           <h1></h1>

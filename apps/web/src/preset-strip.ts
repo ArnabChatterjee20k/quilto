@@ -215,7 +215,7 @@ export function createPresetStrip(
     const { gesture } = editing.history;
     if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
-    if (!strip.checkVisibility()) {
+    if (strip.getClientRects().length === 0) {
       findColorsForTexts();
       return;
     }
