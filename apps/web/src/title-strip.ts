@@ -12,12 +12,19 @@ const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
 /** What letters that need more than that leave free, above and below together. */
 const LEAST_BESIDE_LETTERS = 0.004;
+/** Apps for stories put their own buttons over this share of the height, at the top and at the bottom. */
+const COVERED_BY_APPS = 250 / 1920;
 
 export interface PlacedTitle {
   /** Where it is drawn, and in which size. */
   readonly text: CollageText;
   /** What the photos leave free for it. */
   readonly room: TitleRoom;
+}
+
+/** How much of the canvas apps cover at the top, and as much at the bottom. Nothing in other shapes than a story's. */
+export function coveredByApps({ width, height }: CanvasSize): number {
+  return Math.abs(width / height - 9 / 16) < 0.005 ? height * COVERED_BY_APPS : 0;
 }
 
 /** Neither the background nor anything about the photos matters here. */
@@ -36,25 +43,29 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
   const side = title.titleAt!;
   let text = withWholeWords({ ...title, x: 0.5, angle: 0, width: WIDEST }, WIDEST);
   const beside = Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE);
+  const covered = title.clearOfApps ? coveredByApps(canvas) : 0;
   const highest = (canvas.height - margin * 2) * MOST_FOR_TITLE + margin;
-  while (stripFor(text, canvas, beside) > highest && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
-  const strip = stripFor(text, canvas, beside);
-  const middle = strip / 2 / canvas.height;
+  while (sumOf(halvesOf(text, canvas, beside, covered)) > highest && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
+  const halves = halvesOf(text, canvas, beside, covered);
+  const middle = halves.toEdge / canvas.height;
   return {
     text: { ...text, width: Math.max(textLimits.minWidth, Math.min(WIDEST, textFit(text).width)), y: side === "top" ? middle : 1 - middle },
-    room: { side, height: Math.max(0, strip - margin) },
+    room: { side, height: Math.max(0, sumOf(halves) - margin), ...(title.clearOfApps && { keepsCornersOut: true }) },
   };
 }
 
 /**
- * The height of its lines and what is free beside them. In some fonts, a letter with two marks above it needs more than that. Only then
- * it is higher: with another height, the photos of a kept collage would move.
+ * From the title's middle to the canvas's edge and to the photos: its lines and what is free beside them. In some fonts, a letter with two marks
+ * above it needs more than that. Only then it is higher: with another height, the photos of a kept collage would move.
  */
-function stripFor(text: CollageText, canvas: CanvasSize, beside: number): number {
+function halvesOf(text: CollageText, canvas: CanvasSize, beside: number, covered: number): { readonly toEdge: number; readonly toPhotos: number } {
   const { y, height } = textFrame(text, canvas);
   const reach = Math.max(0, ...wordFrames(text, canvas).map((word) => Math.abs(word.y - y) + word.height / 2));
-  return reach * 2 > height + beside * 2 ? reach * 2 + LEAST_BESIDE_LETTERS * canvas.width : height + beside * 2;
+  const half = reach > height / 2 + beside ? reach + (LEAST_BESIDE_LETTERS * canvas.width) / 2 : height / 2 + beside;
+  return { toEdge: covered > 0 ? Math.max(half, covered + Math.max(reach, height / 2)) : half, toPhotos: half };
 }
+
+const sumOf = ({ toEdge, toPhotos }: { readonly toEdge: number; readonly toPhotos: number }) => toEdge + toPhotos;
 
 const colored = new WeakMap<CollageText, CollageText>();
 
@@ -72,14 +83,15 @@ export function coloredTitle(title: CollageText, background: Background): Collag
 /** What changes when a text becomes the title. On the background it needs no box, unless the person chose its colors. */
 export function asTitle(text: CollageText, side: TitleRoom["side"], background: Background): Partial<CollageText> {
   const { color, backing } = text;
+  const place = { titleAt: side, clearOfApps: true } as const;
   const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
-  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { titleAt: side, followsBackground: true, backing: { kind: "none" } };
+  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { ...place, followsBackground: true, backing: { kind: "none" } };
   const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
-  return { titleAt: side, ...(!isReadable && { followsBackground: true }) };
+  return { ...place, ...(!isReadable && { followsBackground: true }) };
 }
 
 /** The title as a text like others, on the photos. Letters that suited the background get a box. */
-export function withoutStrip({ titleAt: _, followsBackground, ...text }: CollageText): CollageText {
+export function withoutStrip({ titleAt: _, clearOfApps: __, followsBackground, ...text }: CollageText): CollageText {
   return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
 }
 

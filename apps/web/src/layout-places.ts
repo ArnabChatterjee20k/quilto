@@ -76,7 +76,7 @@ function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: Collag
 }
 
 function isSameRoom(one: TitleRoom | undefined, other: TitleRoom | undefined): boolean {
-  return one?.side === other?.side && Math.abs((one?.height ?? 0) - (other?.height ?? 0)) < UNSEEN;
+  return one?.side === other?.side && one?.keepsCornersOut === other?.keepsCornersOut && Math.abs((one?.height ?? 0) - (other?.height ?? 0)) < UNSEEN;
 }
 
 function isAsPlaced(kept: KeptPlaces, { placements, angles }: TilePlacements): boolean {
