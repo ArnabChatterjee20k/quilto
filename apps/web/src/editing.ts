@@ -115,10 +115,17 @@ function isSamePlacesTaken(first: CollageChoices["placesTaken"], second: Collage
 function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   const isSameList = (one: readonly string[], other: readonly string[]) => one === other || (one.length === other.length && one.every((id, i) => id === other[i]));
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
-    && isSamePlacesTaken(first.placesTaken, second.placesTaken)
+    && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
+}
+
+/** Taking a photo out makes a new list of crops, also when it is the same for both. */
+function isSameCrops(one: CollageChoices["crops"], other: CollageChoices["crops"]): boolean {
+  if (one === other) return true;
+  const ids = Object.keys(one);
+  return ids.length === Object.keys(other).length && ids.every((id) => one[id] === other[id]);
 }
 
 /** Every photo that undo or redo can still bring back, and the current ones, also behind the collage. */
@@ -133,6 +140,11 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
 /** Such a change needs no new layout, so it can follow a slider with any number of photos. */
 export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
   return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
+}
+
+/** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */
+export function differsOnlyInCrops(one: CollageChoices, other: CollageChoices): boolean {
+  return one.crops !== other.crops && isSameChoices({ ...one, crops: other.crops }, other);
 }
 
 /** Whether there are photos in the collage, also ones still being added, or undo or redo could bring some back. */

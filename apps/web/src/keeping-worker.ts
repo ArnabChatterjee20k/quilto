@@ -294,8 +294,10 @@ function hold(id: string, waits: boolean): Promise<boolean> {
   });
 }
 
-function isFree(id: string): Promise<boolean> {
-  return navigator.locks.request(lockName(id), { ifAvailable: true }, (lock) => lock !== null);
+/** Without taking the lock, or two that ask at once would take each other for an open tab. */
+async function isFree(id: string): Promise<boolean> {
+  const { held = [] } = await navigator.locks.query();
+  return !held.some(({ name }) => name === lockName(id));
 }
 
 /** Runs while no tab has the collage open. */
@@ -344,6 +346,7 @@ async function tellOthers(leftCount: number): Promise<void> {
 
 /** Leaves the collage of this tab as it is stored, and keeps the next one under a new id. */
 async function startAnew(): Promise<void> {
+  if (waitingChoices) void writeChoices().catch(() => {}); // Still under its own id.
   const lettingGo = letGo();
   collageId = crypto.randomUUID();
   needed = new Set();
@@ -450,20 +453,23 @@ async function writeChoices(): Promise<void> {
 
 async function keepOriginal(id: string): Promise<void> {
   const file = known.get(id)!.file!;
+  const owner = collageId;
   try {
     await file.slice(0, 1).arrayBuffer();
   } catch {
     lost.add(id);
     return;
   }
-  if (!(await hasRoomFor(file))) {
+  const hasRoom = await hasRoomFor(file);
+  if (owner !== collageId) return; // The page started another collage.
+  if (!hasRoom) {
     hasNoRoom = true;
     lookForRoomAt = Date.now() + LOOK_FOR_ROOM_MS;
     return;
   }
   try {
     await write(["originals"], (stores) => void stores("originals").put(new Blob([file], { type: file.type }), [collageId, id]));
-    storedOriginals.add(id);
+    if (owner === collageId) storedOriginals.add(id);
   } catch (error) {
     if (error instanceof DOMException && error.name === "QuotaExceededError") {
       hasNoRoom = true;

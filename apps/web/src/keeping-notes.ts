@@ -10,8 +10,8 @@ export interface KeepingNotes {
   showState(state: KeepingState): void;
   /** Returns what to announce. */
   showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[] }): string;
-  /** The last collage can't be shown and is one of `others` now. Returns what to announce. */
-  showFailed(others: readonly OtherCollage[]): string;
+  /** A collage can't be shown and is one of `others` now. Returns what to announce. */
+  showFailed(others: readonly OtherCollage[], problem: string): string;
   /** Photos of the last collage that stay stored but can't be shown now. Returns what to announce. */
   showUnreadable(names: readonly string[]): string;
   /** A message about photos goes with them, and comes back with them. */
@@ -104,7 +104,29 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
     showStart();
   }));
 
-  const notes: KeepingNotes = {
+  function showOpened({ choices, missing, pictures, isRepaired, hasNewer, others, hasFailed, isReload }: Parameters<KeepingNotes["showOpened"]>[0], problem: string): string {
+    const partly = pictures.filter(({ id, file, isUnreadable }) => !file && !isUnreadable && !id.startsWith("image-")).map(({ name }) => name);
+    const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
+    const sentences = choices && !isReload ? ["Your last collage is back. It stays in this browser until you start over."] : [];
+    if (hasFailed) sentences.push(others.length > 0 ? problem : "The browser’s storage doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Reload the page to try again.");
+    if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
+    if (partly.length > 0) sentences.push(`Only a small copy of ${photos(partly.length)} was kept: Quilto was closed too soon or ran out of room. Add the same files again to complete ${partly.length === 1 ? "it" : "them"}.`);
+    if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
+    if (isRepaired) sentences.push("Some settings couldn’t be read and are back to normal.");
+    if (hasNewer) sentences.push("There is also a collage from a newer Quilto. Reload the page to update.");
+    if (others.length > 0) sentences.push(hasFailed
+      ? `${others.length === 1 ? "It is" : `${numbers.format(others.length)} collages are`} still kept on this device.`
+      : `${others.length === 1 ? "Another collage is" : `${numbers.format(others.length)} other collages are`} kept here too. A new tab opens ${others.length === 1 ? "it" : "the latest"}.`);
+    offered.note = others;
+    removeButton.hidden = others.length === 0;
+    if (sentences.length === 0) return "";
+    isAboutOpening = !hasFailed || others.length > 0; // Otherwise it is also about the next collage.
+    removeButton.textContent = hasFailed ? "Delete" : others.length === 1 ? "Delete the other" : "Delete the others";
+    say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...partly]);
+    return sentences.join(" ");
+  }
+
+  return {
     showState(state) {
       clearTimeout(timer);
       const where = element("keeping-where");
@@ -129,27 +151,7 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
         say(text);
       } else if (!isAboutOpening) note.hidden = true;
     },
-    showOpened({ choices, missing, pictures, isRepaired, hasNewer, others, hasFailed, isReload }) {
-      const partly = pictures.filter(({ id, file, isUnreadable }) => !file && !isUnreadable && !id.startsWith("image-")).map(({ name }) => name);
-      const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
-      const sentences = choices && !isReload ? ["Your last collage is back. It stays in this browser until you start over."] : [];
-      if (hasFailed) sentences.push(others.length > 0 ? "Your last collage couldn’t be opened." : "The browser’s storage doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Reload the page to try again.");
-      if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
-      if (partly.length > 0) sentences.push(`Only a small copy of ${photos(partly.length)} was kept: Quilto was closed too soon or ran out of room. Add the same files again to complete ${partly.length === 1 ? "it" : "them"}.`);
-      if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
-      if (isRepaired) sentences.push("Some settings couldn’t be read and are back to normal.");
-      if (hasNewer) sentences.push("There is also a collage from a newer Quilto. Reload the page to update.");
-      if (others.length > 0) sentences.push(hasFailed
-        ? `${others.length === 1 ? "It is" : `${numbers.format(others.length)} collages are`} still kept on this device.`
-        : `${others.length === 1 ? "Another collage is" : `${numbers.format(others.length)} other collages are`} kept here too. A new tab opens ${others.length === 1 ? "it" : "the latest"}.`);
-      offered.note = others;
-      removeButton.hidden = others.length === 0;
-      if (sentences.length === 0) return "";
-      isAboutOpening = !hasFailed || others.length > 0; // Otherwise it is also about the next collage.
-      removeButton.textContent = hasFailed ? "Delete" : others.length === 1 ? "Delete the other" : "Delete the others";
-      say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...partly]);
-      return sentences.join(" ");
-    },
+    showOpened: (opened) => showOpened(opened, "Your last collage couldn’t be opened."),
     showCompleted(count, incomplete) {
       isAboutOpening = true;
       removeButton.hidden = true;
@@ -166,7 +168,7 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
       removeButton.hidden = true;
       say(`${leftCount === 1 ? "A collage was" : `${numbers.format(leftCount)} collages were`} opened or changed meanwhile, so nothing of ${leftCount === 1 ? "it" : "them"} was deleted.`);
     },
-    showFailed: (others) => notes.showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, others, hasFailed: true }),
+    showFailed: (others, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, others, hasFailed: true }, problem),
     showUnreadable(names) {
       const text = `${photos(names.length)} can’t be shown now. ${names.length === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
       if (note.hidden) removeButton.hidden = true;
@@ -189,7 +191,6 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
       isAboutOpening = false;
     },
   };
-  return notes;
 }
 
 function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>): string {

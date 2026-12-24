@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -11,12 +11,13 @@ import { listenForFiles } from "./chosen-files.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInBackground, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes } from "./keeping-notes.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
@@ -32,6 +33,8 @@ const CLOSEST_SCALE = 8;
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
 const SMALLEST_VISIBLE_PART = 1 / 4;
+/** Part of the free canvas area that a photo should fill while it is cropped. Smaller ones than half of that are shown larger. */
+const CROPPED_PART = 0.6;
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const stage = element("stage");
@@ -48,10 +51,15 @@ let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
 let drawnView = view;
 let viewIsFitted = true;
 let layoutChanged = true;
+/** Which part of the photos shows changed, but not where they are. */
+let cropsChanged = false;
+/** Where the person was looking before a small photo was shown larger for cropping. */
+let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
 let savingRowHeight = 0;
 /** Of the message about the kept collage. */
 let keptNoteHeight = 0;
+let savingRoomChanged = false;
 let isPressed = false;
 let frameRequested = false;
 /** The background colors that the edge line was last shown or hidden for. */
@@ -98,6 +106,14 @@ function showChange(before: CollageChoices): void {
     requestFrame();
     return;
   }
+  if (differsOnlyInCrops(choices, before)) {
+    cropsChanged = true;
+    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    showScreen();
+    requestFrame();
+    return;
+  }
+  picking.stopCropping(); // Its frame is about to be somewhere else.
   if (choices.photoIds !== before.photoIds) {
     library.show(choices.photoIds, choices.background.kind === "photo" ? choices.background.photoId : undefined);
     if (choices.photoIds.length > 0) removed.hidden = true;
@@ -148,7 +164,21 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   nameOf: (id) => library.fileOf(id).name,
 })));
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
-const picking = createPhotoPicking(canvas, editing, freeform, {
+const cropping = createPhotoCropping(editing, {
+  photoOf,
+  boxOf,
+  wholeBoxOf(id) {
+    const whole = wholePlacementOf(id);
+    return whole && onScreen(whole, drawn.angles?.[drawn.indexes.get(id)!] ?? 0);
+  },
+  comeCloser,
+  goBack,
+  changed() {
+    cropsChanged = true;
+    requestFrame();
+  },
+}, settings.changesInDrags, announce);
+const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   get ids() {
     return drawn.ids;
   },
@@ -163,6 +193,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, {
   },
   reveal,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  onRemoved: () => void setAsideHidden(),
 }, announce, requestFrame);
 
 const exporting = createExporting({
@@ -171,7 +202,7 @@ const exporting = createExporting({
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles,
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf),
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
     };
   },
@@ -222,7 +253,9 @@ new ResizeObserver(noteResize).observe(stage);
 const savingMessages = [element("saving"), element("saving-result")];
 const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
-  savingRowHeight = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  const height = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  savingRoomChanged ||= height !== savingRowHeight;
+  savingRowHeight = height;
   keptNoteHeight = element("kept-note").offsetHeight;
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
@@ -253,18 +286,26 @@ async function bringBack(): Promise<void> {
     showOpened(opened);
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
-    return setAside();
+    return setAside("Your last collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
   if (news) announce(news);
 }
 
-/** The last collage can't be shown now. It stays stored, and the page starts another one. */
-async function setAside(): Promise<void> {
+/** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
+function setAsideHidden(): boolean {
+  const { photoIds } = editing.choices;
+  if (photoIds.length === 0 || library.isImporting || library.photosOf(photoIds).length > 0) return false;
+  void setAside(isComingBack ? "Your last collage couldn’t be opened." : "The other photos of this collage can’t be shown now.");
+  return true;
+}
+
+/** The collage stays stored, and the page starts another one. */
+async function setAside(problem: string): Promise<void> {
   isComingBack = false;
   const startedAnew = keeping.startAnew(); // First, or emptying the page would delete what is stored.
   editing.startFrom(startingChoices);
-  announce(keepingNotes.showFailed(await startedAnew));
+  announce(keepingNotes.showFailed(await startedAnew, problem));
 }
 
 function showOpened({ choices, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
@@ -323,7 +364,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], placesTaken: {}, background: backgroundWithoutPhotos(editing.choices) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, background: backgroundWithoutPhotos(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -386,18 +427,46 @@ function fit(): void {
  * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
  */
 function fittedView(savingHeight = savingRowHeight): View {
+  const free = freeArea(roomForMessages(), savingHeight);
+  const fitted = fitView(collageNow().canvas, free, 0);
+  return { scale: fitted.scale, offsetX: fitted.offsetX + free.x, offsetY: fitted.offsetY + free.y };
+}
+
+/** The part of the canvas area that no toolbar or message covers. */
+function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
   const { clientWidth: width, clientHeight: height } = stage;
   const side = width < 600 ? 16 : 28;
-  const bottom = roomForMessages() + (savingHeight > 0 ? savingHeight + 10 : 0);
-  const fitted = fitView(collageNow().canvas, { width: width - side * 2, height: height - side - bottom }, 0);
-  return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
+  const bottom = messagesHeight + (savingHeight > 0 ? savingHeight + 10 : 0);
+  return { x: side, y: side, width: width - side * 2, height: height - side - bottom };
+}
+
+/** Shows a small photo larger and one outside the window in it, until `goBack`. */
+function comeCloser(photoId: string): void {
+  if (viewIsFitted) view = fittedView();
+  const { x, y, width, height, angle } = boxOf(photoId)!;
+  const [free, turn] = [freeArea(roomForMessages(false)), (angle * Math.PI) / 180];
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const part = Math.max((width * cos + height * sin) / free.width, (width * sin + height * cos) / free.height);
+  const middle = { x: x + width / 2, y: y + height / 2 };
+  const isInView = middle.x > free.x && middle.y > free.y && middle.x < free.x + free.width && middle.y < free.y + free.height;
+  const isSmall = part < CROPPED_PART / 2;
+  if (!isSmall && isInView) return;
+  viewBeforeCropping = { view, isFitted: viewIsFitted };
+  const closer = zoomViewAt(view, middle, isSmall ? CROPPED_PART / part : 1, { min: view.scale, max: CLOSEST_SCALE });
+  view = panView(closer, free.x + free.width / 2 - middle.x, free.y + free.height / 2 - middle.y);
+  viewIsFitted = false;
+}
+
+function goBack(): void {
+  if (viewBeforeCropping) ({ view, isFitted: viewIsFitted } = viewBeforeCropping);
+  viewBeforeCropping = undefined;
 }
 
 /** For the photo toolbar and every message that isn't about saving. */
-function roomForMessages(): number {
+function roomForMessages(hasTwoRows = editing.choices.isFreeform && stage.clientWidth < 800): number {
   const { clientWidth: width, clientHeight: height } = stage;
-  // The toolbar has more buttons in Freeform, in two rows if the window is narrow.
-  const toolbar = editing.choices.isFreeform && width < 800 ? 124 : width < 600 ? 72 : 88;
+  // The photo toolbar has more buttons in Freeform, in two rows if the window is narrow.
+  const toolbar = hasTwoRows ? 124 : width < 600 ? 72 : 88;
   // On a phone the message about the kept collage takes several lines.
   return width < 600 ? Math.max(toolbar, Math.min(keptNoteHeight + 16, height / 2)) : toolbar;
 }
@@ -438,8 +507,25 @@ function idAt({ x, y }: Point): string | undefined {
 function boxOf(photoId: string): ScreenBox | undefined {
   const index = drawn.indexes.get(photoId);
   if (index === undefined) return undefined;
-  const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
-  return { x: x * view.scale + view.offsetX, y: y * view.scale + view.offsetY, width: width * view.scale, height: height * view.scale, angle: drawn.angles?.[index] ?? 0 };
+  return onScreen(drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles?.[index] ?? 0);
+}
+
+function onScreen(placement: ArrayLike<number>, angle: number): ScreenBox {
+  const [x, y, width, height] = Array.from(placement) as [number, number, number, number];
+  return { x: x * view.scale + view.offsetX, y: y * view.scale + view.offsetY, width: width * view.scale, height: height * view.scale, angle };
+}
+
+function photoOf(photoId: string) {
+  return library.photosOf(editing.choices.photoIds).find(({ id }) => id === photoId);
+}
+
+const cropOf = (photoId: string) => editing.choices.crops[photoId];
+
+/** Where all of the photo would be, also what its frame cuts off. */
+function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
+  const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
+  if (!photo || index === undefined) return undefined;
+  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles?.[index] ?? 0);
 }
 
 function reveal(photoId: string): void {
@@ -458,7 +544,8 @@ function requestFrame(): void {
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   frameRequested = false;
-  let hasMoved = stageResized;
+  const hasResized = stageResized;
+  let hasMoved = hasResized;
   if (stageResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
     stageResized = false;
@@ -466,8 +553,15 @@ function drawFrame(): void {
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
-  hasMoved ||= layoutChanged;
+  hasMoved ||= layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
+  else if (cropsChanged) sendCollage();
+  const hasOtherRoom = savingRoomChanged && !isPressed;
+  if (hasOtherRoom) savingRoomChanged = false;
+  if ((hasResized || hasOtherRoom) && cropping.photoId) {
+    goBack();
+    comeCloser(cropping.photoId);
+  }
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
@@ -492,12 +586,13 @@ function drawFrame(): void {
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): void {
-  if (keptIds.length > 0 && library.photosOf(editing.choices.photoIds).length === 0) return void setAside();
   layoutChanged = true;
+  picking.stopCropping(); // Real sizes can move its frame.
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   editing.forgetPhotos(unreadableIds);
+  if (setAsideHidden()) return;
   isComingBack = false;
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
@@ -513,11 +608,19 @@ function placeAll(): void {
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles: tiles?.angles, cornerRadius: collage.cornerRadius, rowsOrColumns };
-  renderer.setCollage(collage, ids, placements, tiles?.angles);
+  sendCollage();
   backgroundPictures.show(editing.choices.background);
   findEdge();
   settings.show(editing.choices, photos.length, rowsOrColumns);
   keepFocus(showScreen);
+}
+
+/** Without placing photos again, so it can follow a drag. A photo that is being cropped is drawn whole, over all others. */
+function sendCollage(): void {
+  cropsChanged = false;
+  const { ids, placements, angles } = drawn;
+  const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
+  renderer.setCollage(collageNow(), ids, placements, angles, ids.map(cropOf), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole });
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */
