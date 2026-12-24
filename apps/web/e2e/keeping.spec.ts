@@ -133,9 +133,9 @@ test("leaving asks while the originals are still being copied", async ({ page })
 test("Start over removes the photos, and Undo still brings them back", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
+  await page.clock.install();
   await page.reload();
   await expectPhotos(page, 3);
-  await page.clock.install();
   await page.getByRole("button", { name: "Start over" }).click();
   await page.clock.runFor(1000);
   await expect.poll(async () => (await storedIds(page)).collages).toBe(0);
@@ -643,16 +643,58 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
 });
 
-test("removing the last photo that can be shown removes the others too", async ({ page }) => {
-  await choose(page, await photos(page, 2));
+test("removing the only photo that can be shown leaves the others kept", async ({ page }) => {
+  await choose(page, await photos(page, 3));
   await kept(page);
-  await change(page, `stores("originals").delete((await ask(stores("originals").getAllKeys()))[1]);`);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(1)) stores("originals").delete(key);`);
   await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));`);
   await page.reload();
   await expectPhotos(page, 1);
   await removeFirstPhoto(page);
   await expect(page.locator("#empty")).toBeVisible();
-  await expect.poll(async () => (await storedIds(page)).collages).toBe(0);
+  await expect(page.locator("#kept-note")).toContainText("The other photos of this collage can’t be shown now.");
+  await expect(page.locator("#kept-note").getByRole("button", { name: "Delete" })).toBeVisible();
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 0 });
+});
+
+test("a photo that can't be shown in one visit keeps its place in Freeform", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (const key of ["ArrowRight", "Shift+ArrowDown", "ArrowDown"]) await page.keyboard.press(key);
+  await page.keyboard.press("Escape");
+  await kept(page);
+  const places = async () => {
+    await page.locator("#collage").focus();
+    const all: string[][] = [];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("Enter");
+      all.push(await page.locator("#tile-width, #tile-height, #tile-angle").evaluateAll((sliders) => sliders.map((slider) => String((slider as HTMLElement & { value: unknown }).value))));
+      all.at(-1)!.push(JSON.stringify(await page.locator("#picked-ring").boundingBox()));
+    }
+    await page.keyboard.press("Escape");
+    return all;
+  };
+  const before = await places();
+  await change(page, `stores("originals").delete((await ask(stores("originals").getAllKeys()))[0]);`);
+  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Escape");
+  await kept(page);
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 3);
+  const after = await places();
+  expect(after[0]).toEqual(before[0]);
+  expect(after[1]).not.toEqual(before[1]); // This one was moved.
 });
 
 test("a tab that opens slowly leaves a collage alone that another tab stored again meanwhile", async ({ page, context }) => {
@@ -700,6 +742,7 @@ test("the message that a collage can't be kept leaves Undo free after Start over
 test("a saved picture leaves the storage a minute later, when the page closes or at the next start", async ({ page, context }) => {
   test.slow();
   await page.clock.install();
+  await page.reload(); // So the page never has the real clock.
   await choose(page, await photos(page, 2));
   await page.clock.runFor(1000);
   await kept(page, 0);

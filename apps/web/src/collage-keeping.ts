@@ -1,4 +1,5 @@
 import type { CollageChoices } from "./collage-choices.ts";
+import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture } from "./kept-collage.ts";
 import type { KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 
@@ -36,6 +37,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
   let state: KeepingState = { kind: "empty" };
   let unwritten: CollageChoices | undefined;
   let written: CollageChoices | undefined;
+  let opened: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let hasAskedToStay = false;
   let onStartedAnew: ((others: readonly OtherCollage[]) => void) | undefined;
@@ -48,7 +50,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
   function write(): void {
     clearTimeout(timer);
     if (!unwritten) return;
-    ask({ task: "keep choices", choices: unwritten, photoNames: unwritten.photoIds.map(nameOf) });
+    ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf) });
     written = unwritten;
     unwritten = undefined;
   }
@@ -86,7 +88,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
         else if ("opened" in data) {
           clearTimeout(waiting);
           if (data.opened.collageId) rememberId(data.opened.collageId);
-          written = data.opened.choices;
+          written = opened = data.opened.choices;
           resolve({ ...data.opened, pictures });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
         else if ("others" in data) onOthers(data.others, data.leftCount);
@@ -121,7 +123,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
     findOthers: () => ask({ task: "find other collages" }),
     removeOthers: (others) => ask({ task: "remove other collages", others }),
     startAnew() {
-      written = unwritten = undefined;
+      write();
+      written = opened = undefined;
       ask({ task: "start anew" });
       return new Promise((resolve) => (onStartedAnew = resolve));
     },

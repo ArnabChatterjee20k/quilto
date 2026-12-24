@@ -3,12 +3,13 @@ import type { Background, Layout } from "@quilto/engine";
 import { cornersChoice, mostSpacing, startingChoices, widestMargin } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture } from "../src/kept-collage.ts";
+import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const choices: CollageChoices = {
-  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
+  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" },
+  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
 };
@@ -44,7 +45,7 @@ describe("readCollage", () => {
   it("loses only the swap that is broken", () => {
     const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4", "photo-5", "photo-6"];
     const fine = { "photo-0": "photo-1", "photo-1": "photo-0" }, turn = { "photo-2": "photo-3", "photo-3": "photo-4", "photo-4": "photo-2" };
-    const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, placesTaken } });
+    const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, crops: {}, placesTaken } });
     expect(opened({ ...fine, ...turn })).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: false });
     for (const broken of [
       { "photo-5": 7 }, { "photo-5": null }, { "photo-5": "photo-5" }, { "photo-5": "photo-99", "photo-99": "photo-5" }, { "image-1": "photo-5", "photo-5": "image-1" },
@@ -54,6 +55,26 @@ describe("readCollage", () => {
       expect(placesTaken).toEqual(fine);
       expect(isRepaired).toBe(true);
     }
+  });
+
+  it("loses only the crop that is broken", () => {
+    const fine = { "photo-12": { zoom: 1, y: 0.25 } };
+    for (const broken of [null, 3, { zoom: 0.5 }, { zoom: 8.1 }, { zoom: NaN }, { x: 0.5 }, { zoom: 2, x: -0.1 }, { zoom: 2, y: "1" }]) {
+      const { choices: { crops }, isRepaired } = read({ ...stored, choices: { ...choices, crops: { ...fine, "photo-3": broken } } });
+      expect(crops).toEqual(fine);
+      expect(isRepaired).toBe(true);
+    }
+    expect(read({ ...stored, choices: { ...choices, crops: { ...fine, "photo-99": { zoom: 2 } } } }).choices.crops).toEqual(fine);
+  });
+
+  it("keeps the places of photos that this visit doesn't show", () => {
+    const tile = (n: number, x = n) => ({ photoId: `photo-${n}`, x, y: 0, width: 10, height: 10, angle: 5, locked: false });
+    const opened = { width: 100, height: 50, tiles: [tile(0), tile(1), tile(2)] };
+    const now = (photoIds: string[], tiles: ReturnType<typeof tile>[], width = 100) => withHiddenTiles({ ...choices, photoIds, arrangement: { ...opened, width, tiles } }, opened).arrangement!.tiles;
+    expect(now(["photo-0", "photo-1", "photo-2"], [tile(0, 9), tile(2)])).toEqual([tile(0, 9), tile(1), tile(2)]);
+    expect(now(["photo-0", "photo-2"], [tile(0, 9), tile(2)])).toEqual([tile(0, 9), tile(2)]); // Removed.
+    expect(now(["photo-0", "photo-1"], [tile(0)], 200)).toEqual([tile(0)]); // Other lengths, after starting again.
+    expect(withHiddenTiles({ ...choices, arrangement: null }, opened).arrangement).toBeNull();
   });
 
   it("leaves a newer format alone", () => {
@@ -80,6 +101,7 @@ describe("readCollage", () => {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
+      crops: [null, [], "photo-3", 4],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },

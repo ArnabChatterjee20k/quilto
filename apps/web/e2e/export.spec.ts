@@ -67,6 +67,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
     await page.mouse.up();
   };
   const middle = async (locator: typeof ring) => {
+    await expect(locator).toBeVisible(); // From the next frame on.
     const { x, y, width, height } = (await locator.boundingBox())!;
     return { x: x + width / 2, y: y + height / 2 };
   };
@@ -83,6 +84,14 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expect(undo).not.toHaveAttribute("title", "Undo: Resize photo");
   await expect(page.getByRole("textbox", { name: "Angle in degrees" })).not.toHaveValue("0°");
   await page.keyboard.press("Escape");
+  await expect(ring).toBeHidden();
+  // Another part of the turned photo, seen closer.
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Crop" }).click();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+  await drag(await middle(page.locator("#crop-frame")), { x: 40, y: -70 });
+  await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
   await expect(ring).toBeHidden();
   await expectSavedAsShown(page);
 });
@@ -550,6 +559,7 @@ test("a browser without private storage still saves", async ({ page }) => {
 
 test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
   await page.clock.install();
+  await page.reload(); // So the page never has the real clock.
   await choose(page, await generatePhotos(page, photos));
   for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
   expect(await storedPictures(page)).toBe(5);
