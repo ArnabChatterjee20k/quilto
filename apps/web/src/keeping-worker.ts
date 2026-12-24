@@ -489,6 +489,7 @@ async function keepOriginal(id: string): Promise<void> {
 }
 
 async function hasRoomFor(file: File): Promise<boolean> {
+  if (!navigator.storage?.estimate) return true; // Nothing to ask here. Without room, the storage refuses the file.
   const { usage = 0, quota = 0 } = await navigator.storage.estimate();
   return quota - usage - file.size >= Math.min(MOST_ROOM_LEFT, quota / 10);
 }

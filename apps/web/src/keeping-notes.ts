@@ -107,8 +107,8 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
   function showOpened({ choices, missing, pictures, isRepaired, hasNewer, others, hasFailed, isReload }: Parameters<KeepingNotes["showOpened"]>[0], problem: string): string {
     const partly = pictures.filter(({ id, file, isUnreadable }) => !file && !isUnreadable && !id.startsWith("image-")).map(({ name }) => name);
     const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
-    const sentences = choices && !isReload ? ["Your last collage is back. It stays in this browser until you start over."] : [];
-    if (hasFailed) sentences.push(others.length > 0 ? problem : "The browser’s storage doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Reload the page to try again.");
+    const sentences = choices && !isReload ? ["Your last collage is back. It stays on this device until you start over."] : [];
+    if (hasFailed) sentences.push(others.length > 0 ? problem : "The storage on this device doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Close Quilto and open it again to try once more.");
     if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
     if (partly.length > 0) sentences.push(`Only a small copy of ${photos(partly.length)} was kept: Quilto was closed too soon or ran out of room. Add the same files again to complete ${partly.length === 1 ? "it" : "them"}.`);
     if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
@@ -141,7 +141,7 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
       }
       const text = problemOf(state);
       const small = state.kind === "kept" ? smallCopiesIn(state) : "";
-      where.textContent = [text, small].filter((part) => part !== "").join(" ") || "This browser keeps the collage, only on this device. Start over removes it.";
+      where.textContent = [text, small].filter((part) => part !== "").join(" ") || "Quilto keeps the collage, only on this device. Start over removes it.";
       showShort(text || small ? "Not all kept" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort("Not kept", true);
       if (text === problem) return;
@@ -195,10 +195,10 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
 }
 
 function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>): string {
-  if (state.kind === "not kept") return "This browser can’t keep the collage, so it won’t be here next time. Export it before you close this page.";
+  if (state.kind === "not kept") return "Quilto can’t keep the collage here, so it won’t be here next time. Export it before you close Quilto.";
   if (state.partlyKept === 0) return "";
   return state.hasNoRoom
-    ? `There isn’t enough room to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close this page.`
+    ? `There isn’t enough room to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close Quilto.`
     : `${photos(state.partlyKept)} couldn’t be kept in full, because the files were moved or changed. Next time, only small copies will be here.`;
 }
 

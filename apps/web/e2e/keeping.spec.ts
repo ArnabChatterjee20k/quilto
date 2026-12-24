@@ -279,7 +279,7 @@ test("a new visit says where the collage was kept, and new photos get along with
   await page.close();
   const next = await openTab(context);
   await expectPhotos(next, 3);
-  await expect(next.locator("#kept-note")).toContainText("Your last collage is back. It stays in this browser until you start over.");
+  await expect(next.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device until you start over.");
   await choose(next, await photos(next, 2, "new"));
   await expectPhotos(next, 5);
   await expect(next.locator("#kept-note")).toBeHidden();
@@ -584,7 +584,7 @@ test("only the collages that the message was about are deleted, and only as they
 test("a database that never answers doesn't hold up the page", async ({ page }) => {
   await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => ({});`);
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("The browser’s storage doesn’t answer.", { timeout: 9000 });
+  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer.", { timeout: 9000 });
   await expect(page.locator("#empty")).toBeVisible();
   await choose(page, await photos(page, 2));
   await expect(page.locator("#keeping")).toHaveText("Not kept");
@@ -1034,7 +1034,7 @@ test("a tab that opens slowly leaves a collage alone that another tab stored aga
 test("the message that a collage can't be kept leaves Undo free after Start over, and comes back with the photos", async ({ page }) => {
   page.on("dialog", (dialog) => void dialog.accept());
   for (const [script, text] of [
-    [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "This browser can’t keep the collage"],
+    [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "Quilto can’t keep the collage here"],
     [`StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });`, "There isn’t enough room to keep 2 photos"],
   ] as const) {
     await page.unroute(/keeping-worker/);
@@ -1204,6 +1204,30 @@ test("without room the collage works on, and says what won't be there next time"
   await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
 });
 
+test("where the storage can't say how much room is left, photos are kept whole until it refuses one", async ({ page }) => {
+  const cannotSay = "delete StorageManager.prototype.estimate;";
+  await beforeKeepingWorker(page, cannotSay);
+  await page.reload();
+  await choose(page, await photos(page, 2));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+  await page.reload();
+  await expectPhotos(page, 2);
+  await exportPicture(page);
+
+  await page.unroute(/keeping-worker/);
+  await beforeKeepingWorker(page, `${cannotSay} const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (...input) {
+    if (this.name !== "originals") return put.apply(this, input);
+    this.transaction.abort();
+    throw new DOMException("", "QuotaExceededError");
+  };`);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#kept-note")).toContainText("There isn’t enough room to keep 3 photos.");
+});
+
 for (const [name, script] of [
   ["a full disk", `IDBObjectStore.prototype.put = function () { this.transaction.abort(); throw new DOMException("", "QuotaExceededError"); };`],
   ["a browser without storage", `IDBFactory.prototype.open = () => { throw new DOMException("", "SecurityError"); };`],
@@ -1213,7 +1237,7 @@ for (const [name, script] of [
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText("This browser can’t keep the collage, so it won’t be here next time.");
+    await expect(page.locator("#kept-note")).toContainText("Quilto can’t keep the collage here, so it won’t be here next time.");
     await expect(page.locator("#keeping")).toHaveText("Not kept");
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);
