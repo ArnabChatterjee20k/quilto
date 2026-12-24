@@ -1,4 +1,4 @@
-import { adjustmentAmounts, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
+import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture } from "../../src/picture-drawing.ts";
@@ -54,10 +54,12 @@ async function photo(name: string, width: number, height: number, opacity = 1): 
 /** Every original that is decoded and not closed yet. */
 const open = new Map<ImageBitmap, number>();
 const mostOpen = { photos: 0, pixels: 0 };
+let opened = 0;
 const { createImageBitmap: create } = window;
 window.createImageBitmap = (async (...source: Parameters<typeof create>) => {
   const bitmap = await create(...source);
   if (!(source[0] instanceof Blob)) return bitmap;
+  opened++;
   open.set(bitmap, bitmap.width * bitmap.height);
   mostOpen.photos = Math.max(mostOpen.photos, open.size);
   mostOpen.pixels = Math.max(mostOpen.pixels, [...open.values()].reduce((sum, pixels) => sum + pixels, 0));
@@ -66,6 +68,7 @@ window.createImageBitmap = (async (...source: Parameters<typeof create>) => {
 const { transferToImageBitmap } = OffscreenCanvas.prototype;
 OffscreenCanvas.prototype.transferToImageBitmap = function () {
   const bitmap = transferToImageBitmap.call(this);
+  opened++;
   open.set(bitmap, bitmap.width * bitmap.height);
   return bitmap;
 };
@@ -163,7 +166,7 @@ async function drawn(picture: SimplePicture, scale: number, bandPixels?: number,
 }
 
 /** What the app shows, with one screen pixel for each pixel of the file. */
-async function preview({ collage, photos: all, placements, angles, crops, adjustments, backgroundPhoto }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+async function preview({ collage, photos: all, placements, angles, crops, adjustments, backgroundPhoto, tints }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { width, height } = pictureSize(collage, scale);
   const element = document.createElement("canvas");
   const renderer = createRenderer(element, { onRestored() {} });
@@ -174,7 +177,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
     const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "high" });
     renderer.setThumbnail(`${i}`, small, original);
   }
-  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments);
+  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments, tints);
   const { background } = collage;
   if (backgroundPhoto && "kind" in background && (background.kind === "photo" || background.kind === "image")) {
     const bitmap = await create(backgroundPhoto.file);
@@ -262,9 +265,37 @@ const checks: Record<string, () => Promise<void>> = {
       const placements = placePhotos(Array.from({ length: count }, (_, i) => ({ id: `${i}`, width, height })), collage);
       expect(open.size === 0, `${open.size} photos are still open from earlier checks`);
       mostOpen.photos = mostOpen.pixels = 0;
-      await drawn({ collage, photos: Array(count).fill(large), placements }, 0.5);
+      await drawn({ collage, photos: Array.from({ length: count }, (_, i) => ({ ...large, file: new File([large.file], `large-${i}.jpg`) })), placements }, 0.5);
       expect(open.size === 0, `${open.size} photos were not closed`);
       expect(mostOpen.photos <= mostPhotos && mostOpen.pixels <= 50_000_000, `${mostOpen.photos} photos and ${mostOpen.pixels} pixels were open at once`);
+    }
+  },
+  "saves the tiles of a photomosaic in the colors that the screen shows, and decodes each photo once in a band": async () => {
+    const all = await photos;
+    const [columns, rows] = [12, 8];
+    const tiles = Array.from({ length: columns * rows }, (_, i) => i);
+    const [width, height] = [CANVAS.width / columns, CANVAS.height / rows];
+    const tints = Float32Array.from(tiles.flatMap((i) => {
+      const { multiply, screen } = cellTint([0.5, 0.4, 0.45], [((i * 7) % 11) / 10, ((i * 5) % 9) / 8, (i % 6) / 5], 0.6);
+      return [...multiply, ...screen];
+    }));
+    expect(tints.length === tiles.length * FLOATS_PER_TINT, "a tile has another number of floats");
+    for (const [gap, cornerRadius] of [[0, 0], [6, 0], [6, 14]] as const) {
+      const placements = Float32Array.from(tiles.flatMap((i) => [(i % columns) * width + gap / 2, Math.floor(i / columns) * height + gap / 2, width - gap, height - gap]));
+      const { collage } = await pictureOf({ gap, cornerRadius });
+      const picture = { collage, photos: tiles.map((i) => all[(i * 3) % all.length]!), placements, tints };
+      for (const adjustments of [[], tiles.map((i) => (i % 5 === 0 ? { ...noAdjustments, warmth: 60, contrast: 30 } : undefined))]) {
+        opened = 0;
+        const before = open.size;
+        const saved = await drawn({ ...picture, adjustments }, 1);
+        expect(opened === all.length, `${opened} originals were decoded for ${all.length} photos`);
+        expect(open.size === before, `${open.size - before} photos were not closed`);
+        const { count, most, at } = compare(premultiplied(saved), premultiplied(await preview({ ...picture, adjustments }, 1)), 8);
+        // Each photo is shrunk to a tenth here, where the two smooth fine lines differently.
+        expect(count <= (saved.length / 4) * 0.03, `gap ${gap}, corners ${cornerRadius}: ${count} pixels are off, most ${most} at ${at % CANVAS.width},${Math.floor(at / CANVAS.width)}`);
+        const { count: untinted } = compare(premultiplied(saved), premultiplied(await drawn({ ...picture, adjustments, tints: undefined }, 1)), 8);
+        expect(untinted > (saved.length / 4) * 0.5, "the tints hardly change anything");
+      }
     }
   },
   "closes the picture behind the collage, also when it is shrunk": async () => {

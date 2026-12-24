@@ -78,8 +78,9 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     const { choices } = editing;
     const { photos } = now;
     if (laidOut?.choices !== choices || laidOut.photos !== photos) {
-      const collage = collageFrom(choices, photos.length); // `now.collage` can still be for the number drawn before.
-      const { placements, angles } = places.place(photos, choices);
+      const inFreeform = { ...choices, isFreeform: true }; // It can be asked for before.
+      const collage = collageFrom(inFreeform, photos.length); // `now.collage` can still be for the number drawn before.
+      const { placements, angles } = places.place(photos, inFreeform);
       laidOut = { choices, photos, arrangement: arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage)) };
     }
     return laidOut.arrangement;

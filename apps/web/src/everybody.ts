@@ -1,6 +1,6 @@
 import { outlineOf, placeTiles } from "@quilto/engine";
 import type { Arrangement, PhotoCrop } from "@quilto/engine";
-import { collageFrom, largeInFront, photosInPlaces, withSwaps } from "./collage-choices.ts";
+import { collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
@@ -24,6 +24,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
   }
 
   return (choices, mostMs = 100) => {
+    if (photomosaicIn(choices)) return choices; // The colors say where its photos go.
     const { photoIds, lockedPhotoIds, largePhotoIds, crops } = choices;
     const staying = new Set([...lockedPhotoIds, ...largeInFront(photoIds, largePhotoIds), ...Object.keys(crops)]);
     const arrangement = choices.isFreeform ? freeform.arrangement : undefined; // It has exactly the photos of now.

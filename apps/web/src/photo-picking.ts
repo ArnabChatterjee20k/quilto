@@ -1,6 +1,6 @@
 import { largeCount, mostLarge } from "@quilto/engine";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
-import { clearedIfEmpty, largeInFront, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -37,10 +37,21 @@ export interface ScreenBox {
 
 /** The collage as it is on screen. */
 export interface ShownPhotos {
-  /** Bottom first where they overlap. */
+  /** Bottom first where they overlap. In a photomosaic one for each tile, so photos come more than once. */
   readonly ids: readonly string[];
+  /** Of photos, not of tiles. */
+  readonly count: number;
   idAt(point: Point): string | undefined;
+  /** In a photomosaic, of the copy that was picked. */
   boxOf(photoId: string): ScreenBox | undefined;
+  /** Of the tile of `ids[index]`. */
+  boxAt(index: number): ScreenBox;
+  /** From now on `boxOf` gives this copy of the photo, by its place in `ids` or by a point on it. */
+  pickCopy(at: number | Point): void;
+  /** Where the photo is locked. */
+  lockedBoxOf(photoId: string): ScreenBox | undefined;
+  /** Where `boxOf` is, as parts of the area that the photomosaic fills. */
+  placeInMosaic(photoId: string): Point;
   /** The whole canvas on screen. */
   readonly collage: ScreenBox;
   readonly outline: Outline;
@@ -139,6 +150,8 @@ export function createPhotoPicking(
   /** Picks again what was picked before the last `pickUp`. */
   let pickAgain = () => {};
 
+  /** There the colors say where photos go, so none can be put elsewhere. */
+  const isMosaic = () => photomosaicIn(editing.choices) !== undefined;
   const isLocked = (id: string) => editing.choices.lockedPhotoIds.includes(id);
 
   function show(nextPicked: string | undefined): void {
@@ -157,6 +170,7 @@ export function createPhotoPicking(
 
   function showToolbar(id: string): void {
     toolbarChoices = editing.choices;
+    swapButton.hidden = isMosaic();
     swapButton.disabled = isLocked(id);
     swapButton.ariaPressed = `${isSwapping}`;
     swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
@@ -164,7 +178,7 @@ export function createPhotoPicking(
     lockButton.firstElementChild!.textContent = isLocked(id) ? "Unlock" : "Lock";
     lockButton.querySelector<HTMLElement>(".more")!.hidden = isLocked(id);
     const { size, whyNot } = sizeChange(id);
-    enlargeButton.hidden = freeform.isOn || shown.ids.length < 2;
+    enlargeButton.hidden = freeform.isOn || shown.count < 2;
     enlargeButton.disabled = isLocked(id);
     enlargeButton.ariaLabel = `Make ${size}`;
     enlargeButton.lastElementChild!.textContent = size;
@@ -183,19 +197,19 @@ export function createPhotoPicking(
   function largePhotos(): readonly string[] {
     const { photoIds, largePhotoIds, layout } = editing.choices;
     const chosen = largeInFront(photoIds, largePhotoIds);
-    const count = layout.kind === "feature" ? largeCount({ ...layout, large: chosen.length }, shown.ids.length) : Math.min(chosen.length, mostLarge(shown.ids.length));
+    const count = layout.kind === "feature" ? largeCount({ ...layout, large: chosen.length }, shown.count) : Math.min(chosen.length, mostLarge(shown.count));
     return (layout.kind === "feature" ? shown.ids : chosen).slice(0, count);
   }
 
   /** What the button would make of the photo, and why it can't. */
   function sizeChange(id: string): { size: "large" | "small"; whyNot?: string } {
     const large = largePhotos();
-    const most = mostLarge(shown.ids.length);
+    const most = mostLarge(shown.count);
     if (hasLargePhotos() && large.includes(id)) return { size: "small", ...(large.length === 1 && { whyNot: "One photo is always large here. Make another one large first." }) };
     // Where only one can be large, it takes turns.
     if (large.includes(id) || large.length < most || most === 1) return { size: "large" };
     if (!hasLargePhotos()) return { size: "large", whyNot: `Large photos already has ${most} large ones. Choose that layout to make one small.` };
-    return { size: "large", whyNot: `${most} photos are large already, the most ${most < 6 ? `with ${shown.ids.length} photos` : "there can be"}. Make one small first.` };
+    return { size: "large", whyNot: `${most} photos are large already, the most ${most < 6 ? `with ${shown.count} photos` : "there can be"}. Make one small first.` };
   }
 
   /** The handle of the picked photo at a point. */
@@ -328,8 +342,12 @@ export function createPhotoPicking(
     const { lockedPhotoIds } = editing.choices;
     const id = picked!;
     isSwapping = false;
+    const mosaic = photomosaicIn(editing.choices);
     if (isLocked(id)) editing.change("Unlock photo", { lockedPhotoIds: lockedPhotoIds.filter((other) => other !== id) });
-    else editing.change("Lock photo", { lockedPhotoIds: [...lockedPhotoIds, id] });
+    else editing.change("Lock photo", {
+      lockedPhotoIds: [...lockedPhotoIds, id],
+      ...(mosaic && { layout: { ...mosaic, lockedAt: { ...mosaic.lockedAt, [id]: shown.placeInMosaic(id) } } }),
+    });
     show(id);
   });
   enlargeButton.addEventListener("click", () => {
@@ -344,7 +362,7 @@ export function createPhotoPicking(
     const { choices } = editing;
     const wasOtherLayout = !hasLargePhotos();
     const large = largePhotos();
-    const most = mostLarge(shown.ids.length);
+    const most = mostLarge(shown.count);
     if (size === "small") editing.change("Make small", photoMadeSmall(choices, id, large));
     else {
       const staying = large.includes(id) || large.length < most ? large : [];
@@ -430,11 +448,17 @@ export function createPhotoPicking(
       if (event.key === "Enter") finishCropping();
       else if (!pressToCrop(event.key)) return;
     } else if (event.key === "Enter" && freeform.isOn && picked && !isSwapping) pickNext(event.shiftKey ? -1 : 1);
-    else if (event.key === "Enter") pickOrSwap(picked ? (swapTarget ?? picked) : firstInView(shown, canvas));
+    else if (event.key === "Enter") {
+      const first = picked ? undefined : firstInView(shown, canvas);
+      if (first !== undefined) shown.pickCopy(first);
+      pickOrSwap(picked ? (swapTarget ?? picked) : first === undefined ? undefined : shown.ids[first]);
+    }
     else if (!picked) return;
     else if (direction && freeform.isOn && !isSwapping) nudge(event.key, direction, event.shiftKey);
     else if (direction) {
-      const next = neighbor(shown, swapTarget ?? picked, direction);
+      const index = neighbor(shown, swapTarget ?? picked, direction);
+      const next = index === undefined ? undefined : shown.ids[index];
+      if (index !== undefined) shown.pickCopy(index);
       if (next && isSwapping) {
         swapTarget = next;
         announce(shown.describe(next));
@@ -598,6 +622,7 @@ export function createPhotoPicking(
       const id = shown.idAt(at);
       // Handles only take drags, so a click on one picks the other photo that is seen there.
       if ((id === undefined || id === picked) && handleOfPicked(at, HANDLE_REACH)) return;
+      if (id !== undefined) shown.pickCopy(at);
       pickOrSwap(id);
     },
     pickUp(at, source) {
@@ -609,7 +634,7 @@ export function createPhotoPicking(
         return "carries photo";
       }
       if (freeform.isOn) return pickUpTile(at, source);
-      if (source === "finger") return "moves view";
+      if (source === "finger" || isMosaic()) return "moves view";
       const id = shown.idAt(at);
       if (!id) return "moves view";
       if (isForView(id, source)) return "moves view";
@@ -679,7 +704,7 @@ export function createPhotoPicking(
       const { lockedPhotoIds } = editing.choices;
       const locked = new Set(lockedPhotoIds);
       const canOverlap = freeform.isOn || editing.choices.layout.kind === "scatter";
-      const markable = (canOverlap && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
+      const markable = (canOverlap && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: locked.has(id) ? shown.lockedBoxOf(id) : shown.boxOf(id), isLocked: locked.has(id) }));
       drawLockMarks(lockMarks, canvas, cropping.photoId ? [] : markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
       photoNote.hidden = noted === undefined;
@@ -691,28 +716,29 @@ export function createPhotoPicking(
   };
 }
 
-/** The first photo whose middle is on screen, so picking starts where the person is looking. */
-function firstInView(shown: ShownPhotos, area: Element): string | undefined {
-  return shown.ids.find((id) => {
-    const { x, y } = middleOf(shown.boxOf(id)!);
+/** The place in `ids` of the first photo whose middle is on screen, so picking starts where the person is looking. */
+function firstInView(shown: ShownPhotos, area: Element): number | undefined {
+  const index = shown.ids.findIndex((_, i) => {
+    const { x, y } = middleOf(shown.boxAt(i));
     return x >= 0 && y >= 0 && x <= area.clientWidth && y <= area.clientHeight;
   });
+  return index < 0 ? undefined : index;
 }
 
-/** The closest photo in a direction. Being off to the side counts double, so arrows keep to a row or column. */
-function neighbor(shown: ShownPhotos, from: string, direction: Point): string | undefined {
+/** The place in `ids` of the closest photo in a direction. Being off to the side counts double, so arrows keep to a row or column. */
+function neighbor(shown: ShownPhotos, from: string, direction: Point): number | undefined {
   const start = middleOf(shown.boxOf(from)!);
-  let best: string | undefined;
+  let best: number | undefined;
   let bestDistance = Infinity;
-  for (const id of shown.ids) {
-    const middle = middleOf(shown.boxOf(id)!);
+  for (let i = 0; i < shown.ids.length; i++) {
+    const middle = middleOf(shown.boxAt(i));
     const dx = middle.x - start.x;
     const dy = middle.y - start.y;
     const ahead = dx * direction.x + dy * direction.y;
     if (ahead < 1) continue;
     const distance = ahead + 2 * Math.abs(dx * direction.y + dy * direction.x);
     if (distance < bestDistance) {
-      best = id;
+      best = i;
       bestDistance = distance;
     }
   }

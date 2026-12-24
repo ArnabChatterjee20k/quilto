@@ -1,4 +1,4 @@
-import type { CanvasSize } from "./collage.ts";
+import type { CanvasSize, TilePlacements } from "./collage.ts";
 import { usableCanvasSide } from "./canvas-side.ts";
 import { seededRandom } from "./mosaic.ts";
 import { oklabFromSrgb } from "./oklab.ts";
@@ -10,20 +10,31 @@ const PARTS = 3;
 const VALUES = PARTS * PARTS * 3;
 /** A photo is used at most this many times as often as if all were used equally. More would show the same few again and again. */
 const MOST_OVERUSE = 2;
-/** How many cells there are from a photo to its next copy, at least: from 1, which is side by side, to 4. */
+/**
+ * How many cells there are from a photo to its next copy, at least: from 1, which is side by side, to 4. In a smooth picture, where
+ * few of the photos have the right colors, this can cost over half of the likeness, but copies side by side are worse.
+ */
 const cellsApart = (photoCount: number) => (photoCount < 4 ? 1 : photoCount < 50 ? 2 : photoCount < 150 ? 3 : 4);
-/** Tries for each cell. With 2,400 cells it ended 4 to 15% above the least difference possible, measured on two pictures with 300 and 1,000 photos. */
+/** Tries for each cell. With 2,400 cells it ended 4 to 15% above the least difference possible without a distance between copies, measured on two pictures with 300 and 1,000 photos. */
 const TRIES = 1000;
 /** Enough for a face or a building. On a poster of 60 x 40 cm each photo is then a square centimeter. */
 const FEWEST_CELLS = 2400;
 /** With a cell for each photo and no more, those that fit nowhere stand out. */
 const CELLS_PER_PHOTO = 1.5;
+/** The number of cells grows in steps of so much, so that one more photo hardly ever gives another grid. */
+const CELLS_STEP = 1.1;
 /** How far a photo's average color can be from its cell before half the likeness takes away more than half of that. Black and white are 1.7 apart. */
 const CLOSE = 0.3;
 
 export interface PhotomosaicGrid {
   readonly columns: number;
   readonly rows: number;
+}
+
+/** Part of a canvas, in its pixels. */
+export interface Area extends CanvasSize {
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface PhotomosaicMatch extends PhotomosaicGrid {
@@ -35,14 +46,29 @@ export interface PhotomosaicMatch extends PhotomosaicGrid {
   readonly lockedCells?: ReadonlyMap<number, number>;
   /** A whole number. Another seed gives another mosaic, the same seed always the same. */
   readonly seed: number;
+  /**
+   * The photo that each cell had before some were added or removed, with -1 for those that are gone. Then only what has to change does:
+   * new photos take the place of copies that they suit better, or of photos that are gone. All is matched anew only if copies would be too close otherwise.
+   */
+  readonly before?: Int32Array;
 }
 
-/** Nearly square cells that fill the canvas: the same whether photos are wide or upright. */
-export function photomosaicGrid(photoCount: number, canvas: CanvasSize): PhotomosaicGrid {
-  const shape = usableCanvasSide(canvas.width) / usableCanvasSide(canvas.height) || 1;
-  const cells = Math.max(FEWEST_CELLS, Math.ceil(photoCount * CELLS_PER_PHOTO));
+/** Nearly square cells that fill the area: the same whether photos are wide or upright. */
+export function photomosaicGrid(photoCount: number, area: CanvasSize): PhotomosaicGrid {
+  const shape = usableCanvasSide(area.width) / usableCanvasSide(area.height) || 1;
+  const steps = Math.max(0, Math.ceil(Math.log((photoCount * CELLS_PER_PHOTO) / FEWEST_CELLS) / Math.log(CELLS_STEP)));
+  const cells = Math.ceil(FEWEST_CELLS * CELLS_STEP ** steps);
   const columns = Math.min(cells, Math.max(1, Math.round(Math.sqrt(cells * shape))));
   return { columns, rows: Math.ceil(cells / columns) };
+}
+
+/** Fills the cells of an area, row by row. `cells` has the place in `photoIds` of the photo in each. A gap that is wider than the photos shrinks. */
+export function placePhotomosaic(photoIds: readonly string[], cells: Int32Array, { columns, rows }: PhotomosaicGrid, area: Area, gap: number): TilePlacements {
+  const usedGap = Math.min(gap, area.width / (columns * 2 - 1), area.height / (rows * 2 - 1));
+  const [width, height] = [(area.width - usedGap * (columns - 1)) / columns, (area.height - usedGap * (rows - 1)) / rows];
+  const placements = new Float32Array(cells.length * 4);
+  cells.forEach((_, cell) => placements.set([area.x + (cell % columns) * (width + usedGap), area.y + Math.floor(cell / columns) * (height + usedGap), width, height], cell * 4));
+  return { photoIds: Array.from(cells, (photo) => photoIds[photo]!), placements, angles: new Float32Array(cells.length) };
 }
 
 /**
@@ -81,34 +107,28 @@ function pixelSpan(start: number, length: number, whole: number): [number, numbe
 /**
  * Which photo goes in each cell, row by row, as its place in `photos`: the ones whose colors come close to the picture there.
  * Every photo is used at least once. With 4 photos or more none touches itself, not even at a corner, and with more photos copies are further
- * apart. Needs at least as many cells as photos.
+ * apart. Only locks can bring copies closer, with so few photos that no other fits: with 4 to 6 they can then touch. Needs at least as many
+ * cells as photos.
  *
  * It starts from a mosaic that keeps to all this, and then swaps photos, or uses one more often and another less, wherever that comes
  * closer to the picture. The time depends on the cells only, not on how many photos there are.
  */
-export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lockedCells = new Map(), seed }: PhotomosaicMatch): Int32Array {
+export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lockedCells = new Map(), seed, before }: PhotomosaicMatch): Int32Array {
   const cellCount = columns * rows;
   const photoCount = photos.length / VALUES;
   if (photoCount === 0) return new Int32Array(0);
   const cells = labOf(cellParts);
   const looks = labOf(photos);
   const random = seededRandom(seed);
-  const chosen = firstMosaic(cells, looks, columns, rows, random);
+  const apart = cellsApart(photoCount);
+  const mended = before?.length === cellCount ? mendedMosaic(before, cells, looks, columns, apart, new Set(lockedCells.values())) : undefined;
+  const chosen = mended ?? firstMosaic(cells, looks, columns, rows, random);
   const uses = new Int32Array(photoCount);
   for (const photo of chosen) uses[photo]!++;
   const mostUses = Math.ceil((cellCount / photoCount) * MOST_OVERUSE);
   const isLocked = new Uint8Array(cellCount);
 
-  const apart = cellsApart(photoCount);
-  /** Whether the photo is too close to this cell. `except` is a cell that is about to get another photo. */
-  const isNear = (photo: number, cell: number, except: number) => {
-    const [column, row] = [cell % columns, Math.floor(cell / columns)];
-    const [left, right] = [Math.max(0, column - apart + 1), Math.min(columns - 1, column + apart - 1)];
-    for (let y = Math.max(0, row - apart + 1); y <= Math.min(rows - 1, row + apart - 1); y++) {
-      for (let at = y * columns + left; at <= y * columns + right; at++) if (chosen[at] === photo && at !== cell && at !== except) return true;
-    }
-    return false;
-  };
+  const isNear = (photo: number, cell: number, except: number) => isCopyNear(chosen, columns, apart, photo, cell, except);
   const canSwap = (one: number, other: number) => !isNear(chosen[other]!, one, other) && !isNear(chosen[one]!, other, one);
   const swap = (one: number, other: number) => ([chosen[one], chosen[other]] = [chosen[other]!, chosen[one]!]);
 
@@ -134,6 +154,8 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
       chosen[cell] = instead;
     }
   }
+
+  if (mended) return chosen;
 
   const costs = Float64Array.from(chosen, (photo, cell) => distance(cells, cell, looks, photo));
   for (let round = 0; round < TRIES; round++) {
@@ -166,11 +188,66 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
   return chosen;
 }
 
+/** Whether a copy of the photo is too close to this cell. `except` is a cell that is about to get another photo. */
+function isCopyNear(chosen: Int32Array, columns: number, apart: number, photo: number, cell: number, except: number): boolean {
+  const [column, row] = [cell % columns, Math.floor(cell / columns)];
+  const [left, right] = [Math.max(0, column - apart + 1), Math.min(columns - 1, column + apart - 1)];
+  for (let y = Math.max(0, row - apart + 1); y <= Math.min(chosen.length / columns - 1, row + apart - 1); y++) {
+    for (let at = y * columns + left; at <= y * columns + right; at++) if (chosen[at] === photo && at !== cell && at !== except) return true;
+  }
+  return false;
+}
+
+/** The mosaic from before with every photo of now. Undefined if copies are too close in it. */
+function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Array, columns: number, apart: number, lockedCells: ReadonlySet<number>): Int32Array | undefined {
+  const photoCount = looks.length / VALUES;
+  const chosen = Int32Array.from(before, (photo) => (photo >= 0 && photo < photoCount ? photo : -1));
+  const uses = new Int32Array(photoCount);
+  for (const photo of chosen) if (photo >= 0) uses[photo]!++;
+  const added = [...uses.keys()].filter((photo) => uses[photo] === 0);
+  let emptyCount = chosen.filter((photo) => photo < 0).length;
+  if (added.length === 0 && emptyCount === 0) return chosen;
+  const put = (photo: number, cell: number) => {
+    if (chosen[cell]! >= 0) uses[chosen[cell]!]!--;
+    else emptyCount--;
+    uses[photo]!++;
+    chosen[cell] = photo;
+  };
+  for (const photo of added) {
+    let [best, least] = [-1, Infinity];
+    const mustFill = emptyCount > 0;
+    for (let cell = 0; cell < chosen.length; cell++) {
+      const there = chosen[cell]!;
+      if (mustFill ? there >= 0 : uses[there]! < 2 || lockedCells.has(cell)) continue;
+      const worse = distance(cells, cell, looks, photo) - (mustFill ? 0 : distance(cells, cell, looks, there));
+      if (worse < least) [best, least] = [cell, worse];
+    }
+    if (best < 0) return undefined;
+    put(photo, best);
+  }
+  const mostUses = Math.ceil((chosen.length / photoCount) * MOST_OVERUSE);
+  for (let cell = 0; cell < chosen.length && emptyCount > 0; cell++) {
+    if (chosen[cell]! >= 0) continue;
+    let [best, least] = [-1, Infinity];
+    for (let photo = 0; photo < photoCount; photo++) {
+      if (uses[photo]! >= mostUses) continue;
+      const cost = distance(cells, cell, looks, photo);
+      if (cost < least && !isCopyNear(chosen, columns, apart, photo, cell, cell)) [best, least] = [photo, cost];
+    }
+    if (best < 0) return undefined;
+    put(best, cell);
+  }
+  return chosen.some((photo, cell) => isCopyNear(chosen, columns, apart, photo, cell, cell)) ? undefined : chosen;
+}
+
 /** Multiply every channel of a photo, then add the other as with the blend mode "screen": 1 - (1 - photo * multiply) * (1 - screen). */
 export interface CellTint {
   readonly multiply: Rgb;
   readonly screen: Rgb;
 }
+
+/** For a tile in `TilePlacements`: what to multiply by and what to add, both red, green and blue. */
+export const FLOATS_PER_TINT = 6;
 
 /**
  * Brings a photo's average color closer to that of its cell: not at all with a likeness of 0, and all the way with 1.
@@ -228,9 +305,11 @@ function byLightness(of: readonly number[], colors: Float32Array): number[] {
   return [...of].sort((one, other) => lightness.get(one)! - lightness.get(other)! || one - other);
 }
 
+/** Colors that are missing count as medium grey, because no photo would be closer or further than another with them. */
 function labOf(colors: Float32Array): Float32Array {
   const lab = new Float32Array(colors.length);
-  for (let i = 0; i < colors.length; i += 3) lab.set(oklabFromSrgb(colors[i]!, colors[i + 1]!, colors[i + 2]!), i);
+  const known = (color: number) => (Number.isFinite(color) ? color : 0.5);
+  for (let i = 0; i < colors.length; i += 3) lab.set(oklabFromSrgb(known(colors[i]!), known(colors[i + 1]!), known(colors[i + 2]!)), i);
   return lab;
 }
 

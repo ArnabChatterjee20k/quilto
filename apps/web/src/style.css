@@ -1571,6 +1571,19 @@ aside > details > summary:focus-visible {
   gap: 8px;
 }
 
+#photomosaic {
+  display: grid;
+  gap: 14px;
+}
+
+/* In place of the icon, and as large. */
+#photomosaic-preview {
+  width: 44px;
+  height: 34px;
+  border-radius: 2px;
+  object-fit: contain;
+}
+
 #freeform-settings,
 #tile-shape {
   display: grid;
@@ -1578,6 +1591,8 @@ aside > details > summary:focus-visible {
 }
 
 #large-photo p,
+#photomosaic p,
+#no-shadows-or-frames,
 #freeform-settings p {
   margin: 0;
   color: var(--quiet);

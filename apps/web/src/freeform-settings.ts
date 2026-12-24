@@ -1,5 +1,5 @@
 import "@ui-sdk/web/checkbox";
-import { canvasOf, sheetOf } from "./collage-choices.ts";
+import { canvasOf, drawnLayout, sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
@@ -110,7 +110,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
       hint.textContent = isLocked ? "This photo is locked. Unlock it to move it."
         : shape ? "Corners resize. Sides change the shape. The top handle turns it."
         : "Drag a photo to move it. Pick one to resize or turn it.";
-      again.textContent = `Start again from ${layoutNames[choices.layout.kind]}`;
+      again.textContent = `Start again from ${layoutNames[drawnLayout(choices).kind]}`;
       pickedSliders.hidden = shape === undefined;
       if (shape) showShape();
     },
