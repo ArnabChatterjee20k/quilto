@@ -4,6 +4,7 @@ export type PictureProblem =
   | { readonly kind: "no room" }
   | { readonly kind: "folder not writable" }
   | { readonly kind: "no font" }
+  | { readonly kind: "graphics stopped" }
   | { readonly kind: "unknown" };
 
 /** These photos could be read when they were added and can't any more, or are other pictures now. */
@@ -18,9 +19,13 @@ export class UnreadablePhotos extends Error {
 /** The font of a text can't be loaded. */
 export class MissingFont extends Error {}
 
+/** The device's graphics stopped, and usually they come back. */
+export class GraphicsStopped extends Error {}
+
 export function problemOf(error: unknown): PictureProblem {
   if (error instanceof UnreadablePhotos) return { kind: "unreadable photos", names: error.names };
   if (error instanceof MissingFont) return { kind: "no font" };
+  if (error instanceof GraphicsStopped) return { kind: "graphics stopped" };
   if (error instanceof DOMException && error.name === "QuotaExceededError") return { kind: "no room" };
   if (error instanceof DOMException && error.name === "NoModificationAllowedError") return { kind: "folder not writable" };
   return { kind: "unknown" };
