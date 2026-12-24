@@ -11,6 +11,8 @@ import type { DragSource, PhotoCommands } from "./view-input.ts";
 
 /** How long the note on a locked photo stays. */
 const NOTE_MS = 2500;
+/** How far a held photo must be moved to count as carried once others arrived under it, in CSS pixels. A hand is never quite still. */
+const CARRY_DISTANCE = 12;
 /** Longest side of the copy that travels with the pointer, in CSS pixels. */
 const CARRIED_SIZE = 112;
 /** CSS pixels from a handle's middle that still count as on it. A finger is less exact. */
@@ -39,6 +41,8 @@ export interface ShownPhotos {
   readonly isZoomedIn: boolean;
   /** Moves the view if the photo is outside it. */
   reveal(photoId: string): void;
+  /** Moves the view, and zooms out if it has to, until all of the photo is in sight. Also right after a change to the choices. */
+  revealWhole(photoId: string): void;
   describe(photoId: string): string;
 }
 
@@ -93,6 +97,8 @@ export function createPhotoPicking(
   let carriedAt: Point | undefined;
   /** The last move took it off its own place. A photo that is only held is not meant for another one. */
   let isOffItsPlace = false;
+  /** Where the pointer last was on the carried photo's own place. */
+  let heldAt: Point = { x: 0, y: 0 };
   let swapTarget: string | undefined;
   /** The photo under the carried one, which can't be swapped. */
   let lockedTarget: string | undefined;
@@ -249,6 +255,7 @@ export function createPhotoPicking(
   });
   enlargeButton.addEventListener("click", () => {
     swap(picked!, shown.ids[0]!, photoMadeLarge); // The first photo is the large one.
+    if (editing.choices.enlargedPhotoId === picked) shown.revealWhole(picked!); // Unless the large one is locked.
     canvas.focus({ preventScroll: true });
   });
   function crop(): void {
@@ -450,7 +457,7 @@ export function createPhotoPicking(
       isSwapping = false;
       isCarrying = true;
       isOffItsPlace = false;
-      carriedAt = at;
+      carriedAt = heldAt = at;
       show(id);
       return "carries photo";
     },
@@ -459,8 +466,12 @@ export function createPhotoPicking(
       if (cropping.photoId) return cropping.dragTo(at);
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
-      isOffItsPlace = shown.idAt(at) !== picked;
-      findTarget(at);
+      if (shown.idAt(at) === picked) {
+        isOffItsPlace = false;
+        heldAt = at;
+      } else if (shown.idAt(heldAt) === picked || Math.hypot(at.x - heldAt.x, at.y - heldAt.y) >= CARRY_DISTANCE) isOffItsPlace = true;
+      if (isOffItsPlace) findTarget(at);
+      else swapTarget = lockedTarget = undefined;
       requestFrame();
     },
     drop() {

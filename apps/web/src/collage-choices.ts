@@ -14,6 +14,8 @@ export interface CollageChoices {
    * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
    */
   readonly placesTaken: Readonly<Record<string, string>>;
+  /** The last photo that the person made large. While it is the first one, Shuffle leaves it there. */
+  readonly enlargedPhotoId: string | null;
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -52,6 +54,7 @@ export const startingChoices: CollageChoices = {
   lockedPhotoIds: [],
   crops: {},
   placesTaken: {},
+  enlargedPhotoId: null,
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -185,9 +188,9 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: Collage
  * Trades two places like `photosSwapped`, but arranges both photos in their own shapes: the large photo should show as much
  * of itself as it can, although that moves others. Other swapped photos keep the places they took.
  */
-export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
+export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): Pick<CollageChoices, "photoIds" | "placesTaken" | "enlargedPhotoId"> {
   const { photoIds } = photosSwapped(choices, photoId, largeId);
   if (photoIds === choices.photoIds) return choices;
   const { [photoId]: _, [largeId]: __, ...placesTaken } = choices.placesTaken;
-  return { photoIds, placesTaken };
+  return { photoIds, placesTaken, enlargedPhotoId: photoId };
 }

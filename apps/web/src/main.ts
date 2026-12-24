@@ -188,6 +188,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     return view.scale > fittedView(0).scale * 1.001; // A message about saving doesn't zoom in.
   },
   reveal,
+  revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
 }, announce, requestFrame);
 
@@ -464,6 +465,20 @@ function reveal(photoId: string): void {
   const outside = (start: number, size: number, area: number) =>
     start < 0 || size > area ? -start : Math.min(0, area - start - size);
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
+}
+
+function revealWhole(photoId: string): void {
+  if (viewIsFitted) return;
+  if (layoutChanged) {
+    placeAll();
+    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+  }
+  const { x, y, width, height } = boxOf(photoId)!;
+  const free = freeArea(roomForMessages());
+  zoom(Math.min(1, free.width / width, free.height / height), { x, y });
+  const box = boxOf(photoId)!;
+  const outside = (start: number, size: number, from: number, area: number) => Math.max(0, from - start) + Math.min(0, from + area - start - size);
+  pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
 }
 
 function requestFrame(): void {

@@ -94,7 +94,7 @@ describe("photoMadeLarge", () => {
   const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"], layout: { kind: "feature", at: "corner" } };
 
   it("trades the places, and forgets only which ones these two took before", () => {
-    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {} });
+    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {}, enlargedPhotoId: "c" });
     const chained = { ...choices, placesTaken: { a: "b", b: "c", c: "a" } };
     expect(photoMadeLarge(chained, "c", "a").placesTaken).toEqual({ b: "c" });
     expect(withoutPhotos({ ...chained, ...photoMadeLarge(chained, "c", "a") }, new Set(["c"])).placesTaken).toEqual({});
