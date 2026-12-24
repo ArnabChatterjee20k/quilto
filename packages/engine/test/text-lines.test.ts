@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { breakLines, widthsNeeded } from "../src/index.ts";
+import { processorMs } from "./timing.ts";
 
 /** Every character is 1 wide, however many parts it has. */
 const count = (words: string) => [...new Intl.Segmenter("und", { granularity: "grapheme" }).segment(words)].length;
@@ -91,9 +92,10 @@ describe("breakLines", () => {
   });
 
   it("is quick for the longest text, however narrow", () => {
-    const start = performance.now();
-    for (const room of [1, 7, 40]) lines("lorem ipsum dolor ".repeat(28).slice(0, 500), room);
-    expect(performance.now() - start).toBeLessThan(1000);
+    const time = processorMs(() => {
+      for (const room of [1, 7, 40]) lines("lorem ipsum dolor ".repeat(28).slice(0, 500), room);
+    });
+    expect(time).toBeLessThan(1000);
   });
 });
 

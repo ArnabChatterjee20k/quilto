@@ -217,7 +217,7 @@ it("placeLayout leaves the photos of every other layout straight", () => {
 
 it("places 1,000 photos far inside one frame", () => {
   const input = photos(1000);
-  expect(partOfAllowedTime(10, 20, (run) => placeLayout(input, scatter(canvases[1]!, run)))).toBeLessThan(1);
+  expect(partOfAllowedTime(10, 10, (run) => placeLayout(input, scatter(canvases[1]!, run)))).toBeLessThan(1);
 });
 
 it("does not line up photos of one shape in rows", () => {

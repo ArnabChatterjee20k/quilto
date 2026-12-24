@@ -380,7 +380,8 @@ test("print sizes keep their size on paper, and JPEG names the work it is based 
   await page.getByRole("radio", { name: "A3 print" }).click();
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
-  await expect(dialog.locator("#export-scale .note")).toHaveText(["2481 × 1754", "4961 × 3508", "9922 × 7016"]);
+  await expect(dialog.locator("#export-scale .note")).toHaveText(["4961 × 3508", "9922 × 7016", "2481 × 1754"]); // The one for printing comes first.
+  await expect(dialog.getByRole("radio", { name: "For printing, A3" })).toBeChecked();
   await expect(dialog.getByText("Independent JPEG Group")).toBeHidden();
   await dialog.getByRole("radio", { name: "JPEG" }).click();
   await expect(dialog.getByText("Independent JPEG Group")).toBeVisible();
@@ -405,14 +406,14 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
   await dialog.getByRole("radio", { name: "Quick share" }).click();
   await expect(dialog.locator("#print-note")).toHaveText("Prints 40 × 30 cm at 150 dpi. 3 photos are too small to look sharp at this size.");
   await page.keyboard.press("Escape");
-  const saved = await openSaved(page, await exportPicture(page, "JPEG", "Full quality"));
+  const saved = await openSaved(page, await exportPicture(page, "JPEG", "For printing, 40 × 30 cm"));
   expect([saved.width, saved.height, saved.dpi]).toEqual([4724, 3543, 300]);
 
   await typeSide(page, "Width", "300");
   await typeSide(page, "Height", "200");
   await page.getByRole("button", { name: "Export" }).click();
   await expect(dialog.locator("#print-note")).toHaveText("Prints 300 × 200 cm at 103 dpi. 4 photos are too small to look sharp at this size.");
-  await expect(dialog.getByRole("radio", { name: "Large print" })).toBeHidden(); // It would have no more pixels.
+  await expect(dialog.getByRole("radio", { name: "For a larger print" })).toBeHidden(); // It would have no more pixels.
 });
 
 test("Export says which photo is too small for its place in print, and shows it", async ({ page }) => {
@@ -781,7 +782,7 @@ test("a program with its own way to save gets the picture, and the message says 
   const message = page.locator("#saving-result-text");
   await save();
   await expect(message).toHaveText("Your collage is now in <b>Trips</b>");
-  expect(await page.evaluate(() => (window as unknown as { given: unknown }).given)).toEqual(["collage.png", "image/png", true]);
+  expect(await page.evaluate(() => (window as unknown as { given: unknown }).given)).toEqual([expect.stringMatching(/^Quilto photo \d{4}-\d\d-\d\d\.png$/), "image/png", true]);
   await save(); // The dialog for the place is closed.
   await expect(page.locator("#saving")).toBeVisible();
   await expect(page.locator("#saving")).toBeHidden();
@@ -912,7 +913,7 @@ test.describe("on a phone that can share files", () => {
       await expect(page.locator("#status")).toHaveText("Shared");
       const [file, ...others] = await shared(page);
       expect(others).toEqual([]);
-      expect([file!.name, file!.type]).toEqual(type === "PNG" ? ["collage.png", "image/png"] : ["collage.jpg", "image/jpeg"]);
+      expect([file!.name, file!.type]).toEqual([expect.stringMatching(type === "PNG" ? /^Quilto .+\.png$/ : /^Quilto .+\.jpg$/), type === "PNG" ? "image/png" : "image/jpeg"]);
       expect((await openSaved(page, Buffer.from(file!.base64, "base64"))).width).toBe(1620);
       expect(downloads).toEqual([]);
     });
@@ -929,7 +930,7 @@ test.describe("on a phone that can share files", () => {
     const downloads = downloadsOf(page);
     await page.evaluate(() => {
       const places = ["Trips", undefined, "Holidays"];
-      window.saveFile = async (file, name) => (file.size > 1000 && name === "collage.png" ? places.shift() : "a wrong file");
+      window.saveFile = async (file, name) => (file.size > 1000 && /^Quilto .+\.png$/.test(name) ? places.shift() : "a wrong file");
     });
     await answerWith(page, "too large");
     await startExport(page, "PNG", "Quick share");
@@ -1144,6 +1145,35 @@ test.describe("on a phone that can share files", () => {
   });
 });
 
+test("a size in cm offers its print first, and each kind of size remembers what the person picked", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  const [exportButton, choices, note] = [page.getByRole("button", { name: "Export" }), page.locator("#export-scale ui-segmented-control-item:visible"), page.locator("#print-note")];
+  const [names, checked] = [choices.locator("span:first-child"), page.locator("#export-scale [data-checked] span:first-child")];
+  const openFor = async (size: string) => {
+    if (await page.getByRole("dialog").isVisible()) await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: size }).click();
+    await exportButton.click();
+  };
+  await openFor("Photo 3:2");
+  await expect(names).toHaveText(["Quick share, for messages", "Full quality, to post or keep", "Large print"]);
+  await expect(checked).toHaveText("Full quality, to post or keep");
+  await choices.first().click();
+
+  await openFor("40 × 30 cm");
+  await expect(names).toHaveText(["For printing, 40 × 30 cm", "For a larger print, 80 × 60 cm", "Quick share, for messages"]);
+  await expect(checked).toHaveText("For printing, 40 × 30 cm");
+  await choices.first().press("ArrowDown");
+  await expect(checked).toHaveText("For a larger print, 80 × 60 cm");
+  await expect(note).toContainText("Prints 80 × 60 cm at 300 dpi");
+
+  await openFor("Photo 3:2");
+  await expect(names).toHaveText(["Quick share, for messages", "Full quality, to post or keep", "Large print"]);
+  await expect(checked).toHaveText("Quick share, for messages");
+  await openFor("20 × 15 cm");
+  await expect(checked).toHaveText("For a larger print, 40 × 30 cm");
+});
+
 test("on a phone everything fits", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await choose(page, await generatePhotos(page, photos));
@@ -1234,7 +1264,7 @@ async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Pro
 
 async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<Buffer> {
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), startExport(page, type, scale)]);
-  expect(download.suggestedFilename()).toBe(type === "PNG" ? "collage.png" : "collage.jpg");
+  expect(download.suggestedFilename()).toMatch(type === "PNG" ? /.\.png$/ : /.\.jpg$/);
   return readFile(await download.path());
 }
 
