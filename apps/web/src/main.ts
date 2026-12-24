@@ -453,7 +453,9 @@ function startRenderer(): Renderer {
       },
     });
   } catch (error) {
-    element("empty").textContent = "Quilto needs WebGL 2, which isn’t available here or is turned off.";
+    // Nothing after this runs, so the last collage stays as it is.
+    element("no-graphics").hidden = false;
+    element("try-graphics-again").addEventListener("click", () => location.reload());
     throw error;
   }
 }

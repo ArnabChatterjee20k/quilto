@@ -81,6 +81,16 @@
 
       <p id="opening" hidden>Opening your collage…</p>
 
+      <section id="no-graphics" role="alert" hidden>
+        <div>
+          <h1>Quilto can’t draw here</h1>
+          <p>It draws with WebGL 2, which is missing here or switched off.</p>
+        </div>
+        <p>Switching on hardware acceleration in the browser’s settings can help, and so can another browser or a newer graphics driver.</p>
+        <p>A collage you made here before is still kept. Nothing about it was changed.</p>
+        <button type="button" id="try-graphics-again" class="primary">Try again</button>
+      </section>
+
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div>
