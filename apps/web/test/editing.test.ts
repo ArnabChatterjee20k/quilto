@@ -26,6 +26,18 @@ test("a cancelled drag leaves no step, and the rest of it is ignored until it en
   expect(editing.cancelDrag()).toBe(false);
 });
 
+test("the preset goes when the look changes, and comes back with undo", () => {
+  const editing = startEditing();
+  editing.change("Preset", { corners: 5, presetId: "blush" });
+  editing.change("Lock", { lockedPhotoIds: ["a"], corners: 5 });
+  editing.change("Add text", { texts: [title] });
+  expect(editing.choices.presetId).toBe("blush");
+  editing.change("Corners", { corners: 6 });
+  expect(editing.choices.presetId).toBeNull();
+  editing.undo();
+  expect(editing.choices.presetId).toBe("blush");
+});
+
 test("redo waits while a drag has changed something", () => {
   const editing = startEditing();
   editing.change("Gap", { gap: 20 });
@@ -179,6 +191,16 @@ test("texts go with the last photo that could not be opened, also while one is t
   }
 });
 
+test("the preset goes with its picture behind when no photo could be opened", () => {
+  for (const [background, presetId] of [[startingChoices.background, "blush"], [{ kind: "photo", photoId: "a", blur: 0.5, color: [0, 0, 0, 1], grain: 0 }, null]] as const) {
+    const editing = createEditing(startingChoices, () => {});
+    editing.change("Add 1 photo", { photoIds: ["a"] });
+    editing.change("Preset", { background, presetId: "blush" });
+    editing.forgetPhotos(["a"]);
+    expect(editing.choices).toMatchObject({ background: startingChoices.background, presetId });
+  }
+});
+
 test("a correction of a text is in every step and is none itself", () => {
   const editing = startEditing();
   editing.change("Add text", { texts: [title] });
@@ -206,6 +228,6 @@ test("only locks and settings for later changes leave the picture as it was", ()
   const before = editing.choices;
   editing.startDrag("Gap");
   expect(looksTheSame(editing.choices, before)).toBe(true);
-  for (const unseen of [{ lockedPhotoIds: ["a"] }, { keepLayout: true }, { enlargedPhotoId: "a" }]) expect(looksTheSame({ ...before, ...unseen }, before)).toBe(true);
+  for (const unseen of [{ lockedPhotoIds: ["a"] }, { keepLayout: true }, { keepBackground: true }, { presetId: "classic" }, { enlargedPhotoId: "a" }]) expect(looksTheSame({ ...before, ...unseen }, before)).toBe(true);
   for (const seen of [{ photoIds: ["a"] }, { gap: 20 }, { crops: { a: { zoom: 2 } } }, { size: "A4 print" }, { texts: [title] }, { later: 1 }]) expect(looksTheSame(before, { ...before, ...seen } as typeof before)).toBe(false);
 });

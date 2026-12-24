@@ -100,18 +100,23 @@ for (const [name, words] of [["Snapshots", "turned photos in paper frames"], ["C
     if (name === "Backdrop") expect(Math.abs(below)).toBeLessThan(10); // Without the shadow it is 14.
   });
 
+/** How red the collage is left of its middle. */
+async function redOnScreen(page: Page): Promise<number> {
+  const png = await page.locator("#collage").screenshot();
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(bitmap.width / 4, bitmap.height / 2, 1, 1).data[0]!;
+  }, png.toString("base64"));
+}
+
 test("a saved picture shows the faces that the screen shows", async ({ page }) => {
   const [topColor, color] = ["#d02020", "#2050d0"];
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
   await expect(page.locator("#status")).toContainText("Added");
   await page.getByRole("radio", { name: "Grid" }).click();
-  const colorOnScreen = () => page.locator("#collage").screenshot().then((png) => page.evaluate(async (base64) => {
-    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
-    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
-    context.drawImage(bitmap, 0, 0);
-    return context.getImageData(bitmap.width / 4, bitmap.height / 2, 1, 1).data[0]!;
-  }, png.toString("base64")));
-  await expect.poll(colorOnScreen).toBeLessThan(60); // The bottom color has little red.
+  await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
   const saved = await openSaved(page, await exportPicture(page, "PNG", "Full quality"));
   const margin = 0.056 * saved.width;
   expect(await saved.wrongColors([[margin + 20, margin + 20, color], [margin + 20, saved.height - margin - 20, color]])).toEqual([]);
@@ -824,29 +829,35 @@ test.describe("on a phone that can share files", () => {
       await expectSharedAsNow(page);
     });
 
-  for (const [what, face] of [["moves", [0.5, 0.8, 0.14]], ["doesn't move", [0.5, 0.205, 0.12]]] as const)
-    test(`a face that is found later and ${what} its photo ${what === "moves" ? "ends" : "leaves"} a picture that is ready to share`, async ({ page }) => {
-      test.slow();
-      const bringFaceFinder = await holdFaceFinder(page);
-      await page.setViewportSize({ width: 1200, height: 800 });
-      await page.getByRole("button", { name: "Start over" }).click();
-      page.on("dialog", (dialog) => void dialog.accept());
-      await page.reload();
-      await choose(page, await generatePhotos(page, [{ name: "face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face }]));
-      await expect(page.locator("#status")).toContainText("Added");
-      await page.getByRole("radio", { name: "Grid" }).click();
-      await prepare(page, "PNG");
-      await expect(page.locator(result)).toContainText("ready to share");
-      const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
-      bringFaceFinder();
-      await hasCome;
-      if (what === "moves") {
-        await expect(page.locator(result)).toContainText(outdated);
-        await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
-        await again(page).tap();
-      } else await page.waitForTimeout(2000); // Longer than finding a face takes.
-      await expectSharedAsNow(page);
-    });
+  test("faces that are found while a picture is made or ready to share wait until it was shared", async ({ page }) => {
+    test.slow();
+    const bringFaceFinder = await holdFaceFinder(page);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.getByRole("button", { name: "Start over" }).click();
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]));
+    await expect(page.locator("#status")).toContainText("Added");
+    await page.getByRole("radio", { name: "Grid" }).click();
+    const letDraw = await holdSaving(page);
+    await prepare(page, "PNG");
+    await expect(page.locator("#saving")).toBeVisible();
+    const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+    bringFaceFinder();
+    await hasCome;
+    await page.waitForTimeout(3000); // Longer than finding a face and a second of quiet take.
+    letDraw();
+    await expect(page.locator(result)).toContainText("ready to share");
+    await page.waitForTimeout(1500);
+    expect(await redOnScreen(page)).toBeGreaterThan(150);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator("#status")).toHaveText("Shared");
+    const [file] = await shared(page);
+    const saved = await openSaved(page, Buffer.from(file!.base64, "base64"));
+    const inset = 0.056 * saved.width + 20;
+    expect(await saved.wrongColors([[inset, inset, "#d02020"], [saved.width - inset, inset, "#d02020"]])).toEqual([]);
+    await expect.poll(() => redOnScreen(page), { timeout: 10_000 }).toBeLessThan(60);
+  });
 
   test("a picture with a text in the device's font can be shared until the right font is there", async ({ page }) => {
     await page.route(/montserrat.*woff2/, (route) => route.abort());

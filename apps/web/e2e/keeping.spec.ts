@@ -860,6 +860,7 @@ test("the photos of a kept collage come back without a wait between frames, also
 test("hexagons moved by hand are still hexagons after a reload, also in the previews", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [0, 1, 2].map((i) => ({ name: `photo-${i}.jpg`, width: 200, height: 200, color: colors[i]! }))));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
   await page.getByRole("radio", { name: "Honeycomb" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -894,6 +895,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   const before = await screenshotOf(page);
 
   await page.reload();
+  await kept(page, 0); // Opening can take a while.
   await expectPhotos(page, 3);
   await expect(page.getByRole("radio", { name: "Freeform" })).toBeChecked();
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
@@ -939,6 +941,34 @@ test("faces are kept with each photo, and only looked for when that is still to 
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
+test("an older crop with only a zoom stays when faces are found", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  const low = { width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] } as const;
+  await choose(page, await generatePhotos(page, [{ ...low, name: "cropped.jpg" }, { ...low, name: "other.jpg" }]));
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await kept(page);
+  await changeCollage(page, `choices.crops = { "photo-0": { zoom: 2 } };`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  const whole = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await expect(page.locator("#crop-whole")).toBeVisible();
+    await nextFrame(page);
+    const box = await page.locator("#crop-whole").boundingBox();
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+    await nextFrame(page);
+    return box;
+  };
+  const before = await whole();
+  const shown = await screenshotOf(page);
+  bringFaceFinder();
+  await expect.poll(async () => differentPart(page, shown, await screenshotOf(page)), { timeout: 15_000 }).toBeGreaterThan(0.02); // The other photo moves.
+  expect(await whole()).toEqual(before);
+});
+
 for (const how of ["the storage was cleared", "Start over", "a photo was removed"])
   test(`faces that are found after ${how} bring nothing back into the storage`, async ({ page }) => {
     test.slow();
@@ -960,6 +990,48 @@ for (const how of ["the storage was cleared", "Start over", "a photo was removed
     await page.waitForTimeout(1500);
     expect(await storedIds(page)).toEqual({ collages: left, pictures: left, originals: left });
   });
+
+test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
+  const centerpiece = page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" });
+  await centerpiece.click();
+  await expect(page.locator("#layout-summary")).toContainText("One large");
+  await nextFrame(page);
+  // One photo made large as well: both are kept, and neither ends the other.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.keyboard.press("Escape");
+  const keepBoxes = ["Keep layout", "Keep background"].map((name) => page.getByRole("checkbox", { name }));
+  for (const box of keepBoxes) await box.click();
+  await kept(page);
+  const before = await page.locator("#background-summary").textContent();
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 3);
+  for (const box of keepBoxes) await expect(box).toBeChecked();
+  await expect(centerpiece).toBeChecked();
+  await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
+  const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
+  expect(keptChoices).toMatchObject({ presetId: "centerpiece", enlargedPhotoId: expect.stringMatching(/^photo-/), keepLayout: true, keepBackground: true });
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#status")).toHaveText("Shuffled");
+  await expect(page.locator("#background-summary")).toHaveText(before!);
+  await page.keyboard.press("Control+z");
+  await expect(centerpiece).toBeChecked();
+
+  await setSlider(page, "Space around the edge", 2);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await kept(page);
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 3);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await expect(centerpiece).not.toBeChecked();
+});
 
 test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {
   test.slow();

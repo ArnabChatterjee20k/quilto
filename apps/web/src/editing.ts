@@ -1,13 +1,13 @@
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { withoutPersonalThings, withoutPhotos } from "./collage-choices.ts";
+import { hasSameLook, withoutPersonalThings, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
 export interface Editing {
   readonly choices: CollageChoices;
   readonly history: EditHistory<CollageChoices>;
-  /** One undo step named `label`, or part of the open drag when that has the same label. */
+  /** One undo step named `label`, or part of the open drag when that has the same label. Another look has no preset, unless `changed` names one. */
   change(label: string, changed: Partial<CollageChoices>): void;
   /** Changes with this label are one undo step until `endDrag`. */
   startDrag(label: string): void;
@@ -45,7 +45,11 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     },
     change(label, changed) {
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
-      else moveTo(recordEdit(history, { ...history.current, ...changed }, label));
+      else {
+        const next = { ...history.current, ...changed };
+        const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
+        moveTo(recordEdit(history, isFromPreset ? next : { ...next, presetId: null }, label));
+      }
     },
     startDrag(label) {
       isCancelled = false;
@@ -90,7 +94,8 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
     if (!choices.photoIds.some((id) => goneIds.has(id))) return choices;
     if (!known.has(choices)) {
       const left = withoutPhotos(choices, goneIds);
-      known.set(choices, left.photoIds.length > 0 ? left : { ...left, ...withoutPersonalThings(left) });
+      const emptied = { ...left, ...withoutPersonalThings(left) };
+      known.set(choices, left.photoIds.length > 0 ? left : hasSameLook(left, emptied) ? emptied : { ...emptied, presetId: null });
     }
     return known.get(choices)!;
   };
@@ -135,7 +140,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
     && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
-    && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
+    && first.keepLayout === second.keepLayout && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && first.background === second.background
     && first.texts === second.texts;
 }
@@ -158,7 +163,10 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
 
 /** Everything in the choices counts unless it's known not to show, so a new choice is never forgotten. */
 export function looksTheSame(one: CollageChoices, other: CollageChoices): boolean {
-  const unseen: CollageChoices = { ...other, lockedPhotoIds: one.lockedPhotoIds, keepLayout: one.keepLayout, enlargedPhotoId: one.enlargedPhotoId };
+  const unseen: CollageChoices = {
+    ...other,
+    lockedPhotoIds: one.lockedPhotoIds, enlargedPhotoId: one.enlargedPhotoId, keepLayout: one.keepLayout, keepBackground: one.keepBackground, presetId: one.presetId,
+  };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
 

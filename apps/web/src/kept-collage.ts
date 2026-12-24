@@ -1,7 +1,7 @@
-import { parseBackground, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
+import { collagePresets, parseBackground, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, FaceBox, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
-import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
@@ -62,6 +62,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
+  keepBackground: yesOrNo,
   size: (value) => {
     if (typeof value !== "string" || !Object.hasOwn(canvasSizes, value)) throw new Unreadable();
     return value;
@@ -85,6 +86,10 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     const { texts, problems } = parseTexts(value);
     if (problems.length > 0) noteRepair();
     return texts.filter(({ words }) => words.trim() !== ""); // Stored while its words were being typed again.
+  },
+  presetId: (value) => {
+    if (value !== null && typeof value !== "string") throw new Unreadable();
+    return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
   },
 };
 
@@ -122,16 +127,18 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
+  const opened: CollageChoices = {
+    ...choices,
+    lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
+    crops,
+    placesTaken,
+    enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
+    background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
+  };
+  const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
   return {
     kind: "collage",
-    choices: {
-      ...choices,
-      lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
-      crops,
-      placesTaken,
-      enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
-      background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
-    },
+    choices: isPresetAsStored ? opened : { ...opened, presetId: null },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
     nameOf,
     isRepaired: isRepaired || isBehindGone,
