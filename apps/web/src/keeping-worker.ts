@@ -12,7 +12,7 @@ export type KeepingRequest =
    * empty one. A new tab has none: it opens `lastOpenId`, or without that the last changed one, but only when no other tab has a
    * collage. With `asksForRoom`, only the page can find out how much room there is.
    */
-  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean }
+  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly left: LeftPhotos | undefined; readonly asksForRoom: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
@@ -37,6 +37,13 @@ export type KeepingRequest =
   | { readonly task: "tell when settled" }
   /** The page couldn't show what was opened. It stays stored, and the next collage is another one. Answered with `othersAfterStart`. */
   | { readonly task: "start anew" };
+
+/** The photos after the last change that added or removed some. That change may not be written, for example because the disk is full. */
+export interface LeftPhotos {
+  readonly collageId: string;
+  readonly photoIds: readonly string[];
+  readonly changedAt: number;
+}
 
 export type KeepingNews =
   /** The database answers. Reading can still take a moment. */
@@ -190,7 +197,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
   switch (data.task) {
     case "open":
       asksForRoom = data.asksForRoom;
-      return void open(data.wantedId, data.lastOpenId);
+      return void open(data.wantedId, data.lastOpenId, data.left);
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
     case "finish": return finish();
@@ -237,13 +244,13 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
 
 const noteProblem = (error: unknown) => console.warn("The kept collages can’t be changed:", error);
 
-async function open(wantedId: string | undefined, lastOpenId: string | undefined): Promise<void> {
+async function open(wantedId: string | undefined, lastOpenId: string | undefined, left: LeftPhotos | undefined): Promise<void> {
   let opened: OpenedCollage = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: false };
   try {
     database = await openDatabase();
     tell({ isReading: true });
     try {
-      opened = await openCollage(wantedId, lastOpenId);
+      opened = await openCollage(wantedId, lastOpenId, left);
     } catch (error) {
       console.warn("The last collage can’t be opened:", error);
       await startAnew();
@@ -270,7 +277,7 @@ async function sendThumbnails(ids: readonly string[]): Promise<void> {
   }
 }
 
-async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined): Promise<OpenedCollage> {
+async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined, left: LeftPhotos | undefined): Promise<OpenedCollage> {
   const openElsewhere = await openIds();
   // Undo went with the page. Before collages are read, or the browser would leave their files on the disk for longer.
   if (openElsewhere.size === 0) await removeDeleted(0).catch(noteProblem);
@@ -319,9 +326,12 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const behind = pictureIdOf(read.choices.background);
   if (behind?.startsWith("image-") && unreadable.has(behind)) throw new Error("The image behind it can’t be read now");
   const { nameOf } = read;
-  const missing = read.choices.photoIds.filter((id) => !usable.has(id));
-  const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
-  const places = missing.length > 0 ? undefined : read.places; // The others close up.
+  // The person removed the others, and only that couldn't be written.
+  const wanted = new Set(left?.collageId === collageId && mine.changedAt <= left.changedAt ? left.photoIds : read.choices.photoIds);
+  const missing = read.choices.photoIds.filter((id) => wanted.has(id) && !usable.has(id));
+  const gone = new Set(read.choices.photoIds.filter((id) => !wanted.has(id) || !usable.has(id)));
+  const choices = gone.size > 0 ? withoutPhotos(read.choices, gone) : read.choices;
+  const places = gone.size > 0 ? undefined : read.places; // The others close up.
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
   await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id)));
@@ -339,7 +349,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
-  if (missing.length > 0 || read.isRepaired) waitingChoices = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places };
+  if (gone.size > 0 || read.isRepaired) waitingChoices = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places };
   const missingNames = missing.map((id) => nameOf.get(id) ?? "");
   if (choices.photoIds.length === 0) return { ...found, missing: missingNames, isRepaired: false };
   return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired };

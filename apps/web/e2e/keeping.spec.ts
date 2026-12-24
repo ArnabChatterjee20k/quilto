@@ -511,7 +511,12 @@ test("the list shows a small picture of the whole collage, never with a photo th
   // Removed while the picture is being drawn.
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  await Promise.all([hide(page), page.keyboard.press("Delete")]);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete (document as { visibilityState?: unknown }).visibilityState;
+    document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+  });
   await expectPhotos(page, 1);
   await kept(page, 1500);
   expect(await storedCollagePictures(page)).toBe(0);
@@ -2159,8 +2164,39 @@ for (const makesRoom of [true, false])
     await page.unroute(/keeping-worker/);
     await page.reload();
     await expectPhotos(page, 2);
-    await expect(page.locator("#kept-note")).toBeVisible({ visible: !makesRoom });
+    await expect(page.locator("#kept-note")).toBeHidden(); // It isn't one that couldn't be brought back.
+    await kept(page);
   });
+
+test("on a full disk, a photo that is removed right before closing is gone in the next visit, and the collage opens without a word about it", async ({ page, context }) => {
+  await beforeKeepingWorker(page, `{
+    const { put } = IDBObjectStore.prototype;
+    let isFull = false;
+    new BroadcastChannel("disk").onmessage = () => (isFull = true);
+    IDBObjectStore.prototype.put = function (...input) {
+      if (!isFull) return put.apply(this, input);
+      if (this.name === "collages") new BroadcastChannel("disk").postMessage("refused");
+      this.transaction.abort();
+    };
+  }`);
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page, 2000); // The originals too.
+  await page.evaluate(() => {
+    const disk = new BroadcastChannel("disk");
+    Object.assign(window, { refused: new Promise((resolve) => (disk.onmessage = resolve)) });
+    disk.postMessage("");
+  });
+  await removeFirstPhoto(page);
+  await page.evaluate(() => (window as unknown as { refused: Promise<unknown> }).refused);
+  await page.close(); // The question about leaving only comes with a button or a reload.
+  const later = await openTab(context);
+  await expectPhotos(later, 2);
+  await expect(later.locator("#kept-note")).toContainText("Your last collage is back.");
+  await expect(later.locator("#kept-note")).not.toContainText("couldn’t");
+  await kept(later);
+  expect(await storedIds(later)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+});
 
 test("a program that knows how much room the disk has is asked before each photo is kept", async ({ page }) => {
   await withShortMinute(page);

@@ -2,7 +2,7 @@ import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
-import type { KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
+import type { KeepingNews, KeepingRequest, KeepingState, LeftPhotos, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 
 /** How long nothing must change before the choices are written. */
 const SETTLED_MS = 500;
@@ -14,6 +14,8 @@ const LOOK_AGAIN_MS = 100;
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
 const LAST_OPEN_ID = "last-open-collage";
+/** See `LeftPhotos`. Such a short text is written at once, also when there is no room for the collage. */
+const LEFT_PHOTOS = "photos-left";
 
 declare global {
   interface Window {
@@ -94,6 +96,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function write(): void {
     clearTimeout(timer);
     if (!unwritten) return;
+    if (unwritten.photoIds !== written?.photoIds) noteLeftPhotos(unwritten.photoIds);
     ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten) });
     written = unwritten;
     unwritten = undefined;
@@ -127,6 +130,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     try {
       sessionStorage.setItem(WANTED_ID, id);
     } catch {} // Turned off. Then a reload opens the latest collage.
+  }
+
+  function noteLeftPhotos(photoIds: readonly string[]): void {
+    try {
+      localStorage.setItem(LEFT_PHOTOS, JSON.stringify({ collageId, photoIds, changedAt: Date.now() } satisfies LeftPhotos));
+    } catch {} // Turned off. Then the next visit can say that removed photos couldn't be brought back.
   }
 
   /** An empty one only counts when the person asked for it, not when a tab was opened beside another one. */
@@ -175,11 +184,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       worker.onerror = () => giveUp(false);
       let wantedId: string | undefined;
       let lastOpenId: string | undefined;
+      let left: LeftPhotos | undefined;
       try {
         wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
         lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
+        left = (JSON.parse(localStorage.getItem(LEFT_PHOTOS) ?? "null") as LeftPhotos | null) ?? undefined;
       } catch {}
-      ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined });
+      ask({ task: "open", wantedId, lastOpenId, left, asksForRoom: window.roomToKeep !== undefined });
     }),
     noteChange(choices, isDragging) {
       if (choices === (unwritten ?? written)) {
