@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { clearedIfEmpty, hasSameLook, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, drawnLayout, hasSameLook, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
@@ -144,6 +144,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
     && isSameEntries(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
     && isSameEntries(first.replacedShapes, second.replacedShapes)
+    && isSameList(first.largePhotoIds, second.largePhotoIds)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && isSame(first.adjustments, second.adjustments) && first.background === second.background
@@ -170,7 +171,7 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
 export function looksTheSame(one: CollageChoices, other: CollageChoices): boolean {
   const unseen: CollageChoices = {
     ...other,
-    lockedPhotoIds: one.lockedPhotoIds, enlargedPhotoId: one.enlargedPhotoId, keepLayout: one.keepLayout, keepBackground: one.keepBackground, presetId: one.presetId,
+    lockedPhotoIds: one.lockedPhotoIds, largePhotoIds: isSame(drawnLayout(one), drawnLayout({ ...other, layout: one.layout })) ? one.largePhotoIds : other.largePhotoIds, keepLayout: one.keepLayout, keepBackground: one.keepBackground, presetId: one.presetId,
     spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);

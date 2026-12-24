@@ -1030,7 +1030,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expect(page.locator("#status")).toHaveText("Added 3 photos");
   const centerpiece = page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" });
   await centerpiece.click();
-  await expect(page.locator("#layout-summary")).toContainText("One large");
+  await expect(page.locator("#layout-summary")).toContainText("Large photos");
   await nextFrame(page);
   // One photo made large as well: both are kept, and neither ends the other.
   await page.locator("#collage").focus();
@@ -1103,7 +1103,7 @@ test("a photo that was swapped with one that is large now stays where it is afte
   test.slow();
   await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 1500, 450, 800][i]!, height: 600, color }))));
   await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
-  await page.locator("#layout").getByRole("radio", { name: "One large" }).click();
+  await page.locator("#layout").getByRole("radio", { name: "Large photos" }).click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowRight");

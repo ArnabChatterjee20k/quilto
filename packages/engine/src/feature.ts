@@ -78,9 +78,12 @@ function aroundSeveral(photos: readonly Photo[], hearts: readonly Heart[], cente
   return middle && (!corner || middle.cost <= corner.cost + MIDDLE_COST) ? middle : corner;
 }
 
-/** How many photos the layout makes large. Never more than a third, or there would be too few small ones to go around them. */
+/** How many photos can be large. Never more than a third, or there would be too few small ones to go around them. */
+export const mostLarge = (photoCount: number): number => Math.max(1, Math.min(MOST_LARGE, Math.floor(photoCount / 3)));
+
+/** How many photos the layout makes large. */
 export function largeCount({ large = 1 }: FeatureLayout, photoCount: number): number {
-  return Math.max(1, Math.min(Math.floor(large) || 1, MOST_LARGE, Math.floor(photoCount / 3)));
+  return Math.max(1, Math.min(Math.floor(large) || 1, mostLarge(photoCount)));
 }
 
 const heartOfOne = (photos: readonly Photo[]): Heart => ({ count: 1, slice: 0, ratio: cellRatio(photos[0]!, 0.4, 4), smallest: 1, cost: 0 });

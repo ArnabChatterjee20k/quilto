@@ -143,7 +143,7 @@ test("a file that can't be opened replaces nothing", async ({ page }) => {
 test("the new photo is locked and large like the one before, but not cropped like it", async ({ page }) => {
   const before = await addPhotos(page, 6);
   const layout = { kind: "feature", at: "corner" } as const;
-  await page.getByRole("radio", { name: "One large" }).click();
+  await page.getByRole("radio", { name: "Large photos" }).click();
   await expectColors(page, before, { layout });
   await pick(page, 4, 6, { layout });
   await page.getByRole("button", { name: "Make large" }).click();
@@ -229,7 +229,7 @@ test("a photo that is removed while the new one opens stays away", async ({ page
 test("the buttons for a photo are in one row, and Replace is in sight at every width", async ({ page }) => {
   test.slow();
   await addPhotos(page, 6);
-  for (const layout of ["Rows", "One large", "Freeform"]) {
+  for (const layout of ["Rows", "Large photos", "Freeform"]) {
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.getByRole("radio", { name: layout }).click();
     for (const [width, height] of [[320, 568], [390, 664], [600, 800], [700, 800], [1000, 800], [1200, 800]] as const) {

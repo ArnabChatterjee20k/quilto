@@ -4,7 +4,7 @@ import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow,
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor, photosInPlaces } from "./collage-choices.ts";
+import { collageFrom, gapFor, largeInFront, photosInPlaces } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -129,8 +129,7 @@ export function createPresetStrip(
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
-    const { enlargedPhotoId } = choices;
-    const staying = enlargedPhotoId !== null && photos[0]?.id === enlargedPhotoId ? [...choices.lockedPhotoIds, enlargedPhotoId] : choices.lockedPhotoIds;
+    const staying = [...choices.lockedPhotoIds, ...largeInFront(choices.photoIds, choices.largePhotoIds)];
     const shuffled = (): Partial<CollageChoices> => ({
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),

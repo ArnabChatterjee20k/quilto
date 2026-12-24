@@ -85,11 +85,12 @@ button {
   cursor: pointer;
 }
 
-button:hover:enabled {
+button:hover:enabled:not([aria-disabled="true"]) {
   background: #ffffff12;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.35;
   cursor: default;
 }
@@ -770,7 +771,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   cursor: move;
 }
 
-#locked-note,
+#photo-note,
 #crop-note {
   position: absolute;
   top: 0;
@@ -781,6 +782,13 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* Some explain something. */
+#photo-note {
+  width: max-content;
+  max-width: min(320px, calc(100% - 16px));
+  white-space: normal;
 }
 
 /* Close to the presets, and over everything else for the short time. */

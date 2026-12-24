@@ -1,5 +1,6 @@
-import type { Outline, Point, View } from "@quilto/engine";
-import { clearedIfEmpty, photoMadeLarge, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { largeCount, mostLarge } from "@quilto/engine";
+import type { Layout, Outline, Point, View } from "@quilto/engine";
+import { clearedIfEmpty, largeInFront, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -10,8 +11,10 @@ import { cursorFor, handleAt, middleOf, showGuides, showHandles } from "./tile-f
 import type { FrameHandle } from "./tile-frame.ts";
 import type { DragSource, PhotoCommands } from "./view-input.ts";
 
-/** How long the note on a locked photo stays. */
+/** How long the note on a photo stays. */
 const NOTE_MS = 2500;
+/** For a note that explains something. */
+const LONG_NOTE_MS = 5000;
 /** How far a held photo must be moved to count as carried once others arrived under it, in CSS pixels. A hand is never quite still. */
 const CARRY_DISTANCE = 12;
 /** Longest side of the copy that travels with the pointer, in CSS pixels. */
@@ -90,7 +93,8 @@ export const DIRECTIONS: Record<string, Point> = {
  * In Freeform, drags and arrow keys move, resize and turn the photo instead. While a photo is cropped, they move it in its frame.
  */
 export function createPhotoPicking(
-  canvas: HTMLCanvasElement, editing: Editing, freeform: Freeform, cropping: PhotoCropping, shown: ShownPhotos, announce: (text: string) => void, requestFrame: () => void,
+  canvas: HTMLCanvasElement, editing: Editing, freeform: Freeform, cropping: PhotoCropping, shown: ShownPhotos,
+  layoutWithLarge: () => Layout, announce: (text: string) => void, requestFrame: () => void,
 ): PhotoPicking {
   const toolbar = document.querySelector<HTMLElement>("#photo-toolbar")!;
   const button = (action: string) => toolbar.querySelector<HTMLButtonElement>(`[data-photo=${action}]`)!;
@@ -105,7 +109,7 @@ export function createPhotoPicking(
   const targetRing = document.querySelector<HTMLElement>("#swap-target-ring")!;
   const carriedPhoto = document.querySelector<HTMLCanvasElement>("#carried-photo")!;
   const lockMarks = document.querySelector<HTMLCanvasElement>("#lock-marks")!;
-  const lockedNote = document.querySelector<HTMLElement>("#locked-note")!;
+  const photoNote = document.querySelector<HTMLElement>("#photo-note")!;
 
   let picked: string | undefined;
   /** The person chose Swap, and the next photo they pick trades places with the picked one. */
@@ -122,6 +126,8 @@ export function createPhotoPicking(
   /** The photo under the carried one, which can't be swapped. */
   let lockedTarget: string | undefined;
   let notedPhoto: string | undefined;
+  /** Lets the photo be seen, while a note on a locked one is right where the pointer is. */
+  let isNoteAtBottom = false;
   let noteTimer: ReturnType<typeof setTimeout> | undefined;
   /** What the toolbar's buttons were last set for. */
   let toolbarChoices: CollageChoices | undefined;
@@ -152,13 +158,38 @@ export function createPhotoPicking(
     lockButton.ariaLabel = isLocked(id) ? "Unlock" : "Lock place";
     lockButton.firstElementChild!.textContent = isLocked(id) ? "Unlock" : "Lock";
     lockButton.querySelector<HTMLElement>(".more")!.hidden = isLocked(id);
-    enlargeButton.hidden = freeform.isOn || editing.choices.layout.kind !== "feature";
-    enlargeButton.disabled = isLocked(id) || id === shown.ids[0];
+    const { size, whyNot } = sizeChange(id);
+    enlargeButton.hidden = freeform.isOn || shown.ids.length < 2;
+    enlargeButton.disabled = isLocked(id);
+    enlargeButton.ariaLabel = `Make ${size}`;
+    enlargeButton.lastElementChild!.textContent = size;
+    enlargeButton.ariaDisabled = whyNot === undefined ? null : "true";
+    enlargeButton.title = whyNot ?? "";
     arrangeButton.hidden = freeform.isOn;
     frontButton.hidden = backButton.hidden = !freeform.isOn;
     if (!freeform.isOn) return;
     frontButton.disabled = isLocked(id) || !freeform.canRestack(id, "front");
     backButton.disabled = isLocked(id) || !freeform.canRestack(id, "back");
+  }
+
+  const hasLargePhotos = () => editing.choices.layout.kind === "feature";
+
+  /** Those that are large now, or would be in the layout that has large photos. */
+  function largePhotos(): readonly string[] {
+    const { photoIds, largePhotoIds, layout } = editing.choices;
+    const chosen = largeInFront(photoIds, largePhotoIds);
+    const count = layout.kind === "feature" ? largeCount({ ...layout, large: chosen.length }, shown.ids.length) : Math.min(chosen.length, mostLarge(shown.ids.length));
+    return (layout.kind === "feature" ? shown.ids : chosen).slice(0, count);
+  }
+
+  /** What the button would make of the photo, and why it can't. */
+  function sizeChange(id: string): { size: "large" | "small"; whyNot?: string } {
+    const large = largePhotos();
+    const most = mostLarge(shown.ids.length);
+    if (hasLargePhotos() && large.includes(id)) return { size: "small", ...(large.length === 1 && { whyNot: "One photo is always large here. Make another one large first." }) };
+    // Where only one can be large, it takes turns.
+    if (large.includes(id) || large.length < most || most === 1) return { size: "large" };
+    return { size: "large", whyNot: `${most} photos are large already, the most ${most < 6 ? `with ${shown.ids.length} photos` : "there can be"}. Make one small first.` };
   }
 
   /** The handle of the picked photo at a point. */
@@ -188,11 +219,11 @@ export function createPhotoPicking(
   /** Zoomed in, photos fill the window, so only a picked one is meant to be carried. */
   const isForView = (id: string, source: DragSource) => shown.isZoomedIn && source !== "rested finger" && (id !== picked || isLocked(id));
 
-  function swap(first: string, second: string, trade = photosSwapped): void {
+  function swap(first: string, second: string): void {
     isSwapping = false;
     if (isLocked(second)) sayLocked(second);
     else {
-      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : trade(editing.choices, first, second));
+      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : photosSwapped(editing.choices, first, second));
       announce("Swapped");
     }
     show(first);
@@ -241,12 +272,22 @@ export function createPhotoPicking(
 
   function sayLocked(id: string): void {
     announce("That photo is locked");
+    note(id, "This photo is locked", NOTE_MS);
+    isNoteAtBottom = false;
+  }
+
+  /** From the top of the canvas area, in CSS pixels. */
+  const roomAboveToolbar = () => (toolbar.hidden ? Infinity : toolbar.getBoundingClientRect().top - canvas.getBoundingClientRect().top);
+
+  function note(id: string, text: string, duration: number): void {
     notedPhoto = id;
+    photoNote.textContent = text;
+    isNoteAtBottom = true;
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => {
       notedPhoto = undefined;
       requestFrame();
-    }, NOTE_MS);
+    }, duration);
     requestFrame();
   }
 
@@ -279,9 +320,34 @@ export function createPhotoPicking(
     show(id);
   });
   enlargeButton.addEventListener("click", () => {
-    swap(picked!, shown.ids[0]!, photoMadeLarge); // The first photo is the large one.
-    if (editing.choices.enlargedPhotoId === picked) shown.revealWhole(picked!); // Unless the large one is locked.
+    const id = picked!;
+    const { size, whyNot } = sizeChange(id);
+    if (whyNot !== undefined) {
+      announce(whyNot);
+      return note(id, whyNot, LONG_NOTE_MS);
+    }
+    isSwapping = false;
     canvas.focus({ preventScroll: true });
+    const { choices } = editing;
+    const wasOtherLayout = !hasLargePhotos();
+    const large = largePhotos();
+    const most = mostLarge(shown.ids.length);
+    if (size === "small") editing.change("Make small", photoMadeSmall(choices, id, large));
+    else {
+      const staying = large.includes(id) || large.length < most ? large : [];
+      const replaced = wasOtherLayout ? undefined : large.find((other) => !staying.includes(other));
+      if (replaced && isLocked(replaced)) return sayLocked(replaced);
+      editing.change("Make large", {
+        ...(large.includes(id) ? {} : photoMadeLarge(choices, id, staying)),
+        ...(wasOtherLayout && { layout: layoutWithLarge(), arrangement: freeform.kept }),
+      });
+    }
+    const count = most > 1 ? `${largePhotos().length} of ${most}` : "";
+    const news = wasOtherLayout ? `Layout changed to Large photos${count && `, ${count}`}` : size === "small" ? "Small again" : count ? `Large, ${count}` : "Large";
+    announce(news);
+    note(id, news, wasOtherLayout ? LONG_NOTE_MS : NOTE_MS);
+    show(id);
+    shown.revealWhole(id);
   });
   function crop(): void {
     isSwapping = false;
@@ -599,11 +665,11 @@ export function createPhotoPicking(
       const markable = (canOverlap && locked.size > 0 ? shown.ids : lockedPhotoIds).map((id) => ({ box: shown.boxOf(id), isLocked: locked.has(id) }));
       drawLockMarks(lockMarks, canvas, cropping.photoId ? [] : markable.filter((photo): photo is { box: ScreenBox; isLocked: boolean } => photo.box !== undefined), cornerRadius, outline, shown.collage);
       const noted = notedPhoto === undefined ? undefined : shown.boxOf(notedPhoto);
-      lockedNote.hidden = noted === undefined;
+      photoNote.hidden = noted === undefined;
       if (!noted) return;
       const within = (middle: number, size: number, area: number) => Math.max(8, Math.min(area - size - 8, middle - size / 2));
       const { x, y } = middleOf(noted);
-      lockedNote.style.transform = `translate(${within(x, lockedNote.offsetWidth, canvas.clientWidth)}px, ${within(y, lockedNote.offsetHeight, canvas.clientHeight)}px)`;
+      photoNote.style.transform = `translate(${within(x, photoNote.offsetWidth, canvas.clientWidth)}px, ${within(isNoteAtBottom ? Math.min(noted.y + noted.height, roomAboveToolbar()) - photoNote.offsetHeight / 2 - 8 : y, photoNote.offsetHeight, canvas.clientHeight)}px)`;
     },
   };
 }

@@ -24,7 +24,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   justified: { name: "Rows", counts: "Rows", withCount: (rows) => ({ kind: "justified", rows }) },
   masonry: { name: "Columns", counts: "Columns", withCount: (columns) => ({ kind: "masonry", columns }) },
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
-  feature: { name: "One large", withCount: () => ({ kind: "feature", at: "corner" }) },
+  feature: { name: "Large photos", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
   honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
   circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
@@ -75,10 +75,10 @@ export function createSettings(
   layout.addEventListener("valuechange", (event) => {
     if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
-    const layout = event.detail.value === "feature" ? largeIn(largeAt.value) : withCount("auto"); // It is still where it was the last time.
+    const layout = event.detail.value === "feature" ? layoutWithLarge() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: largeIn(event.detail.value) }));
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value) }));
   const sizeSettings = createSizeSettings(editing, joinDrags);
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
@@ -177,6 +177,9 @@ export function createSettings(
 }
 
 const largeIn = (place: unknown): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"] });
+
+/** With the large photos where they were the last time. */
+export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelector<SegmentedControl>("#large-at")!.value ?? "corner");
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 function showFromTop(section: HTMLElement): void {

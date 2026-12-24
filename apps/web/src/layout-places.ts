@@ -1,6 +1,6 @@
 import { isSame, placeLayout } from "@quilto/engine";
 import type { Photo, TilePlacements } from "@quilto/engine";
-import { canvasOf, collageFrom, gapFor } from "./collage-choices.ts";
+import { canvasOf, collageFrom, drawnLayout, gapFor } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
@@ -49,9 +49,9 @@ export function createLayoutPlaces(): LayoutPlaces {
       const kept = openedPlacesOf(photos, choices);
       if (kept) return kept;
       const { placements, angles } = placeLayout(photos, collageFrom(choices, photos.length));
-      const { layout, gap, margin } = choices;
+      const { gap, margin } = choices;
       return {
-        canvas: canvasOf(choices.size), layout, gap, margin, shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
+        canvas: canvasOf(choices.size), layout: drawnLayout(choices), gap, margin, shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
         ...(angles.some((angle) => angle !== 0) && { angles: Array.from(angles, shortest) }),
       };
     },
@@ -61,12 +61,15 @@ export function createLayoutPlaces(): LayoutPlaces {
 /** What the layout arranges the photo as. */
 const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / height;
 
-const goneBy = ({ photoIds, placesTaken, replacedShapes, layout, size, gap, margin }: CollageChoices) => [photoIds, placesTaken, replacedShapes, layout, size, gap, margin];
+const goneBy = (choices: CollageChoices) => {
+  const { photoIds, placesTaken, replacedShapes, size, gap, margin } = choices;
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, gap, margin];
+};
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
-    && isSame([places.canvas, places.layout], [canvasOf(choices.size), choices.layout])
+    && isSame([places.canvas, places.layout], [canvasOf(choices.size), drawnLayout(choices)])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }
 
