@@ -13,6 +13,7 @@ import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices }
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
+import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes } from "./keeping-notes.ts";
@@ -70,7 +71,6 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
-let frameRequested = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
@@ -83,17 +83,18 @@ let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Pla
   ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true,
 };
 
+const { soon: requestFrame, whenFree: requestQuietFrame } = createFramePace(drawFrame);
 const renderer = startRenderer();
 const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
 });
-const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
+const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
 });
-const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
+const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
@@ -608,15 +609,8 @@ function revealWhole(photoId: string): void {
   pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
 }
 
-function requestFrame(): void {
-  if (frameRequested) return;
-  frameRequested = true;
-  requestAnimationFrame(drawFrame);
-}
-
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
-  frameRequested = false;
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
@@ -659,7 +653,13 @@ function drawFrame(): void {
   backgroundPanel.showPicked(picking.pickedId);
   showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
-  if (library.hasArrivals || hasMoreCopies) requestFrame();
+  if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+}
+
+/** The small copies of a kept collage need almost no decoding, so its frames don't have to leave time for that. */
+function requestFrameForArrivals(): void {
+  if (isComingBack) requestFrame();
+  else requestQuietFrame();
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */

@@ -196,8 +196,10 @@ export function createRenderer(
   let drawMs = 0;
   let disposed = false;
 
+  const plainResources = createResources(gl, false, false);
+  warmUp(gl, plainResources);
   /** With and without a style and adjustments, each built when it is first drawn. Plain photos are always first. */
-  let resources = new Map([["plain", createResources(gl, false, false)]]);
+  let resources = new Map([["plain", plainResources]]);
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
   let chunkTextures: WebGLTexture[] = [];
 
@@ -851,6 +853,29 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
     : [{ at: first, covered: first + 1 - from }, { at: last, covered: to - last }];
   // A thousandth is less than a color step, and comes from rounding.
   return pixels.filter(({ covered }) => covered < 0.999);
+}
+
+/**
+ * Draws one small placeholder and clears it. Graphics drivers finish compiling at the first draw, and the first frame
+ * with photos would wait for that.
+ */
+function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer }: Resources): void {
+  const crop = new Float32Array(FLOATS_PER_CROP);
+  crop[4] = -1; // No chunk, so it is a placeholder.
+  for (const [buffer, values] of [[placementBuffer, new Float32Array([0, 0, 8, 8])], [cropBuffer, crop]] as const) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, values, gl.DYNAMIC_DRAW);
+  }
+  gl.useProgram(program);
+  gl.bindVertexArray(vertexArray);
+  gl.uniform2f(uniforms.elementPx, 8, 8);
+  gl.uniform3f(uniforms.viewPx, 1, 0, 0);
+  gl.uniform2f(uniforms.canvasSize, 8, 8);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, VERTICES.plain, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.flush();
 }
 
 /** Everything on the GPU except the thumbnails. */
