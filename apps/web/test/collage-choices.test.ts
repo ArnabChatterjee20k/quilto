@@ -74,6 +74,16 @@ it("the spacing of presets shrinks once for the number of photos", () => {
   }
 });
 
+it("shadows and frames look the same at every canvas size", () => {
+  const photoStyle = { shadow: { strength: 0.4, softness: 30, distance: 8 }, frame: { kind: "paper", width: 10 } } as const;
+  for (const size of ["Post 4:5", "A3 print"]) {
+    const { canvas, photoStyle: drawn } = collageFrom({ ...startingChoices, size, photoStyle }, 12);
+    const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
+    expect(drawn).toEqual({ shadow: { strength: 0.4, softness: pixels(30), distance: pixels(8) }, frame: { kind: "paper", width: pixels(10) } });
+  }
+  expect(collageFrom(startingChoices, 12).photoStyle).toEqual({});
+});
+
 describe("gapFor", () => {
   it("starts smaller with many photos, with room to go both ways", () => {
     expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 11, 4, 2]);
