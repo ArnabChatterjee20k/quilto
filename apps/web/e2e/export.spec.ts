@@ -75,6 +75,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
     await page.mouse.up();
   };
   const middle = async (locator: typeof ring) => {
+    await expect(locator).toBeVisible(); // From the next frame on.
     const { x, y, width, height } = (await locator.boundingBox())!;
     return { x: x + width / 2, y: y + height / 2 };
   };
@@ -92,6 +93,14 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Angle in degrees" })).not.toHaveValue("0°");
   await page.keyboard.press("Escape");
   await expect(ring).toBeHidden();
+  // Another part of the turned photo, seen closer.
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Crop" }).click();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+  await drag(await middle(page.locator("#crop-frame")), { x: 40, y: -70 });
+  await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+  await expect(ring).toBeHidden();
   await expectSavedAsShown(page);
 });
 
@@ -101,7 +110,7 @@ test("Freeform is saved as it is on screen before anything is moved", async ({ p
   await expectSavedAsShown(page);
 });
 
-for (const layout of ["Grid", "Freeform"]) {
+for (const layout of ["Grid", "Freeform", "Scatter"]) {
   test(`saved backgrounds are what is on screen in ${layout}`, async ({ page }) => {
     test.setTimeout(180_000); // Six pictures.
     await choose(page, await generatePhotos(page, photos));
@@ -156,7 +165,7 @@ test("after Start over took a photo background away, the next collage is saved o
   await expectSavedAsShown(page);
 });
 
-for (const layout of ["Grid", "Freeform"]) test(`a clear background is saved without the checkerboard in ${layout}`, async ({ page }) => {
+for (const layout of ["Grid", "Freeform", "Scatter"]) test(`a clear background is saved without the checkerboard in ${layout}`, async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.getByRole("radio", { name: layout, exact: true }).click();
   await expect(page.locator("#layout-summary")).toContainText(layout);

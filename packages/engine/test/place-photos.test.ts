@@ -131,6 +131,7 @@ describe("placePhotos", () => {
     expect(rowCounts(4, collage(square, "auto"))).toEqual([2, 2]);
     expect(rowCounts(5, collage(square, "auto"))).toEqual([3, 2]);
     expect(rowCounts(9, collage(square, "auto"))).toEqual([3, 3, 3]);
+    expect(rowLengths(repeated(3, [3 / 2, 4 / 3]), collage({ width: 1800, height: 1200 }, "auto"))).toEqual([2, 1]);
     expect(rowCounts(8, collage({ width: 2000, height: 1000 }, "auto"))).toEqual([4, 4]);
     expect(rowCounts(5, collage({ width: 5000, height: 100 }, "auto"))).toEqual([5]);
     expect(rowCounts(5, collage({ width: 100, height: 5000 }, "auto"))).toEqual([1, 1, 1, 1, 1]);
@@ -180,6 +181,19 @@ describe("placePhotos", () => {
     for (let count = 11; count <= 60; count++) {
       const worst = Math.max(...heightLost(repeated(count, landscape), collage(canvas, "auto", 14, 30)));
       expect(worst, `${count} photos`).toBeLessThan(0.2);
+    }
+  });
+
+  it("fits auto cells to landscape photos, so they keep their sides", () => {
+    for (const canvas of ordinaryCanvases) {
+      const lost: number[] = [];
+      for (let count = 10; count <= 60; count++) {
+        const placements = placePhotos(repeated(count, [3 / 2, 4 / 3, 16 / 9]), collage(canvas, "auto", 10, 20));
+        repeated(count, [3 / 2, 4 / 3, 16 / 9]).forEach(({ width, height }, i) => lost.push(1 - (placements[i * 4 + 2]! / placements[i * 4 + 3]!) / (width / height)));
+      }
+      lost.sort((a, b) => a - b);
+      expect(lost[Math.floor(lost.length * 0.5)], "median").toBeLessThan(0.2);
+      expect(lost[Math.floor(lost.length * 0.9)], "worst tenth").toBeLessThan(0.38);
     }
   });
 
