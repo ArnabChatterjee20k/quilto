@@ -52,6 +52,8 @@ declare global {
   interface Window {
     drawnFrames: FrameRecord[];
     keyPressedAt: number;
+    /** No frame has started since the last key. */
+    isKeyToShow: boolean;
     /** Not recorded in drawnFrames. */
     requestUnrecordedFrame: typeof requestAnimationFrame;
     rendererStats(): RendererStats;
@@ -83,14 +85,23 @@ try {
   const imported = await importPhotos(page, photos.paths);
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
-  const layoutChangeMs: Record<string, ReturnType<typeof summary>> = {};
+  const layoutChanges: [layout: string, wallMs: readonly number[]][] = [];
+  await browser.startTracing(page, { categories: ["blink.user_timing"] }); // Only the marks, which take next to no time.
   for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["One large", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Mosaic", undefined]] as const) {
     await page.getByRole("radio", { name: layout }).click();
-    layoutChangeMs[layout] = summary([
+    layoutChanges.push([layout, [
       ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
-    ]);
+    ]]);
   }
+  const layoutProcessorMs = processorMsOfChanges(await stopTracing());
+  /** A long change with little processor time was held up by the machine or the graphics, not by our code. */
+  const layoutChangeMs = Object.fromEntries(layoutChanges.map(([layout, wallMs]) => {
+    const processorMs = layoutProcessorMs.splice(0, wallMs.length);
+    if (processorMs.length !== wallMs.length) throw new Error(`The trace misses changes of ${layout}`);
+    const times = summary(wallMs);
+    return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
+  }));
   const panning = await framesWhile(page, "panning");
   const zooming = await framesWhile(page, "zooming");
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
@@ -229,10 +240,17 @@ async function openPage(url: string): Promise<Page> {
     window.requestAnimationFrame = (callback) =>
       request((time) => {
         const started = performance.now();
+        const showsChange = window.isKeyToShow;
+        window.isKeyToShow = false;
         callback(time);
         window.drawnFrames.push({ time, started, ended: performance.now() });
+        if (showsChange) performance.mark("change-drawn");
       });
-    window.addEventListener("keydown", () => (window.keyPressedAt = performance.now()), { capture: true });
+    window.addEventListener("keydown", () => {
+      performance.mark("key-pressed");
+      window.keyPressedAt = performance.now();
+      window.isKeyToShow = true;
+    }, { capture: true });
   });
   await page.goto(url);
   return page;
@@ -279,9 +297,19 @@ async function traceImport(url: string, paths: readonly string[], give: typeof c
   await importPhotos(page, paths, give);
   await slider.focus();
   for (let i = 0; i < STEPS_RIGHT_AFTER; i++) await page.keyboard.press(i < STEPS_RIGHT_AFTER / 2 ? "ArrowRight" : "ArrowLeft");
-  const trace = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] };
+  const events = await stopTracing();
   await page.close();
-  return mainThreadUse(trace.traceEvents);
+  return mainThreadUse(events);
+}
+
+async function stopTracing(): Promise<readonly TraceEvent[]> {
+  return (JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] }).traceEvents;
+}
+
+/** The processor time between each key and the end of the frame that shows what it changed. */
+function processorMsOfChanges(events: readonly TraceEvent[]): number[] {
+  const marks = events.filter(({ name }) => name === "key-pressed" || name === "change-drawn").sort((a, b) => a.ts - b.ts);
+  return marks.flatMap((mark, i) => (mark.name === "change-drawn" && marks[i - 1]?.name === "key-pressed" ? [(startOf(mark).tts - startOf(marks[i - 1]!).tts) / 1000] : []));
 }
 
 /** Times are in microseconds. `tts` and `tdur` are `ts` and `dur` in processor time. */

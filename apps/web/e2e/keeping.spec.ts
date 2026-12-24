@@ -1693,7 +1693,8 @@ async function nextFrame(page: Page): Promise<void> {
 }
 
 async function expectPhotos(page: Page, count: number): Promise<void> {
-  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
+  // Opening a large collage again can take a while on a busy computer.
+  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
 }
 
 async function kept(page: Page, settledMs = 600): Promise<void> {

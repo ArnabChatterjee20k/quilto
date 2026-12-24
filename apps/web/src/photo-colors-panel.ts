@@ -21,6 +21,8 @@ const sliders = { brightness: "Brightness", contrast: "Contrast", saturation: "S
  */
 export function createPhotoColorsPanel(
   editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges, sampleOf: (photoId: string) => Thumbnail | undefined, openSettings: () => void,
+  /** Runs when the section opens. */
+  onOpen: () => void,
 ): PhotoColorsPanel {
   const section = document.querySelector<HTMLDetailsElement>("#photo-colors-section")!;
   const colorsFor = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#colors-for")!;
@@ -67,7 +69,10 @@ export function createPhotoColorsPanel(
     changesInDrags(control, sliders[name], (value) => changedTo({ ...shownNow(), [name]: value }));
     return { name, control };
   });
-  section.addEventListener("toggle", show);
+  section.addEventListener("toggle", () => {
+    if (section.open) onOpen();
+    show();
+  });
 
   function showFor(one: boolean): void {
     isForOne = one;
