@@ -616,9 +616,26 @@ h1 {
     font-size: 16px;
   }
 
-  & button {
+  & #all-photos-done {
     margin-left: auto;
   }
+
+  &:has(#ticked-photos:not([hidden])) > :is(h2, #photo-order, #photo-order-note) {
+    display: none;
+  }
+}
+
+#ticked-photos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#locked-stay {
+  color: var(--quiet);
+  font-size: 14px;
+  line-height: 18px;
 }
 
 #photo-order-note {
@@ -2409,7 +2426,8 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2 {
+    & h2,
+    &:has(#ticked-photos:not([hidden])) #all-photos-done {
       display: none;
     }
   }

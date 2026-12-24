@@ -65,6 +65,11 @@
             <ui-segmented-control-item value="date">By date</ui-segmented-control-item>
           </ui-segmented-control>
           <span id="photo-order-note" hidden>Reading dates…</span>
+          <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
+            <button type="button" id="remove-ticked" class="primary"></button>
+            <button type="button" id="untick-photos" class="quiet" aria-label="Tick none">None</button>
+            <span id="locked-stay"></span>
+          </div>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
         <div id="photo-list" tabindex="0" role="application"><div></div></div>

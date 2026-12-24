@@ -27,6 +27,7 @@ import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
+import { photoCountText } from "./photo-list.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
@@ -165,6 +166,7 @@ function showChange(before: CollageChoices): void {
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
     return;
   }
+  hideRemoved();
   if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
     if (choices.background !== before.background) showBackground();
@@ -185,8 +187,7 @@ function showChange(before: CollageChoices): void {
   picking.stopCropping(); // Its frame is about to be somewhere else.
   if (choices.photoIds !== before.photoIds) {
     loadPhotos();
-    if (choices.photoIds.length > 0) removed.hidden = true;
-    else backgroundPanel.stopOpening(); // It would end up behind the next collage.
+    if (choices.photoIds.length === 0) backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
   allPlacesAreNew ||= placesAllAnew(choices, before);
@@ -287,9 +288,9 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved(photoId) {
+  onRemoved(photoIds) {
     if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
-    if (photoId === cameFromAllPhotos && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
+    if (cameFromAllPhotos !== undefined && photoIds.includes(cameFromAllPhotos) && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
   },
   onReplace: replacePhoto,
 }, announce, requestFrame);
@@ -325,7 +326,17 @@ const allPhotos = createAllPhotos(renderer, {
   get roomBelow() {
     return roomForMessages();
   },
-  remove: (photoId) => picking.remove(photoId),
+  get lockedIds() {
+    return editing.choices.lockedPhotoIds;
+  },
+  remove(photoIds, lockedCount) {
+    picking.remove(photoIds);
+    const text = [`${photoCountText(photoIds.length)} removed`, lockedCount > 0 && `${lockedCount === 1 ? "1 locked photo stays" : `${numbers.format(lockedCount)} locked photos stay`}`].filter(Boolean).join(". ");
+    removed.firstElementChild!.textContent = text;
+    removed.hidden = false;
+    announce(text);
+  },
+  hideRemoved,
 }, () => {
   textPanel.stopTyping();
   textPicking.pick(undefined);
@@ -335,6 +346,7 @@ const allPhotos = createAllPhotos(renderer, {
   showPicked();
 }, (pickedId) => {
   canvas.inert = false;
+  hideRemoved();
   cropsChanged = true; // Sends the collage again.
   backgroundPictures.showMissed();
   cameFromAllPhotos = pickedId;
@@ -411,7 +423,7 @@ addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (allPhotos.isOpen) allPhotos.close();
+    if (allPhotos.isOpen) allPhotos.stepBack();
     else if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
     if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
@@ -542,6 +554,11 @@ function addPhotos(files: readonly File[]): void {
   keepFocus(showScreen);
 }
 
+/** Its Undo would be for something else then. On the start screen it stays. */
+function hideRemoved(): void {
+  if (editing.choices.photoIds.length > 0) keepFocus(() => (removed.hidden = true));
+}
+
 /** Once the file is read. Until then the photo stays. */
 function replacePhoto(photoId: string, file: File): void {
   isComingBack = false;
@@ -593,6 +610,7 @@ function startOver(): void {
   viewIsFitted = true;
   replacements.clear();
   editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, ownAdjustments: {}, placesTaken: {}, replacedShapes: {} }));
+  removed.firstElementChild!.textContent = "All photos removed";
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -634,7 +652,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element("photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
@@ -1150,8 +1168,4 @@ function letSkippedGiveWay(): void {
 
 function announce(text: string): void {
   element("status").textContent = text;
-}
-
-function photoCountText(count: number): string {
-  return count === 1 ? "1 photo" : `${numbers.format(count)} photos`;
 }
