@@ -355,7 +355,51 @@ test.describe("on a touch screen", () => {
     await expect(zoom).not.toHaveText(smaller!);
   });
 
-  for (const [name, outcome] of [["ends", "The earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo."]] as const)
+  test("once Undo has brought the collage back, a failed save has its usual message", async ({ page }) => {
+    test.slow();
+    const finish = await holdSaving(page, true);
+    await choose(page, await generatePhotos(page, photos));
+    await startExport(page, "PNG", "Quick share");
+    const [saving, message] = [page.locator("#saving"), page.locator("#saving-result")];
+    const press = (name: string) => page.getByRole("button", { name, exact: true }).first().click();
+    await press("Start over");
+    await expect(saving).toContainText("Saving the earlier collage.");
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await page.locator("#saving-text").evaluate((text) => text.getBoundingClientRect().bottom <= text.parentElement!.getBoundingClientRect().bottom)).toBe(true); // Not cut off.
+    await press("Undo");
+    await expect(saving).toContainText("Saving your collage.");
+    await press("Redo");
+    await expect(saving).toContainText("Saving the earlier collage.");
+    await expect(async () => {
+      finish(); // The worker may not be listening yet.
+      await expect(message).toContainText("The earlier collage was not saved.", { timeout: 300 });
+    }).toPass();
+    // The message that is there already changes too: its advice would now take back another step.
+    await press("Undo");
+    await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos were`);
+    await page.waitForTimeout(13_000); // The earlier collage's message would be gone.
+    await expect(message).toBeVisible();
+    await press("Redo");
+    await expect(message).toBeHidden();
+    await press("Undo"); // A message that is gone stays gone.
+    await expect(page.getByRole("button", { name: "Export", exact: true })).toBeEnabled();
+    await expect(message).toBeHidden();
+  });
+
+  test("a failed save's message about an earlier collage goes by itself", async ({ page }) => {
+    test.slow();
+    const finish = await holdSaving(page, true);
+    await choose(page, await generatePhotos(page, photos));
+    await startExport(page, "PNG", "Quick share");
+    await page.getByRole("button", { name: "Start over" }).click();
+    await expect(async () => {
+      finish();
+      await expect(page.locator("#saving-result")).toBeVisible({ timeout: 300 });
+    }).toPass();
+    await expect(page.locator("#saving-result")).toBeHidden({ timeout: 15_000 });
+  });
+
+  for (const [name, outcome] of [["ends", "The earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo or Redo."]] as const)
     test(`after Start over, a save that ${name} doesn't cover the start screen or stay with the next collage`, async ({ page }) => {
       test.slow();
       const finish = await holdSaving(page, name === "fails");
@@ -364,12 +408,16 @@ test.describe("on a touch screen", () => {
       await expect(page.locator("#saving")).toBeVisible();
       await page.getByRole("button", { name: "Start over" }).click();
       const expectFreeButtons = async () => {
-        for (const [width, height] of [[568, 320], [390, 664]] as const) {
+        for (const [width, height] of [[568, 320], [320, 480], [390, 664]] as const) {
           await page.setViewportSize({ width, height });
-          for (const name of ["Choose photos", "Choose a folder"]) {
-            await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
-            await page.getByRole("button", { name }).click({ trial: true });
-          }
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          // Without scrolling, which a click would do first.
+          const covered = await page.locator("#empty button").evaluateAll((buttons) =>
+            buttons.filter((button) => {
+              const { left, right, top, bottom } = button.getBoundingClientRect();
+              return [[left + 9, top + 9], [right - 9, bottom - 9]].some(([x, y]) => !button.contains(document.elementFromPoint(x!, y!)));
+            }).map((button) => button.textContent!.trim()));
+          expect(covered, `${width} x ${height}`).toEqual([]);
         }
       };
       await expect(page.locator("#saving")).toContainText("Saving the earlier collage.");
@@ -378,8 +426,10 @@ test.describe("on a touch screen", () => {
       const message = page.locator("#saving-result");
       await expect(message).toContainText(outcome);
       await expectFreeButtons();
+      await page.getByRole("button", { name: "Dismiss" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused(); // Export is hidden here.
       await choose(page, await generatePhotos(page, photos.slice(0, 1)));
-      await expect(message).toBeHidden({ timeout: 15_000 });
       // The next save is about the new collage again.
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toContainText("Saving your collage.");
