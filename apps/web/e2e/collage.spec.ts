@@ -3000,6 +3000,11 @@ test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds
   await page.getByRole("slider", { name: "Space between photos" }).press("Home");
   await page.getByRole("radio", { name: "Freeform" }).click();
   await expect(page.locator("#photo-style-summary")).toHaveText("Corners 0");
+  // Some looks have square corners and another frame or shadow, so this picks one with round corners.
+  const photos = { ids: Array<string>(6).fill(""), colors: [] };
+  const luck = Array.from({ length: 100 }, (_, i) => i / 100)
+    .find((random) => shuffledLook({ ...startingChoices, gap: 1 }, photos, { layout: true, background: false }, () => random).corners > 0)!;
+  await page.evaluate((random) => (Math.random = () => random), luck);
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(page.locator("#photo-style-summary")).toHaveText(/^Corners [1-9]/);
   await page.getByRole("radio", { name: "Rows" }).click();
