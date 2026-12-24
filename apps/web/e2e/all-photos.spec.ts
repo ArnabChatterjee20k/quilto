@@ -437,6 +437,75 @@ test("after Replace, the way back to the list stays", async ({ page }) => {
   await expect(status(page)).toHaveText("Photo 12 of 12: better.jpg");
 });
 
+test("a held key removes only once, and the next press names a photo first", async ({ page }) => {
+  await addPhotos(page, 20);
+  await page.getByRole("button", { name: "All photos" }).click();
+  const count = page.locator("#photo-count");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  const hold = async (key: string) => {
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.down(key); // Again without letting go is a repeat.
+      await page.waitForTimeout(50);
+    }
+    await page.keyboard.up(key);
+  };
+  await hold("Delete");
+  await expect(status(page)).toHaveText(/^3 photos removed\. Photo 1 of 17/);
+  await expect(count).toHaveText("17 photos");
+  await hold("Backspace");
+  await expect(count).toHaveText("16 photos");
+
+  // Space ticks once, however long it is held, and the list doesn't scroll.
+  await hold("Space");
+  await expect(page.locator("#remove-ticked")).toHaveText("Remove 1 photo");
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  expect(await scrolled(page)).toBe(0);
+
+  // One that was looked at before is not removed without being named.
+  await clickPhoto(page, 4, "middle");
+  await page.getByRole("button", { name: "Back to all photos" }).click();
+  await clickPhoto(page, 3, "tick");
+  await page.keyboard.press("Delete");
+  await expect(count).toHaveText("15 photos");
+  await page.keyboard.press("Delete");
+  await expect(status(page)).toHaveText(/^Photo \d+ of 15/);
+  await expect(count).toHaveText("15 photos");
+
+  // The button, too, and what gets the focus after it does nothing.
+  await clickPhoto(page, 0, "tick");
+  await page.getByRole("button", { name: "Remove 1 photo" }).focus();
+  await hold("Enter");
+  await expect(count).toHaveText("14 photos");
+  await expect(list(page)).toBeFocused();
+
+  // In the collage.
+  await page.keyboard.press("Escape");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await hold("Delete");
+  await expect(count).toHaveText("13 photos");
+});
+
+test("Shift and a click begin at the photo that was ticked last, also after the list was closed", async ({ page }) => {
+  await addPhotos(page, 20);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await clickPhoto(page, 4, "middle");
+  await page.getByRole("button", { name: "Back to all photos" }).click();
+  await clickPhoto(page, 0, "tick");
+  await page.locator("#all-photos-done").click();
+  await page.getByRole("button", { name: "All photos" }).click();
+  await clickPhoto(page, 1, "middle", "Shift");
+  await expect(page.getByRole("button", { name: "Remove 2 photos" })).toBeVisible();
+  await expect(status(page)).toHaveText("2 photos ticked, up to photo-1.jpg");
+});
+
 async function photosOf(page: Page, count: number): Promise<PhotoFile[]> {
   const drawn = await generatePhotos(page, colors.slice(0, count).map((color, i) => ({ name: `photo-${i}.jpg`, width: 300, height: 260, color })));
   return Array.from({ length: count }, (_, i) => ({ ...drawn[i % colors.length]!, name: `photo-${i}.jpg` }));

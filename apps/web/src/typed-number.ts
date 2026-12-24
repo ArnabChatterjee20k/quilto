@@ -50,7 +50,8 @@ export function createTypedNumber(
     if (/^(Enter|Arrow(Up|Down)|Page(Up|Down))$/.test(key)) read();
   }, { capture: true });
   field.addEventListener("focusout", read, { capture: true });
-  field.addEventListener("input", () => {
+  field.addEventListener("input", ({ target }) => {
+    if (target !== input) return; // The field says itself that it has taken a number.
     markTyped(true);
     // Many phones only have a comma on the number keyboard, and the field would skip it: 21,5 became 215.
     if (!input.value.includes(",")) return;

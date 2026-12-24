@@ -8,6 +8,8 @@ const STILL_MS = 150;
 /** What it needs to know about the photos in the collage. */
 export interface SharpenedPhotos {
   readonly isImporting: boolean;
+  /** Thumbnails are on their way again. Without them, no photo seems to need a sharper copy. */
+  readonly isBringingBack: boolean;
   fileOf(photoId: string): File;
 }
 
@@ -36,6 +38,7 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (isPressed || photos.isImporting) return; // Letting go and the end of the import start this again.
+      if (photos.isBringingBack) return askWhenStill();
       isStill = true;
       ask();
     }, STILL_MS);

@@ -139,8 +139,10 @@ const WAIT_FOR_LAST_MS = 3000;
 const PICTURES_PER_MESSAGE = 50;
 const SMALL_COPIES_PER_WRITE = 50;
 const THUMBNAILS_PER_MESSAGE = 25;
-/** How often to look whether originals that didn't fit do now. */
+/** How often to look whether originals that didn't fit do now, and whether the storage gives back again what it was given. */
 const LOOK_FOR_ROOM_MS = 30_000;
+/** What was written can't always be read at once, as on a busy device. */
+const READ_BACK_AGAIN_MS = [200, 1000, 3000];
 /** The browser takes a moment to count what was deleted. */
 const COUNTED_AFTER_MS = 1000;
 
@@ -160,6 +162,8 @@ const withoutFaces = new Set<string>();
 let writeFacesAt = 0;
 /** Originals that can't be read any more. */
 const lost = new Set<string>();
+/** Originals that could not be read back. They come last, so one of them doesn't hold up the others. */
+const notReadBack = new Set<string>();
 let needed: ReadonlySet<string> = new Set();
 let waitingChoices: KeptCollage | undefined;
 /** Of the collage with its last choices. */
@@ -172,6 +176,8 @@ let lookForRoomAt = 0;
 let holding: Promise<unknown> = Promise.resolve();
 let letGoOfCollage = () => {};
 let isFailing = false;
+/** When to try again after something could not be written or read back. Until all is written, the collage isn't kept. */
+let writeAgainAt: number | undefined;
 let lastPictureAt = 0;
 let isWorking = false;
 let isClosing = false;
@@ -217,6 +223,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       lost.delete(data.id);
       hasNoRoom = false;
       known.set(data.id, { picture, file: data.file });
+      writeAgainAt = undefined;
       return void work();
     }
     case "send thumbnails": return void sendThumbnails(data.ids);
@@ -544,8 +551,9 @@ async function startAnew(): Promise<void> {
   collageId = crypto.randomUUID();
   needed = new Set();
   waitingChoices = waitingPicture = undefined;
-  isFailing &&= !database;
-  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, lost, removeAt]) memory.clear();
+  isFailing = !database;
+  writeAgainAt = undefined;
+  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, lost, notReadBack, removeAt]) memory.clear();
   tell({ collageId });
   await hold(collageId, false);
   await lettingGo; // Before that, it would seem open in another tab.
@@ -570,7 +578,7 @@ function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { 
   waitingPicture = undefined;
   // Photos that came or went can have changed what fits.
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
-  isFailing &&= !database;
+  writeAgainAt = undefined; // What the person does is tried at once.
   for (const id of needed) removeAt.delete(id);
   const at = Date.now() + REMOVE_AFTER_MS;
   for (const id of [...storedPictures, ...storedOriginals]) if (!needed.has(id) && !removeAt.has(id)) removeAt.set(id, at);
@@ -597,25 +605,44 @@ function prepareToClose(): void {
 /** One thing at a time, the most important first. */
 async function work(): Promise<void> {
   if (isWorking) return tellState();
-  if (!database) {
+  if (!database || (!isClosing && Date.now() < (writeAgainAt ?? 0))) {
     if (isClosing) tell({ isReadyToClose: true });
     return tellState();
   }
   isWorking = true;
   clearTimeout(wakeTimer);
+  writeAgainAt = undefined;
   let owner = "";
+  let tried: KeptCollage | undefined;
+  let hasFailed = false;
+  let isToTryNow = false;
+  const isLastTry = isClosing;
   try {
     do {
       tellState();
       owner = collageId;
+      tried = waitingChoices;
     } while (await doNext());
+    if (!isWaitingToWrite()) isFailing = !database;
   } catch (error) {
     console.warn("The collage can’t be kept:", error);
-    isFailing ||= owner === collageId;
+    isFailing ||= owner === collageId || !database;
+    hasFailed = true;
+    isToTryNow = waitingChoices !== tried || isClosing !== isLastTry;
   }
   isWorking = false;
-  if (owner !== collageId) return work(); // The page started another collage meanwhile.
+  // Meanwhile the page started another collage, changed this one or wants to close.
+  if (owner !== collageId || isToTryNow) return work();
   tellState();
+  // Nobody may touch the page any more, so this can't wait for the next change.
+  if (hasFailed && database && !isClosing) {
+    clearTimeout(wakeTimer);
+    writeAgainAt = Date.now() + LOOK_FOR_ROOM_MS;
+    wakeTimer = setTimeout(() => {
+      writeAgainAt = undefined; // Whatever the clock says, which can have been set back.
+      void work();
+    }, LOOK_FOR_ROOM_MS);
+  }
   if (isClosing) void isDeleting.then(() => tell({ isReadyToClose: true }));
 }
 
@@ -635,9 +662,7 @@ async function doNext(): Promise<boolean> {
   if (smallOnes.length > 0) {
     const owner = collageId;
     for (const id of smallOnes) withoutFaces.delete(id);
-    await write(["pictures"], (stores) => {
-      for (const id of smallOnes) stores("pictures").put(packPicture(known.get(id)!.picture), [collageId, id]);
-    });
+    await keep("pictures", smallOnes.map((id) => [[collageId, id], packPicture(known.get(id)!.picture)]));
     if (owner !== collageId) return true; // The page started another collage.
     for (const id of smallOnes) storedPictures.add(id);
     removeLaterIfUnneeded(smallOnes);
@@ -678,27 +703,36 @@ async function writeFaces(): Promise<void> {
     const store = transaction.objectStore("pictures");
     for (const { key, packed } of pictures) {
       const stored = store.getKey(key);
-      stored.onsuccess = () => stored.result !== undefined && store.put(packed, key);
+      stored.onsuccess = () => {
+        try {
+          if (stored.result !== undefined) store.put(packed, key);
+        } catch (error) {
+          reject(error); // Thrown from here, it would end the worker, and nothing would be kept any more.
+        }
+      };
     }
   });
 }
 
 function* waitingOriginals(): Generator<string, undefined> {
   if (isClosing) return;
-  for (const id of needed) if (!storedOriginals.has(id) && !lost.has(id) && known.get(id)?.file) yield id;
+  for (const isAgain of [false, true])
+    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && !lost.has(id) && known.get(id)?.file) yield id;
 }
 
-/** What is `leaving` goes only together with that. A collage that couldn't be written still needs all its photos. */
+/** What is `leaving` goes only once the collage is stored without it. Otherwise that collage still needs all its photos. */
 async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const writing = waitingChoices!;
-  await write(["collages", "pictures", "originals"], (stores) => {
-    stores("pictures").delete([COLLAGE_PICTURE, collageId]);
-    // An empty collage is nothing to come back to.
-    if (writing.choices.photoIds.length > 0) stores("collages").put(packCollage(writing), collageId);
-    else stores("collages").delete(collageId);
-    deletePictures(stores, leaving);
+  const owner = collageId;
+  const leave = (stores: Stores) => deletePictures(stores, owner, leaving);
+  let haveLeft = true;
+  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
+  else await write(ALL_STORES, (stores) => { // Nothing to come back to.
+    stores("collages").delete(owner);
+    stores("pictures").delete([COLLAGE_PICTURE, owner]);
+    leave(stores);
   });
-  forget(leaving);
+  if (haveLeft) forget(leaving);
   if (waitingChoices === writing) waitingChoices = undefined;
 }
 
@@ -719,9 +753,13 @@ async function keepOriginal(id: string): Promise<void> {
   try {
     // Without its name, which would stay on the disk after the photo is gone: the database only deletes it at some later time.
     const original = new File([file], "", { type: file.type, lastModified: file.lastModified });
-    await write(["originals"], (stores) => void stores("originals").put(original, [collageId, id]));
+    await keep("originals", [[[collageId, id], original]]);
     if (owner === collageId) storedOriginals.add(id);
-  } catch {
+  } catch (error) {
+    if (error instanceof NotReadBack) {
+      notReadBack.add(id);
+      throw error;
+    }
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
     if (await canRead(file)) {
       hasNoRoom = true;
@@ -761,27 +799,30 @@ async function removeUnneeded(until: number): Promise<boolean> {
 async function remove(ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
   forget(ids);
-  await write(["pictures", "originals"], (stores) => deletePictures(stores, ids));
+  const owner = collageId;
+  await write(["pictures", "originals"], (stores) => deletePictures(stores, owner, ids));
 }
 
 function forget(ids: readonly string[]): void {
   for (const id of ids) for (const memory of [removeAt, storedPictures, storedOriginals, withoutFaces]) memory.delete(id);
 }
 
-function deletePictures(stores: (name: StoreName) => IDBObjectStore, ids: readonly string[]): void {
+function deletePictures(stores: Stores, owner: string, ids: readonly string[]): void {
   for (const id of ids) {
-    stores("pictures").delete([collageId, id]);
-    stores("originals").delete([collageId, id]);
+    stores("pictures").delete([owner, id]);
+    stores("originals").delete([owner, id]);
   }
 }
 
+const hasNewPictures = () => [...needed].some((id) => !storedPictures.has(id) || (known.get(id)?.file && !storedOriginals.has(id) && !lost.has(id) && !hasNoRoom));
+const isWaitingToWrite = () => waitingChoices !== undefined || hasNewPictures();
+
 function tellState(): void {
-  const hasNewPictures = [...needed].some((id) => !storedPictures.has(id) || (known.get(id)?.file && !storedOriginals.has(id) && !lost.has(id) && !hasNoRoom));
   const smallOnes = [...needed].filter((id) => known.has(id) && !storedOriginals.has(id));
   const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
   const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
   const small = { partlyKept: smallOnes.length - leftSmall.length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
-  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : waitingChoices || hasNewPictures ? { kind: "keeping", hasNewPictures } : { kind: "kept", hasNoRoom, ...small };
+  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures() } : { kind: "kept", hasNoRoom, ...small };
   if (JSON.stringify(state) !== toldState) {
     toldState = JSON.stringify(state);
     tell({ state });
@@ -817,7 +858,9 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-type StoreName = "collages" | "pictures" | "originals";
+const ALL_STORES = ["collages", "pictures", "originals"] as const;
+type StoreName = (typeof ALL_STORES)[number];
+type Stores = (name: StoreName) => IDBObjectStore;
 
 const ofCollage = (id: string) => IDBKeyRange.bound([id], [id, []]);
 
@@ -829,8 +872,61 @@ function stored<Value>(name: StoreName, ask: (store: IDBObjectStore) => IDBReque
   });
 }
 
+class NotReadBack extends Error {}
+
+/**
+ * Also makes sure that it can be read back. Some private windows take everything and keep nothing, and say nothing about
+ * it. Looking at one value is enough, because all are written or none. `beside` changes more in the same step.
+ * `afterwards` is for what may only go once the value was found: when a value can't be stored, WebKit still does
+ * everything else in that step. Returns whether it was done.
+ */
+async function keep(name: StoreName, values: readonly (readonly [IDBValidKey, Blob | PackedCollage])[], beside?: (stores: Stores) => void, afterwards?: (stores: Stores) => void): Promise<boolean> {
+  const [key, value] = values.at(-1)!;
+  const written = write(beside ? ALL_STORES : [name], (stores) => {
+    for (const [each, one] of values) stores(name).put(one, each);
+    beside?.(stores);
+  });
+  // Begun now, so nothing that is deleted later can come in between.
+  const found = lookFor(name, key, value, afterwards);
+  await written;
+  if (await found) return true;
+  for (const waitMs of READ_BACK_AGAIN_MS) {
+    if (isClosing) break;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    if (await lookFor(name, key, value)) return false; // What was to go may be needed again by now.
+  }
+  throw new NotReadBack("What was written can’t be read back");
+}
+
+async function lookFor(name: StoreName, key: IDBValidKey, value: Blob | PackedCollage, afterwards?: (stores: Stores) => void): Promise<boolean> {
+  try {
+    let found: Blob | undefined;
+    await new Promise<void>((resolve, reject) => {
+      const transaction = afterwards ? database!.transaction(ALL_STORES, "readwrite") : database!.transaction(name);
+      const request = transaction.objectStore(name).get(key);
+      request.onsuccess = () => {
+        found = fileIn(request.result, value);
+        if (found) afterwards?.((store) => transaction.objectStore(store));
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+    // Its size is known without reading it.
+    return found !== undefined && (await found.slice(-1).arrayBuffer()).byteLength === Math.min(1, found.size);
+  } catch {
+    return false;
+  }
+}
+
+/** The stored file, when it is the one that was written. */
+function fileIn(found: unknown, written: Blob | PackedCollage): Blob | undefined {
+  if (written instanceof Blob) return found instanceof Blob && found.size === written.size ? found : undefined;
+  const { changedAt, data } = (found ?? {}) as Partial<PackedCollage>;
+  return changedAt === written.changedAt && data instanceof Blob && data.size === written.data.size ? data : undefined;
+}
+
 /** All of it or nothing. */
-function write(names: readonly StoreName[], change: (stores: (name: StoreName) => IDBObjectStore) => void): Promise<void> {
+function write(names: readonly StoreName[], change: (stores: Stores) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const transaction = database!.transaction(names, "readwrite");
     transaction.oncomplete = () => resolve();

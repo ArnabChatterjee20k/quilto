@@ -409,7 +409,14 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  get graphicsStops() {
+    return graphicsStops;
+  },
   loadFonts: () => textPicking.loadFonts(),
+  blurBackground(blur) {
+    const { background } = editing.choices;
+    if ("blur" in background) editing.change("Background blur", { background: { ...background, blur } });
+  },
   countCutPhotos: () => findCutPhotos().length,
   showCutPhotos() {
     everybodyNote.look();
@@ -520,6 +527,13 @@ withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus((
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
+// A key that is held removes one thing, and presses a button once. The focus can have moved on to something else by the next repeat.
+addEventListener("keydown", (event) => {
+  if (!event.repeat || !["Delete", "Backspace", "Enter"].includes(event.key)) return;
+  if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], [type=checkbox])")) return; // It is for the words there.
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, { capture: true });
 addEventListener("keydown", (event) => {
   // While an input method composes, its keys are its own. Safari ends composing before it tells the key, which only has this code then.
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
@@ -663,10 +677,13 @@ function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof kee
   }
 }
 
+let graphicsStops = 0;
+
 /** The graphics can stop at any time, as when the driver fails. The renderer draws again once they are back. */
 function watchGraphics(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   canvas.addEventListener("webglcontextlost", () => {
+    graphicsStops++;
     timer ??= setTimeout(() => {
       showKeptWithoutGraphics();
       element("graphics-stopped").hidden = false;
@@ -677,6 +694,9 @@ function watchGraphics(): void {
     timer = undefined;
     element("graphics-stopped").hidden = true;
   });
+  // The previews, marks and texts are lost as well, and come back at other times.
+  for (const [news, isLost] of [["webglcontextlost", true], ["contextlost", true], ["webglcontextrestored", false], ["contextrestored", false]] as const)
+    addEventListener(news, ({ target }) => (target as HTMLElement).toggleAttribute?.("data-is-lost", isLost), { capture: true });
 }
 
 function showKeptWithoutGraphics(): void {
