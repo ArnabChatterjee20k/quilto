@@ -1116,6 +1116,7 @@ test("a photo that was swapped with one that is large now stays where it is afte
   await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 1500, 450, 800][i]!, height: 600, color }))));
   await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
   await page.locator("#layout").getByRole("radio", { name: "One large" }).click();
+  await nextFrame(page); // The arrow keys go by the layout that is on screen.
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowRight");
