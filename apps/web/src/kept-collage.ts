@@ -3,6 +3,8 @@ import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Ti
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { sideLimits, withSide } from "./own-size.ts";
+import type { OwnSize } from "./own-size.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
 export const KEPT_FORMAT = 1;
@@ -60,7 +62,8 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   keepLayout: yesOrNo,
   keepBackground: yesOrNo,
   size: (value) => {
-    if (typeof value !== "string" || !Object.hasOwn(canvasSizes, value)) throw new Unreadable();
+    if (typeof value !== "string") return ownSize(value);
+    if (!Object.hasOwn(canvasSizes, value)) throw new Unreadable();
     return value;
   },
   gap: (value) => (value === "auto" ? value : number(value, 0, widestGap)),
@@ -247,6 +250,16 @@ function photoCrop(value: unknown): PhotoCrop {
     zoom: number(zoom, photoZoomLimits.min, photoZoomLimits.max),
     ...(x !== undefined && { x: number(x, 0, 1) }), ...(y !== undefined && { y: number(y, 0, 1) }),
   };
+}
+
+function ownSize(value: unknown): OwnSize {
+  const { width, height, unit } = fieldsOf(value) ?? {};
+  if (unit !== "px" && unit !== "cm" && unit !== "in") throw new Unreadable();
+  const { min, max } = sideLimits[unit];
+  const size: OwnSize = { width: number(width, min, max), height: number(height, min, max), unit };
+  const allowed = withSide(size, "width", size.width);
+  if (allowed.width !== size.width || allowed.height !== size.height) throw new Unreadable();
+  return size;
 }
 
 function layout(value: unknown): Layout {
