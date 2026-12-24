@@ -82,22 +82,23 @@ const familyOf = (font: TextFont) => `quilto-${font}`;
 
 /**
  * Reads the font files that these texts need. Before that, they are drawn with the device's fonts.
- * It fails when a file can't be read, and can be tried again.
+ * It fails when a file can't be read. That file is asked for again only with `retries`, for something the person does
+ * about it or a connection that is back.
  */
-export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "words">[]): Promise<void> {
+export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "words">[], retries = false): Promise<void> {
   const words = new Map<TextFont, string>();
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
   await Promise.all(Array.from(words, async ([font, words]) => {
-    addFaces(font);
+    addFaces(font, retries);
     await known.load(cssFont(font), words);
   }));
 }
 
-function addFaces(font: TextFont): void {
+function addFaces(font: TextFont, retries: boolean): void {
   for (const [letters, unicodeRange] of Object.entries(LETTERS)) {
     const url = files()[`./fonts/text/${font}-${letters}.woff2`];
     const added = faces.get(`${font} ${letters}`);
-    if (!url || (added && added.status !== "error")) continue;
+    if (!url || (added && !(retries && added.status === "error"))) continue;
     if (added) known.delete(added); // It never tries again.
     const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
     known.add(face);

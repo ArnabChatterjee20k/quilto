@@ -364,6 +364,7 @@ element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventL
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"));
 element("start-over").addEventListener("click", startOver);
+element("show-size").addEventListener("click", showSizes);
 undoButton.addEventListener("click", stepBack);
 redoButton.addEventListener("click", stepForward);
 element("undo-removal").addEventListener("click", stepBack);
@@ -484,7 +485,11 @@ function startRenderer(): Renderer {
       },
     });
   } catch (error) {
-    element("empty").textContent = "Quilto needs WebGL 2, which isn’t available here or is turned off.";
+    // Nothing after this runs, so the last collage stays as it is.
+    // In the desktop app, another browser or its settings are no help.
+    for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
+    element("no-graphics").hidden = false;
+    element("try-graphics-again").addEventListener("click", () => location.reload());
     throw error;
   }
 }
@@ -799,6 +804,15 @@ function showPanel(name: string): void {
   requestFrame(); // Previews are only drawn while they show.
 }
 
+/** Opens the Size section and brings it to the top of the settings. */
+function showSizes(): void {
+  showPanel("settings");
+  const section = element<HTMLDetailsElement>("size-section");
+  section.open = true;
+  section.parentElement!.scrollTop += section.getBoundingClientRect().top - section.parentElement!.getBoundingClientRect().top;
+  section.querySelector("summary")!.focus({ preventScroll: true });
+}
+
 function revealWhole(photoId: string): void {
   if (viewIsFitted) return;
   if (layoutChanged) {
@@ -987,7 +1001,7 @@ function showScreen(): void {
   document.body.toggleAttribute("data-empty", count === 0);
   element("empty").hidden = count > 0;
   canvas.hidden = count === 0;
-  element("photo-count").hidden = count === 0;
+  element("collage-facts").hidden = count === 0;
   const [number, word] = photoCountText(count).split(" ") as [string, string];
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
