@@ -225,6 +225,7 @@ listenForFiles(async (files) => {
 // Only there on a narrow screen, where presets and settings together would leave no room for the collage.
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => {
   document.body.dataset.panel = detail.value ?? "presets";
+  requestFrame(); // Previews are only drawn while they show.
 });
 listenForViewInput(canvas, { pan, zoom, fit }, picking);
 element("start-over").addEventListener("click", startOver);

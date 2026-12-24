@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, parseBackground, photoGradient, photoMesh, placePhotos, shuffledLook, shuffledPhotos } from "../src/index.ts";
+import { collagePresets, gradientPresets, lookOf, meshPresets, parseBackground, photoGradient, photoMesh, placePhotos, shuffledLook, shuffledPhotos } from "../src/index.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 
 const colors: PhotoColor[] = [{ color: [0.8, 0.3, 0.2, 1], share: 0.7 }, { color: [0.1, 0.3, 0.6, 1], share: 0.3 }];
@@ -122,6 +122,31 @@ describe("shuffledLook", () => {
       shuffles(1, keep, (before, after) => {
         const visible = ({ margin, corners, background }: CollageLook) => JSON.stringify([margin, corners, background]);
         expect(visible(after)).not.toBe(visible(before));
+      });
+    }
+  });
+
+  it("gives one to three photos another margin or other corners, because they are in the same places in every layout", () => {
+    for (const count of [1, 2, 3]) {
+      for (const preset of collagePresets) {
+        for (let seed = 1; seed <= 40; seed++) {
+          const before: CollageLook = { ...lookOf(preset, photos(count)), layout: { kind: "grid", columns: 2 } };
+          const { margin, corners } = shuffledLook(before, photos(count), { layout: false, background: false }, randomFrom(seed));
+          expect([margin, corners]).not.toEqual([before.margin, before.corners]);
+        }
+      }
+    }
+  });
+
+  it("takes another background, and never one that is brighter than the photos", () => {
+    const plain = ({ background }: CollageLook) => JSON.stringify({ ...background, grain: 0 });
+    const tooBright = [...gradientPresets, ...meshPresets].filter(({ id }) => id === "electric" || id === "limeade").map(({ background }) => JSON.stringify({ ...background, grain: 0 }));
+    expect(tooBright).toHaveLength(2);
+    const own = collagePresets.filter(({ suits }) => suits.length === 0).map((preset) => plain(lookOf(preset, photos(24))));
+    for (const keepLayout of [false, true]) {
+      shuffles(24, { layout: keepLayout, background: false }, (before, after) => {
+        expect(tooBright).not.toContain(plain(after));
+        if (!own.includes(plain(after))) expect(plain(after)).not.toBe(plain(before));
       });
     }
   });
