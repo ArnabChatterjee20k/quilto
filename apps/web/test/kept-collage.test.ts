@@ -115,6 +115,7 @@ describe("readCollage", () => {
     const layouts: { [Kind in Layout["kind"]]: Extract<Layout, { kind: Kind }> } = {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
       mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
+      honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" },
     };
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
