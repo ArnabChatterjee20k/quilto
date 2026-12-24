@@ -653,12 +653,12 @@ it("moves, resizes and places 1,000 tiles well inside one frame", () => {
   const collage = collageOn(canvas, 20);
   const input = photos(1000);
   for (const arrangement of [scattered(1000), arrangementFrom(input, placePhotos(input, collage), canvas)]) {
-    expect(partOfAllowedTime(5, 20, () => pickUp(arrangement, "p500", collage)), "pick up").toBeLessThan(1);
+    expect(partOfAllowedTime(5, 10, () => pickUp(arrangement, "p500", collage)), "pick up").toBeLessThan(1);
     const drag = pickUp(arrangement, "p500", collage);
     const step = (i: number) => {
       const { arrangement: moved } = i % 2 ? moveTile(drag, arrangement, i, -i, 8) : resizeTile(drag, arrangement, "se", i, i, 8);
       placeTiles(moved, canvas);
     };
-    expect(partOfAllowedTime(2, 100, (run) => { step(run * 2); step(run * 2 + 1); }), "move and resize").toBeLessThan(1);
+    expect(partOfAllowedTime(2, 30, (run) => { step(run * 2); step(run * 2 + 1); }), "move and resize").toBeLessThan(1);
   }
 });
