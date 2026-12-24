@@ -1,5 +1,6 @@
 import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
 import type { Collage, Layout, Photo, Placements } from "./collage.ts";
+import { featureSlices } from "./feature.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicBlocks } from "./mosaic.ts";
@@ -54,6 +55,7 @@ function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);
+    case "feature": return featureSlices(photos, layout, shape);
     case "mosaic": return mosaicBlocks(photos, layout, shape);
   }
 }

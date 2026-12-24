@@ -513,6 +513,7 @@ export function createRenderer(
           gl.uniform1f(uniforms.cornerRadius, collage.cornerRadius);
           // Two antialiased edges that touch would let the background through as a thin line.
           gl.uniform1i(uniforms.softEdges, collage.gap > 0 ? 1 : 0);
+          gl.uniform1i(uniforms.showsOutside, showsOutside ? 1 : 0);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, photoCount);
@@ -606,6 +607,7 @@ function createResources(gl: WebGL2RenderingContext) {
     canvasSize: gl.getUniformLocation(program, "canvasSize"),
     cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
     softEdges: gl.getUniformLocation(program, "softEdges"),
+    showsOutside: gl.getUniformLocation(program, "showsOutside"),
   };
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));

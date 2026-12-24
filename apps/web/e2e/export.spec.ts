@@ -67,6 +67,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
     await page.mouse.up();
   };
   const middle = async (locator: typeof ring) => {
+    await expect(locator).toBeVisible(); // From the next frame on.
     const { x, y, width, height } = (await locator.boundingBox())!;
     return { x: x + width / 2, y: y + height / 2 };
   };
