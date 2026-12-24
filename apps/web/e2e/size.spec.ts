@@ -232,6 +232,46 @@ test("a number that is typed before the page shows the size that was just chosen
   await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
 });
 
+test("a number that waits never gets into another size, also not before the page shows that one", async ({ page }) => {
+  await page.getByRole("radio", { name: "Square" }).click();
+  await page.getByRole("radio", { name: "A4" }).click();
+  await expectSides(page, "21", "29.7");
+  for (const [how, summary, width, height] of [["undo", "Square", "2160", "2160"], ["redo", "A4 portrait", "21", "29.7"], ["turn", "A4 landscape", "29.7", "21"]] as const) {
+    await page.getByRole("textbox", { name: "Width", exact: true }).fill("40");
+    await page.keyboard.press("Enter");
+    await page.evaluate((how) => {
+      document.querySelector<HTMLElement>(how === "turn" ? "#turn-size" : `#${how}`)!.click(); // The focus stays in the field.
+      document.querySelector<HTMLElement>("#size-section > summary")!.focus();
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, how);
+    await expect(page.locator("#size-summary")).toHaveText(summary);
+    await expectSides(page, width, height);
+  }
+});
+
+test("a newly chosen size doesn't write over text that is half typed", async ({ page }) => {
+  await expectSides(page, "2400", "1600");
+  const chooseAndType = (value: string, text: string) => page.evaluate(([value, text]) => {
+    const input = document.querySelector<HTMLInputElement>("#size-width input")!;
+    document.querySelector<HTMLElement>(`ui-segmented-control-item[value="${value}"]`)!.click();
+    input.focus();
+    input.select();
+    document.execCommand("insertText", false, text);
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, [value, text] as const);
+  await chooseAndType("Square", "15");
+  await expectSides(page, "15", "2160");
+  await page.keyboard.type("00");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#size-summary")).toHaveText("1500 × 2160 px");
+  // Escape brings back the number of the new size, not the one before.
+  await chooseAndType("Post 4:5", "7");
+  await expectSides(page, "7", "1350");
+  await page.keyboard.press("Escape");
+  await expectSides(page, "1080", "1350");
+});
+
 test("a number that is typed while the page is still drawing the one before counts", async ({ page }) => {
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await expectSides(page, "20.32", "13.55");

@@ -19,6 +19,7 @@ export function writtenNumber(text: string, units: Units): number | undefined {
   if (/[\t\r\n]/.test(text.trim())) return undefined; // Cells of a table.
   const written = text.trim().toLowerCase()
     .replace(/[０-９．]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - 0xfee0)) // As Japanese keyboards write them.
+    .replaceAll(",", ".") // As the field shows it.
     .replace(/[‘’′]/g, "'").replace(/''|[“”″]/g, '"')
     .replace(/(\p{L})\.$/u, "$1");
   const [, sign, size] = /^([-+−]?)\s*(.*)$/s.exec(written)!;
