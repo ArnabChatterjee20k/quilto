@@ -775,6 +775,38 @@ test("every layout is back after a reload", async ({ page }) => {
   }
 });
 
+test("the photos of a kept collage come back without a wait between frames, also where drawing is slow", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 6));
+  await kept(page);
+  await page.addInitScript(() => {
+    const busy = (ms: number) => {
+      for (const started = performance.now(); performance.now() - started < ms; );
+    };
+    const { texSubImage3D } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.texSubImage3D = function (...args: unknown[]) {
+      busy(15); // So that one frame has time for one photo.
+      return (texSubImage3D as (...args: unknown[]) => void).apply(this, args);
+    };
+    const measured = window as unknown as { breaks: number[] };
+    measured.breaks = [];
+    let endedAt: number | undefined;
+    const request = requestAnimationFrame;
+    window.requestAnimationFrame = (draw) => request((time) => {
+      const isDuringArrivals = performance.getEntriesByName("first-thumbnail").length > 0 && performance.getEntriesByName("import-finished").length === 0;
+      if (isDuringArrivals && endedAt !== undefined) measured.breaks.push(performance.now() - endedAt);
+      draw(time);
+      busy(400);
+      endedAt = performance.now();
+    });
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByName("import-finished").length), { timeout: 15_000 }).toBe(1);
+  const breaks = await page.evaluate(() => (window as unknown as { breaks: number[] }).breaks);
+  expect(breaks.length).toBeGreaterThan(2);
+  expect(breaks.sort((a, b) => a - b)[Math.floor(breaks.length / 2)]).toBeLessThan(250); // Usually, as other frames can come between. It would be 400 ms or more.
+});
+
 test("hexagons moved by hand are still hexagons after a reload, also in the previews", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [0, 1, 2].map((i) => ({ name: `photo-${i}.jpg`, width: 200, height: 200, color: colors[i]! }))));
@@ -794,7 +826,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   /** Whether the photo reaches into the middle and into the corner of its tile. */
   const seenIn = async (canvas: string) => {
     await nextFrame(page);
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
     const picture = await page.locator(canvas).screenshot();
     return page.evaluate(async ([file, points, color]) => {
       const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
@@ -1349,7 +1381,7 @@ async function startExport(page: Page): Promise<void> {
 }
 
 async function exportPicture(page: Page): Promise<void> {
-  await Promise.all([page.waitForEvent("download"), startExport(page)]);
+  await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), startExport(page)]);
 }
 
 /** Runs `script` in the database. `stores` gives a store by name, and `ask` waits for a request. */

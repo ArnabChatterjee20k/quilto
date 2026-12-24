@@ -15,8 +15,10 @@ const UPLOAD_BUDGET_MS = 4;
 const COMING_BACK_BUDGET_MS = 12;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
-/** Handing over 1,000 files at once would hold up the page for about 40 ms. */
-const FILES_PER_MESSAGE = 100;
+/** The page waits for the browser while it hands over a file, up to a few milliseconds for each on a busy machine. */
+const FILES_PER_MESSAGE = 8;
+/** Waiting for each answer would cost a round trip through the busy page for every message. */
+const MESSAGES_UNDERWAY = 8;
 /** With many photos, faces are used in batches. Each one draws the collage again and holds up the sharper copies. */
 const FACE_BATCH_MS = 1000;
 
@@ -148,7 +150,7 @@ export function createPhotoLibrary(
 
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
   const shapeless: ShapeRequest[] = [];
-  let isReadingShapes = false;
+  let messagesUnderway = 0;
   const shapeWorker = new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" });
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
     listed = undefined;
@@ -156,16 +158,16 @@ export function createPhotoLibrary(
       const entry = library.get(photoId);
       if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
     }
+    messagesUnderway--;
     if (shapeless.length > 0) readNextShapes();
-    else {
-      isReadingShapes = false;
-      onShapes();
-    }
+    else if (messagesUnderway === 0) onShapes();
   };
 
   function readNextShapes(): void {
-    isReadingShapes = true;
+    if (shapeless.length === 0 || messagesUnderway === MESSAGES_UNDERWAY) return;
+    messagesUnderway++;
     shapeWorker.postMessage(shapeless.splice(0, FILES_PER_MESSAGE));
+    setTimeout(readNextShapes); // In a task of its own, so that input can come between.
   }
 
   function freeThumbnail(photoId: string): void {
@@ -179,7 +181,7 @@ export function createPhotoLibrary(
       for (const { photoId: id, file } of added)
         library.set(id, { file, likeness: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
       shapeless.push(...added);
-      if (!isReadingShapes) readNextShapes();
+      readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
     restore(photos) {
@@ -192,7 +194,7 @@ export function createPhotoLibrary(
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable) shapeless.push({ photoId: id, file });
       }
-      if (shapeless.length > 0 && !isReadingShapes) readNextShapes();
+      readNextShapes();
     },
     complete(files, photoIds) {
       const isIncomplete = ({ file, unreadable }: LibraryPhoto) => isStandIn(file) || unreadable;

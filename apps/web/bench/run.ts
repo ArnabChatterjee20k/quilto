@@ -2,6 +2,9 @@
  * Imports 1,000 photos into the built app and measures how it feels. Exits with 1 when a target is missed.
  * Give a folder to use your own photos: npm run bench -w @quilto/web -- path/to/photos
  *
+ * Imports are also measured without drawing. With software graphics most of a long task is waiting for the picture, so
+ * only that shows whether a pause is the app's own.
+ *
  * The browser has no window here, and then it often draws with software. To measure your real graphics card, in a
  * visible window: npm run bench:gpu -w @quilto/web
  * Leave that window in front until it closes. Add "-- --pixel-ratio 3" to draw as many pixels as a phone does.
@@ -13,16 +16,19 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { RendererStats } from "@quilto/renderer";
+import type { Renderer, RendererStats } from "@quilto/renderer";
 import { build, preview } from "vite";
 import { generatePhotos } from "../e2e/generated-photos.ts";
 
 const PHOTO_COUNT = 1000;
 const PHOTO = { width: 1600, height: 1200 };
+const SOME_PHOTO_COUNT = 300;
 const CAMERA_PHOTO_COUNT = 24;
 const CAMERA_PHOTO = { width: 4000, height: 3000 };
 /** Even, so a slider ends where it began and every press changes the picture. */
 const SLIDER_PRESSES = 16;
+/** Right after an import. */
+const STEPS_RIGHT_AFTER = 40;
 /** Photos with different contents. The rest are the same files under other names, decoded just the same. */
 const DISTINCT_PHOTOS = 8;
 /** The targets in AGENTS.md. */
@@ -49,6 +55,7 @@ declare global {
     /** Not recorded in drawnFrames. */
     requestUnrecordedFrame: typeof requestAnimationFrame;
     rendererStats(): RendererStats;
+    renderer: Renderer;
   }
 }
 
@@ -99,6 +106,12 @@ try {
   const chosen = await traceImport(appUrl, photos.paths, choosePhotos);
   const dropped = await traceImport(appUrl, photos.paths, dropPhotos);
   const camera = await traceImport(appUrl, cameraPhotos.paths, choosePhotos);
+  const some = await traceImport(appUrl, photos.paths.slice(0, SOME_PHOTO_COUNT), choosePhotos);
+  const withoutDrawing = {
+    [`${photos.paths.length} photos`]: await traceImport(appUrl, photos.paths, choosePhotos, false),
+    [`${Math.min(SOME_PHOTO_COUNT, photos.paths.length)} photos`]: await traceImport(appUrl, photos.paths.slice(0, SOME_PHOTO_COUNT), choosePhotos, false),
+    [`${CAMERA_PHOTO_COUNT} 12 MP photos`]: await traceImport(appUrl, cameraPhotos.paths, choosePhotos, false),
+  };
   const softwareGraphics = /swiftshader|llvmpipe|software|basic render/i.test(stats.gpuName);
 
   const results = {
@@ -116,6 +129,8 @@ try {
       mainThread: chosen,
       mainThreadWhenDropped: dropped,
     },
+    somePhotos: { photos: Math.min(SOME_PHOTO_COUNT, photos.paths.length), mainThread: some },
+    mainThreadWithoutDrawing: withoutDrawing,
     layoutChangeMs,
     framesPerSecond: { panning: panning.perSecond, zooming: zooming.perSecond, blankPage: onBlankPage.perSecond },
     /** Per step of a drag: handling the pointer event and drawing the frame. */
@@ -141,6 +156,12 @@ try {
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
+    ...Object.fromEntries(([[`${photos.paths.length} photos`, chosen], [`${SOME_PHOTO_COUNT} photos`, some], ["12 MP photos", camera]] as const).map(
+      ([name, use]) => [`No main-thread task over ${TASK_TARGET_MS} ms, slider right after importing ${name}`, taskVerdict(use.rightAfter, softwareGraphics)])),
+    ...Object.fromEntries(Object.entries(withoutDrawing).flatMap(([name, use]) => [
+      [`No task of our own over ${TASK_TARGET_MS} ms, ${name}`, taskVerdict(use, softwareGraphics)],
+      [`No task of our own over ${TASK_TARGET_MS} ms, slider right after importing ${name}`, taskVerdict(use.rightAfter, softwareGraphics)],
+    ])),
     [`${FRAMES_PER_SECOND_TARGET} fps while panning and zooming`]:
       softwareGraphics || !reachesTarget(onBlankPage.perSecond) ? "not provable here"
       : reachesTarget(panning.perSecond, zooming.perSecond) ? "met" : "not met",
@@ -158,8 +179,8 @@ process.exitCode = Object.values(targets).includes("not met") ? 1 : 0;
 type Verdict = "met" | "not met" | "not provable here";
 
 /** With software graphics a long task can be all waiting. One that is long by its own work misses the target anywhere. */
-function taskVerdict({ longestTasks, mostProcessorMs }: MainThreadUse, softwareGraphics: boolean): Verdict {
-  if (longestTasks[0]!.wallMs <= TASK_TARGET_MS) return "met";
+function taskVerdict({ longestTasks, mostProcessorMs }: TaskSummary, softwareGraphics: boolean): Verdict {
+  if (longestTasks.length === 0 || longestTasks[0]!.wallMs <= TASK_TARGET_MS) return "met";
   return softwareGraphics && mostProcessorMs <= TASK_TARGET_MS ? "not provable here" : "not met";
 }
 
@@ -248,10 +269,16 @@ async function browserMemoryMb(): Promise<number> {
   return Math.round(residentKb.trim().split("\n").reduce((sum, kb) => sum + Number(kb), 0) / 1024);
 }
 
-async function traceImport(url: string, paths: readonly string[], give: typeof choosePhotos): Promise<MainThreadUse> {
+/** The slider moves as soon as the import is done, when a person would start to edit. */
+async function traceImport(url: string, paths: readonly string[], give: typeof choosePhotos, isDrawing = true): Promise<MainThreadUse> {
   const page = await openPage(url);
+  if (!isDrawing) await page.evaluate(() => (window.renderer.draw = () => {}));
+  await page.waitForTimeout(1000); // A person takes at least that long. The page gets its shaders ready meanwhile.
   await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "gpu"] });
+  const slider = page.getByRole("slider", { name: "Space between photos" });
   await importPhotos(page, paths, give);
+  await slider.focus();
+  for (let i = 0; i < STEPS_RIGHT_AFTER; i++) await page.keyboard.press(i < STEPS_RIGHT_AFTER / 2 ? "ArrowRight" : "ArrowLeft");
   const trace = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] };
   await page.close();
   return mainThreadUse(trace.traceEvents);
@@ -278,19 +305,25 @@ interface TaskTime {
   readonly waitingForGraphicsMs: number;
 }
 
-interface MainThreadUse {
+interface MainThreadUse extends TaskSummary {
   /**
    * The browser's work before it tells the page about the files. A blank page has it too, so it isn't held against
    * the target. The rest of that task is: it counts as a task of its own below.
    */
   readonly fileHandover: TaskTime;
   readonly appPartOfHandoverTask: TaskTime;
+  readonly framesWhileImporting: number;
+  /** While a slider moves, from the last photo until it is let go. */
+  readonly rightAfter: TaskSummary;
+}
+
+interface TaskSummary {
   readonly longestTasks: readonly TaskTime[];
   readonly tasksOverTarget: number;
   readonly mostProcessorMs: number;
 }
 
-/** The tasks on the page's main thread, from the event that gives it the files until the last photo is in. */
+/** The tasks on the page's main thread, from the event that gives it the files. */
 function mainThreadUse(events: readonly TraceEvent[]): MainThreadUse {
   const end = events.find((event) => event.name === "import-finished");
   const mainThread = events.filter(({ pid, tid }) => pid === end?.pid && tid === end.tid).sort((a, b) => a.ts - b.ts);
@@ -303,17 +336,25 @@ function mainThreadUse(events: readonly TraceEvent[]): MainThreadUse {
     return { wallMs: round((to.ts - from.ts) / 1000), processorMs: round((to.tts - from.tts) / 1000), waitingForGraphicsMs: round(waiting / 1000) };
   };
   const [handoverTask, ...laterTasks] = mainThread
-    .filter(({ name, ts, dur = 0 }) => name === "RunTask" && dur >= 1000 && ts + dur >= filesArrive.ts && ts <= end.ts) // The browser gives no processor time for the tiniest.
+    .filter(({ name, ts, dur = 0 }) => name === "RunTask" && dur >= 1000 && ts + dur >= filesArrive.ts) // The browser gives no processor time for the tiniest.
     .map((task) => ({ from: startOf(task), to: { ts: task.ts + task.dur!, tts: startOf(task).tts + task.tdur! } }));
   if (!handoverTask || handoverTask.from.ts > filesArrive.ts) throw new Error("The trace has no task in which the files arrive");
   const appPartOfHandoverTask = taskTime(startOf(filesArrive), handoverTask.to);
-  const tasks = [appPartOfHandoverTask, ...laterTasks.map(({ from, to }) => taskTime(from, to))];
+  const timesOf = (tasks: typeof laterTasks) => tasks.map(({ from, to }) => taskTime(from, to));
   return {
     fileHandover: taskTime(handoverTask.from, startOf(filesArrive)),
     appPartOfHandoverTask,
+    framesWhileImporting: mainThread.filter(({ name, ts }) => name === "FireAnimationFrame" && ts <= end.ts).length,
+    ...summaryOf([appPartOfHandoverTask, ...timesOf(laterTasks.filter(({ from }) => from.ts <= end.ts))]),
+    rightAfter: summaryOf(timesOf(laterTasks.filter(({ from }) => from.ts > end.ts))),
+  };
+}
+
+function summaryOf(tasks: readonly TaskTime[]): TaskSummary {
+  return {
     longestTasks: tasks.toSorted((a, b) => b.wallMs - a.wallMs).slice(0, 3),
     tasksOverTarget: tasks.filter((task) => task.wallMs > TASK_TARGET_MS).length,
-    mostProcessorMs: Math.max(...tasks.map((task) => task.processorMs)),
+    mostProcessorMs: Math.max(0, ...tasks.map((task) => task.processorMs)),
   };
 }
 
