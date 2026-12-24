@@ -48,7 +48,9 @@ test("photos of other things count as different, also in the same colors", () =>
   expect(pairsIn(photos).length).toBeLessThanOrEqual(4); // Of 435.
 });
 
-test("photos with nothing in them don't look like anything", () => {
+test("photos with hardly anything in them don't look like anything", () => {
+  const sky = (brightest: number): Thumbnail => ({ width: 48, height: 32, pixels: Uint8ClampedArray.from({ length: 48 * 32 * 4 }, (_, i) => brightest - i / 300 - (i % 4 === 0 ? 60 : 0)) });
+  expect(pairsIn([sky(220), sky(230), sky(200)])).toEqual([]);
   const plain = (value: number): Thumbnail => ({ width: 48, height: 32, pixels: new Uint8ClampedArray(48 * 32 * 4).fill(value) });
   expect(pairsIn([plain(200), plain(200), plain(210), { width: 1, height: 1, pixels: new Uint8ClampedArray(4) }, { width: 48, height: 1, pixels: new Uint8ClampedArray(192) }])).toEqual([]);
 });
