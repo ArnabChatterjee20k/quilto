@@ -2,12 +2,13 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { cornersChoice, cornersFor, gapFor, mostSpacing, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, cornersFor, gapFor, mostSpacing, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { styleInWords } from "./photo-style-choices.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
+import { onOtherCanvas } from "./text-fitting.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
 const MOST_ROWS_OR_COLUMNS = 60;
@@ -75,7 +76,11 @@ export function createSettings(
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
   largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: largeIn(event.detail.value) }));
-  size.addEventListener("valuechange", (event) => editing.change("Size", { size: String(event.detail.value) }));
+  size.addEventListener("valuechange", (event) => {
+    const next = String(event.detail.value);
+    const { size, texts } = editing.choices;
+    editing.change("Size", { size: next, texts: onOtherCanvas(texts, canvasSizes[size]!, canvasSizes[next]!) });
+  });
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));

@@ -1,0 +1,76 @@
+import { textLimits } from "@quilto/engine";
+import type { CanvasSize, CollageText, Point, SnapGuide } from "@quilto/engine";
+import type { TextFrame } from "./text-drawing.ts";
+import type { FrameHandle } from "./tile-frame.ts";
+
+type Place = Partial<Pick<CollageText, "x" | "y" | "width" | "size" | "angle">>;
+
+/** Smaller ones can't be read, and are hard to pick up again. */
+export const SMALLEST_TEXT = 0.015;
+const SNAP_DEGREES = 4;
+
+/** The text moved by canvas pixels. Its middle jumps to the canvas's within `snapDistance`. */
+export function movedText(text: CollageText, canvas: CanvasSize, dx: number, dy: number, snapDistance: number): { readonly place: Place; readonly guides: readonly SnapGuide[] } {
+  const guides: SnapGuide[] = [];
+  const along = (axis: "x" | "y", by: number) => {
+    const [length, across] = axis === "x" ? [canvas.width, canvas.height] : [canvas.height, canvas.width];
+    const middle = Math.max(0, Math.min(length, text[axis] * length + by));
+    if (Math.abs(middle - length / 2) > snapDistance || snapDistance === 0) return middle / length;
+    guides.push({ axis, at: length / 2, from: 0, to: across });
+    return 0.5;
+  };
+  return { place: { x: along("x", dx), y: along("y", dy) }, guides };
+}
+
+/**
+ * The text with a corner or side dragged by canvas pixels. The opposite one stays. A corner makes letters larger and
+ * breaks no line, and a side makes lines longer, but never shorter than `narrowest`, a share of the canvas's width. `frame` is where the text is.
+ */
+export function resizedText(text: CollageText, frame: TextFrame, canvas: CanvasSize, handle: Exclude<FrameHandle, "turn" | "n" | "s">, dx: number, dy: number, narrowest: number): Place {
+  const turn = (frame.angle * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const [right, down] = [dx * cos + dy * sin, dy * cos - dx * sin];
+  const sideX = handle.endsWith("w") ? -1 : 1;
+  const sideY = handle.startsWith("n") ? -1 : handle.startsWith("s") ? 1 : 0;
+  const fromCorner = { x: sideX * frame.width, y: sideY * frame.height };
+  const middleMoved = (width: number, height: number): Place => {
+    const [byX, byY] = [(sideX * (width - frame.width)) / 2, (sideY * (height - frame.height)) / 2];
+    return { x: (frame.x + byX * cos - byY * sin) / canvas.width, y: (frame.y + byX * sin + byY * cos) / canvas.height };
+  };
+  if (sideY === 0) {
+    const width = Math.max(narrowest * canvas.width, Math.min(textLimits.maxWidth * canvas.width, frame.width + sideX * right));
+    return { ...middleMoved(width, frame.height), width: width / canvas.width };
+  }
+  const asked = 1 + (right * fromCorner.x + down * fromCorner.y) / (fromCorner.x ** 2 + fromCorner.y ** 2);
+  const scale = Math.max(Math.min(1, SMALLEST_TEXT / text.size), textLimits.minWidth / text.width, Math.min(asked, textLimits.maxSize / text.size, textLimits.maxWidth / text.width));
+  return { ...middleMoved(frame.width * scale, frame.height * scale), width: text.width * scale, size: text.size * scale };
+}
+
+/** Between a text that was moved back onto the canvas and its edge, as a share of the canvas's width. */
+export const EDGE_MARGIN = 0.015;
+
+/**
+ * Where a text has to go to be whole on the canvas after it grew from `before` to `after`: as near as possible, and in the
+ * middle in a direction it is too long for. If it didn't grow, it stays, because someone can put a text over the edge on purpose.
+ */
+export function placeOnCanvas(before: TextFrame, canvasBefore: CanvasSize, after: TextFrame, canvas: CanvasSize): Pick<CollageText, "x" | "y"> {
+  const [old, now] = [turnedSize(before, canvasBefore), turnedSize(after, canvas)];
+  const place = { x: after.x / canvas.width, y: after.y / canvas.height };
+  if (now.x <= old.x + 1e-6 && now.y <= old.y + 1e-6) return place;
+  const within = (at: number, size: number, margin: number) => (size + margin * 2 > 1 ? 0.5 : Math.max(size / 2 + margin, Math.min(1 - size / 2 - margin, at)));
+  return { x: within(place.x, now.x, EDGE_MARGIN), y: within(place.y, now.y, (EDGE_MARGIN * canvas.width) / canvas.height) };
+}
+
+/** The width and height that a turned frame takes, as shares of the canvas's. */
+function turnedSize({ width, height, angle }: TextFrame, canvas: CanvasSize): Point {
+  const turn = (angle * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  return { x: (width * cos + height * sin) / canvas.width, y: (width * sin + height * cos) / canvas.height };
+}
+
+/** Turned by clockwise degrees. It jumps to straight and to halfway between. */
+export function turnedText(text: CollageText, by: number): Place {
+  const angle = text.angle + by;
+  const nearest = Math.round(angle / 45) * 45;
+  return { angle: Math.abs(angle - nearest) <= SNAP_DEGREES ? nearest : angle };
+}

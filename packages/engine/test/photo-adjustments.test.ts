@@ -119,7 +119,7 @@ describe("adjustPixels", () => {
         }
       }
     }
-  });
+  }, 60_000); // It adjusts 8 million pixels, which takes over 5 s on a busy machine.
 
   it("fits what the screen can't show without a change of hue, as cutting it off would do", () => {
     const tones: Rgb[] = [[240, 200, 178], [250, 214, 190], [255, 200, 160], [120, 200, 255]];

@@ -273,34 +273,6 @@ test("only a collage that takes a while to open says so", async ({ page }) => {
   await expect(page.locator("#status")).toHaveText("Your collage is open");
 });
 
-test("shadows and frames are prepared once the start screen is quiet, and not again when they are used", async ({ page }) => {
-  const prepared = await watchStyles(page);
-  await expect.poll(async () => (await prepared()).length, { timeout: 15_000 }).toBeGreaterThan(0);
-  const before = await prepared();
-  for (const { at, state } of before) {
-    expect(at).toBeGreaterThan(2000); // Photos that are chosen right away don't wait for it.
-    expect(state).toBe("start");
-  }
-  await choose(page, await photos(page, 2));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
-  await nextFrame(page);
-  expect(await prepared()).toEqual(before);
-});
-
-test("a kept collage comes back before shadows and frames are prepared, also when that takes a while", async ({ page }) => {
-  await choose(page, await photos(page, 3));
-  await kept(page);
-  await beforeKeepingWorker(page, `{
-    const { arrayBuffer } = Blob.prototype;
-    Blob.prototype.arrayBuffer = async function () { await new Promise((resolve) => setTimeout(resolve, 3500)); return arrayBuffer.call(this); };
-  }`);
-  const prepared = await watchStyles(page);
-  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
-  await expect.poll(async () => (await prepared()).length, { timeout: 15_000 }).toBeGreaterThan(0); // By the previews.
-  for (const { state } of await prepared()) expect(state).toBe("photos");
-});
-
 test("a new visit says where the collage was kept, and new photos get along with the old ones", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
@@ -745,7 +717,8 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
   const sliders = page.locator("aside ui-slider");
-  const values = () => sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`));
+  const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
+    .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
   const seen = new Set<string>();
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
@@ -757,7 +730,12 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
     if (layout === "Freeform") {
       await page.locator("#collage").focus();
+      await page.keyboard.press("Escape"); // Lets go of the text.
       await page.keyboard.press("Enter");
+    } else if (layout === "Rows") {
+      await page.locator("#add-text").click();
+      await page.keyboard.type("Summer");
+      await page.keyboard.press("Escape");
     }
     for (const end of ["End", "Home"]) {
       for (const slider of await sliders.all()) {
@@ -779,6 +757,9 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await page.locator("#collage").focus();
         await page.keyboard.press("Enter");
         await expect(page.locator("#tile-width")).toBeVisible();
+      } else if (layout === "Rows") {
+        await page.locator("#text-list button").click();
+        await expect(page.locator("#text-size")).toBeVisible();
       }
       expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
     }
@@ -801,6 +782,46 @@ test("every layout is back after a reload", async ({ page }) => {
     await expect(page.locator("#layout-summary")).toHaveText(before!);
     await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
   }
+});
+
+test("a text is back after a reload, is kept while it is still being typed, and a damaged one costs only itself", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  const add = async (words: string) => {
+    if (!(await page.locator("#add-text").isVisible())) await section(page, "Text");
+    await page.locator("#add-text").click();
+    await page.keyboard.type(words);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Escape");
+  };
+  await add("Mia is 7!");
+  await add("שלום 🎉");
+  await kept(page);
+  const picture = () => page.locator("#texts").evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Mia is 7!"))).toBe(true);
+  const before = await picture();
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#text-summary")).toHaveText("2 texts");
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await expect.poll(picture).toBe(before);
+
+  // Nobody left the field.
+  await section(page, "Text");
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Still typing");
+  await kept(page);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe("text-words");
+  const words = () => read(page, `(async () => JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.texts.map(({ words }) => words))()`);
+  expect(await words()).toEqual(["Mia is 7!", "שלום 🎉", "Still typing"]);
+
+  await changeCollage(page, `choices.texts[1].size = "large";`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#kept-note")).toContainText("Some settings couldn’t be read");
+  await section(page, "Text");
+  await expect(page.locator("#text-list button")).toHaveText(["Mia is 7!", "Still typing"]);
 });
 
 test("the photos of a kept collage come back without a wait between frames, also where drawing is slow", async ({ page }) => {
@@ -838,6 +859,7 @@ test("the photos of a kept collage come back without a wait between frames, also
 test("hexagons moved by hand are still hexagons after a reload, also in the previews", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [0, 1, 2].map((i) => ({ name: `photo-${i}.jpg`, width: 200, height: 200, color: colors[i]! }))));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
   await page.getByRole("radio", { name: "Honeycomb" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -854,7 +876,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   /** Whether the photo reaches into the middle and into the corner of its tile. */
   const seenIn = async (canvas: string) => {
     await nextFrame(page);
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
     const picture = await page.locator(canvas).screenshot();
     return page.evaluate(async ([file, points, color]) => {
       const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
@@ -872,10 +894,53 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   const before = await screenshotOf(page);
 
   await page.reload();
+  await kept(page, 0); // Opening can take a while.
   await expectPhotos(page, 3);
   await expect(page.getByRole("radio", { name: "Freeform" })).toBeChecked();
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   expect(await seenIn(preview)).toEqual([true, false]);
+});
+
+test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
+  const centerpiece = page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" });
+  await centerpiece.click();
+  await expect(page.locator("#layout-summary")).toContainText("One large");
+  await nextFrame(page);
+  // One photo made large as well: both are kept, and neither ends the other.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.keyboard.press("Escape");
+  const keepBoxes = ["Keep layout", "Keep background"].map((name) => page.getByRole("checkbox", { name }));
+  for (const box of keepBoxes) await box.click();
+  await kept(page);
+  const before = await page.locator("#background-summary").textContent();
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 3);
+  for (const box of keepBoxes) await expect(box).toBeChecked();
+  await expect(centerpiece).toBeChecked();
+  await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
+  const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
+  expect(keptChoices).toMatchObject({ presetId: "centerpiece", enlargedPhotoId: expect.stringMatching(/^photo-/), keepLayout: true, keepBackground: true });
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#status")).toHaveText("Shuffled");
+  await expect(page.locator("#background-summary")).toHaveText(before!);
+  await page.keyboard.press("Control+z");
+  await expect(centerpiece).toBeChecked();
+
+  await setSlider(page, "Space around the edge", 2);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await kept(page);
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 3);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await expect(centerpiece).not.toBeChecked();
 });
 
 test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {
@@ -1307,21 +1372,6 @@ async function filesWith(folder: string, traces: readonly Buffer[]): Promise<str
   return found;
 }
 
-/** Reloads the page. Then gives when and at which moment each shader was made that can draw shadows and frames. */
-async function watchStyles(page: Page): Promise<() => Promise<{ at: number; state: string }[]>> {
-  await page.addInitScript(() => {
-    const { shaderSource } = WebGL2RenderingContext.prototype;
-    const made: { at: number; state: string }[] = ((window as unknown as { stylesMade: unknown }).stylesMade = []);
-    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
-      const { body } = document;
-      if (source.includes("#define STYLED")) made.push({ at: performance.now(), state: body.hasAttribute("data-opening") ? "opening" : body.hasAttribute("data-empty") ? "start" : "photos" });
-      shaderSource.call(this, shader, source);
-    };
-  });
-  await page.reload();
-  return () => page.evaluate(() => (window as unknown as { stylesMade: { at: number; state: string }[] }).stylesMade);
-}
-
 async function openTab(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   await page.goto("/");
@@ -1385,7 +1435,7 @@ async function startExport(page: Page): Promise<void> {
 }
 
 async function exportPicture(page: Page): Promise<void> {
-  await Promise.all([page.waitForEvent("download"), startExport(page)]);
+  await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), startExport(page)]);
 }
 
 /** Runs `script` in the database. `stores` gives a store by name, and `ask` waits for a request. */

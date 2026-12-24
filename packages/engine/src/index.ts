@@ -25,7 +25,7 @@ export type { PhotoColor, Thumbnail } from "./photo-colors.ts";
 export { arrangementFrom, matchPhotos, minTileShare, placeTiles, restackTile, setTileLocked, setTileShape, tileAt } from "./arrangement.ts";
 export { moveTile, resizeTile, startTileDrag, turnTile } from "./tile-drag.ts";
 export type { SnapGuide, TileDrag, TileDragStep, TileHandle } from "./tile-drag.ts";
-export { startHistory, recordEdit, beginGesture, endGesture, undo, redo, maxUndoSteps } from "./edit-history.ts";
+export { startHistory, recordEdit, beginGesture, endGesture, undo, redo, maxUndoSteps, isSame } from "./edit-history.ts";
 export type { EditHistory, EditStep } from "./edit-history.ts";
 export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePhotoPlacement, zoomPhotoInFrame } from "./photo-crop.ts";
 export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf } from "./outline.ts";
@@ -34,5 +34,5 @@ export { addText, changeText, textFonts, textLimits, usableWords } from "./text.
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";
 export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
-export { breakLines } from "./text-lines.ts";
+export { breakLines, widthsNeeded } from "./text-lines.ts";
 export type { TextLine } from "./text-lines.ts";

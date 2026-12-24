@@ -1,4 +1,4 @@
-import type { CanvasSize, Collage, PhotoAdjustments, PhotoCrop, Placements } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageText, PhotoAdjustments, PhotoCrop, Placements } from "@quilto/engine";
 
 export interface PhotoToDraw {
   readonly file: File;
@@ -21,6 +21,7 @@ export interface Picture {
   readonly angles: Float32Array | undefined;
   /** The own colors of each photo. Undefined for those of the collage. */
   readonly adjustments: readonly (PhotoAdjustments | undefined)[];
+  readonly texts: readonly CollageText[];
 }
 
 export type PictureFormat = "png" | "jpeg";
