@@ -197,8 +197,19 @@ describe("shuffledLook", () => {
   it("reaches every kind of layout that a preset has", () => {
     const seen = new Set<string>();
     shuffles(24, { layout: false, background: false }, (_, { layout }) => seen.add(layout.kind));
-    expect([...seen].sort()).toEqual([...new Set(collagePresets.map(({ layout }) => layout.kind))].sort());
+    for (const { layout } of collagePresets) expect(seen).toContain(layout.kind);
     expect(seen).toContain("grid");
+  });
+
+  it("takes the large photo in the corner and in the middle for two looks", () => {
+    const spotlight = collagePresets.find(({ id }) => id === "spotlight")!;
+    const from = lookOf(spotlight, photos(24));
+    const places = new Set<string>();
+    for (let seed = 1; seed <= 3000; seed++) {
+      const { layout, margin, photoStyle } = shuffledLook(from, photos(24), { layout: false, background: false }, randomFrom(seed * 7919));
+      if (layout.kind === "feature" && margin === from.margin && photoStyle === from.photoStyle) places.add(layout.at);
+    }
+    expect([...places]).toEqual(["center"]); // The corner would be what is there already.
   });
 
   it("changes a mosaic of one to three photos", () => {
@@ -231,6 +242,16 @@ describe("shuffledLook", () => {
       if (layout.kind === "mosaic") seeds.push(layout.seed);
     });
     expect(new Set(seeds).size).toBeGreaterThan(seeds.length * 0.9);
+  });
+
+  it("also chooses Honeycomb and Circles, now and then", () => {
+    const kinds = new Map<string, number>();
+    shuffles(24, { layout: false, background: false }, (_, { layout }) => kinds.set(layout.kind, (kinds.get(layout.kind) ?? 0) + 1));
+    const all = [...kinds.values()].reduce((sum, count) => sum + count);
+    for (const kind of ["honeycomb", "circles"]) {
+      expect(kinds.get(kind)! / all, kind).toBeGreaterThan(0.02);
+      expect(kinds.get(kind)! / all, kind).toBeLessThan(0.12);
+    }
   });
 
   it("doesn't round the corners of photos that touch when it keeps the layout", () => {

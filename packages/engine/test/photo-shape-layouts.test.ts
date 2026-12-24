@@ -320,6 +320,24 @@ it("masonry uses the requested columns, equally wide, and rounds or ignores unus
   for (const columns of [0, -3, 0.5, NaN, -Infinity]) expect(at(columns)).toEqual(at("auto"));
 });
 
+it("mosaic arranges three to five photos differently for seeds next to each other, and crops hardly more for it", () => {
+  for (const canvas of [square, wide, { width: 1080, height: 1920 }])
+    for (const [count, fewest] of [[3, 2], [4, 3], [5, 4]] as const) {
+      let ways = 0;
+      let most = 0;
+      for (let set = 1; set <= 20; set++) {
+        const input = photos(count, set * 1000);
+        /** Of the photos' height, on average. */
+        const lost = (rects: Rect[]) => rects.reduce((sum, { width, height }, i) => sum + 1 - Math.min(1, input[i]!.width / input[i]!.height / (width / height)), 0) / count;
+        const arranged = Array.from({ length: 6 }, (_, seed) => place(input, collage(canvas, { kind: "mosaic", seed })));
+        ways += new Set(arranged.map((rects) => JSON.stringify(rects.map(({ x, y }) => [Math.round((x * 20) / canvas.width), Math.round((y * 20) / canvas.height)])))).size / 20;
+        most = Math.max(most, ...arranged.map(lost));
+      }
+      expect(ways, `${count} photos, ${canvas.width}x${canvas.height}`).toBeGreaterThan(fewest);
+      expect(most, `${count} photos, ${canvas.width}x${canvas.height}`).toBeLessThan(0.45);
+    }
+});
+
 it("mosaic repeats for the same seed, differs for another, and mixes large and small cells", () => {
   const input = photos(23);
   const at = (seed: number) => place(input, collage(square, { kind: "mosaic", seed }));

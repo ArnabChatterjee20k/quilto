@@ -141,6 +141,22 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expectSavedAsShown(page);
 });
 
+// Every edge is slanted or round, so more pixels lie on one.
+for (const layout of ["Honeycomb", "Circles"])
+  test(`${layout} is saved as it is on screen, also with a crop and in Freeform`, async ({ page }) => {
+    await choose(page, await generatePhotos(page, photos));
+    await page.getByRole("radio", { name: layout }).click();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowUp");
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+    await expectSavedAsShown(page, 0.002);
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await expectSavedAsShown(page, 0.002);
+  });
+
 test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.getByRole("radio", { name: "Freeform" }).click();

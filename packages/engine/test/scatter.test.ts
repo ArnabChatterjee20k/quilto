@@ -39,7 +39,7 @@ function seen(input: readonly Photo[], collage: Collage): { shares: number[]; em
 
 it("covers the whole area inside the margin and hides no photo", () => {
   for (const canvas of canvases)
-    for (const count of [1, 2, 3, 4, 6, 9, 14, 23, 40])
+    for (const count of [2, 3, 4, 6, 9, 14, 23, 40])
       for (const shapes of [usualShapes, [3 / 4, 2 / 3, 9 / 16], [3 / 2], [3, 1 / 3, 1], [3, 2.5, 1 / 3, 0.4]])
         for (const margin of [0, 60]) {
           const { shares, empty } = seen(photos(count, count, shapes), scatter(canvas, margin));
@@ -47,6 +47,25 @@ it("covers the whole area inside the margin and hides no photo", () => {
           expect(empty, label).toBe(0);
           expect(Math.min(...shares), label).toBeGreaterThan(0.55);
         }
+});
+
+it("shows a single photo as a whole print, turned, with all corners on the canvas and little cropped", () => {
+  for (const canvas of canvases)
+    for (const shape of [1 / 3, 9 / 16, 2 / 3, 1, 3 / 2, 16 / 9, 3])
+      for (const margin of [0, 60]) {
+        const { placements, angles } = placeLayout([{ id: "0", width: 3000 * shape, height: 3000 }], scatter(canvas, margin));
+        const [x, y, width, height] = placements as unknown as [number, number, number, number];
+        const turn = (angles[0]! * Math.PI) / 180;
+        const label = `${shape.toFixed(2)} on ${canvas.width}x${canvas.height}, margin ${margin}`;
+        expect(Math.abs(angles[0]!), label).toBeGreaterThan(2);
+        const reach = [[width, height], [height, width]].map(([along, across]) => (along! * Math.cos(turn) + across! * Math.abs(Math.sin(turn))) / 2) as [number, number];
+        const room = [canvas.width / 2 - margin, canvas.height / 2 - margin] as const;
+        expect(x + width / 2, label).toBeCloseTo(canvas.width / 2, 2);
+        expect(y + height / 2, label).toBeCloseTo(canvas.height / 2, 2);
+        // As large as fits, with a little room left for the shadow.
+        expect(Math.max(reach[0] / room[0], reach[1] / room[1]), label).toBeCloseTo(0.92, 3);
+        expect(Math.max(width / height / shape, (shape * height) / width), label).toBeLessThan(1.251);
+      }
 });
 
 it("shows most of the height of every photo, although it is cropped and partly covered", () => {
@@ -177,7 +196,7 @@ it("stays usable for broken photos, extreme canvases and unusable lengths", () =
         expect(placements[i * 4 + 2]!).toBeLessThan(canvas.width * 1.4);
         expect(placements[i * 4 + 3]!).toBeLessThan(canvas.height * 1.4);
       });
-      if (input.length < 10) expect(seen(input, scatter(canvas, 5)).empty).toBe(0);
+      if (input.length > 1 && input.length < 10) expect(seen(input, scatter(canvas, 5)).empty).toBe(0);
     }
   for (const bad of [0, -10, NaN, Infinity]) {
     const { placements, angles } = placeLayout(photos(9), scatter({ width: bad, height: 500 }, bad));

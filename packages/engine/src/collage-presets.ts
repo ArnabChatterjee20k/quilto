@@ -67,7 +67,9 @@ export const collagePresets: readonly CollagePreset[] = [
     shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "paper", width: 14 },
   }),
   preset("classic", "Classic", grid, 8, 0, 0, solid("#ffffff"), ["Neutral", "Dark"]),
-  preset("daydream", "Daydream", mosaic(11), 16, 76, 22, "photo-blur", ["Soft", "Vivid", "From photos"]),
+  preset("daydream", "Daydream", mosaic(11), 16, 76, 22, "photo-blur", ["Soft", "Vivid", "From photos"], {
+    shadow: { strength: 0.4, softness: 40, distance: 8 },
+  }),
   preset("spotlight", "Spotlight", oneLarge("corner"), 14, 44, 0, solid("#22252b", 0.2), ["Dark", "From photos"], {
     frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
@@ -81,9 +83,10 @@ export const collagePresets: readonly CollagePreset[] = [
   }),
   preset("sunshine", "Sunshine", mosaic(5), 26, 40, 0, solid("#ffd447"), ["Vivid", "Warm"]),
   preset("aurora", "Aurora", mosaic(7), 12, 52, 16, builtIn("aurora"), ["Dark", "Cool"]),
-  preset("photo-pile", "Photo pile", scatter, 14, 0, 0, solid("#000000"), [], {
+  preset("photo-pile", "Photo pile", scatter, 14, 0, 0, solid("#2b2724", 0.2), [], {
     shadow: { strength: 0.6, softness: 30, distance: 6 }, frame: { kind: "print", width: 8 },
   }),
+  preset("beehive", "Beehive", { kind: "honeycomb" }, 12, 40, 0, solid("#f3dfae", 0.2), ["Neutral", "Dark", "Soft", "From photos"]),
   preset("pebbles", "Pebbles", mosaic(9), 18, 48, 80, builtIn("sea-glass"), ["Soft", "Cool"], {
     shadow: { strength: 0.3, softness: 24, distance: 8 },
   }),
@@ -96,7 +99,6 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("darkroom", "Darkroom", columns, 5, 22, 0, solid("#1b1b1c", 0.2), ["Dark"]),
   preset("picnic", "Picnic", mosaic(2), 0, 84, 0, presetPatterns.picnic, ["Pattern"]),
   preset("deckchair", "Deckchair", oneLarge("corner"), 0, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
-  preset("carnival", "Carnival", mosaic(4), 10, 30, 44, builtIn("carnival"), ["Vivid", "Warm"]),
 ];
 
 function preset(id: string, name: string, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {
@@ -130,7 +132,7 @@ function colorFromHex(hex: string): Color {
  * Photos get smaller as there are more of them, so from 24 on, gaps shrink along with their sides. Corners don't here:
  * they shrink when they are drawn, however they were chosen.
  */
-export function lookOf(preset: CollagePreset, photos: PhotosToSuit): CollageLook {
+export function lookOf(preset: Omit<CollagePreset, "id" | "name">, photos: PhotosToSuit): CollageLook {
   const { layout, margin, corners, photoStyle } = preset;
   const smaller = Math.min(1, Math.sqrt(24 / Math.max(1, photos.ids.length)));
   const gap = preset.gap === 0 ? 0 : Math.max(1, Math.round(preset.gap * smaller));

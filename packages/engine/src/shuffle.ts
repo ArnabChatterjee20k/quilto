@@ -1,7 +1,7 @@
 import type { Background } from "./background.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
 import { blurredPhoto, collagePresets, lookOf, planks, presetPatterns } from "./collage-presets.ts";
-import type { Backdrop, CollageLook, PhotosToSuit } from "./collage-presets.ts";
+import type { Backdrop, CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
 import type { Layout } from "./collage.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
 
@@ -30,6 +30,11 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
   return photoIds.map((id) => (locked.has(id) ? id : movable[next++]!));
 }
 
+/** Arrangements that only Shuffle and the layout buttons have. Their gaps are for up to 24 photos, like a preset's. */
+const ownArrangements: readonly Omit<CollagePreset, "id" | "name">[] = [
+  { layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
+];
+
 /** Another look: one preset's arrangement in front of a background that suits it. */
 export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: KeptParts, random: Random): CollageLook {
   const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
@@ -38,10 +43,10 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   const currentBackdrop = current.background.kind === "photo" ? "From photos"
     : [...backdrops].find(([, choices]) => choices.some((choice) => isSameBackground(choice, current.background)))?.[0];
 
-  // Rounding photos that touch would only leave small holes between them.
-  const staysSquare = keep.layout && photoCount > 1 && (current.gap === 0 || current.layout.kind === "scatter");
+  // Rounding photos that touch would only leave small holes between them, and hexagons and circles have no corners to round.
+  const staysSquare = keep.layout && photoCount > 1 && (current.gap === 0 || ["scatter", "honeycomb", "circles"].includes(current.layout.kind));
   const largeAt = random() < 0.5 ? "corner" : "center";
-  const arrangements = collagePresets.map((preset) => {
+  const arrangements = [...collagePresets, ...ownArrangements].map((preset) => {
     const look = lookOf(preset, photos);
     const layout: Layout = look.layout.kind === "feature" ? { kind: "feature", at: largeAt } : look.layout;
     return { suits: preset.suits, look: { ...look, layout, corners: staysSquare ? 0 : look.corners } };

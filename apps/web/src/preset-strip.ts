@@ -100,9 +100,11 @@ export function createPresetStrip(
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
+    const { enlargedPhotoId } = choices;
+    const staying = enlargedPhotoId !== null && photos[0]?.id === enlargedPhotoId ? [...choices.lockedPhotoIds, enlargedPhotoId] : choices.lockedPhotoIds;
     editing.change("Shuffle", {
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
-      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random), placesTaken: {} }),
+      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {} }),
     });
     if (!keep.background) onBackground();
     announce("Shuffled");
@@ -161,8 +163,8 @@ export function createPresetStrip(
     const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
-      const outline = keepsPlaces ? { outline: freeform.arrangement?.outline ?? "rectangle" } as const : {}; // The one it was made with.
-      const collage: Collage = { ...collageFrom(choices, sample.length), ...outline };
+      const fromChoices = collageFrom(choices, sample.length);
+      const collage = keepsPlaces ? { ...fromChoices, outline: freeform.arrangement.outline ?? "rectangle" as const } : fromChoices;
       const drawnFor = JSON.stringify([collage, devicePixelRatio]) + places;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
@@ -247,7 +249,7 @@ type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
 
 /** Puts the background behind the photos in the picture, and their shadows on it. */
 function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: TilePlacements, collage: Collage): void {
-  const { canvas, photoStyle } = collage;
+  const { photoStyle } = collage;
   const { width, height } = picture;
   const context = picture.getContext("2d")!;
   const front = new OffscreenCanvas(width, height);
@@ -255,10 +257,11 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   context.save();
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
-  const scale = width / canvas.width;
+  const scale = width / collage.canvas.width;
+  const [outline, cornerRadius] = [outlineOf(collage), cornerRadiusOf(collage)];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
-    const photo = outlinePath(outlineOf(collage), photoWidth, photoHeight, cornerRadiusOf(collage));
+    const photo = outlinePath(outline, photoWidth, photoHeight, cornerRadius);
     const turned = new Path2D();
     turned.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles[i / 4]!));
     photos.addPath(turned);

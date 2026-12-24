@@ -1166,10 +1166,6 @@ ui-checkbox svg {
   gap: 8px;
 }
 
-#layout {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .tiles ui-segmented-control-item {
   display: flex;
   flex-direction: column;
@@ -1195,6 +1191,19 @@ ui-checkbox svg {
 
 .tiles svg {
   fill: #a9a7a3;
+}
+
+/* Lower on phones, where a third row would hide that there is more below. */
+@media (width < 600px), (height <= 520px) {
+  #layout ui-segmented-control-item {
+    gap: 3px;
+    padding: 6px 2px 5px;
+  }
+
+  #layout svg {
+    width: 36px;
+    height: 28px;
+  }
 }
 
 #size ui-segmented-control-item {
@@ -1675,6 +1684,51 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     width: min-content;
     line-height: 18px;
     white-space: normal;
+  }
+}
+
+/* With little room, the kinds of background are in one row that scrolls and the sliders come after the choices, so that some of those are in sight. */
+@media (width < 880px), (height <= 520px) {
+  #background-tab {
+    flex-wrap: nowrap;
+    margin: 0 -20px;
+    padding: 0 48px 0 20px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* The last ones fade out, so it shows that there are more. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  }
+
+  #background-tab ui-segmented-control-item {
+    flex: none;
+  }
+
+  #background-tab ui-segmented-control-item:focus-visible {
+    outline-offset: -2px;
+  }
+
+  #background-adjustments {
+    position: static;
+  }
+
+  #background-problem,
+  .swatches input {
+    scroll-margin-bottom: 20px;
+  }
+}
+
+@media (width < 880px) and (height < 800px), (height <= 520px) {
+  aside > details > summary {
+    min-height: 44px;
+  }
+
+  .controls:has(#background-tab) {
+    gap: 10px;
+  }
+
+  .swatch-group:has(#suggested-backgrounds) h2 {
+    display: none;
   }
 }
 
