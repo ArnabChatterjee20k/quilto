@@ -708,10 +708,12 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
 });
 
 test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
-  await page.route(/adjusting-worker/, (route) => route.fulfill({
-    contentType: "text/javascript", // Never done.
-    body: `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`,
-  }));
+  // They are never done, and say that they are still there.
+  const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
+  await beforePictureWorker(page, `{
+    const { Worker } = self;
+    self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); } };
+  }`);
   await page.evaluate(() => {
     const alive = Object.assign(window, { alive: new Set<number>() }).alive;
     new BroadcastChannel("alive").onmessage = ({ data }) => alive.add(data);
