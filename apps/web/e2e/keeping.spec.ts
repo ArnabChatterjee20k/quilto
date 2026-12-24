@@ -2267,6 +2267,28 @@ for (const [what, change, left] of [
     expect(await storedIds(later)).toEqual({ collages: 1, pictures: 3, originals: 3 });
   });
 
+test("a kept collage opens although old files can't be deleted, and they are deleted at the next visit", async ({ page, context }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page, 2000);
+  await change(page, `
+    const [key] = await ask(stores("originals").getAllKeys());
+    const file = await ask(stores("originals").get(key));
+    stores("originals").put(file, [key[0], "photo-removed"]);
+    stores("originals").put(file, ["a collage that is gone", "photo-removed"]);`);
+  await page.close();
+  const next = await context.newPage();
+  await beforeKeepingWorker(next, `IDBObjectStore.prototype.delete = function () { this.transaction.abort(); throw new DOMException("", "UnknownError"); };`);
+  await next.goto("/");
+  await expectPhotos(next, 3);
+  await expect(next.locator("#kept-note")).toBeHidden();
+  expect((await storedIds(next)).originals).toBe(5);
+  await next.close();
+  const later = await openTab(context);
+  await expectPhotos(later, 3);
+  await kept(later, 2000);
+  expect(await storedIds(later)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+});
+
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page, 2000);
