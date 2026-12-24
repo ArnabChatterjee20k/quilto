@@ -4,6 +4,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
@@ -33,14 +34,53 @@ impl From<io::Error> for Problem {
     }
 }
 
-/// The picture being saved now, if any.
+/// The picture being saved now, if any. A canceled one can still be on its way, so each has a number.
 #[derive(Default)]
-pub struct OpenPicture(Mutex<Option<UnfinishedPicture>>);
+pub struct OpenPicture(Mutex<Option<(u32, UnfinishedPicture)>>);
 
 impl OpenPicture {
-    fn lock(&self) -> MutexGuard<'_, Option<UnfinishedPicture>> {
+    fn lock(&self) -> MutexGuard<'_, Option<(u32, UnfinishedPicture)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Replaces one that was never finished. Gives the number of the new one.
+    fn open(&self, chosen: PathBuf) -> io::Result<u32> {
+        static LAST_NUMBER: AtomicU32 = AtomicU32::new(0);
+        let number = LAST_NUMBER.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut open = self.lock();
+        // First removes the earlier one, because it can have the same name.
+        *open = None;
+        *open = Some((number, UnfinishedPicture::create(chosen)?));
+        Ok(number)
+    }
+
+    fn write(&self, number: u32, bytes: &[u8]) -> io::Result<()> {
+        match &mut *self.lock() {
+            Some((open, picture)) if *open == number => picture.file.write_all(bytes),
+            _ => Err(discarded()),
+        }
+    }
+
+    fn finish(&self, number: u32) -> io::Result<()> {
+        let file = match &*self.lock() {
+            Some((open, picture)) if *open == number => picture.file.try_clone()?,
+            _ => return Err(discarded()),
+        };
+        // Can take long on a slow disk. It can be discarded meanwhile.
+        file.sync_all()?;
+        match self.lock().take_if(|(open, _)| *open == number) {
+            Some((_, picture)) => fs::rename(&picture.unfinished, &picture.chosen),
+            None => Err(discarded()),
+        }
+    }
+
+    fn discard(&self, number: u32) {
+        self.lock().take_if(|(open, _)| *open == number);
+    }
+}
+
+fn discarded() -> io::Error {
+    io::Error::other("it was discarded")
 }
 
 /// Written next to the chosen file and renamed when complete, so a full disk can't destroy an earlier picture.
@@ -64,23 +104,30 @@ impl UnfinishedPicture {
             file,
         })
     }
-
-    fn finish(self) -> io::Result<()> {
-        self.file.sync_all()?;
-        fs::rename(&self.unfinished, &self.chosen)
-    }
 }
 
 impl Drop for UnfinishedPicture {
-    /// After `finish` it is gone already.
+    /// A finished one is gone already.
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.unfinished);
     }
 }
 
-/// Gives the name of the folder the person picked, or nothing when they closed the dialog.
+/// The place the person picked.
+#[derive(Serialize)]
+pub struct ChosenPlace {
+    picture: u32,
+    /// Its name.
+    folder: String,
+}
+
+/// Gives nothing when the person closed the dialog.
 #[tauri::command(async)]
-pub fn choose_picture_file(window: Window, picture: State<OpenPicture>, name: &str) -> Result<Option<String>, Problem> {
+pub fn choose_picture_file(
+    window: Window,
+    open: State<OpenPicture>,
+    name: &str,
+) -> Result<Option<ChosenPlace>, Problem> {
     let suggested = Path::new(name)
         .file_name()
         .unwrap_or(OsStr::new("collage.png"))
@@ -102,32 +149,31 @@ pub fn choose_picture_file(window: Window, picture: State<OpenPicture>, name: &s
         .unwrap_or(OsStr::new("the folder you picked"))
         .to_string_lossy()
         .into_owned();
-    let mut open = picture.lock();
-    // First removes one that was never finished, because it can have the same name.
-    *open = None;
-    *open = Some(UnfinishedPicture::create(chosen)?);
-    Ok(Some(folder))
+    let picture = open.open(chosen)?;
+    Ok(Some(ChosenPlace { picture, folder }))
 }
 
-/// Adds the bytes in the request's body to the end.
+/// Adds the bytes in the request's body to the end. The header `picture` has the number.
 #[tauri::command(async)]
-pub fn write_picture(picture: State<OpenPicture>, request: Request) -> Result<(), Problem> {
+pub fn write_picture(open: State<OpenPicture>, request: Request) -> Result<(), Problem> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err(Problem::Other);
     };
-    let mut open = picture.lock();
-    Ok(open.as_mut().ok_or(Problem::Other)?.file.write_all(bytes)?)
+    let number = request
+        .headers()
+        .get("picture")
+        .and_then(|value| value.to_str().ok()?.parse().ok());
+    Ok(open.write(number.ok_or(Problem::Other)?, bytes)?)
 }
 
 #[tauri::command(async)]
-pub fn finish_picture(picture: State<OpenPicture>) -> Result<(), Problem> {
-    let finished = picture.lock().take();
-    Ok(finished.ok_or(Problem::Other)?.finish()?)
+pub fn finish_picture(open: State<OpenPicture>, picture: u32) -> Result<(), Problem> {
+    Ok(open.finish(picture)?)
 }
 
 #[tauri::command(async)]
-pub fn discard_picture(picture: State<OpenPicture>) {
-    picture.lock().take();
+pub fn discard_picture(open: State<OpenPicture>, picture: u32) {
+    open.discard(picture);
 }
 
 #[cfg(test)]
@@ -164,11 +210,12 @@ mod tests {
         let folder = Folder::new("complete");
         let chosen = folder.0.join("collage.png");
         fs::write(&chosen, "earlier").unwrap();
-        let mut picture = UnfinishedPicture::create(chosen.clone()).unwrap();
-        picture.file.write_all(b"new ").unwrap();
-        picture.file.write_all(b"picture").unwrap();
+        let open = OpenPicture::default();
+        let picture = open.open(chosen.clone()).unwrap();
+        open.write(picture, b"new ").unwrap();
+        open.write(picture, b"picture").unwrap();
         assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
-        picture.finish().unwrap();
+        open.finish(picture).unwrap();
         assert_eq!(fs::read(&chosen).unwrap(), b"new picture");
         assert_eq!(folder.names(), ["collage.png"]);
     }
@@ -176,10 +223,31 @@ mod tests {
     #[test]
     fn leaves_nothing_behind_when_discarded() {
         let folder = Folder::new("discarded");
-        let mut picture = UnfinishedPicture::create(folder.0.join("collage.png")).unwrap();
-        picture.file.write_all(b"half").unwrap();
-        drop(picture);
-        assert!(folder.names().is_empty());
+        let chosen = folder.0.join("collage.png");
+        fs::write(&chosen, "earlier").unwrap();
+        let open = OpenPicture::default();
+        let picture = open.open(chosen.clone()).unwrap();
+        open.write(picture, b"half").unwrap();
+        open.discard(picture);
+        assert!(open.write(picture, b"more").is_err());
+        assert!(open.finish(picture).is_err());
+        assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
+        assert_eq!(folder.names(), ["collage.png"]);
+    }
+
+    #[test]
+    fn keeps_what_is_left_of_a_canceled_picture_out_of_the_next() {
+        let folder = Folder::new("next");
+        let open = OpenPicture::default();
+        let canceled = open.open(folder.0.join("canceled.png")).unwrap();
+        let next = open.open(folder.0.join("next.png")).unwrap();
+        assert!(open.write(canceled, b"canceled").is_err());
+        assert!(open.finish(canceled).is_err());
+        open.discard(canceled);
+        open.write(next, b"next").unwrap();
+        open.finish(next).unwrap();
+        assert_eq!(fs::read(folder.0.join("next.png")).unwrap(), b"next");
+        assert_eq!(folder.names(), ["next.png"]);
     }
 
     #[test]

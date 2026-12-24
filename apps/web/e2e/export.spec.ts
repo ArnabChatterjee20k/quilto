@@ -581,6 +581,40 @@ test("a program with its own way to save gets the picture, and the message says 
   expect(downloads).toBe(0);
 });
 
+test("canceling while the picture is written stops it, and nothing is heard of it later", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.evaluate(() => {
+    const calls: { signal: AbortSignal; resolve: (folder: string) => void; reject: (error: unknown) => void }[] = [];
+    Object.assign(window, { calls });
+    window.saveFile = (_file, _name, signal) => new Promise((resolve, reject) => void calls.push({ signal, resolve, reject }));
+  });
+  const isAborted = (i: number) => page.evaluate((at) => (window as any).calls[at]?.signal.aborted as boolean | undefined, i);
+  const save = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("button", { name: "Save image" }).click();
+  };
+  const message = page.locator("#saving-result-text");
+  for (const i of [0, 1]) {
+    await save();
+    await expect.poll(() => isAborted(i)).toBe(false);
+    await page.locator("#cancel-saving").click();
+    expect(await isAborted(i)).toBe(true);
+  }
+  await save();
+  await expect.poll(() => isAborted(2)).toBe(false);
+  await page.evaluate(() => {
+    const { calls } = window as any;
+    calls[0].resolve("Trips");
+    calls[1].reject(new DOMException("", "NoModificationAllowedError"));
+  });
+  await page.waitForTimeout(300);
+  await expect(message).toBeHidden();
+  await expect(page.locator("#saving")).toBeVisible();
+  expect(await isAborted(2)).toBe(false);
+  await page.evaluate(() => (window as any).calls[2].resolve("Holidays"));
+  await expect(message).toHaveText("Your collage is now in Holidays");
+});
+
 test("a browser without private storage still saves", async ({ page }) => {
   await beforePictureWorker(page, `navigator.storage.getDirectory = () => Promise.reject(new DOMException("private window", "SecurityError"));`);
   await choose(page, await generatePhotos(page, photos));

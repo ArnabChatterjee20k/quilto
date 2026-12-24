@@ -1,4 +1,5 @@
-type SaveFile = (file: Blob, name: string) => Promise<string | undefined>;
+/** Aborting the signal stops the writing and leaves an earlier file as it was. What it settles with then has no meaning. */
+type SaveFile = (file: Blob, name: string, signal: AbortSignal) => Promise<string | undefined>;
 
 declare global {
   interface Window {
@@ -12,8 +13,8 @@ declare global {
 }
 
 /** Gives the name of the folder that has the file now, or nothing when the person changed their mind. A browser puts it in Downloads. */
-export const saveFile: SaveFile = async (file, name) => {
-  if (window.saveFile) return window.saveFile(file, name);
+export const saveFile: SaveFile = async (file, name, signal) => {
+  if (window.saveFile) return window.saveFile(file, name, signal);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
   link.download = name;

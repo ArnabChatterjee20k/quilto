@@ -4,20 +4,27 @@
   const { invoke } = window.__TAURI_INTERNALS__;
 
   /** The app rejects with the name of the exception that the page expects. */
-  const ask = (command, input) => invoke(command, input).catch((name) => {
+  const ask = (command, input, options) => invoke(command, input, options).catch((name) => {
     throw new DOMException("The picture was not saved", name);
   });
 
-  window.saveFile = async (file, name) => {
-    const folder = await ask("choose_picture_file", { name });
-    if (folder === null) return undefined;
+  window.saveFile = async (file, name, signal) => {
+    const place = await ask("choose_picture_file", { name });
+    if (place === null) return undefined;
+    const { picture, folder } = place;
+    // At once, because a slow disk can still be busy with the last part. All that comes after it is refused.
+    const discard = () => invoke("discard_picture", { picture });
+    signal.addEventListener("abort", discard);
     try {
+      signal.throwIfAborted();
       for (let start = 0; start < file.size; start += PART_BYTES)
-        await ask("write_picture", await file.slice(start, start + PART_BYTES).arrayBuffer());
-      await ask("finish_picture");
+        await ask("write_picture", await file.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture) } });
+      await ask("finish_picture", { picture });
     } catch (error) {
-      await invoke("discard_picture");
+      await discard();
       throw error;
+    } finally {
+      signal.removeEventListener("abort", discard);
     }
     return folder;
   };

@@ -4,6 +4,9 @@ import { drawPicture } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
 import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
+import { openTilesOnPage } from "./page-tiles.ts";
+import { hasWebGL } from "./picture-tiles.ts";
+import type { OpenTiles } from "./picture-tiles.ts";
 import { pictureSize } from "./picture.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 
@@ -19,9 +22,17 @@ export type PictureNews =
   | { readonly progress: number }
   /** Complete. Without a `file`, it is on disk under its unfinished name. */
   | { readonly file: Blob | undefined }
-  | { readonly problem: PictureProblem };
+  | { readonly problem: PictureProblem }
+  /** This worker has no WebGL2. The page draws the tiles that are asked for here. */
+  | { readonly tilesPort: MessagePort };
 
-const tell = (news: PictureNews) => postMessage(news);
+const tell = (news: PictureNews, transfer: Transferable[] = []) => postMessage(news, { transfer });
+
+const openTilesElsewhere: OpenTiles = (request) => {
+  const { port1, port2 } = new MessageChannel();
+  tell({ tilesPort: port2 }, [port2]);
+  return openTilesOnPage(port1, request);
+};
 
 /** Each worker saves one picture, so all its memory goes away with it. */
 addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
@@ -40,7 +51,7 @@ async function writePicture({ picture, format, scale, dpi, unfinishedName }: Pic
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
   const file = await openPictureFile(unfinishedName);
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }));
+    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), undefined, hasWebGL() ? undefined : openTilesElsewhere);
     file.write(encoder.finish());
     return await file.finish(`image/${format}`);
   } catch (error) {

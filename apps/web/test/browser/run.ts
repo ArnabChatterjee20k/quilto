@@ -29,6 +29,20 @@ try {
     const corner = await page.evaluate((file) => window.cornerOf(file), (await readFile(await download.path())).toString("base64"));
     results.push({ name: `a clear background is ${format === "png" ? "clear" : "white"} in a ${format}`, problem: corner === expected ? "" : `it is ${corner}` });
   }
+  // The page draws for a worker without WebGL2, as in WebKit on Linux and Safari before version 17.
+  await page.route(/picture-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `${await response.text()}
+      const { getContext } = OffscreenCanvas.prototype;
+      OffscreenCanvas.prototype.getContext = function (kind, ...options) { return kind === "webgl2" ? null : getContext.call(this, kind, ...options); };` });
+  });
+  const choices = { format: "png", scale: 1 } as const;
+  const [ofPage, saved] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.save(chosen, true), choices)]);
+  results.push({
+    name: "saves shadows and frames from a worker without WebGL2",
+    problem: await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen, true, 1), [(await readFile(await ofPage.path())).toString("base64"), choices] as const) || (typeof saved === "object" ? "" : `it ended with ${saved}`),
+  });
+  await page.unroute(/picture-worker/);
   // The browser may still be copying a picture when the next ones are saved.
   const kept = await page.evaluate(async () => {
     const written = async () => {

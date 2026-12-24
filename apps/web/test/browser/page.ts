@@ -4,6 +4,8 @@ import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture } from "../../src/picture-drawing.ts";
 import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
+import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
+import type { OpenTiles } from "../../src/picture-tiles.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
@@ -29,8 +31,8 @@ declare global {
     saveOnClear(format: "png" | "jpeg"): Promise<unknown>;
     /** The color of the first pixel. */
     cornerOf(base64: string): Promise<string>;
-    /** Compares a saved file with the same picture drawn at once. */
-    compareSaved(base64: string, choices: PictureChoices, isStyled?: boolean): Promise<string>;
+    /** Compares a saved file with the same picture drawn at once. By default a PNG has to be the same. */
+    compareSaved(base64: string, choices: PictureChoices, isStyled?: boolean, mostOff?: number): Promise<string>;
   }
 }
 
@@ -141,7 +143,7 @@ async function onlyBackground(background: Background): Promise<Picture> {
 /** Most checks have photos that are not turned, on a color. */
 type SimplePicture = Omit<Picture, "angles" | "backgroundPhoto" | "crops"> & Partial<Pick<Picture, "angles" | "backgroundPhoto" | "crops">>;
 
-async function drawn(picture: SimplePicture, scale: number, bandPixels?: number): Promise<Uint8ClampedArray> {
+async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
@@ -152,7 +154,7 @@ async function drawn(picture: SimplePicture, scale: number, bandPixels?: number)
   }, (part) => {
     if (part < progress || part > 1) throw new Error(`progress went from ${progress} to ${part}`);
     progress = part;
-  }, bandPixels);
+  }, bandPixels, openTiles);
   if (at !== pixels.length || progress !== 1) throw new Error(`${at} of ${pixels.length} bytes drawn, progress ${progress}`);
   return pixels;
 }
@@ -439,6 +441,24 @@ for (const [name, background] of Object.entries(backgrounds))
     }
   };
 
+/** As for a worker without WebGL2. */
+async function drawnWithPageTiles(picture: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+  const { port1, port2 } = new MessageChannel();
+  const stop = drawTilesFor(port2);
+  try {
+    return await drawn(picture, scale, undefined, (request) => openTilesOnPage(port1, request));
+  } finally {
+    stop();
+  }
+}
+
+checks["is the same when the page draws for a worker without WebGL2"] = async () => {
+  const pictures = [["shadows and frames", await styledPicture()] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
+  for (const [name, picture] of pictures) {
+    const { most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), 0);
+    expect(most <= 1, `${name} is off by ${most}`); // See-through shadows can be rounded differently.
+  }
+};
 checks["covers the last pixels of sides that were rounded"] = async () => {
   const picture = await onlyBackground(backgrounds.mesh!);
   for (const canvas of [{ width: 4961, height: 3508 }, { width: 1001, height: 333 }]) {
@@ -640,10 +660,10 @@ const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), 
 window.save = async (choices, isStyled) => savePicture(await (isStyled ? styledPicture() : savedPicture()), choices, 300, () => {}).result;
 window.saveOnClear = async (format) => savePicture(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 }, 300, () => {}).result;
 window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;
-window.compareSaved = async (base64, choices, isStyled) => {
+window.compareSaved = async (base64, choices, isStyled, mostOff) => {
   const { data: saved } = await openSaved(base64);
   const { most } = compare(saved, await drawn(await (isStyled ? styledPicture() : savedPicture()), choices.scale), 0);
-  return most <= (choices.format === "png" ? 0 : 60) ? "" : `off by ${most}`;
+  return most <= (mostOff ?? (choices.format === "png" ? 0 : 60)) ? "" : `off by ${most}`;
 };
 
 async function openSaved(base64: string): Promise<ImageData> {

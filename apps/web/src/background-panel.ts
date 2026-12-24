@@ -7,7 +7,7 @@ import {
 } from "./background-choices.ts";
 import type { BackgroundChoice, BackgroundTab } from "./background-choices.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import type { SwatchPicture } from "./background-worker.ts";
+import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";

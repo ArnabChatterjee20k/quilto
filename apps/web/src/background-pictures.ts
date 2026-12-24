@@ -1,7 +1,9 @@
 import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
-import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, SwatchPicture } from "./background-worker.ts";
+import type { BackgroundAnswers, BackgroundRequest, DecodedPicture } from "./background-worker.ts";
 import { bitmapOf } from "./photo-sample.ts";
+import { createSwatchDrawing } from "./swatch-drawing.ts";
+import type { Swatch, SwatchPicture } from "./swatch-drawing.ts";
 
 /** What it needs to know about the photos in the collage. */
 export interface BackgroundPhotos {
@@ -49,6 +51,8 @@ export function createBackgroundPictures(
   /** Counts the calls for each swatch, so a late drawing doesn't cover a newer one. */
   const swatchCalls = new WeakMap<HTMLCanvasElement, number>();
   let isDrawingSwatches = false;
+  /** Only where the worker has no WebGL2. */
+  let pageSwatches: { readonly element: HTMLCanvasElement; readonly draw: (swatch: Swatch) => void } | undefined;
 
   let worker: Worker | undefined;
   let requestCount = 0;
@@ -116,6 +120,11 @@ export function createBackgroundPictures(
     else if (asked === request) onUnreadable(background);
   }
 
+  function pageSwatchDrawing(): NonNullable<typeof pageSwatches> {
+    const element = document.createElement("canvas");
+    return { element, draw: createSwatchDrawing(element) };
+  }
+
   async function drawWaitingSwatches(): Promise<void> {
     if (isDrawingSwatches) return;
     isDrawingSwatches = true;
@@ -124,10 +133,24 @@ export function createBackgroundPictures(
         const [swatch, { background, canvas }] = next;
         waitingSwatches.delete(swatch);
         const call = swatchCalls.get(swatch);
-        const drawn = await ask<"draw swatch">({ task: "draw swatch", background, canvas, picture: pictureOf(background) });
-        if (!drawn) continue;
-        if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
-        drawn.close();
+        const wanted: Swatch = { background, canvas, picture: pictureOf(background) };
+        const show = (drawn: CanvasImageSource) => {
+          if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
+        };
+        const drawn = pageSwatches ? "no graphics" : await ask<"draw swatch">({ task: "draw swatch", ...wanted });
+        if (drawn === "no graphics") {
+          await new Promise(requestAnimationFrame); // One in each frame.
+          try {
+            pageSwatches ??= pageSwatchDrawing();
+            pageSwatches.draw(wanted);
+            show(pageSwatches.element);
+          } catch (error) {
+            console.warn("A small picture was not drawn:", error);
+          }
+        } else if (drawn) {
+          show(drawn);
+          drawn.close();
+        }
       }
     } finally {
       isDrawingSwatches = false;
