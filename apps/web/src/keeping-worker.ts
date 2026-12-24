@@ -160,6 +160,11 @@ const storedOriginals = new Set<string>();
 /** Stored pictures without the faces that were found since. Nobody has to wait for them: they can be found again. */
 const withoutFaces = new Set<string>();
 let writeFacesAt = 0;
+/**
+ * Their only file is the stored one. In WebKit that can't be read any more once it is deleted, and Undo would bring back a
+ * photo without its original. So these wait until the page closes, or the next start.
+ */
+const onlyStored = new Set<string>();
 /** Originals that can't be read any more. */
 const lost = new Set<string>();
 /** Originals that could not be read back. They come last, so one of them doesn't hold up the others. */
@@ -223,6 +228,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       lost.delete(data.id);
       hasNoRoom = false;
       known.set(data.id, { picture, file: data.file });
+      onlyStored.delete(data.id);
       return void work();
     }
     case "send thumbnails": return void sendThumbnails(data.ids);
@@ -340,6 +346,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
     const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
     const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
+    if (file) onlyStored.add(id);
     const { small, ...rest } = picture ?? {};
     return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
   });
@@ -551,7 +558,7 @@ async function startAnew(): Promise<void> {
   needed = new Set();
   waitingChoices = waitingPicture = undefined;
   isFailing &&= !database || writeAgainAt !== undefined;
-  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, lost, notReadBack, removeAt]) memory.clear();
+  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt]) memory.clear();
   tell({ collageId });
   await hold(collageId, false);
   await lettingGo; // Before that, it would seem open in another tab.
@@ -578,8 +585,7 @@ function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { 
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
   isFailing &&= !database || writeAgainAt !== undefined;
   for (const id of needed) removeAt.delete(id);
-  const at = Date.now() + REMOVE_AFTER_MS;
-  for (const id of [...storedPictures, ...storedOriginals]) if (!needed.has(id) && !removeAt.has(id)) removeAt.set(id, at);
+  removeLaterIfUnneeded([...storedPictures, ...storedOriginals].filter((id) => !removeAt.has(id)));
   void work();
 }
 
@@ -765,7 +771,7 @@ async function hasRoomFor(file: File): Promise<boolean> {
 
 /** It can have left the collage while it was written. */
 function removeLaterIfUnneeded(ids: readonly string[]): void {
-  for (const id of ids) if (!needed.has(id)) removeAt.set(id, isClosing ? 0 : Date.now() + REMOVE_AFTER_MS);
+  for (const id of ids) if (!needed.has(id)) removeAt.set(id, isClosing ? 0 : onlyStored.has(id) ? Infinity : Date.now() + REMOVE_AFTER_MS);
 }
 
 async function removeUnneeded(until: number): Promise<boolean> {
