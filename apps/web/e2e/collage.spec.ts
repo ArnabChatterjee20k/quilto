@@ -547,7 +547,7 @@ test.describe("on a phone", () => {
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
       expect(toolbar.height).toBeLessThan(64);
       const names = await page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => button.ariaLabel ?? button.textContent));
-      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Bring to front", "Send to back", "Remove", "Done"]);
+      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
       const done = page.getByRole("button", { name: "Done" });
       for (const name of names) {
         // Its middle takes a tap once it is scrolled to, and Done is there all the time.
@@ -590,7 +590,7 @@ test.describe("on a phone", () => {
       return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
     });
     const seen: string[] = [];
-    for (const [key, count] of [["Tab", 6], ["Shift+Tab", 5]] as const) {
+    for (const [key, count] of [["Tab", 7], ["Shift+Tab", 6]] as const) {
       for (let i = 0; i < count; i++) {
         await page.keyboard.press(key);
         await nextFrame(page);
@@ -598,7 +598,18 @@ test.describe("on a phone", () => {
       }
     }
     // Front and back can't be used on this photo.
-    expect(seen).toEqual(["swap", "lock", "crop", "replace", "remove", "done", "remove", "replace", "crop", "lock", "swap"]);
+    expect(seen).toEqual(["swap", "lock", "crop", "replace", "colors", "remove", "done", "remove", "colors", "replace", "crop", "lock", "swap"]);
+  });
+
+  test("without Make large, all of the photo's buttons fit on a usual phone", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(5).fill([400, 400])));
+    await importFinished(page, "5 photos");
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#photo-toolbar")).toBeVisible();
+    await nextFrame(page);
+    expect(await page.locator("#photo-toolbar").evaluate((bar) => [bar.scrollWidth - bar.clientWidth, bar.querySelectorAll("button:not([hidden])").length])).toEqual([0, 8]);
   });
 
   test("Make large is in the same one row", async ({ page }) => {
@@ -610,7 +621,7 @@ test.describe("on a phone", () => {
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowRight");
-    for (const width of [390, 320]) {
+    for (const width of [430, 390, 320]) {
       await page.setViewportSize({ width, height: 664 });
       await nextFrame(page);
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
@@ -618,7 +629,7 @@ test.describe("on a phone", () => {
       expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(width);
       await expect(page.getByRole("button", { name: "Done" })).toBeInViewport({ ratio: 1 });
       const hiddenPart = await page.locator("#photo-toolbar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
-      if (width === 390) expect(hiddenPart).toBe(0);
+      if (width === 430) expect(hiddenPart).toBe(0); // On narrower phones, the row scrolls under Done.
     }
     await page.getByRole("button", { name: "Make large" }).click();
     await expect(page.getByRole("button", { name: "Make small" })).toHaveAttribute("aria-disabled", "true"); // The only large one.
@@ -2408,8 +2419,14 @@ test("only the collage is drawn while a slider is held, and previews and the bac
     return now;
   });
 
-  for (const name of ["background-angle", "corners", "brightness"]) {
+  for (const name of ["background-angle", "corners", "brightness", "contrast"]) {
     await openSectionOf(name);
+    if (name === "contrast") {
+      // Of one photo only.
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Colors", exact: true }).click();
+    }
     const track = page.locator(`#${name} ui-slider-control`);
     await track.scrollIntoViewIfNeeded();
     const { x, y, width, height } = (await track.boundingBox())!;
@@ -2426,7 +2443,7 @@ test("only the collage is drawn while a slider is held, and previews and the bac
     expect(held.collage, name).toBeGreaterThan(0);
     await page.mouse.up();
     if (name === "background-angle") await expect.poll(async () => (await taken()).small).toContain("background-swatch");
-    if (name === "brightness") await expect.poll(async () => (await taken()).previews).toBeGreaterThan(0);
+    if (name === "brightness" || name === "contrast") await expect.poll(async () => (await taken()).previews).toBeGreaterThan(0);
     await previewsDrawn(page);
   }
 });
@@ -3531,11 +3548,11 @@ test("the toolbar in Large photos is next to the collage, in one row where it fi
   }
 });
 
-test("no button of a photo in Freeform lies below another one, from a usual phone to a large window", async ({ page }) => {
+test("no button of a photo in Freeform lies below another one, from a large phone to a large window", async ({ page }) => {
   await startFreeform(page, 6);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  for (const [width, height] of [[390, 664], [412, 839], [430, 800], [480, 800], [600, 800], [620, 800], [740, 800], [768, 1024], [820, 1180], [834, 1194], [1024, 768], [1194, 834], [1280, 720], [1366, 768], [1510, 900]] as const) {
+  for (const [width, height] of [[430, 800], [480, 800], [600, 800], [620, 800], [740, 800], [768, 1024], [820, 1180], [834, 1194], [1024, 768], [1194, 834], [1280, 720], [1366, 768], [1510, 900]] as const) {
     await page.setViewportSize({ width, height });
     await nextFrame(page);
     const covered = () => page.locator("#photo-toolbar button:visible, #zoom button:visible").evaluateAll((all) => all.filter((button) => {
@@ -3838,6 +3855,7 @@ test("a turned photo is drawn, clicked, framed and marked where it is", async ({
 test("a narrow photo has no handles on its short sides", async ({ page }) => {
   await startWithOnePhoto(page);
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
+  await page.getByRole("button", { name: "Keep shape" }).click(); // Else the height gets smaller too.
   await page.getByRole("slider", { name: "Photo width" }).press("Home");
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(7);
   for (const side of ["n", "s"]) await expect(page.locator(`#picked-ring [data-handle=${side}]`)).toBeHidden();
@@ -4132,6 +4150,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   const ring = page.locator("#picked-ring");
   const [width, height, angle] = ["Photo width in percent", "Photo height in percent", "Angle in degrees"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator, Locator];
   await page.mouse.click(first.x, first.y);
+  await page.getByRole("button", { name: "Keep shape" }).click();
   await nextFrame(page);
   const start = (await ring.boundingBox())!;
   const oldWidth = await width.inputValue();
@@ -4277,6 +4296,92 @@ test("undo right after typing puts the number back, also within the same frame",
   await expect(page.locator("#status")).toHaveText("Undone: Resize photo");
   await nextFrame(page);
   expect([await width.inputValue(), await slider.inputValue()]).toEqual(before);
+});
+
+test("a photo in Freeform keeps its shape with the fields and sliders, until the lock is opened", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 300], [450, 300], [300, 300]]));
+  await importFinished(page, "3 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const undo = page.getByRole("button", { name: "Undo" });
+  const lock = page.getByRole("button", { name: "Keep shape" });
+  const [width, height, angle] = ["Photo width in percent", "Photo height in percent", "Angle in degrees"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator, Locator];
+  const numbers = () => Promise.all([width, height].map(async (field) => parseFloat(await field.inputValue()))) as Promise<[number, number]>;
+  const ratio = async () => {
+    const [across, down] = await numbers();
+    return across / down;
+  };
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
+
+  for (const [i, turned] of ["0", "0", "30"].entries()) {
+    await expect(page.locator("#status")).toContainText(`Photo ${i + 1} of 3`);
+    await nextFrame(page); // The fields show the picked photo from then on.
+    await angle.fill(turned);
+    await page.keyboard.press("Enter");
+    const start = await numbers();
+    const shape = start[0] / start[1];
+    await width.fill("20");
+    await page.keyboard.press("Enter");
+    await expect(width).toHaveValue("20%");
+    expect((await numbers())[1]).toBeCloseTo(20 / shape, 0);
+    await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
+    await page.keyboard.press("Control+z");
+    await expect.poll(numbers).toEqual(start); // Both sides are one step.
+    await height.fill("25");
+    await page.keyboard.press("Enter");
+    await expect(height).toHaveValue("25%");
+    expect((await numbers())[0]).toBeCloseTo(25 * shape, 0);
+
+    // A whole drag is one step too, and passing the smallest size doesn't change the shape.
+    const before = await numbers();
+    const track = page.locator("#tile-height ui-slider-control");
+    await track.scrollIntoViewIfNeeded();
+    const box = (await track.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+    await page.mouse.down();
+    for (const part of [0.1, 0, 0.2, 0.3]) await page.mouse.move(box.x + box.width * part, box.y + box.height / 2);
+    await page.mouse.up();
+    await nextFrame(page);
+    expect((await numbers())[1]).toBeGreaterThan(before[1]);
+    expect(Math.abs((await ratio()) / shape - 1)).toBeLessThan(0.01);
+    await undo.click();
+    await expect.poll(numbers).toEqual(before);
+    await page.getByRole("slider", { name: "Photo width" }).press("ArrowRight");
+    await nextFrame(page);
+    expect((await numbers())[0]).toBeCloseTo(before[0] + 0.1, 5);
+    expect(Math.abs((await ratio()) / shape - 1)).toBeLessThan(0.01);
+    // The slider shows the size the photo has, also when it can't get smaller.
+    await page.getByRole("slider", { name: "Photo width" }).press("Home");
+    await nextFrame(page);
+    const smallest = await numbers();
+    await page.getByRole("slider", { name: "Photo width" }).press("Home");
+    await nextFrame(page);
+    expect(await numbers()).toEqual(smallest);
+    expect(await page.locator("#tile-width input[type=range]").inputValue()).toBe(`${smallest[0]}`);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+  }
+
+  await page.keyboard.press("Enter");
+  await nextFrame(page);
+  await height.fill("30");
+  await page.keyboard.press("Enter");
+  await expect(height).toHaveValue("30%");
+  await lock.focus();
+  await page.keyboard.press("Space");
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
+  const [, down] = await numbers();
+  await width.fill("60");
+  await page.keyboard.press("Enter");
+  await expect(width).toHaveValue("60%");
+  expect((await numbers())[1]).toBe(down);
+  // Closed again, it keeps the shape the photo has now.
+  await lock.click();
+  await width.fill("30");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await numbers())[1]).toBeCloseTo(down / 2, 0);
 });
 
 test("in Freeform the toolbar never covers the fitted collage", async ({ page }) => {
@@ -4851,6 +4956,36 @@ test("a photo shows its face, until the person crops it and again after a reset"
   await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const));
 });
 
+test("a photo in a frame shows its face, on screen and while it is cropped, and so does one that replaces it", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [photoWithLowFace, { name: "plain.jpg", width: 1200, height: 3000, topColor: TOP, color: BOTTOM }]));
+  await importFinished(page, "2 photos");
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await openSection(page, "Size");
+  await page.getByRole("radio", { name: "Banner 2:1" }).click();
+  await openSection(page, "Photo style");
+  for (const [kind, color] of [["Border", "#1a1a1a"], ["Print", "#ffffff"]] as const) {
+    await page.locator("#frame").getByRole("radio", { name: kind, exact: true }).click();
+    await page.locator("#frame-width").getByRole("slider").press("End");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    const ring = await boxOf(page, "#picked-ring");
+    const inside = { x: ring.x + 24, y: ring.y + 24, width: ring.width - 48, height: ring.height - 48 };
+    await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
+    await expectColors(page, [[{ x: ring.x + 5, y: ring.y + ring.height / 2 }, color]]);
+    await startCropping(page);
+    await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const));
+    await page.keyboard.press("Escape");
+    const [replacement] = await generatePhotos(page, [{ ...photoWithLowFace, name: `${kind}.jpg`, width: 1000, height: 2800 }]);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Replace with another photo" }).click();
+    await (await chooser).setFiles(replacement!);
+    await expect(page.locator("#status")).toHaveText("Photo replaced");
+    await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
+    await page.keyboard.press("Escape");
+  }
+});
+
 test("a photo doesn't move to its face while it is being cropped", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
   const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 20_000 });
@@ -5184,6 +5319,7 @@ async function startCropping(page: Page): Promise<{ frame: Box; whole: Box }> {
 }
 
 async function boxOf(page: Page, selector: string): Promise<Box> {
+  await expect(page.locator(selector)).toBeVisible(); // The ring comes with the next frame, for example.
   return (await page.locator(selector).boundingBox())!;
 }
 

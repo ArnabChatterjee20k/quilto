@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangementOf, collagePresets, lookOf, placeLayout, placePhotos, shuffledLook, spacesOf } from "@quilto/engine";
+import { arrangementOf, collagePresets, lookOf, noAdjustments, placeLayout, placePhotos, shuffledLook, spacesOf } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, cornersChoice, cornersFor, drawnLayout, gapFor, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, startingChoices, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
@@ -306,6 +306,11 @@ describe("photoReplaced", () => {
     expect(arrangement).toEqual({ ...before, tiles: before!.tiles.map((tile) => (tile.photoId === "b" ? { ...tile, photoId: "new" } : tile)) });
   });
 
+  it("doesn't give the new photo the other one's own colors", () => {
+    const ownAdjustments = { b: { ...noAdjustments, fade: 20 }, c: noAdjustments };
+    expect(photoReplaced({ ...choices, ownAdjustments }, "b", "new", 1).ownAdjustments).toEqual({ c: noAdjustments });
+  });
+
   it("puts the new photo behind the collage too if the other one was there, blurred as before", () => {
     const behind = (photoId: string) => ({ kind: "photo", photoId, blur: 30, dim: 10, grain: 0 }) as unknown as Background;
     expect(photoReplaced({ ...choices, background: behind("b") }, "b", "new", 1).background).toEqual(behind("new"));
@@ -369,6 +374,13 @@ describe("withCrop", () => {
 });
 
 describe("withoutPhotos", () => {
+  it("forgets the own colors of photos that are gone", () => {
+    const ownAdjustments = { a: { ...noAdjustments, fade: 20 }, b: noAdjustments };
+    const from = { ...startingChoices, photoIds: ["a", "b", "c"], ownAdjustments };
+    expect(withoutPhotos(from, new Set(["a"])).ownAdjustments).toEqual({ b: noAdjustments });
+    expect(withoutPhotos(from, new Set(["c"])).ownAdjustments).toBe(ownAdjustments);
+  });
+
   it("forgets the crops of photos that are gone", () => {
     const crops = { a: { zoom: 2 }, b: { zoom: 3 } };
     const from = { ...startingChoices, photoIds: ["a", "b", "c"], crops };

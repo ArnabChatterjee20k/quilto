@@ -1,12 +1,12 @@
 //! Asks before the window closes, in the cases in which the page would ask in a browser. Then lets the page finish.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{WebviewWindow, WindowEvent};
+use tauri::{Manager, WebviewWindow, WindowEvent};
 
 /// The page can be busy for a moment, or not work any more.
 const WAIT_FOR_PAGE: Duration = Duration::from_secs(2);
@@ -27,6 +27,27 @@ const WHAT_WOULD_BE_LOST: &str = "
         : document.querySelector('#saving').hidden ? 'collage' : 'picture'
 ";
 
+/// Lets the app ask the person one thing at a time, because a second question can cover the first, or not react.
+#[derive(Default)]
+pub struct Questions {
+    is_closing: Mutex<bool>,
+}
+
+impl Questions {
+    /// Waits for the question before it. Asks nothing once the app closes.
+    pub fn ask<Answer>(&self, question: impl FnOnce() -> Option<Answer>) -> Option<Answer> {
+        let is_closing = self.is_closing.lock().unwrap_or_else(PoisonError::into_inner);
+        if *is_closing { None } else { question() }
+    }
+
+    /// Like `ask`, for the question whether to close.
+    fn ask_to_close(&self, question: impl FnOnce() -> bool) -> bool {
+        let mut is_closing = self.is_closing.lock().unwrap_or_else(PoisonError::into_inner);
+        *is_closing = question();
+        *is_closing
+    }
+}
+
 pub fn ask_before_closing(window: &WebviewWindow) {
     let is_asking = Arc::new(AtomicBool::new(false));
     window.on_window_event({
@@ -41,9 +62,12 @@ pub fn ask_before_closing(window: &WebviewWindow) {
             }
             let (window, is_asking) = (window.clone(), is_asking.clone());
             thread::spawn(move || {
-                // Without an answer, asking is safer than closing.
-                let lost = ask_page(&window, WHAT_WOULD_BE_LOST).unwrap_or_default();
-                if lost.contains("nothing") || wants_to_close(&window, lost.contains("picture")) {
+                let closes = window.state::<Questions>().ask_to_close(|| {
+                    // Without an answer, asking is safer than closing.
+                    let lost = ask_page(&window, WHAT_WOULD_BE_LOST).unwrap_or_default();
+                    lost.contains("nothing") || wants_to_close(&window, lost.contains("picture"))
+                });
+                if closes {
                     let _ = window.eval(PREPARE);
                     let start = Instant::now();
                     while start.elapsed() < WAIT_FOR_REMOVING
@@ -127,4 +151,40 @@ fn show_question(parent: &WebviewWindow, text: &str, stay: &str, tell: Sender<bo
     tauri::async_runtime::spawn(async move {
         let _ = tell.send(answer.await == MessageDialogResult::Custom(close.into()));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether another question is asked while and after the app asks whether to close.
+    fn asked_beside(closes: bool) -> (bool, Option<()>) {
+        let questions = Questions::default();
+        let was_asked = AtomicBool::new(false);
+        thread::scope(|threads| {
+            let (mut other, mut asked_meanwhile) = (None, false);
+            questions.ask_to_close(|| {
+                other = Some(threads.spawn(|| {
+                    questions.ask(|| {
+                        was_asked.store(true, Ordering::Relaxed);
+                        Some(())
+                    })
+                }));
+                thread::sleep(Duration::from_millis(200));
+                asked_meanwhile = was_asked.load(Ordering::Relaxed);
+                closes
+            });
+            (asked_meanwhile, other.unwrap().join().unwrap())
+        })
+    }
+
+    #[test]
+    fn asks_the_next_question_after_the_app_stays_open() {
+        assert_eq!(asked_beside(false), (false, Some(())));
+    }
+
+    #[test]
+    fn asks_nothing_more_once_the_app_closes() {
+        assert_eq!(asked_beside(true), (false, None));
+    }
 }
