@@ -88,7 +88,7 @@ const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
 });
-const library = createPhotoLibrary(renderer, decoder, requestQuietFrame, () => {
+const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
 });
@@ -638,7 +638,13 @@ function drawFrame(): void {
   backgroundPanel.showPicked(picking.pickedId);
   showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
-  if (library.hasArrivals || hasMoreCopies) requestQuietFrame();
+  if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+}
+
+/** The small copies of a kept collage need almost no decoding, so its frames don't have to leave time for that. */
+function requestFrameForArrivals(): void {
+  if (isComingBack) requestFrame();
+  else requestQuietFrame();
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
