@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Dialog, Locator, Page } from "@playwright/test";
-import { collagePresets, fitView, lookOf, photoIndexAt, placeLayout, placePhotos, shuffledLook } from "@quilto/engine";
+import { collagePresets, fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, shuffledLook } from "@quilto/engine";
 import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
@@ -63,6 +63,56 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
     await expectPhotoColors(page, colors, { layout }, sizes);
   }
 });
+
+for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 }]) {
+  test.describe(`in a window of ${viewport.width} x ${viewport.height}`, () => {
+    test.use({ viewport });
+    test("the collage has its right shape and place from its first frame, also when it comes back", async ({ page }) => {
+      await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+        const [canvas, edge] = [document.querySelector<HTMLCanvasElement>("#collage")!, document.querySelector<HTMLElement>("#collage-edge")!];
+        const frames: string[] = [];
+        // Observers are called when the app has drawn a frame and before it is on the screen.
+        const ticker = document.body.appendChild(document.createElement("div"));
+        ticker.style.position = "fixed";
+        const tick = () => {
+          ticker.style.width = ticker.offsetWidth === 1 ? "2px" : "1px";
+          requestAnimationFrame(tick);
+        };
+        tick();
+        new ResizeObserver(() => {
+          if (canvas.hidden) return;
+          const stretched = [canvas.clientWidth / canvas.width, canvas.clientHeight / canvas.height].map((by) => (by * devicePixelRatio).toFixed(2));
+          frames.push(`${stretched.join(" x ")}, ${edge.style.cssText}`); // The edge is at the place of the drawn collage.
+        }).observe(ticker);
+        Object.assign(window, { frames });
+      }));
+      await page.goto("/");
+      const looks = () => page.evaluate(() => [...new Set((window as unknown as { frames: string[] }).frames.splice(0))]);
+      await page.locator("#choose-photos").setInputFiles(await solidPhotos(page, Array(8).fill([200, 200])));
+      await importFinished(page, "8 photos");
+      await nextFrame(page);
+      const right = `1.00 x 1.00, ${await page.locator("#collage-edge").getAttribute("style")}`;
+      expect(await looks()).toEqual([right]);
+
+      await page.keyboard.press("Control+z");
+      await expect(page.locator("#empty")).toBeVisible();
+      await looks();
+      await page.keyboard.press("Control+Shift+z");
+      await expect(page.locator("#empty")).toBeHidden();
+      await nextFrame(page);
+      await nextFrame(page);
+      expect(await looks()).toEqual([right]);
+
+      await page.waitForTimeout(600); // A change is written half a second later.
+      await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+      await page.reload();
+      await expect(page.locator("#photo-count")).toHaveText("8 photos");
+      await nextFrame(page);
+      await nextFrame(page);
+      expect(await looks()).toEqual([right]);
+    });
+  });
+}
 
 test("a photo with EXIF rotation is shown upright", async ({ page }) => {
   await choose(page, await generatePhotos(page, [
@@ -645,7 +695,7 @@ test.describe("on a phone", () => {
     await expect.poll(() => page.locator("#preset-strip").evaluate((element) => element.scrollLeft)).toBeGreaterThan(150);
     await expect(preset(page, "Gallery")).toBeChecked();
     await preset(page, "Darkroom").tap();
-    await expect(page.locator("#layout-summary")).toHaveText("Rows, gap 5");
+    await expect(page.locator("#layout-summary")).toHaveText("Columns, gap 5");
     await expect(preset(page, "Darkroom")).toBeChecked();
   });
 
@@ -673,13 +723,7 @@ test("letting go swaps with the photo under the pointer, also when others arrive
   await choose(page, files.slice(0, 4));
   await importFinished(page, "4 photos");
   const [from, ...others] = (await photoMiddles(page, 4)) as [Point, ...Point[]];
-  const { x, y, scale } = await wholeCanvas(page);
-  const placements = placePhotos(Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom(startingChoices, 12));
-  const indexAt = (at: Point) => files.findIndex((_, i) => {
-    const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
-    const [across, down] = [(at.x - x) / scale - left, (at.y - y) / scale - top];
-    return across > 0 && down > 0 && across < width && down < height;
-  });
+  const indexAt = await placesOf(page, 12);
   // On one of the first four now, and on another photo among twelve.
   const to = others.flatMap((at, i) => [[0, 0], [-40, -40], [40, 40]].map(([dx, dy]) => ({ x: at.x + dx!, y: at.y + dy!, i: i + 1 })))
     .find((at) => indexAt(at) > 0 && indexAt(at) !== at.i)!;
@@ -697,7 +741,7 @@ test("letting go swaps with the photo under the pointer, also when others arrive
   await expectPhotoColors(page, colors.with(0, colors[target]!).with(target, colors[0]!));
 });
 
-for (const pointer of ["resting finger", "mouse that moved a little"] as const) {
+for (const pointer of ["resting finger", "mouse that moved a little", "mouse that moves a little again"] as const) {
   test(`a photo held by a ${pointer} swaps with none when others arrive under it`, async ({ page }) => {
     const files = await solidPhotos(page, Array(12).fill([200, 200]));
     await choose(page, files.slice(0, 4));
@@ -714,6 +758,7 @@ for (const pointer of ["resting finger", "mouse that moved a little"] as const) 
     await expect(page.locator("#carried-photo")).toBeVisible();
     await page.locator("#choose-photos").setInputFiles(files.slice(4));
     await importFinished(page, "12 photos");
+    if (pointer === "mouse that moves a little again") for (let i = 1; i <= 4; i++) await page.mouse.move(x + 8 + i, y); // Slowly, as a hand that shakes.
     await nextFrame(page);
     await expect(page.locator("#swap-target-ring")).toBeHidden();
     if (pointer === "resting finger") await touch("touchEnd");
@@ -723,6 +768,86 @@ for (const pointer of ["resting finger", "mouse that moved a little"] as const) 
     await expectPhotoColors(page, colors.slice(0, 12));
   });
 }
+
+test("a carried photo is over the next one as soon as the pointer is", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const [first, second] = (await photoMiddles(page, 4)) as [Point, Point];
+  expect(second.y).toBe(first.y);
+  const between = (first.x + second.x) / 2;
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(between - 3, first.y, { steps: 4 });
+  await nextFrame(page);
+  await expect(page.locator("#swap-target-ring")).toBeHidden();
+  await page.mouse.move(between + 3, first.y);
+  await expect(page.locator("#swap-target-ring")).toBeVisible();
+  await page.mouse.up();
+  await expectPhotoColors(page, [colors[1]!, colors[0]!, colors[2]!, colors[3]!]);
+});
+
+test("a held photo can still be carried to another one after others arrived under it", async ({ page }) => {
+  const files = await solidPhotos(page, Array(12).fill([200, 200]));
+  await choose(page, files.slice(0, 4));
+  await importFinished(page, "4 photos");
+  const { x, y } = (await photoMiddles(page, 4))[3]!;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 8, y);
+  await expect(page.locator("#carried-photo")).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles(files.slice(4));
+  await importFinished(page, "12 photos");
+  const to = (await photoMiddles(page, 12))[0]!;
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await expect(page.locator("#swap-target-ring")).toBeVisible();
+  await page.mouse.up();
+  await expectPhotoColors(page, colors.with(0, colors[3]!).with(3, colors[0]!));
+});
+
+test("a photo carried onto a locked one swaps with the one that others move there", async ({ page }) => {
+  const files = await solidPhotos(page, Array(12).fill([200, 200]));
+  await choose(page, files.slice(0, 4));
+  await importFinished(page, "4 photos");
+  const [from, ...others] = (await photoMiddles(page, 4)) as [Point, ...Point[]];
+  const indexAt = await placesOf(page, 12);
+  // On one of the first four now, and on a free photo among twelve.
+  const locked = others.flatMap((at, i) => [[0, 0], [-40, -40], [40, 40]].map(([dx, dy]) => ({ x: at.x + dx!, y: at.y + dy!, i: i + 1 })))
+    .find((at) => indexAt(at) > 0 && indexAt(at) !== at.i)!;
+  const target = indexAt(locked);
+  await page.mouse.click(locked.x, locked.y);
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(locked.x, locked.y, { steps: 4 });
+  await expect(page.locator("#carried-photo")).toBeVisible();
+  const ring = page.locator("#swap-target-ring");
+  await expect(ring).toBeHidden();
+  await page.locator("#choose-photos").setInputFiles(files.slice(4));
+  await importFinished(page, "12 photos");
+  await expect(ring).toBeVisible();
+  await page.mouse.up();
+  await expectPhotoColors(page, colors.with(0, colors[target]!).with(target, colors[0]!));
+});
+
+test("a photo that is only held swaps with none, also after an earlier one was carried off its place", async ({ page }) => {
+  const files = await solidPhotos(page, Array(12).fill([200, 200]));
+  await choose(page, files.slice(0, 4));
+  await importFinished(page, "4 photos");
+  const [first, second, , { x, y }] = (await photoMiddles(page, 4)) as [Point, Point, Point, Point];
+  await drag(page, first, second);
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await expect(page.locator("#carried-photo")).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles(files.slice(4));
+  await importFinished(page, "12 photos");
+  await nextFrame(page);
+  await expect(page.locator("#swap-target-ring")).toBeHidden();
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.locator("#carried-photo")).toBeHidden();
+  await expectPhotoColors(page, colors.with(0, colors[1]!).with(1, colors[0]!));
+});
 
 test("with many photos, the corners slider stays where it is put and shows what is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(60).fill([60, 60])));
@@ -1127,6 +1252,9 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   await expect(page.getByRole("button", { name: "Swap" })).toBeDisabled();
   await page.getByRole("button", { name: "Done" }).click();
   await drag(page, first, second);
+  const note = page.locator("#locked-note");
+  await expect(note).toBeVisible();
+  await expect(note).toBeHidden(); // It covers the middle of the photo.
   await expectPhotoColors(page, [blue, green, red, yellow]);
   await page.keyboard.press("0");
   // The lock and the three swaps. The refused swap left no step.
@@ -1665,7 +1793,7 @@ test("previews show the person's own photos, and only change when choosing one w
   expect((await pictures(page)).opened).toBe(opened);
 
   // Colors from the photos follow the photos.
-  const picture = () => preset(page, "Color mix").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, 8).data].join());
+  const picture = () => preset(page, "Centerpiece").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, 8).data].join());
   const before = await picture(); // Only its upper edge, where no photo is.
   await choose(page, (await solidPhotos(page, [[200, 200], [200, 200], [200, 200]])).slice(1));
   await importFinished(page, "3 photos");
@@ -1680,7 +1808,7 @@ test("the colors from the photos come from all of them once an import is done", 
   await choose(page, [...Array(12).fill(grey), ...Array(60).fill(red)]);
   await importFinished(page, "72 photos");
   await previewsDrawn(page);
-  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Color mix", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
+  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Centerpiece", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
   expect(redness - blueness).toBeGreaterThan(25);
 });
 
@@ -1701,7 +1829,7 @@ test("colors from the photos that are found late still reach the previews", asyn
       return held.splice(0).map((ask) => ask()).length;
     };
   });
-  const lastPreview = () => preset(page, "Color mix").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data].join());
+  const lastPreview = () => preset(page, "Centerpiece").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data].join());
   const before = await lastPreview();
   await choose(page, Array(8).fill(red));
   await importFinished(page, "9 photos");
@@ -1713,7 +1841,7 @@ test("colors from the photos that are found late still reach the previews", asyn
   await page.waitForTimeout(1000);
   expect(await page.evaluate(() => (window as unknown as { findColors: () => number }).findColors())).toBeGreaterThan(0);
   await previewsDrawn(page);
-  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Color mix", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
+  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Centerpiece", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
   expect(redness - blueness).toBeGreaterThan(25);
 });
 
@@ -1736,7 +1864,7 @@ test("a preset chosen while previews still wait for a pause has the colors from 
   await importFinished(page, "3 photos");
   await expect(page.locator("body")).toHaveAttribute("data-found-colors");
   await nextFrame(page);
-  await preset(page, "Color mix").click();
+  await preset(page, "Centerpiece").click();
   const { x, y } = await wholeCanvas(page);
   await expect.poll(async () => {
     const [redness, , blueness] = await page.evaluate(async (screenshot) => {
@@ -1844,15 +1972,15 @@ test("choosing the marked preset again gives what its preview shows now, once", 
   await expect(preset(page, "Sunshine")).toBeChecked();
 
   // The colors of photos that came later.
-  await preset(page, "Color mix").click();
+  await preset(page, "Centerpiece").click();
   await choose(page, await solidPhotos(page, Array(9).fill([200, 200])));
   await importFinished(page, "13 photos");
   await previewsDrawn(page);
   expect(await undoTitle(page)).toBe("Undo: Add 9 photos");
-  await preset(page, "Color mix").press("Space");
+  await preset(page, "Centerpiece").press("Space");
   expect(await undoTitle(page)).toBe("Undo: Preset");
-  await preset(page, "Color mix").press("Space");
-  await preset(page, "Color mix").click();
+  await preset(page, "Centerpiece").press("Space");
+  await preset(page, "Centerpiece").click();
   await page.keyboard.press("Control+z");
   expect(await undoTitle(page)).toBe("Undo: Add 9 photos");
 });
@@ -2078,6 +2206,28 @@ test("previews follow a crop made or taken back without a drag", async ({ page }
   const drawnAgain = await countPreviews(page);
   await page.locator("#undo").click();
   expect(await drawnAgain()).toBeGreaterThan(0);
+});
+
+test("with Keep layout on, previews cut the photos out like Honeycomb does, also before a blurred photo and in Freeform", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[300, 200], [300, 200]]));
+  await importFinished(page, "2 photos");
+  // It has no button yet, so this stands in for a click on one.
+  await page.locator("#layout").evaluate((layout) => layout.dispatchEvent(new CustomEvent("valuechange", { detail: { value: "honeycomb" } })));
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  const collage = collageFrom({ ...startingChoices, layout: { kind: "honeycomb" } }, 2);
+  const [x, y, width, height] = placePhotos([{ id: "0", width: 300, height: 200 }, { id: "1", width: 300, height: 200 }], collage) as unknown as [number, number, number, number];
+  /** In the rectangle around the hexagon, but not in the hexagon. */
+  const nextToIt = [(x + width * 0.06) / collage.canvas.width, (y + height * 0.06) / collage.canvas.height] as const;
+  const middle = [(x + width / 2) / collage.canvas.width, (y + height / 2) / collage.canvas.height] as const;
+  const check = async () => {
+    await previewsDrawn(page);
+    expect(await photoColorIn(page, "Daydream", ...nextToIt)).toBe(colors[0]); // The first photo, blurred.
+    expect(await previewColor(page, "Gallery", ...nextToIt)).toBe("#ffffff");
+    expect(await photoColorIn(page, "Gallery", ...middle)).toBe(colors[0]);
+  };
+  await check();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await check();
 });
 
 test("with Keep layout on, previews turn the photos like Scatter does", async ({ page }) => {
@@ -2318,6 +2468,82 @@ test("another photo becomes the large one, which can be in the middle", async ({
   await page.getByRole("radio", { name: "Rows" }).click();
   await expect(large).toBeHidden();
   await expect(page.locator("#large-photo")).toBeHidden();
+});
+
+test("Shuffle leaves the photo that was made large in its place, but not one that is only there by order", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const { places, orders, makeLarge, expectLargeToChange } = await startShufflingOneLarge(page);
+  await expectLargeToChange();
+  const large = await makeLarge(6);
+  const after = await orders(4);
+  expect(after.map(([first]) => first)).toEqual(Array(4).fill(large));
+  expect(new Set(after.map((order) => order.join())).size).toBeGreaterThan(1);
+  // Once another photo is dragged into its place, nothing is held, also when it is large again.
+  await drag(page, places[0]!, places[5]!);
+  await expectLargeToChange();
+  await drag(page, places[0]!, places[(await colorsAt(page, places)).indexOf(large)]!);
+  expect((await colorsAt(page, places))[0]).toBe(large);
+  await expectLargeToChange();
+});
+
+test("Shuffle holds only the last photo that was made large, and undo brings back the one before", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const { orders, makeLarge } = await startShufflingOneLarge(page);
+  const first = await makeLarge(6);
+  const second = await makeLarge(3);
+  expect(second).not.toBe(first);
+  expect((await orders(3)).map(([large]) => large)).toEqual(Array(3).fill(second));
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z"); // The shuffles and Make large.
+  expect((await orders(3)).map(([large]) => large)).toEqual(Array(3).fill(first));
+});
+
+test("after a reload, Shuffle still leaves the photo that was made large in its place", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const { orders, makeLarge } = await startShufflingOneLarge(page);
+  const large = await makeLarge(6);
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("12 photos");
+  await nextFrame(page);
+  expect((await orders(4)).map(([first]) => first)).toEqual(Array(4).fill(large));
+});
+
+test("zoomed in, Make large shows all of the photo in its new place", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(60).fill([200, 200])));
+  await importFinished(page, "60 photos");
+  await page.getByRole("radio", { name: "One large" }).click();
+  const places = await photoMiddles(page, 60, { layout: { kind: "feature", at: "corner" } });
+  const small = places.at(-1)!;
+  await zoomInAt(page, small, 12);
+  const level = await zoomLevel(page);
+  await page.mouse.click(small.x, small.y);
+  await page.getByRole("button", { name: "Make large" }).click();
+  await nextFrame(page);
+  const [ring, stage, toolbar] = [await boxOf(page, "#picked-ring"), await boxOf(page, "#stage"), await boxOf(page, "#photo-toolbar")];
+  expect(ring.x).toBeGreaterThan(stage.x);
+  expect(ring.y).toBeGreaterThan(stage.y);
+  expect(ring.x + ring.width).toBeLessThan(stage.x + stage.width);
+  expect(ring.y + ring.height).toBeLessThan(toolbar.y);
+  expect(await zoomLevel(page)).toBeLessThan(level); // It didn't fit in the window.
+  expect(await zoomLevel(page)).toBeGreaterThan(Math.round((await wholeCanvas(page)).scale * 100)); // No further away than needed.
+});
+
+test("Make large leaves the view alone when all of the photo is in it", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
+  await importFinished(page, "12 photos");
+  await page.getByRole("radio", { name: "One large" }).click();
+  const places = await photoMiddles(page, 12, { layout: { kind: "feature", at: "corner" } });
+  await zoomInAt(page, places[0]!, 1.15);
+  const level = await zoomLevel(page);
+  await page.mouse.click(places[0]!.x, places[0]!.y);
+  await nextFrame(page);
+  const large = await boxOf(page, "#picked-ring");
+  await sharpAfter(page, () => page.mouse.click(places[4]!.x, places[4]!.y));
+  await sharpAfter(page, () => page.getByRole("button", { name: "Make large" }).press("Enter")); // It may need more pixels there.
+  await nextFrame(page);
+  expect(await boxOf(page, "#picked-ring")).toEqual(large);
+  expect(await zoomLevel(page)).toBe(level);
 });
 
 test("a portrait made large among wide photos gets a frame of its own shape", async ({ page }) => {
@@ -3939,7 +4165,75 @@ test("cropping decodes nothing until the drag rests", async ({ page }) => {
 
 const [TOP, BOTTOM] = ["#d02020", "#2050d0"] as const;
 
+test("cropping shows and moves the part of the photo that its paper frame leaves", async ({ page }) => {
+  const sizes = [[600, 1200], [600, 1200], [600, 1200]];
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "3 photos");
+  await preset(page, "Snapshots").click();
+  await nextFrame(page);
+  await page.locator("#collage").focus();
+  const { frame, whole } = await startCropping(page);
+
+  const photos = sizes.map(([width, height], i) => ({ id: `${i}`, width: width!, height: height! }));
+  const collage = collageFrom({ ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === "snapshots")!, { ids: ["0", "1", "2"], colors: [] }) }, 3);
+  const { placements, angles } = placeLayout(photos, collage);
+  const [x, y, width, height] = placements as unknown as [number, number, number, number];
+  const area = photoArea(width, height, 0, collage.photoStyle!.frame, "rectangle");
+  const turn = (angles[0]! * Math.PI) / 180;
+  const box = await wholeCanvas(page);
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const [right, down] = [area.x + area.width / 2 - width / 2, area.y + area.height / 2 - height / 2];
+  const middle = { x: box.x + (x + width / 2 + right * cos - down * sin) * box.scale, y: box.y + (y + height / 2 + right * sin + down * cos) * box.scale };
+  expect(area.height).toBeLessThan(height * 0.9);
+  expect(frame.x + frame.width / 2).toBeCloseTo(middle.x, 0);
+  expect(frame.y + frame.height / 2).toBeCloseTo(middle.y, 0);
+  expect(frame.width).toBeCloseTo((area.width * cos + area.height * Math.abs(sin)) * box.scale, 0);
+  expect(frame.height).toBeCloseTo((area.height * cos + area.width * Math.abs(sin)) * box.scale, 0);
+  // All of the photo is exactly as wide as what the frame leaves, and twice as high as wide.
+  expect(whole.width).toBeCloseTo((area.width * cos + 2 * area.width * Math.abs(sin)) * box.scale, 0);
+
+  await drag(page, middle, { x: middle.x, y: middle.y + 20 });
+  await nextFrame(page);
+  const moved = await boxOf(page, "#crop-whole");
+  expect(moved.y - whole.y).toBeCloseTo(20 * cos * cos, 0);
+  expect(await boxOf(page, "#crop-frame")).toEqual(frame);
+});
+
 /** Tall photos, of which every frame shows only the top color at first. */
+/** 12 photos in One large, where Shuffle changes only their order and corners. */
+async function startShufflingOneLarge(page: Page) {
+  await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
+  await importFinished(page, "12 photos");
+  await page.getByRole("radio", { name: "One large" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  const places = await photoMiddles(page, 12, { layout: { kind: "feature", at: "corner" } });
+  const shuffled = async () => {
+    await page.getByRole("button", { name: "Shuffle" }).click();
+    await nextFrame(page);
+    return colorsAt(page, places);
+  };
+  return {
+    places,
+    /** The colors of the photos after each shuffle, the large one first. */
+    async orders(times: number) {
+      const seen: string[][] = [];
+      for (let i = 0; i < times; i++) seen.push(await shuffled());
+      return seen;
+    },
+    async makeLarge(index: number) {
+      await page.mouse.click(places[index]!.x, places[index]!.y);
+      await page.getByRole("button", { name: "Make large" }).click();
+      await nextFrame(page);
+      return (await colorsAt(page, places))[0]!;
+    },
+    async expectLargeToChange() {
+      const [before] = await colorsAt(page, places);
+      await expect.poll(async () => (await shuffled())[0], { timeout: 10_000 }).not.toBe(before); // It can come back by chance.
+    },
+  };
+}
+
 async function startWithTallPhotos(page: Page, count: number, height = 2400): Promise<void> {
   await choose(page, await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `tall ${i}.jpg`, width: 400, height, color: BOTTOM, topColor: TOP }))));
   await importFinished(page, count === 1 ? "1 photo" : `${count} photos`);
@@ -4260,21 +4554,37 @@ async function expectPhotoColors(page: Page, expected: readonly string[], choice
   await expectColors(page, expected.map((color, i) => [middles[i]!, color]));
 }
 
-/** Reads a screenshot, so it checks what a person sees. */
+/** Which photo is at a point once this many square photos are in the collage, or -1. */
+async function placesOf(page: Page, count: number): Promise<(at: Point) => number> {
+  const { x, y, scale } = await wholeCanvas(page);
+  const placements = placePhotos(Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom(startingChoices, count));
+  return (at) => Array.from({ length: count }).findIndex((_, i) => {
+    const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const [across, down] = [(at.x - x) / scale - left, (at.y - y) / scale - top];
+    return across > 0 && down > 0 && across < width && down < height;
+  });
+}
+
 async function expectColors(page: Page, expected: readonly (readonly [Point, string])[]): Promise<void> {
   await expect(async () => {
-    const screenshot = (await page.screenshot()).toString("base64");
-    const seen = await page.evaluate(async ({ screenshot, points }) => {
-      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${screenshot}`)).blob());
-      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
-      context.drawImage(bitmap, 0, 0);
-      return points.map(({ x, y }) => [...context.getImageData(x, y, 1, 1).data.slice(0, 3)]);
-    }, { screenshot, points: expected.map(([point]) => point) });
+    const seen = await colorsAt(page, expected.map(([point]) => point));
     const wrong = expected
-      .map(([point, color], i) => ({ at: point, color, seen: `#${Buffer.from(seen[i]!).toString("hex")}`, off: colorDistance(color, seen[i]!) }))
+      .map(([point, color], i) => ({ at: point, color, seen: seen[i]!, off: colorDistance(color, [...Buffer.from(seen[i]!.slice(1), "hex")]) }))
       .filter(({ off }) => off > 12);
     expect(wrong).toEqual([]);
   }).toPass({ timeout: 4_000 });
+}
+
+/** Reads a screenshot, so it is what a person sees. */
+async function colorsAt(page: Page, points: readonly Point[]): Promise<string[]> {
+  const screenshot = (await page.screenshot()).toString("base64");
+  const seen = await page.evaluate(async ({ screenshot, points }) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${screenshot}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return points.map(({ x, y }) => [...context.getImageData(x, y, 1, 1).data.slice(0, 3)]);
+  }, { screenshot, points });
+  return seen.map((color) => `#${Buffer.from(color).toString("hex")}`);
 }
 
 function colorDistance(hex: string, seen: readonly number[]): number {

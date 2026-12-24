@@ -9,10 +9,11 @@ import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const choices: CollageChoices = {
-  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" },
+  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, enlargedPhotoId: "photo-3",
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground, presetId: null,
+  photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
 const pictures = new Set(["photo-3", "photo-0", "photo-12", "photo-7"]);
@@ -149,6 +150,7 @@ describe("readCollage", () => {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
+      enlargedPhotoId: [3, "image-1", "__proto__"],
       crops: [null, [], "photo-3", 4],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
       isFreeform: ["true", 1],
@@ -159,6 +161,7 @@ describe("readCollage", () => {
       gap: ["wide", -1, NaN, 1e9],
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
+      photoStyle: [null, "paper", { frame: { kind: "glow", width: 3 } }, { shadow: { strength: 2, softness: 1, distance: 1 } }, { frame: { kind: "print", width: 1e9 } }],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
       presetId: [3, {}],
     };
@@ -179,10 +182,11 @@ describe("readCollage", () => {
     }
   });
 
-  it("falls back to the background's color when its picture is gone, and forgets locks of photos that are not there", () => {
-    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"] } }, new Set(["photo-3"]));
+  it("falls back to the background's color when its picture is gone, and forgets what was chosen for photos that are not there", () => {
+    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"], enlargedPhotoId: "photo-99" } }, new Set(["photo-3"]));
     expect(opened.background).toEqual({ kind: "solid", color: photoBackground.color, grain: 0.1 });
     expect(opened.lockedPhotoIds).toEqual(["photo-0"]);
+    expect(opened.enlargedPhotoId).toBeNull();
   });
 
   it("never throws, whatever part is replaced by whatever", () => {

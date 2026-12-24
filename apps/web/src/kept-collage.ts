@@ -1,4 +1,4 @@
-import { collagePresets, parseBackground, photoZoomLimits } from "@quilto/engine";
+import { collagePresets, parseBackground, parsePhotoStyle, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
 import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -52,6 +52,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   // The entries of these two are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
+  enlargedPhotoId: (value) => (value === null ? null : photoId(value)),
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -63,6 +64,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   gap: (value) => (value === "auto" ? value : number(value, 0, widestGap)),
   margin: (value) => number(value, 0, widestMargin),
   corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
+  photoStyle: (value) => {
+    const parsed = parsePhotoStyle(value);
+    if (!parsed.ok) throw new Unreadable();
+    return parsed.photoStyle;
+  },
   background: (value): Background => {
     const parsed = parseBackground(value);
     if (!parsed.ok) throw new Unreadable();
@@ -107,7 +113,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const placesTaken = swapsAmong(inCollage, choices.placesTaken);
   const crops = cropsOf(inCollage, choices.crops);
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length;
-  const { background } = choices;
+  const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
   const opened: CollageChoices = {
@@ -115,6 +121,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
     placesTaken,
+    enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
     background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
   };
   const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
