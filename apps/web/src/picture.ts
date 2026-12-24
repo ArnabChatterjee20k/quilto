@@ -1,4 +1,4 @@
-import type { CanvasSize, Collage, PhotoCrop, Placements } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageText, PhotoCrop, Placements } from "@quilto/engine";
 
 export interface PhotoToDraw {
   readonly file: File;
@@ -19,6 +19,7 @@ export interface Picture {
   readonly backgroundPhoto: PhotoToDraw | undefined;
   /** Clockwise degrees for each photo, in the freeform layout. */
   readonly angles: Float32Array | undefined;
+  readonly texts: readonly CollageText[];
 }
 
 export type PictureFormat = "png" | "jpeg";

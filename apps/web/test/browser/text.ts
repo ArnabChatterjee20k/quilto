@@ -1,4 +1,4 @@
-import { textFonts } from "@quilto/engine";
+import { textFonts, textLimits } from "@quilto/engine";
 import type { Color, CollageText, TextBacking } from "@quilto/engine";
 import { drawTexts, textFrame } from "../../src/text-drawing.ts";
 import { cssFont, loadTextFonts } from "../../src/text-fonts.ts";
@@ -15,7 +15,7 @@ const plain: CollageText = {
 };
 
 /** All fonts, backings and alignments, several languages, emoji and turns. Some hang over the canvas's edge. */
-const mixed = textFonts.map((font, i): CollageText => ({
+export const mixedTexts = textFonts.map((font, i): CollageText => ({
   ...plain, font, id: font, backing: backings[i % 4]!, align: (["left", "center", "right"] as const)[i % 3]!,
   words: ["Zażółć gęślą jaźń", "Две недели у моря", "שלום 2026", "Party 🎂 👨‍👩‍👧‍👦", "海辺の二週間", "Đặng Thị Hồng", "أسبوعان على البحر", "Two\n\nlines"][i]!,
   x: (i % 3) / 2, y: (i + 0.5) / 8, width: 0.4, size: 0.05 + (i % 4) * 0.02, angle: i * 23 - 60,
@@ -100,6 +100,21 @@ export const textChecks: Record<string, () => Promise<void>> = {
     const fresh = await drawn([{ ...text, words: `${text.words} ` }]); // The space can't be seen, but nothing is kept for these words.
     expect(different(after, fresh, 8) === 0, "old lines or an old shadow are still used");
   },
+  "texts: another width for one of as many as there can be makes only its own shadow again": async () => {
+    const texts = Array.from({ length: textLimits.texts }, (_, i) => ({ ...plain, id: `${i}`, words: `Text ${i}`, y: i / 50, backing: backings[1]! }));
+    await drawn(texts);
+    const RealCanvas = window.OffscreenCanvas;
+    let made = 0;
+    window.OffscreenCanvas = class extends RealCanvas {
+      constructor(width: number, height: number) {
+        super(width, height);
+        made++;
+      }
+    };
+    for (let i = 1; i <= 20; i++) await drawn(texts.with(7, { ...texts[7]!, width: 0.7 + i / 100 }));
+    window.OffscreenCanvas = RealCanvas;
+    expect(made === 40, `it made ${made} canvases for 20 pictures and 20 shadows`);
+  },
   "texts: every font is drawn as itself, not as the device's font": async () => {
     const lettersIn = (cssFont: string) => {
       const context = new OffscreenCanvas(1200, 200).getContext("2d", { willReadFrequently: true })!;
@@ -123,27 +138,27 @@ export const textChecks: Record<string, () => Promise<void>> = {
       const pixels = await new Promise<Uint8ClampedArray>((resolve, reject) => {
         worker.onmessage = ({ data }) => resolve(data);
         worker.onerror = ({ message }) => reject(new Error(message));
-        worker.postMessage({ texts: mixed, canvas: CANVAS });
+        worker.postMessage({ texts: mixedTexts, canvas: CANVAS });
       });
-      const count = different(pixels, await drawn(mixed), 1);
+      const count = different(pixels, await drawn(mixedTexts), 1);
       expect(count === 0, `${count} pixels differ`);
     } finally {
       worker.terminate();
     }
   },
   "texts: drawn in bands, they are the same as drawn at once": async () => {
-    const whole = await drawn(mixed);
+    const whole = await drawn(mixedTexts);
     const rows = 100;
     let count = 0;
     for (let top = 0; top < CANVAS.height; top += rows)
-      count += different(await drawn(mixed, 1, { top, rows }), whole.slice(top * CANVAS.width * 4, (top + rows) * CANVAS.width * 4), 40);
+      count += different(await drawn(mixedTexts, 1, { top, rows }), whole.slice(top * CANVAS.width * 4, (top + rows) * CANVAS.width * 4), 40);
     // Chromium smooths the edge of a turned box a little differently when only a part of it is on the canvas.
     expect(count === 0, `${count} pixels differ`);
   },
   "texts: at every scale the same letters are in the same place": async () => {
     // Each is shrunk to the size of the smaller one. Their edges are smoothed differently: a few hundred pixels. Letters moved by a tenth of a pixel give thousands.
     for (const [small, large] of [[0.4, 1], [1, 2], [1, 3]] as const) {
-      const [smaller, larger] = [await drawn(mixed, small), await drawn(mixed, large)];
+      const [smaller, larger] = [await drawn(mixedTexts, small), await drawn(mixedTexts, large)];
       const width = CANVAS.width * large;
       const source = new OffscreenCanvas(width, CANVAS.height * large);
       source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(larger), width), 0, 0);

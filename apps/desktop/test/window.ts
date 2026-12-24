@@ -84,6 +84,16 @@ try {
     if (!colors) expect(new Set(pixelsOf(saved).map(String)).size > 1, `the saved ${tab} has only one color`);
   }
 
+  // A text needs a font file, on the page and in the worker that saves.
+  await inPage(() => {
+    document.querySelector<HTMLElement>("#text-section > summary")!.click();
+    document.querySelector<HTMLElement>("#add-text")!.click();
+    const words = document.querySelector<HTMLTextAreaElement>("#text-words")!;
+    words.value = "Summer 2026";
+    words.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await until(() => inPage(() => [...document.fonts].some(({ family, status }) => family.includes("quilto-") && status === "loaded")), "the font of a text was not loaded");
+
   // What the page must not be able to do.
   const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
   await inPage((url) => fetch(url, { mode: "no-cors" }).then(() => {}, () => {}), address);
@@ -96,6 +106,8 @@ try {
   }), address);
   if (PROFILE === "debug") expect(worker === "refused", `the worker that tries the network: ${worker}`);
   expect(visits === 0, "a worker reached the network");
+  expect(await inPage((url) => new FontFace("Another", `url(${url}font.woff2)`).load().then(() => false, () => true), address), "a font came from another site");
+  expect(visits === 0, "a font reached the network");
   const rulesOf = (path: string) => inPage(async (at) => (await fetch(at)).headers.get("content-security-policy") ?? "", path);
   const scripts = await inPage(() => performance.getEntriesByType("resource").map(({ name }) => name).filter((name) => name.endsWith(".js")));
   for (const path of ["/", ...scripts]) expect((await rulesOf(path)).includes("connect-src 'self'"), `${path} comes without the rules`);
@@ -116,10 +128,12 @@ try {
   await open();
   await until(() => inPage(() => document.querySelector("#photo-count")?.textContent === "6 photos"), "the collage was not kept");
   await until(isKeptWhole, "the collage came back without its whole photos");
-  const { width } = await save();
+  const { width, news } = await save();
+  expect(news === "Your collage is now in Pictures", `after a restart it says: ${news}`);
   console.log(`after a restart: saved ${width} pixels wide`);
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
+  await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
   driver.kill();
   site.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
@@ -136,11 +150,14 @@ async function ask(method: string, path: string, body?: object): Promise<any> {
 }
 
 /** Exports the collage with the dialog, and keeps the picture in the page instead of a file. */
-async function save(): Promise<{ inMargin: number[]; width: number; took: number }> {
+async function save(): Promise<{ inMargin: number[]; width: number; took: number; news: string }> {
   await until(() => inPage(() => !document.querySelector<HTMLButtonElement>("#export")!.disabled), "Export stays off");
   return inPage(async () => {
     const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-    window.saveFile = async (file) => void Object.assign(window, { savedFile: file });
+    window.saveFile = async (file) => {
+      window.savedFile = file;
+      return "Pictures";
+    };
     document.querySelector<HTMLElement>("#export")!.click();
     await wait(500);
     if (!document.querySelector<HTMLElement>("#share-picture")!.hidden) throw new Error("Share is offered, but the window can't share");
@@ -153,10 +170,12 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
     const took = Math.round(performance.now() - start);
     const picture = await createImageBitmap(window.savedFile as Blob);
     delete window.savedFile;
+    while (document.querySelector<HTMLElement>("#saving-result")!.hidden) await wait(50);
+    const news = document.querySelector("#saving-result-text")!.textContent!;
     const context = Object.assign(document.createElement("canvas"), { width: picture.width, height: 100 }).getContext("2d", { willReadFrequently: true })!;
     context.drawImage(picture, 0, 0);
     const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
-    return { inMargin, width: picture.width, took };
+    return { inMargin, width: picture.width, took, news };
   });
 }
 

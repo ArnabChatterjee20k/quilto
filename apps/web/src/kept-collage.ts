@@ -1,4 +1,4 @@
-import { parseBackground, parsePhotoStyle, photoZoomLimits } from "@quilto/engine";
+import { parseBackground, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -43,7 +43,8 @@ const LARGEST_NUMBER = 1e7;
 
 class Unreadable extends Error {}
 
-type Reader<Value> = (value: unknown) => Value;
+/** Throws when nothing of the value can be used, and notes a repair when only a part can’t. */
+type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
@@ -76,6 +77,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (parsed.background.kind === "image" && !/^image-\d{1,15}$/.test(parsed.background.imageId)) throw new Unreadable();
     return parsed.background;
   },
+  texts: (value, noteRepair) => {
+    const { texts, problems } = parseTexts(value);
+    if (problems.length > 0) noteRepair();
+    return texts.filter(({ words }) => words.trim() !== ""); // Stored while its words were being typed again.
+  },
 };
 
 /**
@@ -92,7 +98,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   for (const [name, reader] of Object.entries(readers) as [keyof CollageChoices, Reader<unknown>][]) {
     if (fields && !Object.hasOwn(fields, name)) continue; // Stored before there was such a choice.
     try {
-      read[name] = reader(fields?.[name]);
+      read[name] = reader(fields?.[name], () => (isRepaired = true));
     } catch {
       isRepaired = true;
       if (name === "photoIds") read[name] = [...pictureIds].filter((id) => id.startsWith("photo-"));

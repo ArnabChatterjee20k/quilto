@@ -6,6 +6,7 @@ import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
+import { loadedFontFiles } from "./text-fonts.ts";
 
 export interface PictureSaving {
   /** The finished file, or what went wrong. Never settles after `cancel`. */
@@ -56,7 +57,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
     return { kind: "finished", file: pictureFile(choices.format, [file]), release };
   };
-  const request: PictureRequest = { picture, ...choices, dpi, fileName };
+  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles(picture.texts) };
   void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
   return {
     result,

@@ -11,7 +11,8 @@ import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts"
 import { removeOldPictures } from "../../src/picture-file.ts";
 import type { PictureProblem } from "../../src/picture-problem.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
-import { textChecks } from "./text.ts";
+import { loadTextFonts } from "../../src/text-fonts.ts";
+import { mixedTexts, textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
 
@@ -98,7 +99,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], backgroundPhoto: undefined };
+  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], texts: [], backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -139,18 +140,18 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], texts: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "angles" | "backgroundPhoto" | "crops"> & Partial<Pick<Picture, "angles" | "backgroundPhoto" | "crops">>;
+type SimplePicture = Omit<Picture, "angles" | "backgroundPhoto" | "crops" | "texts"> & Partial<Pick<Picture, "angles" | "backgroundPhoto" | "crops" | "texts">>;
 
 async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, crops: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await drawPicture({ angles: undefined, crops: [], texts: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -455,7 +456,8 @@ async function drawnWithPageTiles(picture: SimplePicture, scale: number): Promis
 }
 
 checks["is the same when the page draws for a worker without WebGL2"] = async () => {
-  const pictures = [["shadows and frames", await styledPicture()] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
+  await loadTextFonts(mixedTexts);
+  const pictures = [["shadows, frames and texts", { ...(await styledPicture()), texts: mixedTexts }] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
   for (const [name, picture] of pictures) {
     const { most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), 0);
     expect(most <= 1, `${name} is off by ${most}`); // See-through shadows can be rounded differently.

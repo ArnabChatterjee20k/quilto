@@ -2,17 +2,20 @@ import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import imagingUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
 import { drawPicture } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
-import { problemOf } from "./picture-problem.ts";
+import { MissingFont, problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { openTilesOnPage } from "./page-tiles.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import { pictureSize } from "./picture.ts";
+import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 
 export interface PictureRequest extends PictureChoices {
   readonly picture: Picture;
   readonly dpi: number;
+  /** The ones that the texts are drawn with on screen. */
+  readonly fontFiles: readonly string[];
   /** The file on disk that has to go if this worker is stopped. */
   readonly fileName: string;
 }
@@ -44,9 +47,12 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
-async function writePicture({ picture, format, scale, dpi, fileName }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName, fontFiles }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(imagingUrl)).arrayBuffer());
+  await readFontFiles(fontFiles).catch((cause: unknown) => {
+    throw new MissingFont("A font can't be read", { cause });
+  });
   // JPEG can't be see-through: a clear background comes out white.
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
   const file = await openPictureFile(fileName);
