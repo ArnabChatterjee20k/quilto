@@ -164,4 +164,48 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     await loseAndRestore(stage);
     expectSame(stage.pixels(), before);
   },
+
+  async "preparing the colors changes nothing on screen, and the first change then builds nothing"() {
+    const placements = grid(4, 2, 30, 26, 4);
+    for (const photoStyle of [{}, { shadow: { strength: 0.4, softness: 8, distance: 3 } }] satisfies Collage["photoStyle"][]) {
+      const greenPhotos = async () => {
+        const stage = openStage(70, 60);
+        for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+        return stage;
+      };
+      const changed = show(await greenPhotos(), { photoStyle, adjustments: STRONG }, placements);
+      const stage = await greenPhotos();
+      const plain = show(stage, { photoStyle }, placements);
+      const kinds = ["Framebuffer", "Renderbuffer"];
+      const calls = countCalls(stage.gl, ["linkProgram", "fenceSync", "deleteSync", ...kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`])]);
+      await stage.renderer.prepareAdjustments();
+      await stage.renderer.prepareAdjustments();
+      expectEqual(calls.linkProgram, 2, "programs built ahead, with and without a style");
+      expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
+      for (const kind of kinds) expectEqual(calls[`delete${kind}`], calls[`create${kind}`], `deleted ${kind}s`);
+      expectSame(show(stage, { photoStyle }, placements), plain);
+      expectSame(show(stage, { photoStyle, adjustments: STRONG }, placements), changed);
+      show(stage, { photoStyle: photoStyle.shadow ? {} : { shadow: { strength: 0.4, softness: 8, distance: 3 } }, adjustments: STRONG }, placements);
+      expectEqual(calls.linkProgram, 2, "programs after the first change");
+    }
+  },
+
+  async "colors change right after preparing began, and a lost context meanwhile does no harm"() {
+    const placements = grid(4, 2, 30, 26, 4);
+    const stage = openStage(70, 60);
+    for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+    const calls = countCalls(stage.gl, ["linkProgram"]);
+    const preparing = stage.renderer.prepareAdjustments();
+    const changed = show(stage, { adjustments: STRONG }, placements);
+    await preparing;
+    expectEqual(calls.linkProgram, 1, "programs, as the other one waits while something changes");
+    expectSame(show(stage, { adjustments: STRONG }, placements), changed);
+    show(stage, { photoStyle: { shadow: { strength: 0.4, softness: 8, distance: 3 } } }, placements); // It has a program of its own.
+    const lost = stage.renderer.prepareAdjustments();
+    await loseAndRestore(stage, () => stage.renderer.prepareAdjustments());
+    await lost;
+    show(stage, {}, placements);
+    await stage.renderer.prepareAdjustments();
+    expectSame(show(stage, { adjustments: STRONG }, placements), changed);
+  },
 };

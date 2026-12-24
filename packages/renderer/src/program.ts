@@ -2,7 +2,7 @@ import type { Color } from "@quilto/engine";
 import { BACKGROUND_VERTEX_SHADER } from "./background-shaders.ts";
 
 /** Starts building without waiting. `check` waits, and throws with the browser's messages when the shaders don't build. */
-function startProgram(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string) {
+export function startProgram(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string) {
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fragmentShader]] as const) {
     const shader = gl.createShader(type)!;
@@ -20,12 +20,6 @@ function startProgram(gl: WebGL2RenderingContext, vertexShader: string, fragment
       throw new Error(`Shaders failed to build: ${[gl.getProgramInfoLog(program), ...shaderLogs].join("\n")}`);
     },
   };
-}
-
-export function buildProgram(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string): WebGLProgram {
-  const { program, check } = startProgram(gl, vertexShader, fragmentShader);
-  check();
-  return program;
 }
 
 export interface ProgramWithUniforms {

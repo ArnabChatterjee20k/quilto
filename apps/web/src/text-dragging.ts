@@ -8,16 +8,30 @@ type Place = Partial<Pick<CollageText, "x" | "y" | "width" | "size" | "angle">>;
 /** Smaller ones can't be read, and are hard to pick up again. */
 export const SMALLEST_TEXT = 0.015;
 const SNAP_DEGREES = 4;
+/** The canvas's edge holds a text for this many times as long, so that it is only cut off on purpose. */
+const EDGE_HOLDS = 4;
 
-/** The text moved by canvas pixels. Its middle jumps to the canvas's within `snapDistance`. */
-export function movedText(text: CollageText, canvas: CanvasSize, dx: number, dy: number, snapDistance: number): { readonly place: Place; readonly guides: readonly SnapGuide[] } {
+/** The text moved by canvas pixels. Its middle jumps to the canvas's within `snapDistance`, and its sides to the canvas's edges. `frame` is where the text is. */
+export function movedText(text: CollageText, frame: TextFrame, canvas: CanvasSize, dx: number, dy: number, snapDistance: number): { readonly place: Place; readonly guides: readonly SnapGuide[] } {
   const guides: SnapGuide[] = [];
   const along = (axis: "x" | "y", by: number) => {
     const [length, across] = axis === "x" ? [canvas.width, canvas.height] : [canvas.height, canvas.width];
-    const middle = Math.max(0, Math.min(length, text[axis] * length + by));
-    if (Math.abs(middle - length / 2) > snapDistance || snapDistance === 0) return middle / length;
-    guides.push({ axis, at: length / 2, from: 0, to: across });
-    return 0.5;
+    const start = text[axis] * length;
+    const middle = Math.max(0, Math.min(length, start + by));
+    if (snapDistance === 0) return middle / length;
+    const jumpTo = (to: number, at: number) => {
+      guides.push({ axis, at, from: 0, to: across });
+      return to / length;
+    };
+    if (Math.abs(middle - length / 2) <= snapDistance) return jumpTo(length / 2, length / 2);
+    const half = (turnedSize(frame, canvas)[axis] * length) / 2;
+    if (half * 2 > length) return middle / length;
+    for (const [side, at] of [[-1, 0], [1, length]] as const) {
+      const outside = (at: number) => side * (at - length / 2) + half - length / 2;
+      const holds = outside(start) > 1e-6 * length ? snapDistance : snapDistance * EDGE_HOLDS; // It was put over the edge before.
+      if (outside(middle) >= -snapDistance && outside(middle) <= holds) return jumpTo(at - side * half, at);
+    }
+    return middle / length;
   };
   return { place: { x: along("x", dx), y: along("y", dy) }, guides };
 }
@@ -59,6 +73,13 @@ export function placeOnCanvas(before: TextFrame, canvasBefore: CanvasSize, after
   if (now.x <= old.x + 1e-6 && now.y <= old.y + 1e-6) return place;
   const within = (at: number, size: number, margin: number) => (size + margin * 2 > 1 ? 0.5 : Math.max(size / 2 + margin, Math.min(1 - size / 2 - margin, at)));
   return { x: within(place.x, now.x, EDGE_MARGIN), y: within(place.y, now.y, (EDGE_MARGIN * canvas.width) / canvas.height) };
+}
+
+/** Some of it is outside the canvas, by more than anyone sees. */
+export function isCutOff(frame: TextFrame, canvas: CanvasSize): boolean {
+  const { x, y } = turnedSize(frame, canvas);
+  const reach = (middle: number, size: number) => Math.max(size / 2 - middle, middle + size / 2 - 1);
+  return Math.max(reach(frame.x / canvas.width, x), (reach(frame.y / canvas.height, y) * canvas.height) / canvas.width) > 0.001;
 }
 
 /** The width and height that a turned frame takes, as shares of the canvas's. */

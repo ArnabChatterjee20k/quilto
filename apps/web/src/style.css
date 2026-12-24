@@ -313,13 +313,19 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-variant-numeric: tabular-nums;
 }
 
-#print-note {
+#print-note,
+#cut-note {
   margin: 0;
   color: #b9b7b3;
   font-size: 14px;
 }
 
-#show-soft-photo {
+#cut-note:empty {
+  display: none;
+}
+
+#show-soft-photo,
+#show-cut-text {
   align-self: start;
 }
 
@@ -650,6 +656,10 @@ h1 {
   width: 8px;
   height: 22px;
   margin: -11px -4px;
+}
+
+#text-ring[data-title] i:is([data-handle="e"], [data-handle="w"], [data-handle="turn"]) {
+  display: none;
 }
 
 .ring i[data-handle="turn"] {

@@ -3,6 +3,8 @@ import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout,
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import { coloredTitle, placeTitle } from "./title-strip.ts";
+import type { PlacedTitle } from "./title-strip.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -159,7 +161,8 @@ export const roundestCorners = 80;
 export function mostSpacing(choices: CollageChoices, photoCount: number): { margin: number; gap: number; corners: number } {
   const height = heightInThousandths(choices);
   const margin = marginFor(choices);
-  const averageCell = Math.sqrt(((1000 - margin * 2) * (height - margin * 2)) / Math.max(1, photoCount));
+  const titleHeight = ((titleIn(choices)?.room.height ?? 0) / canvasOf(choices.size).width) * 1000;
+  const averageCell = Math.sqrt(((1000 - margin * 2) * (height - margin * 2 - titleHeight)) / Math.max(1, photoCount));
   return {
     margin: mostMargin(choices),
     gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3))),
@@ -221,12 +224,36 @@ export function cornersChoice(drawn: number, photoCount: number): number {
   return drawn / shrinkFor(photoCount);
 }
 
+/** The title in its strip, if there is one. */
+export function titleIn(choices: CollageChoices): PlacedTitle | undefined {
+  const title = choices.texts.find(({ titleAt }) => titleAt);
+  if (!title) return undefined;
+  const canvas = canvasOf(choices.size);
+  return placeTitle(title, canvas, (marginFor(choices) * canvas.width) / 1000);
+}
+
+const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
+
+/** The texts as they are drawn: a title follows the size, the margin and the background. The same list until one looks different. */
+export function textsOf(choices: CollageChoices): readonly CollageText[] {
+  const placed = titleIn(choices);
+  if (!placed) return choices.texts;
+  const title = coloredTitle(placed.text, choices.background);
+  const last = textsFor.get(choices.texts);
+  if (last?.includes(title)) return last;
+  const texts = choices.texts.map((text) => (text.titleAt ? title : text));
+  textsFor.set(choices.texts, texts);
+  return texts;
+}
+
 /** The choices in canvas pixels, for the engine and the renderer. */
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = canvasOf(choices.size);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
+  const title = titleIn(choices);
   return {
     canvas,
+    ...(title && { titleRoom: title.room }),
     layout: choices.layout,
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(marginFor(choices)),
