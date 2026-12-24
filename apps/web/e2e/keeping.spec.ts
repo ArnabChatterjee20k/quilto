@@ -912,6 +912,8 @@ test("faces are kept with each photo, and only looked for when that is still to 
   const low = { width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0" };
   await choose(page, await generatePhotos(page, [{ ...low, name: "face.jpg", face: [0.5, 0.8, 0.14] }, { ...low, name: "plain.jpg" }]));
   await expectPhotos(page, 2);
+  /** They hold up everything on the screen where drawing is slow. */
+  const previewsDrawn = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   const kept = async () => (await read(page, `await Promise.all((await ask(stores("pictures").getAll())).map((picture) => picture.text()))`) as string[]).map((text) => /"faces":\[(\{)?/.exec(text)?.[0]);
   const both = ['"faces":[{', '"faces":['];
   await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
@@ -921,6 +923,7 @@ test("faces are kept with each photo, and only looked for when that is still to 
 
   await page.reload();
   await expectPhotos(page, 2);
+  await previewsDrawn();
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   await page.waitForTimeout(1500); // Longer than finding two faces takes.
   expect(searches).toBe(1);
@@ -935,6 +938,7 @@ test("faces are kept with each photo, and only looked for when that is still to 
   expect(await kept()).toEqual([undefined, undefined]);
   await page.reload();
   await expectPhotos(page, 2);
+  await previewsDrawn();
   await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
   expect(searches).toBe(2);
   await nextFrame(page);
