@@ -334,8 +334,12 @@ test.describe("on a touch screen", () => {
 
   test("the collage keeps its size until the last finger is up", async ({ page }) => {
     await choose(page, await generatePhotos(page, photos));
+    // A tall collage, because a wide one has room to spare above and below it.
+    await page.locator("#panel-choice [value=settings]").click();
+    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
-    await exportPicture(page, "PNG", "Quick share");
+    await exportPicture(page, "PNG", "Full quality");
     await expect(page.locator("#saving-result")).toBeVisible();
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const smaller = await zoom.textContent();
