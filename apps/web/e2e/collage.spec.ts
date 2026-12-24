@@ -1176,11 +1176,13 @@ test("a hidden folder the person picks themselves is read, without the hidden on
 
     await page.locator("#choose-folder").setInputFiles(picked);
     await importFinished(page, "1 photo");
+    await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
     await expectPhotoColors(page, colors.slice(0, 1));
 
     await page.getByRole("button", { name: "Start over" }).click();
     await drop(page, [picked, join(folder, ".DS_Store")]);
     await importFinished(page, "1 photo");
+    await previewsDrawn(page);
     await expectPhotoColors(page, colors.slice(0, 1));
     await expect(page.locator("#skipped")).toBeHidden();
   } finally {
@@ -1563,6 +1565,7 @@ for (const [takeBack, bringBack] of [["Undo", "Redo"], ["Start over", "Undo"]] a
     await press(page, bringBack);
     await importFinished(page, "1 photo");
     await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
+    await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
     await expectPhotoColors(page, [colors[0]!]);
   });
 }
