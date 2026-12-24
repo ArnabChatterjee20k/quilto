@@ -28,7 +28,7 @@ export interface PresetStrip {
   drawNext(): boolean;
   /** Whether `drawNext` may have something to draw. */
   readonly isOutdated: boolean;
-  /** The main colors of the first photos, also for texts. The same list until they change. */
+  /** The main colors of the photos, also for texts. The same list until they change. */
   readonly photoColors: readonly PhotoColor[];
 }
 
@@ -151,10 +151,7 @@ export function createPresetStrip(
     if (keepsPlaces) sample = photos;
     else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return false;
-    const samples = new Map(photos.flatMap(({ id }) => {
-      const picture = library.pictureOf(id);
-      return picture ? [[id, picture.sample]] : [];
-    }));
+    const samples = samplesOf(photos);
     // While photos are still arriving, the first ones have to do.
     const hasColors = isImporting ? [...samples.keys()].some((id) => colorsOf.has(id)) : samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id));
     if (!hasColors) {
@@ -211,14 +208,18 @@ export function createPresetStrip(
     });
   }
 
+  function samplesOf(photos: readonly Photo[]): Map<string, Thumbnail> {
+    return new Map(photos.flatMap(({ id }) => {
+      const picture = library.pictureOf(id);
+      return picture ? [[id, picture.sample]] : [];
+    }));
+  }
+
   /** Texts offer them also while the previews don't show. Once for each list of photos, after an import. */
   function findColorsForTexts(): void {
     if (library.progress.total > 0 || shown.photoIds === colorsFoundFor || shown.photoIds.length === 0) return;
     colorsFoundFor = shown.photoIds;
-    const samples = new Map(library.photosOf(shown.photoIds).slice(0, PHOTOS_IN_PREVIEW).flatMap(({ id }) => {
-      const picture = library.pictureOf(id);
-      return picture ? [[id, picture.sample]] : [];
-    }));
+    const samples = samplesOf(library.photosOf(shown.photoIds));
     if (samples.size !== colorsOf.size || [...samples.keys()].some((id) => !colorsOf.has(id))) void findColors(samples);
   }
 
