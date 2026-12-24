@@ -1480,6 +1480,16 @@ body[data-keyboard] {
   & .controls {
     padding: 8px;
   }
+
+  /* Held sideways, there is no room for one above the other. */
+  @media (height <= 520px) {
+    grid-template: minmax(0, 1fr) / 1fr 1fr !important;
+
+    & aside {
+      align-self: center;
+      background: none;
+    }
+  }
 }
 
 @media (width < 680px) {
