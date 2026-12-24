@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, lookOf, placePhotos, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, cornerRadiusOf, hexagonCorners, lookOf, outlineOf, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -144,15 +144,16 @@ export function createPresetStrip(
       void findColors(samples);
       return false;
     }
-    const places = JSON.stringify(keepsPlaces ? freeform.arrangement : sample);
+    const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
-      const collage = collageFrom(choices, sample.length);
+      const fromChoices = collageFrom(choices, sample.length);
+      const collage = keepsPlaces ? { ...fromChoices, outline: freeform.arrangement.outline ?? "rectangle" as const } : fromChoices;
       const drawnFor = JSON.stringify([collage, devicePixelRatio]) + places;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : { photoIds: sample.map(({ id }) => id), placements: placePhotos(sample, collage) };
+      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(sample, collage);
       drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
@@ -182,9 +183,9 @@ export function createPresetStrip(
    * Draws in the corner of the collage's own canvas and reads that back, so it takes no decoding and no thumbnails of its
    * own. The picture is smaller than asked when the canvas is.
    */
-  function drawAndRead(collage: Collage, { photoIds, placements, angles }: PlacedPhotos, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
+  function drawAndRead(collage: Collage, { photoIds, placements, angles }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     const fit = Math.min(1, canvas.width / width, canvas.height / height);
-    renderer.setCollage(collage, photoIds, placements, angles);
+    renderer.setCollage(collage, photoIds, placements, angles, photoIds.map((id) => shown.crops[id]));
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
     underway++;
@@ -225,11 +226,10 @@ export function createPresetStrip(
   };
 }
 
-type PlacedPhotos = Omit<TilePlacements, "angles"> & Partial<TilePlacements>;
 type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
 
 /** Puts the background behind the photos in the picture. */
-function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: PlacedPhotos, { canvas, cornerRadius }: Collage): void {
+function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: TilePlacements, collage: Collage): void {
   const { width, height } = picture;
   const context = picture.getContext("2d")!;
   const front = new OffscreenCanvas(width, height);
@@ -237,12 +237,14 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   context.save();
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
-  const scale = width / canvas.width;
+  const scale = width / collage.canvas.width;
+  const [cornerRadius, isHexagon] = [cornerRadiusOf(collage), outlineOf(collage) === "hexagon"];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
     const photo = new Path2D();
-    photo.roundRect(-photoWidth / 2, -photoHeight / 2, photoWidth, photoHeight, Math.min(cornerRadius, photoWidth / 2, photoHeight / 2));
-    photos.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles?.[i / 4] ?? 0));
+    if (isHexagon) for (const [cornerX, cornerY] of hexagonCorners) photo.lineTo((cornerX * photoWidth) / 2, (cornerY * photoHeight) / 2);
+    else photo.roundRect(-photoWidth / 2, -photoHeight / 2, photoWidth, photoHeight, Math.min(cornerRadius, photoWidth / 2, photoHeight / 2));
+    photos.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles[i / 4]!));
   }
   context.clip(photos);
   context.drawImage(front, 0, 0);

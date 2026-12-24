@@ -1,4 +1,4 @@
-import { coverCrop, photoArea, photoShadow, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle } from "@quilto/engine";
+import { type Collage, coverCrop, isInOutline, photoArea, type PhotoFrame, type PhotoShadow, photoShadow, type PhotoStyle, placePhotos, stackLevels, wholePhotoPlacement } from "@quilto/engine";
 import {
   BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
@@ -21,8 +21,21 @@ function show(
 
 const plain = (color: Color) => photo(32, 32, () => color);
 
-/** The part of a rounded rectangle around 0 that a blur leaves at each point, added up from small squares. */
+/** How far outside a hexagon around 0 a point is, measured from the lines through its sides. Negative inside. */
+export function outsideHexagon(x: number, y: number, width: number, height: number): number {
+  const slanted = (Math.abs(x) * height / 2 + Math.abs(y) * width - width * height / 2) / Math.hypot(width, height / 2);
+  return Math.max(Math.abs(x) - width / 2, slanted);
+}
+
 function blurredShape(halfWidth: number, halfHeight: number, radius: number, deviation: number): (x: number, y: number) => number {
+  return blurred((x, y) => {
+    const pastX = Math.abs(x) - halfWidth + radius, pastY = Math.abs(y) - halfHeight + radius;
+    return Math.hypot(Math.max(0, pastX), Math.max(0, pastY)) + Math.min(0, Math.max(pastX, pastY)) - radius;
+  }, deviation);
+}
+
+/** The part of a shape that a blur leaves at each point, added up from small squares. */
+function blurred(outsideOf: (x: number, y: number) => number, deviation: number): (x: number, y: number) => number {
   const step = 0.5;
   const reach = deviation * 4;
   return (x, y) => {
@@ -32,8 +45,7 @@ function blurredShape(halfWidth: number, halfHeight: number, radius: number, dev
       for (let dx = -reach + step / 2; dx < reach; dx += step) {
         const weight = Math.exp(-(dx * dx + dy * dy) / (2 * deviation * deviation));
         total += weight;
-        const pastX = Math.abs(x + dx) - halfWidth + radius, pastY = Math.abs(y + dy) - halfHeight + radius;
-        const outside = Math.hypot(Math.max(0, pastX), Math.max(0, pastY)) + Math.min(0, Math.max(pastX, pastY)) - radius;
+        const outside = outsideOf(x + dx, y + dy);
         sum += weight * Math.min(1, Math.max(0, 0.5 - outside / step)); // squares on the edge count partly
       }
     }
@@ -83,6 +95,57 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
           expectNear(pixels[(y * 200 + x) * 4]!, expected, 1.5, `${width} x ${height}, radius ${cornerRadius}, turned ${angle}: pixel ${x},${y}`);
         }
       }
+    }
+  },
+
+  async "a hexagon's shadow is exactly its blurred shape, also turned, stretched or zoomed"() {
+    for (const [width, height, softness, angle, scale] of [[87, 100, 16, 0, 1], [87, 100, 6, 0, 1], [60, 69, 60, 0, 1], [110, 80, 16, 25, 1], [45, 52, 9, -90, 2]] as const) {
+      const stage = openStage(200, 200);
+      await stage.set("photo-0", plain(RED));
+      const shadow = { strength: 0.8, softness, distance: 5 };
+      stage.renderer.setView({ scale, offsetX: 0, offsetY: 0 });
+      const side = 200 / scale;
+      const pixels = show(stage, { shadow }, [side / 2 - width / 2, side / 2 - height / 2, width, height], { canvas: { width: side, height: side }, outline: "hexagon" }, [angle]);
+      const drawn = photoShadow(width, height, shadow);
+      const shape = blurred((x, y) => outsideHexagon(x, y, width * scale, height * scale), Math.hypot(drawn.deviation * scale, 0.29));
+      const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+      const turned = (dx: number, dy: number) => [dx * cos + dy * sin, dy * cos - dx * sin] as const;
+      for (let y = 1; y < 200; y += 9) {
+        for (let x = 1; x < 200; x += 9) {
+          if (outsideHexagon(...turned(x + 0.5 - 100, y + 0.5 - 100), width * scale, height * scale) < 1) continue;
+          const expected = 255 * (1 - 0.8 * shape(...turned(x + 0.5 - 100, y + 0.5 - 100 - drawn.distance * scale)));
+          expectNear(pixels[(y * 200 + x) * 4]!, expected, 1.5, `${width} x ${height}, softness ${softness}, turned ${angle}: pixel ${x},${y}`);
+        }
+      }
+    }
+  },
+
+  async "hexagons and circles keep an even frame, and don't shade each other"() {
+    for (const kind of ["honeycomb", "circles"] as const) {
+      const stage = openStage(300, 260);
+      for (const id of ids(5)) await stage.set(id, plain(RED));
+      const collage = collageOf(300, 260, { layout: { kind }, margin: 10, gap: 6, background: LIGHT });
+      const input = ids(5).map((id) => ({ id, width: 32, height: 32 }));
+      const placements = placePhotos(input, collage);
+      const pixels = show(stage, { shadow: { strength: 1, softness: 12, distance: 4 }, frame: { ...BORDER, width: 5 } }, placements, collage);
+      const outline = kind === "circles" ? "circle" : "hexagon";
+      const isIn = (i: number, x: number, y: number, smaller: number) => {
+        const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+        // What is `smaller` away from the edge, straight across every side.
+        const smallerHeight = outline === "hexagon" ? smaller * Math.hypot(width, height / 2) / width : smaller;
+        return isInOutline(x - left - width / 2, y - top - height / 2, width - smaller * 2, height - smallerHeight * 2, outline);
+      };
+      const edge = photoArea(placements[2]!, placements[3]!, 1e9, { ...BORDER, width: 5 }, outline).x;
+      let photoPixels = 0, framePixels = 0;
+      for (let y = 0; y < 260; y++) {
+        for (let x = 0; x < 300; x++) {
+          for (const i of input.keys()) {
+            if (isIn(i, x + 0.5, y + 0.5, edge + 0.8)) { expectPixel(stage, pixels, x, y, RED); photoPixels++; }
+            else if (isIn(i, x + 0.5, y + 0.5, 0.8) && !isIn(i, x + 0.5, y + 0.5, edge - 0.8)) { expectPixel(stage, pixels, x, y, GREEN); framePixels++; }
+          }
+        }
+      }
+      if (photoPixels < 10_000 || framePixels < 1500) throw new Error(`${kind}: only ${photoPixels} pixels of photos and ${framePixels} of frames`);
     }
   },
 

@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Photo, Placements, Point, View } from "@quilto/engine";
+import { cornerRadiusOf, fitView, keepCanvasInView, outlineOf, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import type { Outline, Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -68,8 +68,8 @@ let edgeFoundFor = "";
 let timesStartedOver = 0;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
-let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; cornerRadius: number } = {
-  ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1, startsInCorner: true,
+let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; outline: Outline } = {
+  ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true,
 };
 
 const renderer = startRenderer();
@@ -162,6 +162,9 @@ const freeformSettings = createFreeformSettings(editing, freeform, settings.chan
 const cropping = createPhotoCropping(editing, {
   photoOf,
   boxOf,
+  get outline() {
+    return drawn.outline;
+  },
   wholeBoxOf(id) {
     const whole = wholePlacementOf(id);
     return whole && onScreen(whole, drawn.angles?.[drawn.indexes.get(id)!] ?? 0);
@@ -414,7 +417,7 @@ function findEdge(): void {
 }
 
 function collageNow() {
-  return collageFrom(editing.choices, drawn.ids.length);
+  return { ...collageFrom(editing.choices, drawn.ids.length), outline: drawn.outline };
 }
 
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
@@ -424,7 +427,7 @@ function idAt({ x, y }: Point): string | undefined {
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
     const at = { x: x + dx, y: y + dy };
-    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at, drawn.angles)];
+    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at, drawn.angles, drawn.outline)];
     if (id) return id;
   }
   return undefined;
@@ -451,7 +454,9 @@ const cropOf = (photoId: string) => editing.choices.crops[photoId];
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
+  return wholePhotoPlacement(
+    crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!, drawn.outline,
+  );
 }
 
 function reveal(photoId: string): void {
@@ -500,7 +505,7 @@ function drawFrame(): void {
   drawnView = view;
   // Previews wait while the view or a photo moves, so that it moves smoothly.
   if (viewMoved && presetStrip.isOutdated) requestFrame();
-  else if (!picking.isCarrying && presetStrip.drawNext()) renderer.setCollage(collageNow(), drawn.ids, drawn.placements, drawn.angles);
+  else if (!picking.isCarrying && presetStrip.drawNext()) sendCollage();
   viewMoved = false;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
@@ -509,7 +514,7 @@ function drawFrame(): void {
   renderer.draw();
   // The photo toolbar can have gone since the last frame.
   keepFocus(() => {
-    picking.showMarks(drawn.cornerRadius * view.scale, view);
+    picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
   });
   backgroundPanel.showPicked(picking.pickedId);
@@ -532,12 +537,15 @@ function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
 function placeAll(): void {
   layoutChanged = false;
   const photos = photosNow();
+  const arrangement = editing.choices.isFreeform ? freeform.arrangement : undefined;
   const collage = collageFrom(editing.choices, photos.length);
-  const { photoIds: ids, placements, angles } = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage);
+  // An arrangement can have started from another layout than the one that is chosen now.
+  const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
+  const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : placeLayout(photos, collage);
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
-  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles, cornerRadius: collage.cornerRadius, rowsOrColumns, startsInCorner };
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles, outline, rowsOrColumns, startsInCorner };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
   findEdge();

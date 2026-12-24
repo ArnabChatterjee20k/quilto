@@ -5,7 +5,7 @@ export { backgroundLimits } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
 export type * from "./photo-style.ts";
-export { frameMaterial, photoArea, photoShadow, photoStyleLimits } from "./photo-style.ts";
+export { frameMaterial, photoArea, photoShadow, photoStyleLimits, visiblePhotoStyle } from "./photo-style.ts";
 export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export { stackLevels } from "./stack-levels.ts";
@@ -25,6 +25,7 @@ export type { SnapGuide, TileDrag, TileDragStep, TileHandle } from "./tile-drag.
 export { startHistory, recordEdit, beginGesture, endGesture, undo, redo, maxUndoSteps } from "./edit-history.ts";
 export type { EditHistory, EditStep } from "./edit-history.ts";
 export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePhotoPlacement, zoomPhotoInFrame } from "./photo-crop.ts";
+export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf } from "./outline.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
 export { addText, changeText, textFonts, textLimits, usableWords } from "./text.ts";
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";

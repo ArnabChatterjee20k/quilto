@@ -1,5 +1,5 @@
 import { movePhotoInFrame, photoZoomLimits, usablePhotoZoom, zoomPhotoInFrame } from "@quilto/engine";
-import type { Photo, PhotoCrop, Point, View } from "@quilto/engine";
+import type { Outline, Photo, PhotoCrop, Point, View } from "@quilto/engine";
 import { withCrop } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ScreenBox } from "./photo-picking.ts";
@@ -19,6 +19,8 @@ export interface CroppedPhoto {
   photoOf(photoId: string): Photo | undefined;
   /** The frame. */
   boxOf(photoId: string): ScreenBox | undefined;
+  /** Of every frame. */
+  readonly outline: Outline;
   /** All of the photo, also what its frame cuts off. */
   wholeBoxOf(photoId: string): ScreenBox | undefined;
   /** Shows a small photo larger and one outside the window in it, until `goBack`. */
@@ -86,7 +88,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
   }
 
   const fromMiddle = ({ x, y, width, height }: ScreenBox, at: Point): Point => ({ x: at.x - x - width / 2, y: at.y - y - height / 2 });
-  const zoomAt = (factor: number, at: Point) => change((photo, box, view) => zoomPhotoInFrame(photo, box, box.angle, view, factor, fromMiddle(box, at)));
+  const zoomAt = (factor: number, at: Point) => change((photo, box, view) => zoomPhotoInFrame(photo, box, box.angle, view, factor, fromMiddle(box, at), shown.outline));
   const zoomFrom = (value: number) => photoZoomLimits.max ** (value / SLIDER_STEPS);
 
   function endWheel(): void {
@@ -149,14 +151,14 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
     },
     startDrag,
     dragTo(at) {
-      if (drag) change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, at.x - drag!.from.x, at.y - drag!.from.y), drag.photo);
+      if (drag) change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, at.x - drag!.from.x, at.y - drag!.from.y, shown.outline), drag.photo);
     },
     startPinch(at) {
       if (!drag) startDrag(at);
     },
     pinch(dx, dy, factor, at) {
       if (!drag) return; // Undo ended it.
-      change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, dx, dy));
+      change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, dx, dy, shown.outline));
       zoomAt(factor, at);
     },
     endDrag,
@@ -177,7 +179,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
       if (direction) {
         change((photo, box, view) => {
           const step = Math.min(box.width, box.height) * KEY_STEP;
-          return movePhotoInFrame(photo, box, box.angle, view, direction.x * step, direction.y * step);
+          return movePhotoInFrame(photo, box, box.angle, view, direction.x * step, direction.y * step, shown.outline);
         });
         if (editing.choices.crops === before) announce("The photo ends here");
       } else if (key === "+" || key === "=" || key === "-") {
