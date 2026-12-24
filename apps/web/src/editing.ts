@@ -1,5 +1,5 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
+import type { Arrangement, CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
 import { clearedIfEmpty, drawnLayout, hasSameLook, withKeepLayout, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
@@ -18,8 +18,11 @@ export interface Editing {
   redo(): void;
   /** Starts from these choices, with nothing to undo. */
   startFrom(choices: CollageChoices): void;
-  /** Corrects texts in every step, so it is no step of its own. The same text if there is nothing to correct. */
-  correctTexts(correct: (text: CollageText) => CollageText): void;
+  /**
+   * Corrects texts in every step, so it is no step of its own. The same text if there is nothing to correct. In Freeform, photos
+   * that nobody moved stay where they are, as `placesOf` says, when a title gets another size.
+   */
+  correctTexts(correct: (text: CollageText) => CollageText, placesOf: (choices: CollageChoices) => Arrangement): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -76,12 +79,15 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     startFrom: (choices) => moveTo(startHistory(choices)),
     undo: () => moveTo(undo(history)),
     redo: () => moveTo(redo(history)),
-    correctTexts(correct) {
+    correctTexts(correct, placesOf) {
       const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
       const corrected = (choices: CollageChoices) => {
         const texts = choices.texts.map(correct);
         if (texts.every((text, i) => text === choices.texts[i])) return choices;
-        if (!known.has(choices)) known.set(choices, { ...choices, texts });
+        if (!known.has(choices)) {
+          const movesPhotos = choices.isFreeform && !choices.arrangement && texts.some((text, i) => text.titleAt && text !== choices.texts[i]);
+          known.set(choices, withKeepLayout({ ...choices, texts, ...(movesPhotos && { arrangement: placesOf(choices) }) }, choices));
+        }
         return known.get(choices)!;
       };
       const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });

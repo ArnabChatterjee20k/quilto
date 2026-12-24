@@ -250,6 +250,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
   get photos() {
     return photosNow();
   },
+  photosOf: (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices),
   get collage() {
     return collageNow();
   },
@@ -348,7 +349,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
-const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
+const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.placesOf, showScreen);
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {
@@ -753,6 +754,7 @@ function goTo(collageId?: string): void {
 }
 
 function stepBack(): void {
+  if (textPanel.giveUpFonts()) return afterStep("Undone: Font");
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
@@ -1264,7 +1266,8 @@ function showScreen(): void {
   keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting, !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   const { undoSteps, redoSteps, gesture } = editing.history;
-  showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
+  if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
+  else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
@@ -216,6 +217,25 @@ test("the preset goes with its picture behind when no photo could be opened", ()
   }
 });
 
+const noPlaces = () => {
+  throw new Error("No photo has to be written down.");
+};
+
+test("a corrected title moves no photo in Freeform, in any step", () => {
+  const editing = startEditing();
+  const big = { ...title, titleAt: "top" } as const;
+  editing.change("Add title", { texts: [big] });
+  editing.change("Freeform", { isFreeform: true });
+  editing.change("Gap", { gap: 20 });
+  const placesOf = ({ gap }: CollageChoices) => ({ width: 100, height: 100, tiles: [], gap });
+  editing.correctTexts((text) => ({ ...text, size: 0.05 }), placesOf);
+  expect(editing.choices.arrangement).toEqual(placesOf(editing.choices));
+  editing.undo();
+  expect(editing.choices.arrangement).toEqual(placesOf(editing.choices));
+  editing.undo();
+  expect(editing.choices).toMatchObject({ arrangement: null, texts: [{ size: 0.05 }] });
+});
+
 test("a correction of a text is in every step and is none itself", () => {
   const editing = startEditing();
   editing.change("Add text", { texts: [title] });
@@ -223,7 +243,7 @@ test("a correction of a text is in every step and is none itself", () => {
   editing.change("Remove text", { texts: [] });
   editing.undo();
   const steps = editing.history.undoSteps.length;
-  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text));
+  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text), noPlaces);
   expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
   expect(editing.history.undoSteps).toHaveLength(steps);
   editing.undo();

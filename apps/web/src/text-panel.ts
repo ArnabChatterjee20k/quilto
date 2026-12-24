@@ -1,6 +1,6 @@
 import "@ui-sdk/web/segmented-control";
 import { changeText, textFonts, textLimits } from "@quilto/engine";
-import type { CanvasSize, CollageText, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
+import type { Arrangement, CanvasSize, CollageText, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -30,6 +30,13 @@ export interface TextPanel {
   pauseTyping(): boolean;
   /** These come from an earlier visit, in which a font can have been missing. */
   noteOpened(texts: readonly CollageText[]): void;
+  /** The last thing that the person did is choosing a font that isn't there yet, so that is what Undo takes back. */
+  readonly awaitsFont: boolean;
+  /**
+   * For Undo. Takes that back, or returns false when a step is what comes back. Then no font may come any more,
+   * because it would be a new step and leave nothing to redo.
+   */
+  giveUpFonts(): boolean;
   /** Another panel is shown on a narrow screen, where texts have their own. */
   noteShown(panel: string): void;
 }
@@ -37,6 +44,7 @@ export interface TextPanel {
 /** The text section: typing in a field, which is safer on a phone than typing on the collage, and what the text looks like. */
 export function createTextPanel(
   editing: Editing, texts: TextPicking, joinDrags: JoinDrags, canvasSize: () => CanvasSize, photoColors: () => readonly PhotoColor[], showPanel: (name: string) => void,
+  placesOf: (choices: CollageChoices) => Arrangement, onAwaitedFont: () => void,
 ): TextPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element("text-section") as HTMLDetailsElement;
@@ -130,7 +138,7 @@ export function createTextPanel(
           ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
           : withRoomForWords(text);
         return changeText([text], text.id, { x, y, width, size })[0]!;
-      });
+      }, placesOf);
     }
   }
 
@@ -193,29 +201,38 @@ export function createTextPanel(
   element("stop-typing").addEventListener("click", () => words.blur());
 
   /** By text, the font that was chosen and isn't used yet. */
-  const awaitedFonts = new Map<string, { readonly name: TextFont; isLoaded: boolean }>();
+  const awaitedFonts = new Map<string, { readonly name: TextFont; readonly stepCount: number; isLoaded: boolean }>();
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
-    const chosen = { name, isLoaded: false };
+    pauseTyping(); // Or what was typed before would come after it.
+    const chosen = { name, stepCount: editing.history.undoSteps.length, isLoaded: false };
+    awaitedFonts.delete(id); // So the last one that was chosen comes last.
     awaitedFonts.set(id, chosen);
+    onAwaitedFont();
     await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
     chosen.isLoaded = true;
     useLoadedFonts();
   });
+  const textWith = (id: string) => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
   /** A drag that is taken back would take the font with it, so that ends first. */
   function useLoadedFonts(): void {
     for (const [id, { name, isLoaded }] of awaitedFonts) {
       if (!isLoaded) continue;
       if (texts.isCarrying || !pauseTyping()) return;
       awaitedFonts.delete(id);
-      const textNow = () => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
-      const text = textNow();
+      const text = textWith(id);
       if (!text) continue;
       const again = () => withFont(text, name, canvasSize());
       texts.change("Font", changesOf(again()), id);
-      noteEarlyFit(text, textNow()!, again);
+      noteEarlyFit(text, textWith(id)!, again);
     }
+  }
+  /** The text whose font was chosen after all steps there are, and is still on its way. */
+  function lastAwaited(): string | undefined {
+    const { undoSteps, gesture } = editing.history;
+    if (gesture && gesture.state !== editing.choices) return undefined;
+    return [...awaitedFonts].findLast(([id, { stepCount }]) => stepCount === undoSteps.length && textWith(id))?.[0];
   }
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
   backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
@@ -346,6 +363,16 @@ export function createTextPanel(
     stopTyping,
     pauseTyping,
     noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
+    get awaitsFont() {
+      return lastAwaited() !== undefined;
+    },
+    giveUpFonts() {
+      const id = lastAwaited();
+      if (id === undefined) awaitedFonts.clear();
+      else awaitedFonts.delete(id);
+      shownChoices = undefined; // The buttons show the font that the text has.
+      return id !== undefined;
+    },
     noteShown(panel) {
       const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
       if (panel === "text") {
