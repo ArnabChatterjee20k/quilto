@@ -48,10 +48,13 @@ export interface DrawnLayout {
   readonly rowsOrColumns: number;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
-  /** From the smallest to the largest size of the large photos that there is room for. Finding them can take longer than a frame. */
-  readonly largeSizes: () => { readonly min: number; readonly max: number };
+  /** From the smallest to the largest size of the large photos that there is room for, found in parts, because all of it takes longer than a frame. */
+  readonly largeSizes: () => Iterator<undefined, { readonly min: number; readonly max: number }>;
   readonly outline: Outline;
 }
+
+/** After this long, finding the sizes lets a frame in between. */
+const PART_MS = 10;
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
@@ -67,6 +70,9 @@ export function createSettings(
   largeSize.format = (size) => (size === 0 ? "Usual" : size > 0 ? `+${size}` : `${size}`);
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
   let largeSizesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Finds where the slider for the large photos ends. Until then it has its last ends. */
+  let findLargeSizes: (() => void) | undefined;
+  let isLargeSizeInSight = false;
   let shownCount = "";
   let shownPhotoCount = 0;
   /** The key that began the current drag. */
@@ -103,6 +109,7 @@ export function createSettings(
   function endDrag(): void {
     if (isDragging) editing.endDrag();
     isDragging = false;
+    findLargeSizes?.();
   }
 
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
@@ -119,6 +126,11 @@ export function createSettings(
     }, { capture: true });
   }
   for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, endDrag);
+  // The part of the panel around it, because the slider is hidden where only one size fits.
+  new IntersectionObserver((entries) => {
+    isLargeSizeInSight = entries.at(-1)!.isIntersecting;
+    if (isLargeSizeInSight) findLargeSizes?.();
+  }).observe(document.querySelector("#large-photo")!);
   addEventListener("keyup", (event) => {
     if (event.key === heldKey) endDrag();
   });
@@ -146,6 +158,7 @@ export function createSettings(
       document.querySelector<HTMLElement>("#stays-in-corner")!.hidden = !(large?.at === "center" || isOneSpread) || !startsInCorner;
       document.querySelector<HTMLElement>("#spreads-several")!.hidden = !isOneSpread || startsInCorner;
       clearTimeout(largeSizesTimer);
+      findLargeSizes = undefined;
       if (large) {
         if (largeAt.value !== large.at) largeAt.value = large.at;
         const showSize = () => {
@@ -153,15 +166,27 @@ export function createSettings(
           if (largeSize.value !== size) largeSize.value = size;
         };
         showSize();
-        // Not with every photo that arrives, and never under the finger. The end of a drag comes here again.
-        if (!isDragging) largeSizesTimer = setTimeout(() => {
-          const { min, max } = largeSizes();
+        let search: ReturnType<typeof largeSizes> | undefined;
+        findLargeSizes = () => {
+          clearTimeout(largeSizesTimer);
+          if (!isLargeSizeInSight || isDragging) return; // Never under the finger. Both call this again.
+          search ??= largeSizes();
+          const startedAt = performance.now();
+          let part = search.next();
+          while (!part.done && performance.now() - startedAt < PART_MS) part = search.next();
+          if (!part.done) {
+            largeSizesTimer = setTimeout(findLargeSizes!);
+            return;
+          }
+          findLargeSizes = undefined;
+          const { min, max } = part.value;
           largeSize.hidden = min === max;
           if (min === max) return;
           if (largeSize.min !== min) largeSize.min = min;
           if (largeSize.max !== max) largeSize.max = max;
           showSize();
-        }, 200);
+        };
+        largeSizesTimer = setTimeout(findLargeSizes, 200); // Not with every photo that arrives.
       }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";

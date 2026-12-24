@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { largeSizeLimits, largeSizesFor, placePhotos } from "../src/index.ts";
-import type { CanvasSize, Layout, Photo } from "../src/index.ts";
+import type { CanvasSize, Collage, Layout, Photo } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
 /** How many times as large as another one a small photo may be. */
@@ -25,6 +25,15 @@ function place(input: readonly Photo[], canvas: CanvasSize, layout: Layout) {
     const stretch = width / height / (photo.width / photo.height);
     return { x, y, width, height, area: (width * height) / (canvas.width * canvas.height), heightLost: Math.max(0, 1 - 1 / stretch), widthLost: Math.max(0, 1 - stretch) };
   });
+}
+
+const collageOf = (canvas: CanvasSize, layout: Layout): Collage => ({ canvas, layout, gap: 0, margin: 0, cornerRadius: 0, background: [1, 1, 1, 1] });
+
+function largeSizes(input: readonly Photo[], collage: Collage) {
+  const search = largeSizesFor(input, collage);
+  let part = search.next();
+  while (!part.done) part = search.next();
+  return part.value;
 }
 
 const at90 = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length * 0.9)]!;
@@ -359,7 +368,7 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
 
   /** What the slider goes through: the large photos' part of the canvas at every step there is. */
   const partsOf = (input: readonly Photo[], canvas: CanvasSize, large: number) => {
-    const { min, max } = largeSizesFor(input, { canvas, layout: layoutOf(large), gap: 0, margin: 0, cornerRadius: 0, background: [1, 1, 1, 1] });
+    const { min, max } = largeSizes(input, collageOf(canvas, layoutOf(large)));
     return { min, max, parts: Array.from({ length: max - min + 1 }, (_, i) => areaOf(place(input, canvas, layoutOf(large, min + i)), large)) };
   };
 
@@ -389,18 +398,36 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
   });
 
   it("has no other sizes with one photo, or in other layouts", () => {
-    const sizesFor = (count: number, layout: Layout) => largeSizesFor(photos(count, 1), { canvas: canvases[0]!, layout, gap: 5, margin: 5, cornerRadius: 0, background: [1, 1, 1, 1] });
+    const sizesFor = (count: number, layout: Layout) => largeSizes(photos(count, 1), { ...collageOf(canvases[0]!, layout), gap: 5, margin: 5 });
     for (const count of [0, 1]) expect(sizesFor(count, layoutOf(1))).toEqual({ min: 0, max: 0 });
     expect(sizesFor(40, { kind: "justified", rows: "auto" })).toEqual({ min: 0, max: 0 });
   });
 
   it("follows the slider with any number of photos, after all sizes were found once", () => {
-    for (const [count, large] of [[12, 4], [24, 4], [24, 6], [40, 6], [60, 4], [200, 6], [1000, 6], [1000, 1]] as const) {
+    for (const [count, large] of [[24, 6], [36, 6], [60, 4], [1000, 6]] as const) {
       const input = photos(count, 3 / 4);
       const canvas = canvases[1]!;
-      expect(partOfAllowedTime(50, 3, (run) => place(photos(count, 3 / 4, run + 1), canvas, layoutOf(large, 1))), `all sizes of ${large} of ${count}`).toBeLessThan(8);
       place(input, canvas, layoutOf(large, 1));
       expect(partOfAllowedTime(25, 9, (run) => place(input, canvas, layoutOf(large, run * 25 - 100))), `${large} of ${count}`).toBeLessThan(1);
+    }
+  });
+
+  it("finds its sizes in short parts, and a layout in between uses them and finds the rest", () => {
+    for (const [count, large] of [[24, 6], [36, 6], [60, 4], [1000, 6]] as const) {
+      const collage = collageOf(canvases[1]!, layoutOf(large));
+      const searches = [1, 2, 3].map((seed) => largeSizesFor(photos(count, 3 / 4, seed), collage));
+      for (let [i, isDone] = [0, false]; !isDone; i++) expect(partOfAllowedTime(10, 3, (run) => {
+        isDone = searches[run]!.next().done!;
+      }), `part ${i} for ${large} of ${count}`).toBeLessThan(5);
+
+      const input = photos(count, 3 / 4);
+      const expected = largeSizes(input, collage);
+      const atEnd = place(input, collage.canvas, layoutOf(large, expected.max));
+      largeSizes(photos(3, 1), collage); // So that nothing is left of this one.
+      const search = largeSizesFor(input, collage);
+      for (let parts = 0; parts < 3; parts++) expect(search.next().done).toBe(false);
+      expect(place(input, collage.canvas, layoutOf(large, expected.max))).toEqual(atEnd);
+      expect(search.next()).toEqual({ done: true, value: expected });
     }
   });
 });

@@ -66,20 +66,26 @@ const NOTHING = { large: Infinity, largest: 0, small: 0, cost: 0, length: 0, atB
 
 /**
  * Among few others, large photos apart from each other. Each gets some others around it in every way that crops none of
- * them, or little, and these fields are put side by side in rows, or below each other in columns. A large photo should have
- * `times` the area of another one. `shape` is the canvas width over its height.
+ * them, or little, and these fields are put side by side in rows, or below each other in columns. `shape` is the canvas width
+ * over its height. In the arrangement for some `times`, a large photo should have that many times the area of another one.
  */
-export function spreadAmongFew(photos: readonly Photo[], count: number, times: number, shape: number): Slice | undefined {
-  let best: { readonly whole: Whole; readonly cost: number; readonly inRows: boolean } | undefined;
-  for (const inRows of [true, false]) {
+export function spreadAmongFew(photos: readonly Photo[], count: number, shape: number): (times: number) => Slice | undefined {
+  const waysAround = [true, false].map((inRows) => {
     const ratios = photos.map((photo) => cellRatio(photo, 0.5, 2.5) ** (inRows ? 1 : -1));
-    const wanted = inRows ? 1 / shape : shape;
     let next = count;
-    const fields = ratios.slice(0, count).map((_, large) => {
+    return ratios.slice(0, count).map((_, large) => {
       const start = next;
       next += Math.floor((photos.length - count + large) / count);
-      return fieldsOf(ratios, large, start, next, times, inRows);
+      return fieldsOf(ratios, large, start, next, inRows);
     });
+  });
+  return (times) => bestOf(waysAround.map((fields) => fields.map((all) => fittestFields(all, times))) as [Field[][], Field[][]], count, shape);
+}
+
+function bestOf([inRows, inColumns]: readonly [Field[][], Field[][]], count: number, shape: number): Slice | undefined {
+  let best: { readonly whole: Whole; readonly cost: number; readonly inRows: boolean } | undefined;
+  for (const fields of [inRows, inColumns]) {
+    const wanted = fields === inRows ? 1 / shape : shape;
     const groupings = evenGroups(count).map((sizes) => ({ sizes, unlikeSquares: Math.abs(Math.log(sizes.length ** 2 / wanted / count)) }));
     const nearest = Math.min(...groupings.map(({ unlikeSquares }) => unlikeSquares));
     for (const { sizes, unlikeSquares } of groupings) {
@@ -88,12 +94,12 @@ export function spreadAmongFew(photos: readonly Photo[], count: number, times: n
       let wholes: Whole[] = [NOTHING];
       for (const size of sizes) {
         const rows = fields.slice(first, first += size).reduce<Row[]>((rows, ways) => fittest(rows.flatMap((row) => ways.map((way) => beside(row, way))), MOST_ROWS), [{ ...NOTHING, atRight: undefined, atTop: [] }])
-          .map((row) => asWideAsAll(row, inRows));
+          .map((row) => asWideAsAll(row, fields === inRows));
         wholes = fittest(wholes.flatMap((whole) => rows.map((row) => below(whole, row))), MOST_WHOLES);
       }
       for (const whole of wholes) {
         const cost = costOf(whole) + Math.log(whole.length / wanted) ** 2 * CROPPING;
-        if (cost < (best?.cost ?? Infinity)) best = { whole, cost, inRows };
+        if (cost < (best?.cost ?? Infinity)) best = { whole, cost, inRows: fields === inRows };
       }
     }
   }
@@ -163,10 +169,16 @@ function below(whole: Whole, row: Row): Whole {
 const joined = (parts: readonly { readonly slice: Slice; readonly length: number }[], across: boolean): Slice =>
   parts.length === 1 ? parts[0]!.slice : cut(across, parts.map(({ slice }) => slice), parts.map(({ length }) => length));
 
+/** Before it is known how large the large photo should be. */
+interface AnyField extends Field {
+  /** How many times the area of the others it has, on average. */
+  readonly times: number;
+}
+
 /** The large photo with the others from `start` to `end`. They keep their order, and it can be anywhere among them. */
-function fieldsOf(ratios: readonly number[], large: number, start: number, end: number, times: number, inRows: boolean): Field[] {
+function fieldsOf(ratios: readonly number[], large: number, start: number, end: number, inRows: boolean): AnyField[] {
   const others = Array.from({ length: end - start }, (_, i) => start + i);
-  const all: Field[] = [];
+  const all: AnyField[] = [];
   // Among more, every second place is enough to choose from.
   for (let at = 0; at <= others.length; at += others.length > 4 ? 2 : 1) {
     const ids = [...others.slice(0, at), large, ...others.slice(at)];
@@ -186,7 +198,7 @@ function fieldsOf(ratios: readonly number[], large: number, start: number, end: 
         const [upright, level]: [Span, Span] = [[y, y + height], [x, x + width]];
         all.push({
           width: ratio, large: area * ratio, largest: area * ratio, small: most * ratio,
-          cost: Math.log((area * others.length) / (1 - area) / times) ** 2 * 0.5 + Math.log(most / least) ** 2 * 0.08 + (squeezed === 1 ? 0 : SQUEEZING),
+          times: (area * others.length) / (1 - area), cost: Math.log(most / least) ** 2 * 0.08 + (squeezed === 1 ? 0 : SQUEEZING),
           atLeft: x < 1e-6 ? upright : undefined, atRight: x + width > ratio - 1e-6 ? upright : undefined,
           atTop: y < 1e-6 ? level : undefined, atBottom: y + height > 1 - 1e-6 ? level : undefined,
           slices: () => [{ slice: withIds(slice, ids, inRows), length: ratio }],
@@ -194,8 +206,13 @@ function fieldsOf(ratios: readonly number[], large: number, start: number, end: 
       }
     }
   }
+  return all;
+}
+
+/** Those that cost least, and one of every width and with every kind of edge. */
+function fittestFields(all: readonly AnyField[], times: number): Field[] {
   const seen = new Set<string>();
-  return all.sort((one, other) => costOf(one) - costOf(other)).filter(({ width, atLeft, atRight, atTop, atBottom }) => {
+  return all.map((field): Field => ({ ...field, cost: Math.log(field.times / times) ** 2 * 0.5 + field.cost })).sort((one, other) => costOf(one) - costOf(other)).filter(({ width, atLeft, atRight, atTop, atBottom }) => {
     const kind = [Math.round(Math.log(width) * 5), !atLeft, !atRight, !atTop, !atBottom].join();
     return !seen.has(kind) && seen.add(kind);
   }).slice(0, MOST_FIELDS);
