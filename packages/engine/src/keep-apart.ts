@@ -25,8 +25,7 @@ export function photosKeptApart(
   let best: PhotosApart = { photoIds, pairsBeside: Infinity };
   let ids = photoIds;
   for (let round = 0; round < MOST_ROUNDS; round++) {
-    const { photoIds: photoAt, placements } = place(ids);
-    const { count, movedTo } = separated(photoAt, placements, alikeTo, staying, hasTime);
+    const { count, movedTo } = separated(place(ids), alikeTo, staying, hasTime);
     if (count < best.pairsBeside) best = { photoIds: ids, pairsBeside: count };
     if (count === 0 || movedTo.size === 0 || (round > 0 && !hasTime())) break;
     ids = ids.map((id) => movedTo.get(id) ?? id);
@@ -35,7 +34,9 @@ export function photosKeptApart(
 }
 
 /** How many pairs are beside each other now, and which photo should come to the place of each one that should move, as if all places stayed as they are. */
-function separated(before: readonly string[], placements: Float32Array, alikeTo: (photoId: string) => ReadonlySet<string> | undefined, staying: ReadonlySet<string>, hasTime: () => boolean) {
+function separated(tiles: TilePlacements, alikeTo: (photoId: string) => ReadonlySet<string> | undefined, staying: ReadonlySet<string>, hasTime: () => boolean) {
+  const { photoIds: before } = tiles;
+  const boxes = boxesOf(tiles);
   const photoAt = [...before];
   const placeOf = new Map(before.map((id, i) => [id, i]));
   /** How many photos beside `place` look like the photo. `leaving` is the one that is there now, in case it moves to where the photo is. */
@@ -43,11 +44,11 @@ function separated(before: readonly string[], placements: Float32Array, alikeTo:
     let count = 0;
     for (const other of alikeTo(id) ?? []) {
       const otherPlace = other === leaving ? placeOf.get(id) : placeOf.get(other);
-      if (otherPlace !== undefined && otherPlace !== place && areBeside(placements, place, otherPlace)) count++;
+      if (otherPlace !== undefined && otherPlace !== place && areBeside(boxes, place, otherPlace)) count++;
     }
     return count;
   };
-  const stretchAt = (place: number) => Math.log(placements[place * 4 + 2]! / placements[place * 4 + 3]!);
+  const stretchAt = (place: number) => Math.log(boxes[place * 4 + 2]! / boxes[place * 4 + 3]!);
   let count = 0;
   before.forEach((id, place) => (count += alikeBeside(id, place) / 2));
   if (count === 0) return { count, movedTo: new Map<string, string>() };
@@ -73,11 +74,22 @@ function separated(before: readonly string[], placements: Float32Array, alikeTo:
   return { count, movedTo: new Map(before.flatMap((id, i) => (photoAt[i] === id ? [] : [[id, photoAt[i]!] as const]))) };
 }
 
-function areBeside(placements: Float32Array, one: number, other: number): boolean {
+/** The middle, width and height of the upright box around each tile, also when it's turned. */
+function boxesOf({ placements, angles }: TilePlacements): Float32Array {
+  const boxes = new Float32Array(placements.length);
+  angles.forEach((angle, i) => {
+    const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const [across, down] = [Math.abs(Math.cos((angle * Math.PI) / 180)), Math.abs(Math.sin((angle * Math.PI) / 180))];
+    boxes.set([left + width / 2, top + height / 2, width * across + height * down, width * down + height * across], i * 4);
+  });
+  return boxes;
+}
+
+function areBeside(boxes: Float32Array, one: number, other: number): boolean {
   const [a, b] = [one * 4, other * 4];
-  const [width, height, otherWidth, otherHeight] = [placements[a + 2]!, placements[a + 3]!, placements[b + 2]!, placements[b + 3]!];
-  const across = Math.abs(placements[a]! - placements[b]!) - (width + otherWidth) / 2;
-  const down = Math.abs(placements[a + 1]! - placements[b + 1]!) - (height + otherHeight) / 2;
+  const [width, height, otherWidth, otherHeight] = [boxes[a + 2]!, boxes[a + 3]!, boxes[b + 2]!, boxes[b + 3]!];
+  const across = Math.abs(boxes[a]! - boxes[b]!) - (width + otherWidth) / 2;
+  const down = Math.abs(boxes[a + 1]! - boxes[b + 1]!) - (height + otherHeight) / 2;
   const side = Math.min(width, height, otherWidth, otherHeight);
   return Math.max(across, down) < side * BETWEEN && Math.min(across, down) < -side * FACING;
 }

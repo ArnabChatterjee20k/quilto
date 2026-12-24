@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { collagePresets, photosKeptApart, placeLayout, shuffledPhotos } from "../src/index.ts";
-import type { Layout } from "../src/index.ts";
+import type { Layout, TilePlacements } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -40,6 +40,35 @@ test("every layout of the presets keeps series apart", () => {
       expect(pairsBeside, `${id} ${seed}`).toBe(0);
     }
   }
+});
+
+/** Pairs that look alike and have a side in common, by where their edges are. `photosKeptApart` has its own measure, and this checks it. */
+function alikeSideBySide({ photoIds, placements }: TilePlacements, alikeTo: (id: string) => ReadonlySet<string> | undefined, gap: number): number {
+  const tiles = photoIds.map((id, i) => {
+    const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    return { id, left, top, right: left + width, bottom: top + height, short: Math.min(width, height) };
+  });
+  let count = 0;
+  tiles.forEach((one, i) => {
+    for (const other of tiles.slice(0, i)) {
+      if (!alikeTo(one.id)?.has(other.id)) continue;
+      const across = Math.max(one.left, other.left) - Math.min(one.right, other.right);
+      const down = Math.max(one.top, other.top) - Math.min(one.bottom, other.bottom);
+      if (Math.max(across, down) <= gap * 1.5 && Math.min(across, down) < -0.2 * Math.min(one.short, other.short)) count++;
+    }
+  });
+  return count;
+}
+
+// Like Shuffle, it tries several orders of few photos and takes the one that counts as best.
+test.each([[9, 3, 16, 0.2], [17, 3, 1, 0.03], [60, 5, 1, 0]])("%i photos of mixed shapes, in series of %i, are rarely side by side with one like them in any preset", (photoCount, length, tries, most) => {
+  const { ids, place, alikeTo } = photosInSeries(photoCount, length);
+  const failed = collagePresets.flatMap(({ id, layout }) => Array.from({ length: 12 }, (_, shuffle) => {
+    const tried = Array.from({ length: tries }, (_, i) => photosKeptApart(shuffledPhotos(ids, [], randomFrom(shuffle * tries + i + 1)), place(layout), alikeTo, new Set()));
+    const best = tried.reduce((one, other) => (other.pairsBeside < one.pairsBeside ? other : one));
+    return alikeSideBySide(place(layout)(best.photoIds), alikeTo, 10) > 0 ? [id] : [];
+  }).flat());
+  expect(failed.length / (collagePresets.length * 12), failed.join()).toBeLessThanOrEqual(most);
 });
 
 test("photos that must stay do", () => {
