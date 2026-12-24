@@ -121,6 +121,7 @@ test("a file that can't be opened replaces nothing", async ({ page }) => {
     }).toPass({ timeout: 10_000 });
   }
   await page.setViewportSize({ width: 1280, height: 720 });
+  await ringBox(page); // The photos are back in their places.
   await pick(page, 2); // It gives way to the buttons of another photo.
   await expect(page.locator("#skipped")).toBeHidden();
   await pick(page, 1);
