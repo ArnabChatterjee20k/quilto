@@ -319,7 +319,7 @@ test("the buttons for a photo are in one row, and Replace is in sight at every w
   for (const layout of ["Rows", "One large", "Freeform"]) {
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.getByRole("radio", { name: layout }).click();
-    for (const [width, height] of [[320, 568], [390, 664], [600, 800], [700, 800], [1000, 800], [1200, 800]] as const) {
+    for (const [width, height] of [[320, 568], [390, 664], [600, 800], [700, 800], [760, 800], [1000, 800], [1200, 800], [1220, 800], [1366, 768], [1440, 900], [1500, 900]] as const) {
       await page.setViewportSize({ width, height });
       await page.locator("#collage").focus();
       if (await page.locator("#photo-toolbar").isHidden()) await page.keyboard.press("Enter");
@@ -335,6 +335,10 @@ test("the buttons for a photo are in one row, and Replace is in sight at every w
       expect(seen.find(({ name }) => name === "Replace"), label).toMatchObject({ isInSight: true });
       expect(Math.min(...seen.map((button) => button.height)), label).toBeGreaterThan(43.9);
       if (width > 600) expect(seen.filter(({ isInSight }) => !isInSight), label).toEqual([]);
+      // The text of Swap is longer while the person picks the other photo.
+      await page.locator("[data-photo=swap]").click();
+      await expect.poll(async () => new Set((await buttons()).map(({ y }) => y)).size, `${label}, swapping`).toBe(1);
+      await page.locator("[data-photo=swap]").click();
     }
   }
 });

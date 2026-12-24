@@ -14,22 +14,25 @@ import { join, resolve } from "node:path";
 
 const PROFILE = process.argv[2] ?? "release";
 const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
-const PORT = await freePort();
+let port = await freePort();
 const MARK_BYTES = 100;
+const WINDOWS = join(import.meta.dirname, "close-window.py");
 /** Easy to tell apart, also after JPEG changed them a little. */
 const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
 
 declare global {
   interface Window {
     savedFile?: Blob;
+    folderChosen?: string;
   }
 }
 
 const folder = await mkdtemp(join(tmpdir(), "quilto-window-"));
-const driver = spawn("WebKitWebDriver", [`--port=${PORT}`], {
+const startDriver = (graphics = {}) => spawn("WebKitWebDriver", [`--port=${port}`], {
   stdio: "ignore",
-  env: { ...process.env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder },
+  env: { ...process.env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder, ...graphics },
 });
+let driver = startDriver();
 /** Counts who reaches it. A real site could also be out of reach because this computer is offline. */
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
@@ -45,7 +48,7 @@ const problems: string[] = [];
 const expect = (isRight: boolean, problem: string) => void (isRight || problems.push(problem));
 
 try {
-  await until(() => ask("GET", "/status").then(() => true, () => false), "WebKitWebDriver doesn't answer");
+  await driverAnswers();
   await open();
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
@@ -155,6 +158,30 @@ try {
   await open();
   await until(() => inPage(() => document.querySelector("#photo-count")?.textContent === "6 photos"), "the collage was not kept");
   await until(isKeptWhole, "the collage came back without its whole photos");
+
+  // The app asks one thing at a time. Another question would cover the first, or not react.
+  const titles = () => execFileSync("python3", [WINDOWS], { encoding: "utf8" }).trim().split("\n");
+  const isAsked = () => titles().filter((title) => title === "Quilto").length === 2;
+  await inPage(() => {
+    window.onbeforeunload = (event) => event.preventDefault(); // As if something would be lost.
+  });
+  closeTopmost("Quilto");
+  await until(async () => isAsked(), "the app doesn't ask before it closes");
+  await inPage(() => {
+    window.saveFile!(new File(["picture"], "collage.png"), "collage.png", new AbortController().signal).then((folder) => (window.folderChosen = folder ?? "none"));
+  });
+  await new Promise((done) => setTimeout(done, 2000));
+  expect(!titles().includes("Save File"), "a finished picture asks for its file while the app asks whether to close");
+  closeTopmost("Quilto"); // The question, which keeps the app open.
+  await until(async () => titles().includes("Save File"), "the picture doesn't ask for its file after the app stays open");
+  closeTopmost("Quilto");
+  await new Promise((done) => setTimeout(done, 2000));
+  expect(!isAsked(), "the app asks whether to close while the picture asks for its file");
+  closeTopmost("Save File");
+  await until(() => inPage(() => window.folderChosen === "none"), "the picture's dialog doesn't close");
+  await inPage(() => {
+    window.onbeforeunload = null;
+  });
   const { width, news } = await save();
   expect(news === "Your collage is now in Pictures", `after a restart it says: ${news}`);
   console.log(`after a restart: saved ${width} pixels wide`);
@@ -164,10 +191,24 @@ try {
   // Undo ends when the window closes, so nothing of the photos stays on the disk, and there is nothing to ask.
   expect((await filesWith(marks)).length >= paths.length, "the photos are not found on the disk while they are kept");
   await inPage(() => document.querySelector<HTMLElement>("#start-over")!.click());
-  execFileSync("python3", [join(import.meta.dirname, "close-window.py")]);
+  closeTopmost("Quilto");
   await until(() => inPage(() => false).catch(() => true), "the window asks after Start over, or doesn't close");
   const left = await filesWith(marks);
   expect(left.length === 0, `after Start over and closing, photos are still in ${left}`);
+
+  // With graphics from before WebGL2, a message comes instead of the start screen.
+  await ask("DELETE", session).catch(() => {}); // Its window is closed already.
+  session = "";
+  await new Promise((done) => setTimeout(done, 1000));
+  driver.kill();
+  port = await freePort();
+  driver = startDriver({ MESA_GL_VERSION_OVERRIDE: "2.1", MESA_GLES_VERSION_OVERRIDE: "2.0" });
+  await driverAnswers();
+  await open();
+  await until(() => inPage(() => document.querySelector("#no-graphics")!.checkVisibility()), "without WebGL2 there is no message");
+  expect(await inPage(() => document.createElement("canvas").getContext("webgl2") === null), "there still is WebGL2, so the message wasn't tested");
+  const words = await inPage(() => document.querySelector("#no-graphics")!.textContent!);
+  expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
@@ -180,7 +221,7 @@ console.log(problems.length === 0 ? "The window works" : `${problems.length} pro
 process.exitCode = problems.length === 0 ? 0 : 1;
 
 async function ask(method: string, path: string, body?: object): Promise<any> {
-  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, { method, body: body && JSON.stringify(body) });
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, body: body && JSON.stringify(body) });
   const { value } = (await response.json()) as { value: any };
   if (value?.error) throw new Error(`${value.error}: ${value.message}`);
   return value;
@@ -214,6 +255,10 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
     const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
     return { inMargin, width: picture.width, took, news };
   });
+}
+
+function closeTopmost(title: string): void {
+  execFileSync("python3", [WINDOWS, title]);
 }
 
 async function filesWith(marks: readonly Buffer[]): Promise<string[]> {
@@ -266,6 +311,10 @@ async function inPage<Answer, Input = undefined>(run: (input: Input) => Answer |
   const { answer, error } = await ask("POST", `${session}/execute/async`, { script, args: [input ?? null] });
   if (error) throw new Error(error);
   return answer;
+}
+
+async function driverAnswers(): Promise<void> {
+  await until(() => ask("GET", "/status").then(() => true, () => false), "WebKitWebDriver doesn't answer");
 }
 
 async function freePort(): Promise<number> {

@@ -158,11 +158,12 @@ export function setTileLocked(arrangement: Arrangement, photoId: string, locked:
 /**
  * Sets a tile's exact width and height, in canvas pixels before turning, and angle, in clockwise degrees.
  * What is left out or not a number stays, and so does the center. A side is kept between the smallest size and
- * 10 times the canvas's long side. Locked tiles stay as they are.
+ * 10 times the canvas's long side. With `keepsShape`, one side is enough and the other follows, so both stop when
+ * one reaches its smallest or largest size. Locked tiles stay as they are.
  */
 export function setTileShape(
   arrangement: Arrangement, canvas: CanvasSize, photoId: string,
-  shape: { readonly width?: number; readonly height?: number; readonly angle?: number },
+  shape: { readonly width?: number; readonly height?: number; readonly angle?: number; readonly keepsShape?: boolean },
 ): Arrangement {
   const index = arrangement.tiles.findIndex((tile) => tile.photoId === photoId);
   const tile = arrangement.tiles[index];
@@ -173,8 +174,15 @@ export function setTileShape(
     asked === undefined || Number.isNaN(asked)
       ? present
       : clamp(asked / area.scale, Math.min(shortestSide(area), present), Math.max(longest, present));
-  const width = side(shape.width, tile.width);
-  const height = side(shape.height, tile.height);
+  let width = side(shape.width, tile.width);
+  let height = side(shape.height, tile.height);
+  const [short, long] = [Math.min(tile.width, tile.height), Math.max(tile.width, tile.height)];
+  if (shape.keepsShape && short > 0) {
+    const asked = width !== tile.width ? width / tile.width : height / tile.height;
+    const factor = clamp(asked, Math.min(1, shortestSide(area) / short), Math.max(1, longest / long));
+    width = tile.width * factor;
+    height = tile.height * factor;
+  }
   const angle = shape.angle !== undefined && Number.isFinite(shape.angle) ? usualAngle(shape.angle) : tile.angle;
   return { ...arrangement, tiles: arrangement.tiles.with(index, { ...tile, width, height, angle }) };
 }

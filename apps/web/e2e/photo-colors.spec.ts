@@ -64,6 +64,101 @@ test("a preset and Shuffle keep the colors of the photos, and so does the next v
   await expect(slider(page, "Contrast")).toHaveValue("30");
 });
 
+test("one photo has its own colors, whatever the others get, until it is the same again", async ({ page }) => {
+  test.slow();
+  const undo = page.getByRole("button", { name: "Undo" });
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await expect(scope(page, "This photo")).toBeChecked();
+  const same = page.getByRole("button", { name: "Same as the collage" });
+  await expect(same).toBeDisabled();
+  await look(page, "Black and white").click();
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Original"); // Of the collage.
+  // The previews show it too.
+  await expect.poll(() => page.locator("#preset-strip canvas").first().evaluate((preview: HTMLCanvasElement) => {
+    const copy = new OffscreenCanvas(preview.width, preview.height).getContext("2d")!;
+    copy.drawImage(preview, 0, 0);
+    const { data } = copy.getImageData(0, 0, preview.width, preview.height);
+    const has = { red: false, green: false };
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! - data[i + 1]! > 100 && data[i]! - data[i + 2]! > 100) has.red = true;
+      if (data[i + 1]! - data[i]! > 60 && data[i + 1]! - data[i + 2]! > 60) has.green = true;
+    }
+    return has;
+  }), { timeout: 15_000 }).toEqual({ red: false, green: true });
+
+  // The others change without it.
+  await scope(page, "All photos").click();
+  await expect(look(page, "Original")).toBeChecked();
+  await expect(page.locator("#own-colors-note")).toHaveText("One photo has its own colors and keeps them.");
+  await look(page, "Vivid").click();
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
+  await scope(page, "This photo").click();
+  await expect(look(page, "Black and white")).toBeChecked();
+  for (let i = 0; i < 2; i++) await undo.click();
+
+  // A drag of a slider is one step.
+  await slider(page, "Fade").focus();
+  await page.keyboard.down("ArrowRight");
+  for (let i = 0; i < 3; i++) await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  await undo.click();
+  await expect(look(page, "Black and white")).toBeChecked();
+
+  await same.click();
+  await expect(same).toBeDisabled();
+  await expect(look(page, "Original")).toBeChecked();
+  await expect.poll(() => colorsOf(page)).toEqual(["red", "green", "blue"]);
+  await undo.click();
+  await expect.poll(() => colorsOf(page)).toEqual(["grey", "green", "blue"]);
+
+  // It is about the picked photo, and about all of them once none is picked.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(look(page, "Original")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#colors-for")).toBeHidden();
+  await look(page, "Faded").click();
+  await undo.click();
+  await expect.poll(() => colorsOf(page)).toEqual(["grey", "green", "blue"]);
+});
+
+test("a photo's own colors go along when it is swapped, are there in the next visit, and go with the photo", async ({ page }) => {
+  test.slow();
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await look(page, "Black and white").click();
+  await page.locator("[data-photo=swap]").click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["blue", "green", "grey"]);
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["blue", "green", "grey"]);
+  await open(page);
+  await expect(page.locator("#own-colors-note")).toBeVisible();
+  await pickFirst(page);
+  await page.keyboard.press("ArrowRight");
+  await page.locator("[data-photo=remove]").click();
+  await expect(page.locator("#own-colors-note")).toBeHidden();
+});
+
+test("on a small phone, the colors of one photo open under the collage", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.locator("#panel-choice").getByRole("radio", { name: "Presets" }).click();
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await expect(scope(page, "This photo")).toBeInViewport({ ratio: 1 });
+  await expect(look(page, "Cool")).toBeInViewport({ ratio: 1 });
+  const [photo, toolbar] = await Promise.all(["#picked-ring", "#photo-toolbar"].map(async (id) => (await page.locator(id).boundingBox())!));
+  expect(photo!.y).toBeGreaterThan(50);
+  expect(photo!.y + photo!.height).toBeLessThan(toolbar!.y); // It stays in sight while its colors change.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test("a slider that goes both ways is filled from its middle, and Warmth keeps its value while there is no color", async ({ page }) => {
   const filled = (name: string) => page.locator(`#${name} ui-slider-track`).evaluate((track) => {
     const stops = [...getComputedStyle(track).backgroundImage.matchAll(/([\d.]+)%/g)].map(([, percent]) => Number(percent));
@@ -82,6 +177,40 @@ test("a slider that goes both ways is filled from its middle, and Warmth keeps i
   await page.keyboard.press("ArrowRight");
   await expect(slider(page, "Warmth")).toBeEnabled();
   await expect(slider(page, "Warmth")).toHaveValue("4");
+});
+
+test("a look that is undone before the page is drawn again isn't marked", async ({ page }) => {
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#photo-looks ui-segmented-control-item[value=black-and-white]")!.click();
+    document.querySelector<HTMLElement>("#undo")!.click();
+  });
+  await expect(look(page, "Original")).toBeChecked();
+  await look(page, "Black and white").click(); // It isn't taken for the chosen one.
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Black and white");
+});
+
+test("moving the collage leaves the settings alone, because each write to the page would cost every frame time", async ({ page }) => {
+  await look(page, "Black and white").click();
+  await expect(page.locator("#no-warmth")).toBeVisible();
+  await expect(slider(page, "Saturation")).toHaveValue("-100");
+  const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await settled();
+  await page.evaluate(() => {
+    const counted = window as unknown as { changes: string[] };
+    counted.changes = [];
+    new MutationObserver((changes) => counted.changes.push(...changes.map(({ target, attributeName }) => `${target.nodeName} ${attributeName}`)))
+      .observe(document.querySelector("#photo-colors-section")!, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  const zoom = await page.locator("#zoom-level").textContent();
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(20, 20);
+  await expect(page.locator("#zoom-level")).not.toHaveText(zoom!); // It really moved.
+  await settled();
+  expect(await page.evaluate(() => (window as unknown as { changes: string[] }).changes)).toEqual([]);
 });
 
 test("every look is shown on the person's own photo", async ({ page }) => {
@@ -127,11 +256,51 @@ test("opening the section gets the graphics ready for the first change of the co
   });
   expect(Number(afterChange)).toBe(before + 2);
   await expect(page.locator("#photo-colors-summary")).not.toHaveText("Original");
+  // One photo's own colors are drawn with the same programs, also after all others are as they were.
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await look(page, "Black and white").click();
+  await scope(page, "All photos").click();
+  await look(page, "Original").click();
+  await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  expect(await programs()).toBe(before + 2);
 });
 
 const open = (page: Page) => page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
 const slider = (page: Page, name: string) => page.locator("#photo-colors-section").getByRole("slider", { name });
+
+const scope = (page: Page, name: string) => page.locator("#colors-for").getByRole("radio", { name });
+
+async function pickFirst(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+}
+
+/** What the photos are in the collage as it is on screen, from left to right and top to bottom. */
+async function colorsOf(page: Page): Promise<string[]> {
+  const screen = (await page.locator("#collage").screenshot()).toString("base64");
+  return page.evaluate(async (screen) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const found = new Map<string, { x: number; y: number; count: number }>();
+    for (let y = 0; y < bitmap.height; y += 4)
+      for (let x = 0; x < bitmap.width; x += 4) {
+        const [red, green, blue] = data.subarray((y * bitmap.width + x) * 4) as unknown as [number, number, number];
+        const most = Math.max(red, green, blue), least = Math.min(red, green, blue);
+        const name = most - least > 60 ? (most === red ? (green > 100 ? "" : "red") : most === green ? "green" : "blue") : most > 60 && most < 200 ? "grey" : "";
+        if (!name) continue; // The page, the canvas and the mark around the picked photo.
+        const sum = found.get(name) ?? { x: 0, y: 0, count: 0 };
+        found.set(name, { x: sum.x + x, y: sum.y + y, count: sum.count + 1 });
+      }
+    const middles = [...found].filter(([, { count }]) => count > 600).map(([name, { x, y, count }]) => ({ name, x: x / count, y: y / count }));
+    return middles.sort((one, other) => (Math.abs(one.y - other.y) > 60 ? one.y - other.y : one.x - other.x)).map(({ name }) => name);
+  }, screen);
+}
 
 /** The largest difference between a pixel's channels on the collage. */
 async function mostColor(page: Page): Promise<number> {

@@ -1,10 +1,12 @@
 import type { CollageText } from "@quilto/engine";
 import { expect, test } from "vitest";
+import { canvasOf } from "../src/collage-choices.ts";
 import type { ChosenSize } from "../src/collage-choices.ts";
 import { pictureName } from "../src/picture-name.ts";
+import { pictureScales } from "../src/picture.ts";
 
 const day = new Date(2026, 0, 5, 23, 59);
-const nameOf = (size: ChosenSize, ...words: string[]) => pictureName(size, words.map((words) => ({ words }) as CollageText), day);
+const nameOf = (size: ChosenSize, ...words: string[]) => pictureName(size, "full-quality", 1, words.map((words) => ({ words }) as CollageText), day);
 
 test("without a text, a picture is named after its size and the day", () => {
   expect(nameOf("Story 9:16")).toBe("Quilto story 2026-01-05");
@@ -18,10 +20,21 @@ test("with texts, it is named after the first one that says something, and its s
   expect(nameOf("Square", "مرحبا بكم 👨‍👩‍👧‍👦")).toBe("مرحبا بكم 👨‍👩‍👧‍👦, square");
 });
 
+test("the small, the full and the large picture have different names, and only the prints say a size in cm or inches", () => {
+  const namesOf = (size: ChosenSize, texts: CollageText[] = [{ words: "Summer" } as CollageText]) =>
+    (["quick-share", "full-quality", "large-print"] as const).map((choice) => pictureName(size, choice, pictureScales[choice](canvasOf(size)), texts, day));
+  expect(namesOf("40 × 30 cm")).toEqual(["Summer, small", "Summer, 40 x 30 cm", "Summer, 80 x 60 cm"]);
+  expect(namesOf("A4 print")).toEqual(["Summer, small", "Summer, A4 print", "Summer, 42 x 59.4 cm"]);
+  expect(namesOf({ width: 8, height: 10, unit: "in" })).toEqual(["Summer, small", "Summer, 8 x 10 in", "Summer, 16 x 20 in"]);
+  expect(namesOf("Story 9:16")).toEqual(["Summer, small", "Summer, story", "Summer, story large print"]);
+  expect(namesOf({ width: 1501, height: 1201, unit: "px" })).toEqual(["Summer, small", "Summer, 1501 x 1201 px", "Summer, 3002 x 2402 px"]);
+  expect(namesOf("Square", [])).toEqual(["Quilto small 2026-01-05", "Quilto square 2026-01-05", "Quilto square large print 2026-01-05"]);
+});
+
 test("the title comes before all other texts, unless it says nothing", () => {
   const texts = (title: string) => [{ words: "Anna" }, { words: title, titleAt: "bottom" }] as CollageText[];
-  expect(pictureName("Square", texts("Mira & Jonas"), day)).toBe("Mira & Jonas, square");
-  expect(pictureName("Square", texts("?"), day)).toBe("Anna, square");
+  expect(pictureName("Square", "full-quality", 1, texts("Mira & Jonas"), day)).toBe("Mira & Jonas, square");
+  expect(pictureName("Square", "full-quality", 1, texts("?"), day)).toBe("Anna, square");
 });
 
 test("what a system doesn't allow in a name is left out", () => {

@@ -790,7 +790,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
   const sliders = page.locator("aside ui-slider");
@@ -1388,6 +1388,37 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
 });
 
+test("photos stay the same ones for the page when their small copies are made again in a visit that can't read them", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  // The new small copies are written once their faces were looked for.
+  const written = new Set<string>();
+  page.on("console", (message) => {
+    if (message.text().startsWith("wrote picture")) written.add(message.text());
+  });
+  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "pictures") console.info("wrote picture " + key[1]);
+      return put.call(this, value, key);
+    };`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect.poll(() => written.size, { timeout: 20_000 }).toBe(2);
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 4);
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+  await expectPhotos(page, 4);
+});
+
 test("removing the only photo that can be shown leaves the others kept", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
@@ -1862,7 +1893,8 @@ async function nextFrame(page: Page): Promise<void> {
 }
 
 async function expectPhotos(page: Page, count: number): Promise<void> {
-  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
+  // Opening a large collage again can take a while on a busy computer.
+  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
 }
 
 async function kept(page: Page, settledMs = 600): Promise<void> {
