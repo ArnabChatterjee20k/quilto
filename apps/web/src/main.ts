@@ -31,6 +31,8 @@ import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
+/** After the page started. Opening the last collage in less time is not worth saying. */
+const SAY_OPENING_AFTER_MS = 500;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -282,7 +284,17 @@ const comeBack = bringBack();
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
-  const opened = await keeping.open();
+  let hasSaidSo = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const opened = await keeping.open(() => {
+    timer = setTimeout(() => {
+      element("opening").hidden = false;
+      announce("Opening your collage…");
+      hasSaidSo = true;
+    }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
+  });
+  clearTimeout(timer);
+  element("opening").hidden = true;
   document.body.removeAttribute("data-opening");
   try {
     showOpened(opened);
@@ -291,7 +303,7 @@ async function bringBack(): Promise<void> {
     return setAside("Your last collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
-  if (news) announce(news);
+  if (news || hasSaidSo) announce(news || "Your collage is open");
 }
 
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */

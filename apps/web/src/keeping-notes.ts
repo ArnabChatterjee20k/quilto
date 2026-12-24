@@ -140,8 +140,9 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
         return showShort("");
       }
       const text = problemOf(state);
-      where.textContent = text || "This browser keeps the collage, only on this device. Start over removes it.";
-      showShort(text ? "Not all kept" : "Kept on this device", text !== "");
+      const small = state.kind === "kept" ? smallCopiesIn(state) : "";
+      where.textContent = [text, small].filter((part) => part !== "").join(" ") || "This browser keeps the collage, only on this device. Start over removes it.";
+      showShort(text || small ? "Not all kept" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort("Not kept", true);
       if (text === problem) return;
       problem = text;
@@ -199,6 +200,12 @@ function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>):
   return state.hasNoRoom
     ? `There isn’t enough room to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close this page.`
     : `${photos(state.partlyKept)} couldn’t be kept in full, because the files were moved or changed. Next time, only small copies will be here.`;
+}
+
+/** The message about opening says this too, but it can be dismissed. */
+function smallCopiesIn({ smallPhotoCount: count, hasSmallImage }: Extract<KeepingState, { kind: "kept" }>): string {
+  const aboutPhotos = `Only a small copy of ${photos(count)} is kept. Add the same files again to complete ${count === 1 ? "it" : "them"}.`;
+  return [count > 0 && aboutPhotos, hasSmallImage && "The background image is not kept in full. Choose it again before you export."].filter(Boolean).join(" ");
 }
 
 function photos(count: number): string {
