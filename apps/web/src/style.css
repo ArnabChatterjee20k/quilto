@@ -410,6 +410,11 @@ h1 {
   background: var(--stage);
 }
 
+/* They would lie on top of each other, and what these change can't be seen. */
+#stage:has(#graphics-stopped:not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
+  display: none;
+}
+
 .no-drawing p {
   max-width: 520px;
   text-wrap: balance;
@@ -430,7 +435,8 @@ h1 {
 }
 
 /* Messages never cover its buttons. */
-#stage:has(.message:not([hidden])) #empty {
+#stage:has(.message:not([hidden])) #empty,
+#stage:has(.message:not([hidden], [role="toolbar"])) #graphics-stopped {
   bottom: calc(var(--room-for-messages, 88px) + var(--room-for-saving, 0px));
 }
 
@@ -443,6 +449,22 @@ h1 {
 
   #stage:has(.message:not([hidden]), #empty > :is(#kept-others, .small-copies):not([hidden])) #sample-photos {
     display: none;
+  }
+}
+
+/* Try again is in sight without scrolling, also above the presets of a small phone. */
+@media (height < 660px) {
+  #graphics-stopped:not([hidden]) {
+    gap: 10px;
+    padding: 10px 20px;
+  }
+
+  #graphics-stopped h1 {
+    font-size: 24px;
+  }
+
+  #graphics-stopped p {
+    font-size: 15px;
   }
 }
 

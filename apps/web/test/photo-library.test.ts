@@ -164,10 +164,11 @@ function withRenderer(room = Infinity) {
     noSmallCopies: () => (hasSmallCopies = false),
     waitingForDecode: () => waiting.ids,
     /** All that wait now. */
-    decode() {
+    decode(isReadable = true) {
       const { ids, onDecoded } = waiting;
       waiting = { ids: [], onDecoded };
-      for (const photoId of ids) onDecoded({ photoId, bitmap: bitmap(), width: 30, height: 20 });
+      const sample = { width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
+      for (const photoId of ids) onDecoded(isReadable ? { photoId, bitmap: bitmap(), width: 30, height: 20, sample } : { photoId, bitmap: null });
       return library.takeArrivals(false);
     },
     answer(ids: readonly string[]) {
@@ -227,6 +228,25 @@ test.each([["a small copy is broken", true], ["there are none", false]])("when %
   expect(waitingForDecode()).toEqual([...more, ...ids]);
   decode();
   expect(onGpu).toEqual(new Set([...ids, ...more]));
+});
+
+test("a photo that can't be read any more when the graphics are back shows its very small copy", () => {
+  vi.stubGlobal("ImageData", class {});
+  vi.stubGlobal("OffscreenCanvas", class {
+    getContext = () => ({ putImageData() {} });
+    transferToImageBitmap = () => ({ close() {} });
+  });
+  const { library, onGpu, noSmallCopies, decode } = withRenderer();
+  const ids = library.add(files(1));
+  library.show(ids);
+  decode();
+  onGpu.clear();
+  noSmallCopies();
+  library.bringBackThumbnails();
+  expect(decode(false)).toBeUndefined(); // It isn't named as unreadable.
+  library.show(ids);
+  expect([library.isImporting, library.isBringingBack, onGpu]).toEqual([false, false, new Set(ids)]);
+  vi.unstubAllGlobals();
 });
 
 test("without graphics memory for all, photos in the collage come before those for undo, and others get what is freed", () => {

@@ -33,8 +33,6 @@ test("without WebGL2 the page says what is missing, and the last collage is ther
 test("graphics that stop during work and don't come back are told, and a new try brings the collage back", async ({ page }) => {
   test.slow();
   await page.goto("/");
-  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "one.jpg", width: 300, height: 200, color: "teal" }]));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
   const stopGraphics = () => page.evaluate(() => {
     const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
     Object.assign(window, { bringGraphicsBack: () => lost.restoreContext() });
@@ -43,7 +41,20 @@ test("graphics that stop during work and don't come back are told, and a new try
   const bringGraphicsBack = () => page.evaluate(() => (window as unknown as { bringGraphicsBack(): void }).bringGraphicsBack());
   const message = page.getByRole("alert").filter({ hasText: "Your collage can’t be drawn now" });
 
-  // Nothing is said about a short loss.
+  // On the start screen it stands alone, and there is no collage to speak of.
+  await stopGraphics();
+  const onStart = page.getByRole("alert").filter({ hasText: "Quilto can’t draw now" });
+  await expect(onStart).toBeVisible();
+  await expect(onStart).not.toContainText("collage");
+  await expect(page.locator("#empty")).toBeHidden();
+  await expect(onStart.getByRole("button", { name: "Try again" })).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "one.jpg", width: 300, height: 200, color: "teal" }]));
+  await expect(message).toBeVisible();
+  await bringGraphicsBack();
+  await expect(message).toBeHidden();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+
+  // Nothing is said about a short loss either.
   await stopGraphics();
   await page.waitForTimeout(500);
   await bringGraphicsBack();
@@ -56,7 +67,12 @@ test("graphics that stop during work and don't come back are told, and a new try
   await bringGraphicsBack();
   await expect(message).toBeHidden();
 
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter"); // The buttons of a photo don't cover it either.
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
   await stopGraphics();
+  await expect(message.getByRole("button", { name: "Try again" })).toBeInViewport({ ratio: 1 });
   await message.getByRole("button", { name: "Try again" }).click();
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   await expect(page.locator("#collage")).toBeVisible();
@@ -122,6 +138,33 @@ test("photos come back with the background, texts and sharper copies when the gr
   await expect.poll(async () => (await picture()) === before, { timeout: 15_000 }).toBe(true);
 });
 
+test("a large photo and the own colors of one photo are there again after the graphics stopped", async ({ page }) => {
+  await page.goto("/?stats");
+  const colors = ["#d02020", "#2050d0", "#20a040", "#d0a020", "#8020c0", "#20b0b0"];
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.locator("#photo-toolbar [data-photo=colors]").click();
+  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white", exact: true }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  const picture = () => page.locator("#collage").screenshot().then((taken) => taken.toString("base64"));
+  const sharp = () => page.evaluate(() => window.rendererStats().sharperCopyCount);
+  await expect.poll(sharp).toBe(4); // The small tiles need none.
+  const before = await picture();
+  await page.evaluate(async () => {
+    const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    lost.loseContext();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    lost.restoreContext();
+  });
+  await expect.poll(sharp).toBe(4);
+  await expect.poll(async () => (await picture()) === before).toBe(true);
+});
+
 test("when the graphics memory is full, the page says how many photos stay grey, and they come once others are gone", async ({ page }) => {
   test.slow();
   // Room for 256 thumbnails.
@@ -147,11 +190,12 @@ test("when the graphics memory is full, the page says how many photos stay grey,
   await expect(page.locator("#export")).toBeEnabled();
 
   const collage = (await page.locator("#collage").boundingBox())!;
-  for (const _ of Array.from({ length: 5 })) {
+  for (const left of [259, 258, 257, 256, 255]) {
     await page.mouse.click(collage.x + collage.width / 2, collage.y + collage.height * 0.35);
+    await expect(page.locator("#photo-toolbar")).toBeVisible();
     await page.keyboard.press("Delete");
+    await expect(page.locator("#photo-count")).toHaveText(`${left} photos`);
   }
-  await expect(page.locator("#photo-count")).toHaveText("255 photos");
   await page.keyboard.press("Escape");
   await expect(message).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.rendererStats().thumbnailCount), { timeout: 15_000 }).toBe(256); // One is kept for undo.

@@ -504,7 +504,9 @@ function watchGraphics(): void {
 }
 
 function showKeptWithoutGraphics(): void {
-  element("kept-without-graphics").textContent = keeping.isUnkept
+  const hasCollage = editing.choices.photoIds.length > 0;
+  element("graphics-stopped").querySelector("h1")!.textContent = hasCollage ? "Your collage can’t be drawn now" : "Quilto can’t draw now";
+  element("kept-without-graphics").textContent = !hasCollage ? "Trying again usually helps." : keeping.isUnkept
     ? "Not everything about your collage is kept yet, so trying again now can lose a part of it."
     : "Your collage is kept, and trying again usually helps.";
 }
