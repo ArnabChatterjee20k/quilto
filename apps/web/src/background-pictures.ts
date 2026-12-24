@@ -1,8 +1,11 @@
 import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
-import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, SwatchPicture } from "./background-worker.ts";
+import type { BackgroundAnswers, BackgroundRequest, DecodedPicture } from "./background-worker.ts";
 import { standInFor } from "./missing-originals.ts";
+import { bitmapOf } from "./photo-sample.ts";
+import { createSwatchDrawing } from "./swatch-drawing.ts";
+import type { Swatch, SwatchPicture } from "./swatch-drawing.ts";
 
 /** What it needs to know about the photos in the collage. */
 export interface BackgroundPhotos {
@@ -56,6 +59,8 @@ export function createBackgroundPictures(
   /** Counts the calls for each swatch, so a late drawing doesn't cover a newer one. */
   const swatchCalls = new WeakMap<HTMLCanvasElement, number>();
   let isDrawingSwatches = false;
+  /** Only where the worker has no WebGL2. */
+  let pageSwatches: { readonly element: HTMLCanvasElement; readonly draw: (swatch: Swatch) => void } | undefined;
 
   let worker: Worker | undefined;
   let requestCount = 0;
@@ -116,11 +121,34 @@ export function createBackgroundPictures(
     }
     const small = pictureOf(background);
     // The small copy is there at once and, blurred, looks nearly the same.
-    if (small) give(await createImageBitmap(new ImageData(new Uint8ClampedArray(small.sample.pixels), small.sample.width, small.sample.height)), small);
+    if (small) give(bitmapOf(small.sample), small);
     if (asked !== request) return;
     const decoded = await read(kind === "image" ? images.get(id)!.file : photos.fileOf(id), () => asked === request);
     if (decoded) give(decoded.bitmap, decoded);
     else if (asked === request) onUnreadable(background);
+  }
+
+  /** Null when it can't be done. */
+  async function draw(swatch: Swatch): Promise<ImageBitmap | null> {
+    if (!pageSwatches) {
+      const drawn = await ask<"draw swatch">({ task: "draw swatch", ...swatch });
+      if (drawn !== "no graphics") return drawn;
+    }
+    await new Promise(requestAnimationFrame); // One in each frame.
+    try {
+      if (!pageSwatches) {
+        const element = document.createElement("canvas");
+        pageSwatches = { element, draw: createSwatchDrawing(element) };
+      }
+      const { element } = pageSwatches;
+      pageSwatches.draw(swatch);
+      const copy = new OffscreenCanvas(element.width, element.height);
+      copy.getContext("2d")!.drawImage(element, 0, 0);
+      return copy.transferToImageBitmap();
+    } catch (error) {
+      console.warn("A small picture was not drawn:", error);
+      return null;
+    }
   }
 
   async function drawWaitingSwatches(): Promise<void> {
@@ -131,7 +159,7 @@ export function createBackgroundPictures(
         const [swatch, { background, canvas }] = next;
         waitingSwatches.delete(swatch);
         const call = swatchCalls.get(swatch);
-        const drawn = await ask<"draw swatch">({ task: "draw swatch", background, canvas, picture: pictureOf(background) });
+        const drawn = await draw({ background, canvas, picture: pictureOf(background) });
         if (!drawn) continue;
         if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
         drawn.close();
@@ -184,7 +212,7 @@ export function createBackgroundPictures(
       void load(shown);
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
-    drawWhole: (background, canvas, size) => ask<"draw swatch">({ task: "draw swatch", background, canvas, size, picture: pictureOf(background) }),
+    drawWhole: (background, canvas, size) => draw({ background, canvas, size, picture: pictureOf(background) }),
     drawSwatch(swatch, background, canvas) {
       swatchCalls.set(swatch, (swatchCalls.get(swatch) ?? 0) + 1);
       // A plain color doesn't need the worker, so the page starts without one.

@@ -1,0 +1,87 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod closing;
+#[cfg(target_os = "linux")]
+mod linux;
+mod picture_file;
+mod room;
+
+use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(picture_file::OpenPicture::default())
+        .invoke_handler(tauri::generate_handler![
+            picture_file::choose_picture_file,
+            picture_file::write_picture,
+            picture_file::finish_picture,
+            picture_file::discard_picture,
+            room::room_to_keep
+        ])
+        .setup(|app| {
+            let security = &app.config().app.security;
+            let rules = HeaderValue::from_str(&security.csp.as_ref().ok_or("no rules for the page")?.to_string())?;
+            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Quilto")
+                .inner_size(1280.0, 840.0)
+                .min_inner_size(360.0, 480.0)
+                .initialization_script(include_str!("page.js"))
+                .on_navigation(is_own_page)
+                // A worker follows the rules of its own file, not the page's. The page's are more exact already.
+                .on_web_resource_request(move |_, response| {
+                    response
+                        .headers_mut()
+                        .entry(CONTENT_SECURITY_POLICY)
+                        .or_insert(rules.clone());
+                })
+                .on_download(|_, _| false)
+                .on_new_window(|_, _| NewWindowResponse::Deny);
+            // The page handles dropped files itself, as in a browser.
+            #[cfg(not(target_os = "linux"))]
+            let builder = builder.disable_drag_drop_handler();
+            let window = builder.build()?;
+            #[cfg(target_os = "linux")]
+            linux::prepare(&window)?;
+            closing::ask_before_closing(&window);
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Quilto could not open its window")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<picture_file::OpenPicture>().discard_any();
+            }
+        });
+}
+
+/// The address of the built-in page is different on Windows.
+fn is_own_page(url: &Url) -> bool {
+    let own = if cfg!(windows) {
+        ("http", "tauri.localhost")
+    } else {
+        ("tauri", "localhost")
+    };
+    (url.scheme(), url.host_str(), url.port()) == (own.0, Some(own.1), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stays_on_its_own_page() {
+        let own = if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let is_own = |address: String| is_own_page(&Url::parse(&address).unwrap());
+        assert!(is_own(format!("{own}/index.html")));
+        assert!(!is_own(format!("{own}:8080/")));
+        assert!(!is_own("https://example.com/".into()));
+        assert!(!is_own("file:///".into()));
+    }
+}

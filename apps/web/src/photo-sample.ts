@@ -13,3 +13,10 @@ export function sampleOf(picture: ImageBitmap): Thumbnail {
   context.drawImage(picture, 0, 0, width, height);
   return { width, height, pixels: context.getImageData(0, 0, width, height).data };
 }
+
+/** For the graphics card, so from a canvas in ordinary memory: see `copyForGraphicsCard`. */
+export function bitmapOf({ width, height, pixels }: Thumbnail): ImageBitmap {
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d", { willReadFrequently: true })!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+  return canvas.transferToImageBitmap();
+}
