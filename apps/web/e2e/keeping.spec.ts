@@ -780,7 +780,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await page.locator("#new-collage").click();
   const listed = page.locator("#kept-collages li");
   await expect(listed).toContainText(["Open in another tab", "2 photos"]);
-  await second.close();
+  await leave(second);
   await expect(listed).toContainText(["4 photos", "2 photos"]);
 
   // Two tabs that open the same one: the second gets an empty page and the list.
@@ -1036,8 +1036,8 @@ test("a tab that opens doesn't take the lock of a collage that it leaves to othe
   const second = await openTab(context);
   await choose(second, await photos(second, 2, "other"));
   await kept(second);
-  await page.close();
-  await second.close();
+  await leave(page);
+  await leave(second);
   const next = await context.newPage();
   const asked: string[] = [];
   next.on("console", (message) => message.text().startsWith("lock quilto-collage-") && asked.push(message.text()));
@@ -2594,7 +2594,7 @@ for (const [name, script] of [
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.");
+    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.", { timeout: 15_000 });
     await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);
@@ -2759,6 +2759,12 @@ async function filesWith(folder: string, traces: readonly Buffer[]): Promise<str
   return found;
 }
 
+/** Browsers don't always tell a page that is closed, above all busy ones. They do when it goes to another address. */
+async function leave(page: Page): Promise<void> {
+  await page.goto("about:blank");
+  await page.close();
+}
+
 async function openTab(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   await page.goto("/");
@@ -2885,7 +2891,7 @@ function storedNames(page: Page): Promise<string[]> {
 async function withShortMinute(page: Page, script = ""): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replace(/3e4|30000|30_000/, "1000")}` });
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replace(/3e4|30000|30_000/, "1000")}` });
   });
 }
 

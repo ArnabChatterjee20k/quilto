@@ -521,6 +521,13 @@ withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus((
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
+// A key that is held removes one thing, and presses a button once. The focus can have moved on to something else by the next repeat.
+addEventListener("keydown", (event) => {
+  if (!event.repeat || !["Delete", "Backspace", "Enter"].includes(event.key)) return;
+  if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], [type=checkbox])")) return; // It is for the words there.
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, { capture: true });
 addEventListener("keydown", (event) => {
   // While an input method composes, its keys are its own. Safari ends composing before it tells the key, which only has this code then.
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
