@@ -2302,6 +2302,44 @@ test("previews with a kept photo background show that photo once it has arrived"
   await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
 });
 
+test("previews are drawn again without drawing the collage each time, and wait while the view moves", async ({ page }) => {
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, Array(20).fill([200, 200])));
+  await importFinished(page, "20 photos");
+  await previewsDrawn(page);
+  await page.evaluate(() => {
+    const { renderer } = window;
+    const drawn = Object.assign(window, { drawn: { collage: 0, previews: 0 } }).drawn;
+    const { draw, drawApart } = renderer;
+    renderer.draw = () => (drawn.collage++, draw());
+    renderer.drawApart = (...picture) => (drawn.previews++, drawApart(...picture));
+  });
+  const collage = page.locator("#collage");
+  await collage.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("19 photos");
+  await previewsDrawn(page);
+  const drawn = await page.evaluate(() => (window as unknown as { drawn: { collage: number; previews: number } }).drawn);
+  expect(drawn.previews).toBeGreaterThan(await page.locator("#preset-strip canvas").count() / 2);
+  expect(drawn.collage).toBeLessThan(drawn.previews / 2);
+
+  // Longer than previews wait after a change, and in every frame.
+  const whileMoving = await collage.evaluate(async (canvas) => {
+    const { drawn } = window as unknown as { drawn: { previews: number } };
+    const { x, y, width, height } = canvas.getBoundingClientRect();
+    document.querySelector<HTMLElement>("#undo")!.click();
+    const before = drawn.previews;
+    for (const start = performance.now(); performance.now() - start < 1000;) {
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -2, ctrlKey: true, clientX: x + width / 2, clientY: y + height / 2, bubbles: true, cancelable: true }));
+      await new Promise(requestAnimationFrame);
+    }
+    return drawn.previews - before;
+  });
+  expect(whileMoving).toBe(0);
+  await previewsDrawn(page);
+});
+
 test("previews show the photos in the collage's order, also after Shuffle and undo", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");
