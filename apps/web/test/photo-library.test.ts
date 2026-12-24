@@ -2,6 +2,7 @@ import type { Renderer } from "@quilto/renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FaceRequest, FacesOfPhoto } from "../src/face-worker.ts";
 import type { PhotoDecoder } from "../src/photo-decoder.ts";
+import type { DecodedPhoto } from "../src/photo-worker.ts";
 import { createPhotoLibrary } from "../src/photo-library.ts";
 import type { ShapeRequest, ShapeResult } from "../src/shape-worker.ts";
 
@@ -138,6 +139,138 @@ test("no photo is searched while the page is in use, and all others are afterwar
   expect(searched).toEqual(ids);
   expect(onSearched).toHaveBeenCalledTimes(1);
   expect(library.takeFaces()).toEqual(ids);
+});
+
+/** A library whose renderer has room for `room` thumbnails, and what it was asked for. */
+function withRenderer(room = Infinity) {
+  const onGpu = new Set<string>();
+  const asked: string[][] = [];
+  let hasSmallCopies = true;
+  let waiting: { ids: string[]; onDecoded: (decoded: DecodedPhoto) => void } = { ids: [], onDecoded() {} };
+  const renderer = {
+    setThumbnail: (id: string) => onGpu.has(id) || (onGpu.size < room && onGpu.add(id) !== undefined),
+    removeThumbnail: (id: string) => onGpu.delete(id),
+  } as unknown as Renderer;
+  const decoder: Pick<PhotoDecoder, "makeThumbnails"> = {
+    makeThumbnails: (requests, onDecoded) => void (waiting = { ids: requests.map(({ photoId }) => photoId), onDecoded }),
+  };
+  const library = createPhotoLibrary(renderer, decoder as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false, (ids) => {
+    if (hasSmallCopies) asked.push([...ids]);
+    return hasSmallCopies;
+  });
+  const bitmap = () => ({ close() {} }) as ImageBitmap;
+  return {
+    library, onGpu, asked,
+    noSmallCopies: () => (hasSmallCopies = false),
+    waitingForDecode: () => waiting.ids,
+    /** All that wait now. */
+    decode(isReadable = true) {
+      const { ids, onDecoded } = waiting;
+      waiting = { ids: [], onDecoded };
+      const sample = { width: 1, height: 1, pixels: new Uint8ClampedArray(4) };
+      for (const photoId of ids) onDecoded(isReadable ? { photoId, bitmap: bitmap(), width: 30, height: 20, sample } : { photoId, bitmap: null });
+      return library.takeArrivals(false);
+    },
+    answer(ids: readonly string[]) {
+      for (const id of ids) library.takeThumbnail(id, bitmap());
+      return library.takeArrivals(false);
+    },
+  };
+}
+
+test("after the graphics stopped, thumbnails come again from the small copies, first those of the shown photos", () => {
+  const { library, onGpu, asked, decode, answer } = withRenderer();
+  const ids = library.add(files(5));
+  library.show(ids);
+  decode();
+  library.show(ids.slice(2)); // The others stay for undo.
+  onGpu.clear();
+  library.bringBackThumbnails();
+  expect(asked).toEqual([[...ids.slice(2), ...ids.slice(0, 2)]]);
+  library.show(ids); // An undo meanwhile decodes nothing again.
+  expect([library.isImporting, library.isBringingBack, library.hasThumbnail(ids[0]!)]).toEqual([false, true, false]);
+  expect(answer(asked[0]!)).toBeUndefined(); // It is no import.
+  expect(library.isBringingBack).toBe(false);
+  expect(onGpu).toEqual(new Set(ids));
+});
+
+test("graphics that stop during an import and again soon after leave no photo out", () => {
+  const { library, onGpu, asked, decode, answer } = withRenderer();
+  const ids = library.add(files(3));
+  library.show(ids);
+  decode();
+  const more = library.add(files(2));
+  library.show([...ids, ...more]);
+  onGpu.clear();
+  library.bringBackThumbnails();
+  library.takeThumbnail(ids[0]!, { close() {} } as ImageBitmap);
+  onGpu.clear();
+  library.bringBackThumbnails();
+  decode();
+  answer(asked.flat());
+  expect(onGpu).toEqual(new Set([...ids, ...more]));
+  expect([library.isImporting, library.isBringingBack]).toEqual([false, false]);
+});
+
+test.each([["a small copy is broken", true], ["there are none", false]])("when %s, the photo is decoded again beside an import", (_, hasOthers) => {
+  const { library, onGpu, noSmallCopies, waitingForDecode, decode } = withRenderer();
+  const ids = library.add(files(2));
+  library.show(ids);
+  decode();
+  const more = library.add(files(1));
+  library.show([...ids, ...more]);
+  onGpu.clear();
+  if (!hasOthers) noSmallCopies();
+  library.bringBackThumbnails();
+  if (hasOthers) for (const id of ids) library.takeThumbnail(id, null);
+  expect(waitingForDecode()).toEqual([...more, ...ids]);
+  library.show([...ids, ...more]);
+  expect(waitingForDecode()).toEqual([...more, ...ids]);
+  decode();
+  expect(onGpu).toEqual(new Set([...ids, ...more]));
+});
+
+test("a photo that can't be read any more when the graphics are back shows its very small copy", () => {
+  vi.stubGlobal("ImageData", class {});
+  vi.stubGlobal("OffscreenCanvas", class {
+    getContext = () => ({ putImageData() {} });
+    transferToImageBitmap = () => ({ close() {} });
+  });
+  const { library, onGpu, noSmallCopies, decode } = withRenderer();
+  const ids = library.add(files(1));
+  library.show(ids);
+  decode();
+  onGpu.clear();
+  noSmallCopies();
+  library.bringBackThumbnails();
+  expect(decode(false)).toBeUndefined(); // It isn't named as unreadable.
+  library.show(ids);
+  expect([library.isImporting, library.isBringingBack, onGpu]).toEqual([false, false, new Set(ids)]);
+  vi.unstubAllGlobals();
+});
+
+test("without graphics memory for all, photos in the collage come before those for undo, and others get what is freed", () => {
+  const { library, onGpu, asked, decode, answer } = withRenderer(4);
+  const old = library.add(files(3));
+  library.show(old);
+  decode();
+  const ids = library.add(files(6));
+  library.show(ids);
+  const finished = decode();
+  expect(finished?.unreadableIds).toEqual([]);
+  expect(onGpu).toEqual(new Set(ids.slice(0, 4)));
+  expect(library.withoutRoomCount).toBe(2);
+  library.show(ids);
+  expect([library.isImporting, library.withoutRoomCount]).toEqual([false, 2]); // It doesn't try for ever.
+
+  library.show(ids.slice(1));
+  expect(asked).toEqual([[ids[4]]]);
+  answer(asked[0]!);
+  expect(onGpu).toEqual(new Set(ids.slice(1, 5)));
+  library.keepOnly(new Set(ids.slice(3)));
+  answer(asked[1]!);
+  expect(onGpu).toEqual(new Set(ids.slice(3)));
+  expect(library.withoutRoomCount).toBe(0);
 });
 
 test("photos whose date was once stored as 0 are recognized by name and size, but never twice and never before one with its date", () => {

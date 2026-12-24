@@ -85,7 +85,8 @@ button {
   cursor: pointer;
 }
 
-button:hover:enabled:not([aria-disabled="true"]) {
+/* With :where, so that it doesn't win over a primary button's own color. */
+button:hover:enabled:where(:not([aria-disabled="true"])) {
   background: #ffffff12;
 }
 
@@ -393,7 +394,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 /* Start screen */
 
 #empty,
-#no-graphics:not([hidden]) {
+.no-drawing:not([hidden]) {
   position: absolute;
   inset: 0;
   display: flex;
@@ -413,13 +414,28 @@ h1 {
   line-height: 1.1;
 }
 
-:is(#empty, #no-graphics) p {
+:is(#empty, .no-drawing) p {
   margin: 0;
   color: #b9b7b3;
   font-size: 17px;
 }
 
-#no-graphics p {
+/* It covers the collage that was drawn last. */
+.no-drawing {
+  background: var(--stage);
+}
+
+.no-drawing div {
+  display: grid;
+  justify-items: center;
+}
+
+/* They would lie on top of each other, and what these change can't be seen. */
+#stage:has(#graphics-stopped:not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
+  display: none;
+}
+
+.no-drawing p {
   max-width: 520px;
   text-wrap: balance;
 }
@@ -525,7 +541,8 @@ button.kept-collage:hover {
 }
 
 /* Messages never cover its buttons. */
-#stage:has(.message:not([hidden])) #empty {
+#stage:has(.message:not([hidden])) #empty,
+#stage:has(.message:not([hidden], [role="toolbar"])) #graphics-stopped {
   bottom: calc(var(--room-for-messages, 88px) + var(--room-for-saving, 0px));
 }
 
@@ -538,6 +555,22 @@ button.kept-collage:hover {
 
   #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos {
     display: none;
+  }
+}
+
+/* Try again is in sight without scrolling, also above the presets of a small phone. */
+@media (height < 660px) {
+  #graphics-stopped:not([hidden]) {
+    gap: 10px;
+    padding: 10px 20px;
+  }
+
+  #graphics-stopped h1 {
+    font-size: 24px;
+  }
+
+  #graphics-stopped p {
+    font-size: 15px;
   }
 }
 
@@ -739,7 +772,7 @@ button.kept-collage:hover {
   outline: none; /* It goes around the current photo. */
 }
 
-[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, .message, #status) {
+[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, #graphics-stopped, .message, #status) {
   display: none;
 }
 
@@ -1079,6 +1112,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 /* One at a time. These last, so they wait. */
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
+  display: none;
+}
+
+/* The other messages are about something that just happened. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #added-twice, #kept-note):not([hidden])) #without-room {
   display: none;
 }
 
@@ -2524,7 +2562,7 @@ body[data-keyboard] {
     bottom: 8px;
   }
 
-  :is(#empty, #no-graphics:not([hidden])) {
+  :is(#empty, .no-drawing:not([hidden])) {
     gap: 20px;
     padding: 24px 20px;
   }
