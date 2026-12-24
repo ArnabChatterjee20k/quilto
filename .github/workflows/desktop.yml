@@ -4,6 +4,8 @@ on:
   pull_request:
     paths: ["apps/desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
+  push:
+    branches: [phase6/desktop]
   release:
     types: [published]
 permissions:
