@@ -13,6 +13,9 @@ export interface SizeSettings {
   show(choices: CollageChoices): void;
 }
 
+/** Where the settings are below the collage, as in style.css. */
+const phone = matchMedia("(width < 480px), (width < 600px) and (height > 520px)");
+
 /** Of the longer side of "Your own" on its tile. */
 const SHAPE_PX = 40;
 
@@ -23,6 +26,16 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   const fields = { width: element<NumberField>("size-width"), height: element<NumberField>("size-height") };
   const turn = element<HTMLButtonElement>("turn-size");
   const hint = element("size-hint");
+  // On a phone, people look for the shape of their collage first. It moves in the page itself, so that the Tab key follows what is seen.
+  const section = element("size-section");
+  const usualNext = section.nextElementSibling!;
+  const putInPlace = () => {
+    const focused = section.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
+    section.parentElement!.insertBefore(section, phone.matches ? section.parentElement!.querySelector("details") : usualNext);
+    focused?.focus();
+  };
+  putInPlace();
+  phone.addEventListener("change", putInPlace);
   /** The person's own size, to come back to after another one. */
   let lastOwn: OwnSize | undefined;
   let shown: ChosenSize | undefined;

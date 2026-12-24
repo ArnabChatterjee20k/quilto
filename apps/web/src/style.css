@@ -1999,6 +1999,7 @@ body[data-keyboard] {
 }
 
 /* Presets or settings, so that the collage stays large enough to judge a look by */
+/* size-settings.ts knows this width, too. */
 @media (width < 480px), (width < 600px) and (height > 520px) {
   body:not([data-empty]) {
     grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
@@ -2017,20 +2018,8 @@ body[data-keyboard] {
   }
 
   aside {
-    display: flex;
-    flex-direction: column;
     height: round(36dvh, 1px);
     border-top: 0;
-    reading-flow: flex-visual;
-  }
-
-  aside > * {
-    flex: none;
-  }
-
-  /* On a phone, people look for the shape of their collage first. */
-  #size-section {
-    order: -1;
   }
 
   #presets {
