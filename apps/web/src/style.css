@@ -1539,7 +1539,8 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 
 @container (width < 400px) {
   #photo-toolbar button {
-    padding: 0 5px;
+    min-width: 42px;
+    padding: 0 4px;
   }
 
   #crop-toolbar button {
