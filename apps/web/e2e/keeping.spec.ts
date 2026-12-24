@@ -969,6 +969,31 @@ test("an older crop with only a zoom stays when faces are found", async ({ page 
   expect(await whole()).toEqual(before);
 });
 
+test("faces that can't be written, as on a full disk, don't make the collage unkept", async ({ page }) => {
+  await beforeKeepingWorker(page, `{
+    const { put } = IDBObjectStore.prototype;
+    const written = new Set();
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "pictures" && written.has(String(key))) {
+        console.warn("refused");
+        return this.transaction.abort(); // The browser finds out after the call too.
+      }
+      written.add(this.name === "pictures" ? String(key) : "");
+      return put.call(this, value, key);
+    };
+  }`);
+  await page.reload();
+  const bringFaceFinder = await holdFaceFinder(page);
+  await choose(page, await photos(page, 2));
+  await kept(page, 2000); // The originals too.
+  const refused = page.waitForEvent("console", (message) => message.text() === "refused");
+  bringFaceFinder();
+  await refused;
+  await page.waitForTimeout(500);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await expect(page.locator("#kept-note")).toBeHidden();
+});
+
 for (const how of ["the storage was cleared", "Start over", "a photo was removed"])
   test(`faces that are found after ${how} bring nothing back into the storage`, async ({ page }) => {
     test.slow();
