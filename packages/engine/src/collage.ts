@@ -54,7 +54,20 @@ export interface MosaicLayout {
   readonly seed: number;
 }
 
-export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout;
+/**
+ * The first photo large, nearly in its own shape, with the others around it. A panorama gets no taller than its shape
+ * allows, so on a tall canvas it is as wide as the canvas, but others can be larger.
+ */
+export interface FeatureLayout {
+  readonly kind: "feature";
+  /**
+   * Where the large photo is: at the top left, or in the middle with others on opposite sides. The middle needs at least
+   * 5 photos, and up to 12 it is only used if it does not cut the others much more. With fewer it is the same as the corner.
+   */
+  readonly at: "corner" | "center";
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
