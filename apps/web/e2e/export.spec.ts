@@ -328,11 +328,14 @@ test("a browser without private storage still saves", async ({ page }) => {
   expect(await storedPictures(page)).toBe(0);
 });
 
-test("several exports keep at most four files and no worker", async ({ page }) => {
+test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
+  await page.clock.install();
   await choose(page, await generatePhotos(page, photos));
   for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
-  expect(await storedPictures(page)).toBe(4);
+  expect(await storedPictures(page)).toBe(5);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  await page.clock.runFor(60_000);
+  await expect.poll(() => storedPictures(page)).toBe(0);
 });
 
 test("on a phone everything fits", async ({ page }) => {

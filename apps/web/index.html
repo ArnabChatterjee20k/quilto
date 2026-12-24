@@ -71,6 +71,12 @@
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
         </div>
+        <div id="kept-others" hidden>
+          <span id="kept-others-text"></span>
+          <a id="open-kept-other" href="./" target="_blank" rel="noopener"></a>
+          <button type="button" id="remove-kept-others" class="quiet accent"></button>
+          <button type="button" id="keep-others" class="quiet" hidden>Keep</button>
+        </div>
       </section>
 
       <ui-progress id="import-progress" class="message" aria-label="Adding photos" value="0" max="1" hidden>

@@ -323,6 +323,20 @@ h1 {
   font-size: 17px;
 }
 
+#kept-others:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  color: #b9b7b3;
+}
+
+#kept-others a {
+  margin-left: 12px;
+  padding: 10px 14px;
+  color: var(--accent-text);
+}
+
 .choices {
   display: flex;
   flex-wrap: wrap;
@@ -1261,9 +1275,27 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     bottom: 8px;
   }
 
+  /* Room for the message with Undo. */
+  #empty {
+    gap: 20px;
+    padding: 24px 20px 76px;
+  }
+
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
+  }
+
+  /* The text above its buttons, so it needs fewer lines. */
+  :is(#kept-note, #saving-result):not([hidden]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 10px 6px 2px 14px;
+  }
+
+  :is(#kept-note, #saving-result) > span {
+    flex: 1 0 100%;
+    padding: 0 8px 0 0;
   }
 
   .hint,

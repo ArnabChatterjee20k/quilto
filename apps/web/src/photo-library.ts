@@ -3,6 +3,7 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { SwatchPicture } from "./background-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
+import { isStandIn, likenessOf, standInFor } from "./missing-originals.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
@@ -39,6 +40,11 @@ export interface PhotoLibrary {
    * It is the same list every time until something changes.
    */
   photosOf(photoIds: readonly string[]): readonly Photo[];
+  /**
+   * Gives photos that were brought back without their originals the files that are most likely theirs. If there are any,
+   * files that these photos already have are left out too: the person added everything once more. Returns the rest.
+   */
+  complete(files: readonly File[], photoIds: readonly string[]): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
   has(photoId: string): boolean;
   /** Empty when the original of a photo from an earlier visit is gone. */
   fileOf(photoId: string): File;
@@ -52,7 +58,9 @@ export interface PhotoLibrary {
 }
 
 interface LibraryPhoto {
-  readonly file: File;
+  file: File;
+  /** For a photo without its original: what that was like. */
+  readonly likeness: string | undefined;
   photo: Photo;
   unreadable: boolean;
   /** Its size is known for certain. */
@@ -111,21 +119,41 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false, sample: undefined });
+        library.set(id, { file, likeness: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false, sample: undefined });
       shapeless.push(...added);
       if (!isReadingShapes) readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
     restore(photos) {
-      for (const { id, name, file = new File([], name), small, width, height, sample } of photos) {
+      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample } of photos) {
         everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, photo, unreadable: false, isDecoded: isKnown, sample });
+        library.set(id, { file, likeness: isStandIn(file) ? likenessOf({ name, size, lastModified }) : undefined, photo, unreadable: false, isDecoded: isKnown, sample });
         if (!isKnown) shapeless.push({ photoId: id, file });
       }
       if (shapeless.length > 0 && !isReadingShapes) readNextShapes();
+    },
+    complete(files, photoIds) {
+      const waiting = new Map<string, string[]>();
+      for (const id of photoIds) {
+        const { file, likeness } = library.get(id)!;
+        const key = isStandIn(file) ? likeness! : likenessOf(file);
+        waiting.set(key, [...(waiting.get(key) ?? []), id]);
+      }
+      const completedIds: string[] = [];
+      const others = files.filter((file) => {
+        const id = waiting.get(likenessOf(file))?.shift();
+        if (id === undefined) return true;
+        const entry = library.get(id)!;
+        if (isStandIn(entry.file)) {
+          entry.file = file;
+          completedIds.push(id);
+        }
+        return false;
+      });
+      return { completedIds, others: completedIds.length > 0 ? others : files };
     },
     takeThumbnail(photoId, bitmap) {
       broughtBack.delete(photoId);

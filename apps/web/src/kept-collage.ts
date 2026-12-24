@@ -19,6 +19,9 @@ export interface KeptCollage {
 /** What is stored of a photo or background image, besides its original. */
 export interface KeptPicture extends SwatchPicture {
   readonly name: string;
+  /** Bytes, and when it was last changed. To know the original again when it is added once more. */
+  readonly fileSize: number;
+  readonly fileDate: number;
   /** The thumbnail as a JPEG or PNG file. A background image has none. */
   readonly small?: Uint8Array<ArrayBuffer>;
 }
@@ -35,7 +38,6 @@ export type ReadCollage =
   };
 
 const MOST_PHOTOS = 100_000;
-const LONGEST_ID = 256;
 const LONGEST_NAME = 1000;
 const LARGEST_NUMBER = 1e7;
 
@@ -45,8 +47,8 @@ type Reader<Value> = (value: unknown) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
-  photoIds: ids,
-  lockedPhotoIds: ids,
+  photoIds,
+  lockedPhotoIds: photoIds,
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -61,6 +63,8 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   background: (value): Background => {
     const parsed = parseBackground(value);
     if (!parsed.ok) throw new Unreadable();
+    if (parsed.background.kind === "photo") photoId(parsed.background.photoId);
+    if (parsed.background.kind === "image" && !/^image-\d{1,15}$/.test(parsed.background.imageId)) throw new Unreadable();
     return parsed.background;
   },
 };
@@ -112,10 +116,11 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
 /** Undefined when a part of it is broken. */
 export function readPicture(value: unknown): KeptPicture | undefined {
   try {
-    const { name, width, height, sample, small } = fieldsOf(value) ?? {};
+    const { name, width, height, fileSize, fileDate, sample, small } = fieldsOf(value) ?? {};
     if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
+      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }),
     };
   } catch {
@@ -154,14 +159,14 @@ function yesOrNo(value: unknown): boolean {
   return value;
 }
 
-function id(value: unknown): string {
-  if (typeof value !== "string" || value === "" || value.length > LONGEST_ID) throw new Unreadable();
+function photoId(value: unknown): string {
+  if (typeof value !== "string" || !/^photo-\d{1,15}$/.test(value)) throw new Unreadable();
   return value;
 }
 
-function ids(value: unknown): string[] {
+function photoIds(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > MOST_PHOTOS) throw new Unreadable();
-  const read = Array.from(value, id);
+  const read = Array.from(value, photoId);
   if (new Set(read).size < read.length) throw new Unreadable();
   return read;
 }
@@ -191,7 +196,7 @@ function tile(value: unknown): Tile {
   const place = (part: unknown) => number(part, -LARGEST_NUMBER, LARGEST_NUMBER);
   const side = (part: unknown) => number(part, Number.MIN_VALUE, LARGEST_NUMBER);
   return {
-    photoId: id(from.photoId), x: place(from.x), y: place(from.y), width: side(from.width), height: side(from.height),
+    photoId: photoId(from.photoId), x: place(from.x), y: place(from.y), width: side(from.width), height: side(from.height),
     angle: number(from.angle, -180, 180), locked: yesOrNo(from.locked),
   };
 }

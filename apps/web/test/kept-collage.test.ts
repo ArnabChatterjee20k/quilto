@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Background } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
 import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture } from "../src/kept-collage.ts";
+import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const choices: CollageChoices = {
@@ -10,7 +12,7 @@ const choices: CollageChoices = {
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
 };
-const stored = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
+const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
 const pictures = new Set(["photo-3", "photo-0", "photo-12", "photo-7"]);
 const read = (value: unknown, ids: ReadonlySet<string> = pictures) => {
   const result = readCollage(value, ids);
@@ -40,7 +42,7 @@ describe("readCollage", () => {
 
   it("replaces only what is broken", () => {
     const broken: { [Name in keyof CollageChoices]: unknown[] } = {
-      photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)]],
+      photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }],
       isFreeform: ["true", 1],
@@ -51,7 +53,7 @@ describe("readCollage", () => {
       gap: ["wide", -1, NaN, 1e9],
       margin: ["auto", Infinity, -1],
       corners: [undefined, 81],
-      background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff"],
+      background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {
@@ -90,7 +92,7 @@ describe("readCollage", () => {
 
 describe("readPicture", () => {
   const sample = { width: 2, height: 1, pixels: new Uint8ClampedArray(8) };
-  const picture = { name: "a.jpg", width: 4000, height: 3000, sample, small: new Uint8Array([1, 2]) };
+  const picture = { name: "a.jpg", width: 4000, height: 3000, fileSize: 5e6, fileDate: 1.7e12, sample, small: new Uint8Array([1, 2]) };
 
   it("reads what was stored, with and without a small copy", () => {
     expect(readPicture(picture)).toEqual(picture);
@@ -99,9 +101,34 @@ describe("readPicture", () => {
   });
 
   it("refuses anything broken", () => {
-    for (const changes of [{ name: 3 }, { width: 0 }, { width: 1.5 }, { height: Infinity }, { small: "x" }, { small: [1] }, { sample: undefined }, { sample: { ...sample, width: 3 } }, { sample: { ...sample, pixels: [0] } }])
+    for (const changes of [{ name: 3 }, { width: 0 }, { width: 1.5 }, { height: Infinity }, { small: "x" }, { small: [1] }, { fileSize: -1 }, { fileDate: "now" }, { sample: undefined }, { sample: { ...sample, width: 3 } }, { sample: { ...sample, pixels: [0] } }])
       expect(readPicture({ ...picture, ...changes }), JSON.stringify(changes)).toBeUndefined();
     for (const value of [undefined, null, 3, []]) expect(readPicture(value)).toBeUndefined();
+  });
+});
+
+describe("kept files", () => {
+  const sample = { width: 2, height: 1, pixels: new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0]) };
+  const picture = { name: "é <b>.jpg", width: 4000, height: 3000, fileSize: 5e6, fileDate: 1.7e12, sample, small: new Uint8Array([1, 2, 3]) };
+
+  it("gives back what was packed", async () => {
+    expect(await unpackCollage(packCollage(stored))).toEqual(stored);
+    expect(await unpackPicture(packPicture(picture))).toEqual(picture);
+    const { small: _, ...image } = picture;
+    expect(await unpackPicture(packPicture(image))).toEqual(image);
+  });
+
+  it("puts nothing about the photos outside of files", () => {
+    expect(Object.keys(packCollage(stored))).toEqual(["format", "changedAt", "data"]);
+  });
+
+  it("doesn't trip over a file that is cut off or something else", async () => {
+    const whole = new Uint8Array(await packPicture(picture).arrayBuffer());
+    for (let length = 0; length < whole.length - 3; length++) expect(await unpackPicture(new Blob([whole.slice(0, length)])), `${length} bytes`).toBeUndefined();
+    for (const value of [undefined, null, 3, {}, new Blob(["x".repeat(99)])]) expect(await unpackPicture(value)).toBeUndefined();
+    for (const value of [undefined, null, 3, {}, { format: 1, data: new Blob(["{"]) }, { format: 1, data: new Blob(["null"]) }])
+      expect(readCollage(await unpackCollage(value), new Set(["photo-1"]))).toMatchObject({ kind: "collage", isRepaired: true });
+    expect(readCollage(await unpackCollage({ ...packCollage(stored), format: 99 }), pictures)).toEqual({ kind: "newer" });
   });
 });
 
