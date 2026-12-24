@@ -23,10 +23,12 @@ export interface Exporting {
    * over, a save goes on, but its messages say that they are about the earlier collage and don't stay. Undo ends that.
    */
   follow(photoIds: readonly string[], isPossible: boolean): void;
+  /** The collage looks different now, so no picture made before can be shared. A save to Downloads goes on. */
+  noteChange(): void;
   readonly isSaving: boolean;
 }
 
-type Outcome = PictureReady | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
+type Outcome = PictureReady | PictureOutdated | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
 
 interface PictureReady {
   readonly kind: "ready";
@@ -34,6 +36,12 @@ interface PictureReady {
   readonly isDownloaded: boolean;
   /** The device didn't take it. */
   readonly sharingFailed: boolean;
+}
+
+/** It could be shared, but the collage changed since. */
+interface PictureOutdated {
+  readonly kind: "outdated";
+  readonly isDownloaded: boolean;
 }
 
 /** How long the message that a picture was saved stays. */
@@ -64,21 +72,27 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const result = element("saving-result");
   const names = element<HTMLDetailsElement>("unreadable-names");
   const shareButton = element("share-saved");
+  const remakeButton = element<HTMLButtonElement>("remake-picture");
   let isPossible = false;
   let current: PictureSaving | undefined;
   let photoIds: readonly string[] = [];
   /** The ones in the last save. */
   let savedIds: ReadonlySet<string> = new Set();
   let isOfEarlierCollage = false;
-  /** The picture being made is not for Downloads. */
-  let isForSharing = false;
+  /** What the last save was asked for. */
+  let choices = { forSharing: false, format: format.value as PictureFormat, scale: chosenScale as keyof typeof pictureScales };
+  /** The collage looks different than when the last save began. */
+  let hasChanged = false;
   /** The device shows where to share to. */
   let isSharing = false;
   /** Of the last save, while its message is there. */
   let shownOutcome: Outcome | undefined;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const showButton = () => (button.disabled = !isPossible || current !== undefined);
+  const showButtons = () => {
+    button.disabled = !isPossible || current !== undefined;
+    remakeButton.disabled = !isPossible;
+  };
   const setCurrent = (saving: PictureSaving | undefined) => {
     current = saving;
     onSaving();
@@ -105,13 +119,17 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   });
   scale.addEventListener("valuechange", ({ detail }) => (chosenScale = detail.value)); // Not for a value set above.
   format.addEventListener("valuechange", () => queueMicrotask(showForFormat));
-  element("save-picture").addEventListener("click", () => save(false));
+  element("save-picture").addEventListener("click", () => saveAsChosen(false));
   // Making the picture takes longer than the browser lets a click open the sheet for sharing. So that needs one more click.
-  element("share-picture").addEventListener("click", () => save(true));
+  element("share-picture").addEventListener("click", () => saveAsChosen(true));
   shareButton.addEventListener("click", () => {
     if (shownOutcome?.kind !== "ready") return;
     if (shownOutcome.sharingFailed) downloadInstead(shownOutcome);
     else void share(shownOutcome);
+  });
+  remakeButton.addEventListener("click", () => {
+    void save();
+    if (current) cancelButton.focus(); // This button is hidden now.
   });
   cancelButton.addEventListener("click", () => {
     current?.cancel();
@@ -124,7 +142,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   });
   void removeOldPictures();
 
-  async function save(forSharing: boolean): Promise<void> {
+  function saveAsChosen(forSharing: boolean): void {
+    choices = { forSharing, format: format.value as PictureFormat, scale: scale.value as keyof typeof pictureScales };
+    void save();
+  }
+
+  async function save(): Promise<void> {
+    const { forSharing } = choices;
     const picture = collage.picture();
     if (!picture) {
       announce("Photos are still being added");
@@ -138,13 +162,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
       return;
     }
-    const factor = pictureScales[scale.value as keyof typeof pictureScales](picture.collage.canvas);
-    const thisSaving = savePicture(picture, { format: format.value as PictureFormat, scale: factor }, pictureDpi(collage.sizeName, factor), (part) => {
+    const factor = pictureScales[choices.scale](picture.collage.canvas);
+    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(collage.sizeName, factor), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
     });
     setCurrent(thisSaving);
-    isForSharing = forSharing;
+    hasChanged = false;
     progress.value = 0;
     element("saving-percent").textContent = "0%";
     dismissResult();
@@ -153,15 +177,16 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     saving.hidden = false;
     content.setAttribute("final-focus", "#cancel-saving"); // The Export button is about to be off.
     dialog.open = false;
-    showButton();
+    showButtons();
     announce(`${verb()} your collage`);
     const outcome = await thisSaving.result; // Never settles when it is canceled.
     if (outcome.kind === "finished") {
       if (!forSharing) download(outcome.file);
-      if (!canShare(outcome.file)) outcome.release();
+      if (hasChanged || !canShare(outcome.file)) outcome.release();
     }
     stop();
-    showResult(outcome.kind === "finished" ? { kind: "ready", picture: outcome, isDownloaded: !forSharing, sharingFailed: false } : outcome);
+    if (outcome.kind === "finished" && hasChanged && canShare(outcome.file)) showResult({ kind: "outdated", isDownloaded: true });
+    else showResult(outcome.kind === "finished" ? { kind: "ready", picture: outcome, isDownloaded: !forSharing, sharingFailed: false } : outcome);
   }
 
   async function share(outcome: PictureReady): Promise<void> {
@@ -183,7 +208,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showResult({ kind: "ready", picture, isDownloaded: true, sharingFailed: false });
   }
 
-  const verb = () => (isForSharing ? "Preparing" : "Saving");
+  const verb = () => (choices.forSharing ? "Preparing" : "Saving");
 
   function showWhichCollage(): void {
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
@@ -196,7 +221,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const hadFocus = saving.contains(document.activeElement);
     setCurrent(undefined);
     saving.hidden = true;
-    showButton();
+    showButtons();
     if (hadFocus) focusNext();
   }
 
@@ -208,10 +233,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   function showResult(outcome: Outcome): void {
     setShown(outcome);
     const text = outcome.kind === "ready" ? newsOf(outcome)
+      : outcome.kind === "outdated" ? changeOf(outcome)
       : isOfEarlierCollage ? "The earlier collage was not saved. To try again, bring it back with Undo or Redo." : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
     shareButton.hidden = outcome.kind !== "ready" || (outcome.sharingFailed ? outcome.isDownloaded : !canShare(outcome.picture.file));
     shareButton.textContent = outcome.kind === "ready" && outcome.sharingFailed ? "Save" : "Share";
+    remakeButton.hidden = outcome.kind !== "outdated" || isOfEarlierCollage;
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
     names.hidden = unreadable.length < 2;
     names.open = false;
@@ -230,10 +257,15 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `${isOfEarlierCollage ? "The earlier" : "Your"} collage is ${isDownloaded ? "now in Downloads" : "ready to share"}`;
   }
 
+  function changeOf({ isDownloaded }: PictureOutdated): string {
+    if (isOfEarlierCollage) return "The earlier collage is now in Downloads";
+    return isDownloaded ? "Saved, but your collage has changed since" : "Your collage has changed";
+  }
+
   /** A problem stays, and so does a picture that is nowhere else yet. */
   function dismissLater(outcome: Outcome): void {
     clearTimeout(resultTimer);
-    const isDone = outcome.kind === "ready" && outcome.isDownloaded;
+    const isDone = "isDownloaded" in outcome && outcome.isDownloaded;
     if (isDone || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS);
   }
 
@@ -259,12 +291,20 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     follow(nowIds, nowPossible) {
       photoIds = nowIds;
       isPossible = nowPossible;
-      showButton();
+      showButtons();
       const wasOfEarlier = isOfEarlierCollage;
       showWhichCollage();
       if (isOfEarlierCollage === wasOfEarlier || !shownOutcome) return;
       if (isOfEarlierCollage) dismissResult();
       else showResult(shownOutcome); // Its advice to use Undo would now take back another step.
+    },
+    noteChange() {
+      hasChanged = true;
+      if (current && choices.forSharing) {
+        current.cancel();
+        stop();
+        showResult({ kind: "outdated", isDownloaded: false });
+      } else if (shownOutcome?.kind === "ready" && !shareButton.hidden) showResult({ kind: "outdated", isDownloaded: shownOutcome.isDownloaded });
     },
     get isSaving() {
       return current !== undefined;
@@ -272,7 +312,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
-function explanationOf(problem: Exclude<Outcome, PictureReady>): string {
+function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated>): string {
   switch (problem.kind) {
     case "unreadable photos": {
       const { names } = problem;

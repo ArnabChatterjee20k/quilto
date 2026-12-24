@@ -1789,7 +1789,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     padding: 0 9px;
   }
 
-  #photo-toolbar .more {
+  :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
 
@@ -1854,6 +1854,10 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 
   #saving-result {
     padding-block: 0;
+  }
+
+  #saving-result button {
+    padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */

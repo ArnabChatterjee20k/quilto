@@ -673,6 +673,109 @@ test.describe("on a phone that can share files", () => {
     expect((await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
   });
 
+  const outdated = "Your collage has changed";
+  const again = (page: Page) => page.getByRole("button", { name: "Make the picture again" });
+  const removePhoto = async (page: Page) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Remove" }).tap();
+  };
+  const undo = (page: Page) => page.getByRole("button", { name: "Undo", exact: true }).tap();
+  /** What is shared is what saving gives now. */
+  const expectSharedAsNow = async (page: Page) => {
+    await expect(page.locator(result)).toContainText("ready to share");
+    await page.locator("#share-saved").tap();
+    await expect(page.locator("#status")).toHaveText("Shared");
+    const files = (await shared(page)).map(({ base64 }) => base64);
+    expect(files).toHaveLength(1);
+    expect(files[0] === (await exportPicture(page, "PNG", "Quick share")).toString("base64")).toBe(true);
+  };
+
+  for (const [name, change] of [
+    ["a photo is removed", removePhoto],
+    ["Undo", undo],
+    ["another background", async (page: Page) => {
+      await page.locator("#panel-choice [value=settings]").tap();
+      await page.locator("aside > details > summary", { hasText: "Background" }).tap();
+      await page.locator("#color-black").tap();
+    }],
+  ] as const)
+    test(`after ${name}, the picture from before can't be shared, and one tap makes it again`, async ({ page }) => {
+      if (name === "Undo") await page.setViewportSize({ width: 320, height: 568 });
+      await removePhoto(page); // For Undo.
+      await prepare(page, "PNG");
+      await expect(page.locator(result)).toContainText("ready to share");
+      await change(page);
+      await expect(page.locator(result)).toContainText(outdated);
+      await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      for (const button of [again(page), page.locator("#dismiss-saving-result")]) await expect(button).toBeInViewport({ ratio: 1 });
+      expect(await page.locator("#saving-result-text").evaluate((text) => text.scrollHeight - text.clientHeight)).toBe(0);
+      expect((await page.locator(result).boundingBox())!.height).toBeLessThan(90);
+      await again(page).tap();
+      await expectSharedAsNow(page);
+    });
+
+  test("picking a photo, locking it and moving the view leave the picture ready", async ({ page }) => {
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("ready to share");
+    const canvas = page.locator("#collage");
+    await canvas.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Lock place" }).tap();
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveAttribute("title", "Undo: Lock photo");
+    await canvas.hover();
+    await page.mouse.wheel(0, 40);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -200);
+    await page.keyboard.up("Control");
+    await expectSharedAsNow(page);
+  });
+
+  test("a change while the picture is being made stops it", async ({ page }) => {
+    const letDraw = await holdSaving(page);
+    await prepare(page, "PNG");
+    await expect(page.locator("#saving")).toContainText("Preparing your collage");
+    await removePhoto(page);
+    await expect(page.locator("#saving")).toBeHidden();
+    await expect(page.locator(result)).toContainText(outdated);
+    letDraw();
+    await expect.poll(() => storedPictures(page)).toBe(0);
+    await expect(page.locator(result)).toContainText(outdated);
+    await page.unrouteAll();
+    await again(page).tap();
+    await expectSharedAsNow(page);
+  });
+
+  test("Start over while the picture is being made leaves no message", async ({ page }) => {
+    await holdSaving(page);
+    await prepare(page, "PNG");
+    await expect(page.locator("#saving")).toBeVisible();
+    await page.getByRole("button", { name: "Start over" }).tap();
+    for (const message of ["#saving", result]) await expect(page.locator(message)).toBeHidden();
+  });
+
+  test("a saved picture can't be shared after a change, during the save or later, and is saved again", async ({ page }) => {
+    const letDraw = await holdSaving(page);
+    const [first] = await Promise.all([page.waitForEvent("download"), (async () => {
+      await startExport(page, "PNG", "Quick share");
+      await expect(page.locator("#saving")).toBeVisible();
+      await removePhoto(page);
+      await expect(page.locator("#saving")).toBeVisible();
+      letDraw();
+    })()]);
+    await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
+    await page.unrouteAll();
+    const [second] = await Promise.all([page.waitForEvent("download"), again(page).tap()]);
+    await expect(page.locator(result)).toContainText("Your collage is now in Downloads");
+    expect(await readFile(await first.path())).not.toEqual(await readFile(await second.path()));
+    await expect(page.locator("#share-saved")).toHaveText("Share");
+    await undo(page);
+    await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
+    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
+    expect(await shared(page)).toEqual([]);
+  });
+
   test("a picture that the phone doesn't take can be saved instead", async ({ page }) => {
     await answerWith(page, "too large");
     await prepare(page, "PNG");
@@ -753,7 +856,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#status")).toContainText("Added");
+  await expect(page.locator("#status")).toContainText(`Added ${files.length} photo`);
 }
 
 async function setSlider(page: Page, name: string, section: string, key: string, times: number): Promise<void> {
