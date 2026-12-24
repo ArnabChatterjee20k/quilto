@@ -110,8 +110,10 @@ function photosInRow(row: number, rows: number, columns: number, count: number):
 
 /** With more photos than this, a shorter last row hardly stands out. */
 const MOST_FOR_FULL_ROWS = 16;
-/** Of one photo's height or width. Full rows can cut off this much, or as much as uneven ones do. */
+/** Of one photo's height or width. Full rows can cut off this much of any, or as much as uneven ones do. */
 const MOST_LOST_FOR_FULL_ROWS = 0.4;
+/** How much more it counts when more than that is lost of a height. Without half its width a photo mostly keeps what it shows, but half its height takes a head. */
+const HEIGHT_WEIGHT = 1.5;
 
 /**
  * Weighs how far cells are from the photos' own shapes against how much the last row is stretched.
@@ -150,24 +152,32 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
   }
   if (best === 0) return 1;
   if (count > MOST_FOR_FULL_ROWS || count % best === 0) return best;
-  const most = Math.max(MOST_LOST_FOR_FULL_ROWS, worstLoss(photos, best, width, height, requestedGap));
-  return full.sort((one, other) => one.cost - other.cost).find(({ columns }) => worstLoss(photos, columns, width, height, requestedGap) <= most)?.columns ?? best;
+  const lossesIn = losses(photos, width, height, requestedGap);
+  const uneven = lossesIn(best);
+  // Each photo against the one that comes as far down the line: a panorama loses most in any rows, and that excuses nobody else.
+  const isGentle = ({ columns }: { readonly columns: number }) => lossesIn(columns).every((loss, i) => loss <= Math.max(MOST_LOST_FOR_FULL_ROWS, uneven[i]!));
+  return full.sort((one, other) => one.cost - other.cost).find(isGentle)?.columns ?? best;
 }
 
 /**
- * The part that is cut off the photo that loses most, in the order of the photos where that is least: the narrowest one in the
- * narrowest cell, and so on. So moving photos around doesn't change it, and no order of them loses less.
+ * What each photo loses, as it counts for full rows, the most first, in the order of the photos where that is least: the narrowest one in the
+ * narrowest cell, and so on. So moving photos around doesn't change it.
  */
-function worstLoss(photos: readonly Photo[], columns: number, width: number, height: number, requestedGap: number): number {
-  const rows = Math.ceil(photos.length / columns);
-  const gap = fittingGap(requestedGap, width, height, columns, rows);
-  const cellHeight = (height - gap * (rows - 1)) / rows;
-  const cells = Array.from({ length: rows }, (_, row) => {
-    const across = photosInRow(row, rows, columns, photos.length);
-    return Array<number>(across).fill((width - gap * (across - 1)) / across / cellHeight);
-  }).flat().sort((one, other) => one - other);
+function losses(photos: readonly Photo[], width: number, height: number, requestedGap: number): (columns: number) => number[] {
   const ratios = photos.map((photo) => cellRatio(photo, 1 / 3, 3)).sort((one, other) => one - other);
-  return Math.max(...ratios.map((ratio, i) => 1 - Math.min(ratio / cells[i]!, cells[i]! / ratio)));
+  return (columns) => {
+    const rows = Math.ceil(photos.length / columns);
+    const gap = fittingGap(requestedGap, width, height, columns, rows);
+    const cellHeight = (height - gap * (rows - 1)) / rows;
+    const cells = Array.from({ length: rows }, (_, row) => {
+      const across = photosInRow(row, rows, columns, photos.length);
+      return Array<number>(across).fill((width - gap * (across - 1)) / across / cellHeight);
+    }).flat().sort((one, other) => one - other);
+    return ratios.map((ratio, i) => {
+      const height = 1 - ratio / cells[i]!;
+      return height > MOST_LOST_FOR_FULL_ROWS ? height * HEIGHT_WEIGHT : Math.max(height, 1 - cells[i]! / ratio);
+    }).sort((one, other) => other - one);
+  };
 }
 
 function between(from: number, to: number, part: number): number {
