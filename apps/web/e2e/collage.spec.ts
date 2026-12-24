@@ -2120,7 +2120,7 @@ test("spacing gets smaller with many photos for presets and Shuffle, but not in 
   await preset(page, "Sunshine").click();
   await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 13");
   await preset(page, "Pebbles").click();
-  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 40"); // 80 with up to 24 photos.
+  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 40 · soft shadow"); // 80 with up to 24 photos.
   await preset(page, "Gallery").click();
   await page.evaluate(() => (Math.random = () => 0.5));
   await page.getByRole("button", { name: "Shuffle" }).click();

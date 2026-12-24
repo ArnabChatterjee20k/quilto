@@ -1,7 +1,6 @@
 import "@ui-sdk/web/color-picker";
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import { isSame } from "@quilto/engine";
 import type { PhotoFrame, PhotoShadow, Placements } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { canvasOf } from "./collage-choices.ts";
@@ -26,21 +25,22 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
   const note = element("shadow-note");
   /** The last frame of each kind, so that going back to one brings its width and color along. */
   const earlier = new Map<FrameChoice, PhotoFrame>();
-  /** The shadow that came with a frame. It goes with that frame too, unless the person chose one meanwhile. */
-  let broughtShadow: PhotoShadow | undefined;
+  /** Shadows that came with a frame and go with it. Undo and redo bring back the same objects, so a chosen one is never among them. */
+  const broughtShadows = new WeakSet<PhotoShadow>();
   const current = () => editing.choices.photoStyle;
 
   joinDrags(shadow, "Shadow");
-  shadow.addEventListener("valuechange", (event) => {
-    broughtShadow = undefined;
-    editing.change("Shadow", { photoStyle: withShadow(current(), event.detail.value as ShadowChoice) });
-  });
+  shadow.addEventListener("valuechange", (event) => editing.change("Shadow", { photoStyle: withShadow(current(), event.detail.value as ShadowChoice) }));
   joinDrags(frame, "Frame");
   frame.addEventListener("valuechange", (event) => {
     const choice = event.detail.value as FrameChoice;
-    const chosen = broughtShadow && isSame(current().shadow, broughtShadow) ? withShadow(current(), "none") : current();
-    const photoStyle = withFrame(chosen, choice, editing.choices.background, earlier.get(choice));
-    broughtShadow = chosen.shadow ? undefined : photoStyle.shadow;
+    const { shadow: shown } = current();
+    const chosen = shown && broughtShadows.has(shown) ? withShadow(current(), "none") : current();
+    let photoStyle = withFrame(chosen, choice, editing.choices.background, earlier.get(choice));
+    if (photoStyle.shadow && !chosen.shadow) {
+      photoStyle = { ...photoStyle, shadow: { ...photoStyle.shadow } };
+      broughtShadows.add(photoStyle.shadow!);
+    }
     editing.change("Frame", { photoStyle });
   });
   changesInDrags(width, "Frame width", (value) => {
