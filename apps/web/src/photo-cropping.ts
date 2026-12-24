@@ -21,7 +21,7 @@ export interface CroppedPhoto {
   boxOf(photoId: string): ScreenBox | undefined;
   /** All of the photo, also what its frame cuts off. */
   wholeBoxOf(photoId: string): ScreenBox | undefined;
-  /** Shows a small photo larger, until `goBack`. */
+  /** Shows a small photo larger and one outside the window in it, until `goBack`. */
   comeCloser(photoId: string): void;
   goBack(): void;
   /** Another photo is being cropped, or none is any more. */
@@ -39,6 +39,8 @@ export interface PhotoCropping {
   /** Drags and pinches. `at` is from the canvas element's top left. */
   startDrag(at: Point): void;
   dragTo(at: Point): void;
+  /** Goes on with a drag that one finger began. */
+  startPinch(at: Point): void;
   /** Moves and zooms by what two fingers did since the last time. */
   pinch(dx: number, dy: number, factor: number, at: Point): void;
   endDrag(): void;
@@ -149,8 +151,11 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
     dragTo(at) {
       if (drag) change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, at.x - drag!.from.x, at.y - drag!.from.y), drag.photo);
     },
-    pinch(dx, dy, factor, at) {
+    startPinch(at) {
       if (!drag) startDrag(at);
+    },
+    pinch(dx, dy, factor, at) {
+      if (!drag) return; // Undo ended it.
       change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, dx, dy));
       zoomAt(factor, at);
     },

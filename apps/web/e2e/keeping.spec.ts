@@ -60,8 +60,6 @@ test("a photo's crop is back after a reload, and a reset one is not", async ({ p
   const [before, picture] = [await wholePhoto(), await screenshotOf(page)];
   await page.reload();
   await expectPhotos(page, 3);
-  await expect(page.locator("#photo-count")).toBeVisible();
-  await page.waitForTimeout(300);
   expect(await wholePhoto()).toEqual(before);
   await expect.poll(async () => differentPart(page, picture, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 
@@ -69,7 +67,6 @@ test("a photo's crop is back after a reload, and a reset one is not", async ({ p
   await kept(page);
   await page.reload();
   await expectPhotos(page, 3);
-  await page.waitForTimeout(300);
   expect((await wholePhoto())!.width).toBeLessThan(before!.width / 1.5);
   await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
 });

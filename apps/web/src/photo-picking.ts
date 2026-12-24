@@ -101,7 +101,7 @@ export function createPhotoPicking(
   const isLocked = (id: string) => editing.choices.lockedPhotoIds.includes(id);
 
   function show(nextPicked: string | undefined): void {
-    if (nextPicked !== cropping.photoId) cropping.stop();
+    if (cropping.photoId && nextPicked !== cropping.photoId) endCrop();
     if (nextPicked && nextPicked !== picked) announce(shown.describe(nextPicked));
     picked = nextPicked;
     if (!picked) isSwapping = false;
@@ -231,9 +231,13 @@ export function createPhotoPicking(
     show(picked);
     canvas.focus({ preventScroll: true });
   }
-  function stopCropping(): void {
+  function endCrop(): void {
     endKeyDrag();
     cropping.stop();
+    isCarrying = false; // A drag that goes on must not carry the photo to another place.
+  }
+  function stopCropping(): void {
+    endCrop();
     show(picked);
   }
   /** The person is done, so the keyboard goes back to the collage. */
@@ -288,6 +292,13 @@ export function createPhotoPicking(
     } else if (event.key === "Delete" || event.key === "Backspace") remove();
     else return;
     event.preventDefault();
+  });
+
+  // Also with the focus on the slider or a button. Before the view's own keys, which leave alone what was used here.
+  addEventListener("keydown", (event) => {
+    if (!cropping.photoId || isCarrying || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!/^[+=-]$/.test(event.key) || (event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return;
+    if (pressToCrop(event.key)) event.preventDefault();
   });
 
   /** Arrow keys move the photo in Freeform, so Enter goes on to another one. */
@@ -375,10 +386,11 @@ export function createPhotoPicking(
     get isCropping() {
       return cropping.photoId !== undefined;
     },
-    pinch(dx, dy, factor, at) {
+    startPinch(at) {
       isCarrying = true;
-      cropping.pinch(dx, dy, factor, at);
+      cropping.startPinch(at);
     },
+    pinch: cropping.pinch,
     wheel: cropping.wheel,
     press(at) {
       if (cropping.photoId) {

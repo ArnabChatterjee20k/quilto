@@ -156,22 +156,8 @@ const cropping = createPhotoCropping(editing, {
     const whole = wholePlacementOf(id);
     return whole && onScreen(whole, drawn.angles?.[drawn.indexes.get(id)!] ?? 0);
   },
-  comeCloser(id) {
-    const { x, y, width, height, angle } = boxOf(id)!;
-    const [free, turn] = [freeArea(roomForMessages()), (angle * Math.PI) / 180];
-    const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
-    const part = Math.max((width * cos + height * sin) / free.width, (width * sin + height * cos) / free.height);
-    if (part >= CROPPED_PART / 2) return;
-    viewBeforeCropping = { view, isFitted: viewIsFitted };
-    const middle = { x: x + width / 2, y: y + height / 2 };
-    const closer = zoomViewAt(view, middle, CROPPED_PART / part, { min: view.scale, max: CLOSEST_SCALE });
-    view = panView(closer, free.x + free.width / 2 - middle.x, free.y + free.height / 2 - middle.y);
-    viewIsFitted = false;
-  },
-  goBack() {
-    if (viewBeforeCropping) ({ view, isFitted: viewIsFitted } = viewBeforeCropping);
-    viewBeforeCropping = undefined;
-  },
+  comeCloser,
+  goBack,
   changed() {
     cropsChanged = true;
     requestFrame();
@@ -396,6 +382,28 @@ function roomForMessages(): number {
   return stage.clientWidth < 600 ? 72 : 88;
 }
 
+/** Shows a small photo larger and one outside the window in it, until `goBack`. */
+function comeCloser(photoId: string): void {
+  if (viewIsFitted) view = fittedView();
+  const { x, y, width, height, angle } = boxOf(photoId)!;
+  const [free, turn] = [freeArea(roomForMessages()), (angle * Math.PI) / 180];
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const part = Math.max((width * cos + height * sin) / free.width, (width * sin + height * cos) / free.height);
+  const middle = { x: x + width / 2, y: y + height / 2 };
+  const isInView = middle.x > free.x && middle.y > free.y && middle.x < free.x + free.width && middle.y < free.y + free.height;
+  const isSmall = part < CROPPED_PART / 2;
+  if (!isSmall && isInView) return;
+  viewBeforeCropping = { view, isFitted: viewIsFitted };
+  const closer = zoomViewAt(view, middle, isSmall ? CROPPED_PART / part : 1, { min: view.scale, max: CLOSEST_SCALE });
+  view = panView(closer, free.x + free.width / 2 - middle.x, free.y + free.height / 2 - middle.y);
+  viewIsFitted = false;
+}
+
+function goBack(): void {
+  if (viewBeforeCropping) ({ view, isFitted: viewIsFitted } = viewBeforeCropping);
+  viewBeforeCropping = undefined;
+}
+
 /** The photos stay as they are, so this can follow a slider. */
 function showBackground(): void {
   renderer.setBackground(collageNow().background);
@@ -469,7 +477,8 @@ function requestFrame(): void {
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   frameRequested = false;
-  let hasMoved = stageResized;
+  const hasResized = stageResized;
+  let hasMoved = hasResized;
   if (stageResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
     stageResized = false;
@@ -480,6 +489,10 @@ function drawFrame(): void {
   hasMoved ||= layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
+  if (hasResized && cropping.photoId) {
+    goBack();
+    comeCloser(cropping.photoId);
+  }
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
@@ -505,7 +518,7 @@ function drawFrame(): void {
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
   layoutChanged = true;
-  picking.stopCropping(); // Real sizes can move its frame.
+  if (!isComingBack) picking.stopCropping(); // Real sizes can move its frame. Kept photos have theirs already.
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   editing.forgetPhotos(unreadableIds);
