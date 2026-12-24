@@ -1257,7 +1257,8 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
-@media (width < 800px) {
+/* Only in the settings, where the header has no room for it. */
+@media (width < 780px) {
   #keeping {
     display: none;
   }

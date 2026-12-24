@@ -49,6 +49,10 @@ type Reader<Value> = (value: unknown) => Value;
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
+  placesTaken: (value) => {
+    if (!fieldsOf(value)) throw new Unreadable();
+    return value as CollageChoices["placesTaken"]; // Checked below, against the photos.
+  },
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -97,6 +101,8 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     choices.photoIds.forEach((id, i) => typeof names[i] === "string" && nameOf.set(id, names[i].slice(0, LONGEST_NAME)));
 
   const inCollage = new Set(choices.photoIds);
+  const placesTaken = swapsAmong(inCollage, choices.placesTaken);
+  isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length;
   const { background } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
@@ -105,12 +111,26 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     choices: {
       ...choices,
       lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
+      placesTaken,
       background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
     },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
     nameOf,
     isRepaired: isRepaired || isBehindGone,
   };
+}
+
+/** The swaps in which every photo is in the collage and has another one's place, and nobody else has that place. */
+function swapsAmong(photoIds: ReadonlySet<string>, placesTaken: Readonly<Record<string, unknown>>): Record<string, string> {
+  let swaps = Object.entries(placesTaken).filter((swap): swap is [string, string] => photoIds.has(swap[0]) && swap[0] !== swap[1]);
+  for (let count = -1; count !== swaps.length; ) {
+    count = swaps.length;
+    const takers = new Map<string, number>();
+    for (const [, place] of swaps) takers.set(place, (takers.get(place) ?? 0) + 1);
+    const moved = new Set(swaps.map(([id]) => id));
+    swaps = swaps.filter(([id, place]) => moved.has(place) && takers.get(id) === 1);
+  }
+  return Object.fromEntries(swaps);
 }
 
 /** Undefined when a part of it is broken. */

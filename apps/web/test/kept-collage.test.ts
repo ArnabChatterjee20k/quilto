@@ -8,7 +8,7 @@ import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const choices: CollageChoices = {
-  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
+  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
 };
@@ -41,6 +41,21 @@ describe("readCollage", () => {
       }
   });
 
+  it("loses only the swap that is broken", () => {
+    const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4", "photo-5", "photo-6"];
+    const fine = { "photo-0": "photo-1", "photo-1": "photo-0" }, turn = { "photo-2": "photo-3", "photo-3": "photo-4", "photo-4": "photo-2" };
+    const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, placesTaken } });
+    expect(opened({ ...fine, ...turn })).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: false });
+    for (const broken of [
+      { "photo-5": 7 }, { "photo-5": null }, { "photo-5": "photo-5" }, { "photo-5": "photo-99", "photo-99": "photo-5" }, { "image-1": "photo-5", "photo-5": "image-1" },
+      { "photo-5": "photo-6" }, JSON.parse('{ "__proto__": "photo-5", "photo-5": "__proto__" }'), { ...turn, "photo-4": "photo-3" }, { ...turn, "photo-5": "photo-2", "photo-6": "photo-5" },
+    ]) {
+      const { choices: { placesTaken }, isRepaired } = opened({ ...fine, ...broken });
+      expect(placesTaken).toEqual(fine);
+      expect(isRepaired).toBe(true);
+    }
+  });
+
   it("leaves a newer format alone", () => {
     expect(readCollage({ ...stored, format: KEPT_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
   });
@@ -56,6 +71,7 @@ describe("readCollage", () => {
     const broken: { [Name in keyof CollageChoices]: unknown[] } = {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
+      placesTaken: [null, [], "photo-3", 4],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },

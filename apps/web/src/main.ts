@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
 import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, zoomViewAt } from "@quilto/engine";
-import type { Placements, Point, View } from "@quilto/engine";
+import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -9,7 +9,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
-import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
@@ -107,9 +107,20 @@ function showChange(before: CollageChoices): void {
   layoutChanged = true;
   requestFrame();
 }
+let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
+
+/** The readable photos as the engine should arrange them. The same list until something changes. */
+function photosNow(): readonly Photo[] {
+  const { choices } = editing;
+  const readable = library.photosOf(choices.photoIds);
+  if (inPlaces?.readable !== readable || inPlaces.choices.placesTaken !== choices.placesTaken)
+    inPlaces = { choices, readable, photos: photosInPlaces(readable, choices) };
+  return inPlaces.photos;
+}
+
 const freeform = createFreeform(editing, {
   get photos() {
-    return library.photosOf(editing.choices.photoIds);
+    return photosNow();
   },
   get collage() {
     return collageNow();
@@ -312,7 +323,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], background: backgroundWithoutPhotos(editing.choices) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], placesTaken: {}, background: backgroundWithoutPhotos(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -494,7 +505,7 @@ function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): 
 
 function placeAll(): void {
   layoutChanged = false;
-  const photos = library.photosOf(editing.choices.photoIds);
+  const photos = photosNow();
   const collage = collageFrom(editing.choices, photos.length);
   const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
   const placements = tiles?.placements ?? placePhotos(photos, collage);

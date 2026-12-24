@@ -539,6 +539,39 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   expect([...seen].sort()).toEqual((await sliders.evaluateAll((all) => all.map(({ id }) => id))).sort());
 });
 
+test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {
+  test.slow();
+  const swapFirstTwo = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Swap" }).press("Enter");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#status")).toHaveText("Swapped");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#photo-toolbar")).toBeHidden();
+    await page.locator("#collage").blur(); // Without its outline.
+  };
+  // Photos of other shapes, so it shows whose place each one has.
+  const shapes = (name: string) => generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${name}-${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color })));
+  await choose(page, await shapes("first"));
+  await expectPhotos(page, 5);
+  await swapFirstTwo();
+  await page.getByRole("button", { name: "Start over" }).click();
+  await choose(page, await shapes("second"));
+  await expectPhotos(page, 5);
+  await kept(page);
+  const unswapped = await screenshotOf(page);
+  await swapFirstTwo();
+  await kept(page);
+  const before = await screenshotOf(page);
+  expect(await differentPart(page, unswapped, before)).toBeGreaterThan(0.05);
+  await page.reload();
+  await expectPhotos(page, 5);
+  await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+});
+
 test("photos that can't be decoded in one visit stay kept, and are back in the next", async ({ page }) => {
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
