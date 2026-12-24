@@ -11,6 +11,8 @@ export const photoZoomLimits = { min: 1, max: 8 };
 const TOP_LOSS = 1 / 3;
 /** The curve of a circle and the slanted sides of a hexagon cut into heads that are close to the top, so they stay lower. */
 const TOP_LOSS_IN_OUTLINE = 1 / 8;
+/** The most of a photo's height that comes off the top. An upright photo loses a lot in a wide frame, and a third of that can be the whole head. */
+const MOST_OFF_TOP = 0.08;
 
 /** The zoom that is drawn: within the limits, and 1 when it is not a number. */
 export function usablePhotoZoom(crop: PhotoCrop | undefined): number {
@@ -27,8 +29,11 @@ export function coverCrop(
 ): [number, number, number, number] {
   const zoom = usablePhotoZoom(crop);
   const width = Math.min(photoWidth, photoHeight * cellWidth / cellHeight) / zoom;
-  const height = Math.min(photoHeight, photoWidth * cellHeight / cellWidth) / zoom;
-  return [partStart(photoWidth, width, 1 / 2, crop?.x), partStart(photoHeight, height, outline === "rectangle" ? TOP_LOSS : TOP_LOSS_IN_OUTLINE, crop?.y), width, height];
+  const unzoomedHeight = Math.min(photoHeight, photoWidth * cellHeight / cellWidth);
+  const height = unzoomedHeight / zoom;
+  // The same part of the loss at every zoom, so zooming in never jumps.
+  const topLoss = Math.min(outline === "rectangle" ? TOP_LOSS : TOP_LOSS_IN_OUTLINE, (MOST_OFF_TOP * photoHeight) / (photoHeight - unzoomedHeight));
+  return [partStart(photoWidth, width, 1 / 2, crop?.x), partStart(photoHeight, height, topLoss, crop?.y), width, height];
 }
 
 /** `usualLoss` is the part of what is cut off that comes off the start when no point is chosen. */

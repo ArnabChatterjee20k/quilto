@@ -118,8 +118,8 @@ export interface Collage {
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
  * Canvas pixels, origin at the top left. Photos fill their rectangle, or what a frame leaves of it: see `photoArea`. Unless a photo has its own crop, the sides are cropped equally;
- * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
- * In hexagons and circles only an eighth comes off the top, because their outline already cuts there.
+ * when height is lost, a third comes off the top, but at most 8% of the photo, and the rest off the bottom, because heads are usually near the top.
+ * In hexagons and circles only an eighth comes off the top, with the same limit, because their outline already cuts there.
  */
 export type Placements = Float32Array;
 

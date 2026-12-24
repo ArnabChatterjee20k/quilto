@@ -200,9 +200,9 @@ describe("outlines", () => {
   });
 
   it("lose less of the photo's top, unless a point was chosen", () => {
-    expect(coverCrop(100, 180, 100, 100, undefined, "rectangle")[1]).toBeCloseTo(80 / 3);
+    expect(coverCrop(100, 120, 100, 100, undefined, "rectangle")[1]).toBeCloseTo(20 / 3);
     for (const shape of ["hexagon", "circle"] as const) {
-      expect(coverCrop(100, 180, 100, 100, undefined, shape)[1]).toBeCloseTo(10);
+      expect(coverCrop(100, 120, 100, 100, undefined, shape)[1]).toBeCloseTo(20 / 8);
       expect(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }, shape)).toEqual(coverCrop(100, 180, 100, 100, { zoom: 1, y: 0.5 }, "rectangle"));
     }
   });

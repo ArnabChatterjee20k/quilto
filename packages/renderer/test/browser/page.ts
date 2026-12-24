@@ -152,12 +152,12 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(stage, pixels, 80, 80, YELLOW);
   },
 
-  async "photos lose their sides equally, a third of the lost height at the top, and are never stretched"() {
-    // 16 px stripes. A square cell shows 64 px, which is 4 whole stripes: the middle of the wide photo, the tall one from 16 px down.
+  async "photos lose their sides equally, a third of the lost height at the top but at most 8% of the photo, and are never stretched"() {
+    // 16 px stripes. A square cell shows 64 px, which is 4 whole stripes: the middle of the wide photo, the tall one from 8 px down, which is its second stripe.
     const stripes = (position: number) => [RED, GREEN, BLUE, YELLOW][Math.floor(position / 16) % 4]!;
     const stage = openStage(200, 100);
     await stage.set("wide", photo(128, 64, (x) => stripes(x)));
-    await stage.set("tall", photo(64, 112, (_, y) => stripes(y)));
+    await stage.set("tall", photo(64, 100, (_, y) => stripes(y + 8)));
     stage.renderer.setCollage(collageOf(200, 100), ["wide", "tall"], grid(2, 2, 100, 100));
     const pixels = stage.pixels();
     [BLUE, YELLOW, RED, GREEN].forEach((color, i) => {
@@ -753,7 +753,7 @@ const checks: Record<string, () => Promise<void>> = {
               if (outside > 0) continue;
               const { width: photoWidth, height: photoHeight } = originalOf(photoIds[i]!);
               const scale = Math.max(width / photoWidth, height / photoHeight);
-              const centerInPhoto = (photoHeight - height / scale) / 3 + height / 2 / scale; // the tile's center in the photo
+              const centerInPhoto = Math.min((photoHeight - height / scale) / 3, photoHeight * 0.08) + height / 2 / scale; // the tile's center in the photo
               // Each colour reaches 255 across the whole photo.
               color = [255 * (0.5 + across / scale / photoWidth), 0, 255 * (centerInPhoto + down / scale) / photoHeight, 255];
             }
@@ -799,7 +799,8 @@ const checks: Record<string, () => Promise<void>> = {
           const scale = Math.max(width / photoWidth, height / photoHeight) * zoom;
           const centerOf = (whole: number, part: number, loss: number, point: number | undefined) =>
             point === undefined || Number.isNaN(point) ? (whole - part) * loss + part / 2 : Math.min(whole - part / 2, Math.max(part / 2, point * whole));
-          const centerX = centerOf(photoWidth, width / scale, 1 / 2, crop?.x), centerY = centerOf(photoHeight, height / scale, 1 / 3, crop?.y);
+          const topLoss = Math.min(1 / 3, (0.08 * photoHeight) / Math.max(1e-9, photoHeight - (height / scale) * zoom));
+          const centerX = centerOf(photoWidth, width / scale, 1 / 2, crop?.x), centerY = centerOf(photoHeight, height / scale, topLoss, crop?.y);
           const angle = (angles?.[i] ?? 0) * Math.PI / 180;
           const range = (side: number) => 255 * Math.min(1, side * 2 / Math.max(photoWidth, photoHeight));
           for (let y = -height / 2 + 1.25; y < height / 2 - 1; y += 3.5) {

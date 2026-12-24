@@ -7,8 +7,15 @@ describe("coverCrop", () => {
   test("crops the sides of a wide photo in a square cell", () => {
     expect(coverCrop(128, 64, 50, 50, undefined, "rectangle")).toEqual([32, 0, 64, 64]);
   });
-  test("takes a third of a tall photo's lost height off the top", () => {
-    expect(coverCrop(64, 128, 200, 100, undefined, "rectangle")).toEqual([0, 32, 64, 32]);
+  test("takes a third of a tall photo's lost height off the top, but at most 8% of the photo", () => {
+    expect(coverCrop(100, 121, 100, 100, undefined, "rectangle")).toEqual([0, 7, 100, 100]);
+    expect(coverCrop(100, 200, 200, 100, undefined, "rectangle")).toEqual([0, 16, 100, 50]);
+  });
+  test("takes less off the top in a hexagon or circle, with the same limit", () => {
+    for (const outline of ["hexagon", "circle"] as const) {
+      expect(coverCrop(100, 140, 100, 100, undefined, outline)).toEqual([0, 5, 100, 100]);
+      expect(coverCrop(100, 400, 100, 100, undefined, outline)).toEqual([0, 32, 100, 100]);
+    }
   });
   test("keeps the whole photo when the shapes match", () => {
     expect(coverCrop(120, 80, 30, 20, undefined, "rectangle")).toEqual([0, 0, 120, 80]);
@@ -19,7 +26,7 @@ describe("coverCrop", () => {
       expect(cropWidth / cropHeight).toBeCloseTo(cellWidth / cellHeight, 6);
       expect(Math.min(x, y)).toBe(0);
       expect(x * 2 + cropWidth).toBeCloseTo(width, 6);
-      expect(y * 3 + cropHeight).toBeCloseTo(height, 6);
+      expect(y).toBeCloseTo(Math.min((height - cropHeight) / 3, height * 0.08), 6);
     }
   });
 });

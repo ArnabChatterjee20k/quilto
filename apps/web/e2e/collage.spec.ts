@@ -3321,11 +3321,11 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
   // The hidden rest is seen too, but dimmed.
   expect(whole.height).toBeGreaterThan(frame.height * 3);
 
-  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y - 250 });
   await nextFrame(page);
-  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+  await expectColors(page, [[{ x: middleOf(frame).x, y: frame.y + frame.height * 0.9 }, BOTTOM]]); // The middle is close to where the colors meet.
   const moved = await boxOf(page, "#crop-whole");
-  expect(moved.y).toBeCloseTo(whole.y - frame.height + 10, 0);
+  expect(moved.y).toBeCloseTo(whole.y - frame.height - 245, 0);
   await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
 
   // The wheel keeps what is under the pointer in place.
@@ -3419,7 +3419,7 @@ test("a crop goes with its photo through swaps, layouts and Freeform, also when 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Lock place" }).click();
   const { frame } = await startCropping(page);
-  await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 });
+  for (let i = 0; i < 2; i++) await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 }); // The photo is far taller than its frame.
   await page.getByRole("button", { name: "Done" }).click();
   await nextFrame(page);
   const middles = async () => {
