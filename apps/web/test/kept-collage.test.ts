@@ -19,6 +19,7 @@ const choices: CollageChoices = {
   keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
+  ownAdjustments: { "photo-12": { brightness: 0, contrast: 0, saturation: -100, warmth: 0, fade: 0 } },
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }],
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
@@ -60,7 +61,7 @@ describe("readCollage", () => {
 
   it("loses only the taken place that is broken", () => {
     const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4"];
-    const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, crops: {}, placesTaken } });
+    const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, crops: {}, ownAdjustments: {}, placesTaken } });
     const swap = { "photo-0": "photo-1", "photo-1": "photo-0" };
     // Half a swap, after the other photo was made large, and two in the shape of one, after that one was swapped again.
     for (const fine of [swap, { "photo-0": "photo-1" }, { "photo-0": "photo-1", "photo-1": "photo-2", "photo-2": "photo-1" }]) {
@@ -115,6 +116,15 @@ describe("readCollage", () => {
     const { choices: opened, isRepaired } = read({ ...stored, choices: { ...older, sparkles: 3 } });
     expect(opened).toEqual({ ...choices, corners: startingChoices.corners, photoStyle: {} });
     expect(isRepaired).toBe(false);
+  });
+
+  it("keeps the other photos' own colors when one's are broken or its photo is gone", () => {
+    const fine = choices.ownAdjustments;
+    for (const broken of [{ "photo-3": "red" }, { "photo-99": fine["photo-12"] }]) {
+      const opened = read({ ...stored, choices: { ...choices, ownAdjustments: { ...fine, ...broken } } });
+      expect(opened.choices.ownAdjustments).toEqual(fine);
+      expect(opened.isRepaired).toBe(true);
+    }
   });
 
   it("opens a collage from before texts, marked presets and Keep background", () => {
@@ -199,6 +209,7 @@ describe("readCollage", () => {
       photoStyle: [null, 4, { shadow: { strength: 2, softness: 1, distance: 1 } }, { shadow: {} }, { frame: { kind: "gold", width: 4 } }, { frame: { kind: "border", width: 4 } }, { frame: { kind: "print", width: -1 } }],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
       adjustments: [null, 4, "vivid", []],
+      ownAdjustments: [null, 4, []],
       texts: [null, "Hi", {}, { length: 1 }],
       presetId: [3, {}],
       spacesFrom: [3, {}],

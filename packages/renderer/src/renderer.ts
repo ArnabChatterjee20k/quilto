@@ -101,7 +101,7 @@ export interface Renderer {
    */
   drawApart(
     width: number, height: number, collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
-    crops?: readonly (PhotoCrop | undefined)[],
+    crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[],
   ): Promise<ImageData | undefined>;
   /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
@@ -816,7 +816,7 @@ export function createRenderer(
       levelToDraw = undefined;
     },
 
-    drawApart(width, height, ...[nextCollage, ...rest]) {
+    drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments) {
       if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
       const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, photoPlacements, view, drawCalls, drawMs };
       const [framebuffer, pixels] = [gl.createFramebuffer(), gl.createRenderbuffer()];
@@ -824,7 +824,7 @@ export function createRenderer(
       gl.bindRenderbuffer(gl.RENDERBUFFER, pixels);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixels);
-      setCollage(nextCollage, ...rest);
+      setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments);
       view = { scale: width / nextCollage.canvas.width / pixelRatio, offsetX: 0, offsetY: 0 };
       apart = { framebuffer, width, height };
       draw();

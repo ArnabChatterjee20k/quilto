@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { arrangementFrom, isSame, placeLayout } from "@quilto/engine";
+import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
 import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
 import { collageFrom, gapFor, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
@@ -51,6 +51,7 @@ describe("layout places", () => {
     for (const change of [
       { corners: 40 }, { background: { kind: "solid", color: [0, 0, 0, 1], grain: 0 } }, { photoStyle: { frame: { kind: "border", width: 3, color: [1, 1, 1, 1] } } },
       { lockedPhotoIds: ["photo-1"] }, { crops: { "photo-1": { zoom: 2 } } }, { presetId: null }, { keepLayout: true },
+      { adjustments: { ...noAdjustments, fade: 20 } }, { ownAdjustments: { "photo-1": { ...noAdjustments, saturation: -100 } } },
     ] as Partial<CollageChoices>[]) expect(placed({ ...choices, ...change }).placements, JSON.stringify(change)).toEqual(older);
     for (const change of [
       { gap: 3 }, { margin: 57 }, { size: "Square" }, { layout: { kind: "mosaic", seed: 10 } }, { layout: { kind: "grid", columns: 2 } },
@@ -243,6 +244,7 @@ describe("layout places", () => {
     const readable = inPlaces(choices, library.slice(1));
     expect(opened.place(readable, choices)).toEqual(placeLayout(readable, collageFrom(choices, 4)));
     expect(opened.toKeep(readable, { ...choices, corners: 40 })).toEqual(olderPlaces);
+    expect(opened.toKeep(readable, { ...choices, ownAdjustments: { "photo-1": { ...noAdjustments, saturation: -100 } } })).toEqual(olderPlaces);
     expect(opened.toKeep(readable, { ...choices, margin: 0 })).toBeUndefined();
   });
 
