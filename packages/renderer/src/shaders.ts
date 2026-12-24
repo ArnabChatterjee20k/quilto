@@ -258,8 +258,8 @@ vec4 framedColor(vec2 tilePointPx, float outsidePx) {
     float inRim = clamp(outsidePx + rimPx + 0.5, 0.0, 1.0) - clamp(outsidePx + 0.5, 0.0, 1.0);
     frame.rgb *= 1.0 - 0.16 * inRim;
   }
-  // The photo drawn on top later has the same smooth edge. A pixel more of the border keeps a line from showing there.
-  if (leavesOutPhotos) return isPaper ? frame : frame * clamp(1.5 + outsidePhotoPx, 0.0, 1.0);
+  // The photo drawn on top later has the same smooth edge. Half a pixel more of the border keeps a line from showing there.
+  if (leavesOutPhotos) return isPaper ? frame : frame * clamp(2.0 + 2.0 * outsidePhotoPx, 0.0, 1.0);
   if (inPhoto == 0.0) return frame;
   vec4 photo = photoColor();
   return photo * inPhoto + frame * (1.0 - inPhoto * (isPaper ? photo.a : 1.0));
