@@ -209,6 +209,29 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
   }
 });
 
+test("a number that is typed before the page shows the size that was just chosen counts", async ({ page }) => {
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await expectSides(page, "20.32", "13.55");
+  // Everything happens before the next frame.
+  await page.evaluate(() => {
+    const [width, height] = ["width", "height"].map((side) => document.querySelector<HTMLInputElement>(`#size-${side} input`)!) as [HTMLInputElement, HTMLInputElement];
+    const typeIn = (input: HTMLInputElement, text: string) => {
+      input.focus();
+      input.select();
+      document.execCommand("insertText", false, text);
+    };
+    document.querySelector<HTMLElement>("#own-size ui-segmented-control-item")!.click();
+    typeIn(width, "40");
+    height.focus();
+    height.select();
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expectSides(page, "40", "13.55"); // It still waits for the other one.
+  await page.keyboard.type("30");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
+});
+
 test("a number that is typed while the page is still drawing the one before counts", async ({ page }) => {
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await expectSides(page, "20.32", "13.55");
