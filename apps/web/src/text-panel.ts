@@ -240,7 +240,7 @@ export function createTextPanel(
     if (start && isTyping(start.label) && start.label === editing.history.gesture?.label && start.made === texts.picked && fittedFiles !== loadedFileCount()) fitWords(start.label);
     if (fittedEarly.length > 0) fitToArrivedFonts();
     const text = texts.picked;
-    const hasNewColors = section.open && shownPhotoColors !== photoColors();
+    const hasNewColors = text !== undefined && section.open && shownPhotoColors !== photoColors();
     if (text === shownText && choices === shownChoices && !hasNewColors) return;
     if (text && text.id !== shownText?.id) {
       stopTyping();

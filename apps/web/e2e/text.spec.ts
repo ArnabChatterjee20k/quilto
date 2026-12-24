@@ -250,6 +250,11 @@ test("the field for Hebrew words goes from right to left", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   expect(await direction("#text-list button")).toBe("rtl");
+  // The list keeps its focus while the view moves.
+  await page.locator("#text-list button").focus();
+  await page.locator("#zoom button").first().evaluate((button: HTMLElement) => button.click());
+  await nextFrame(page);
+  await expect(page.locator("#text-list button")).toBeFocused();
   await addText(page, "Kraków");
   expect(await direction("#text-words")).toBe("ltr");
 });

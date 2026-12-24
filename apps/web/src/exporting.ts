@@ -160,7 +160,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const isSaved = typeof outcome === "string";
     const text = isOfEarlierCollage
       ? isSaved ? "The earlier collage is now in Downloads" : "The earlier collage was not saved. To try again, bring it back with Undo or Redo."
-      : outcome === "saved" ? "Your collage is now in Downloads" : isSaved ? "Your collage is now in Downloads, but the font of a text couldn’t be loaded. It was saved in the font you see now. Check your connection, then export again." : `Nothing was saved. ${explanationOf(outcome)}`;
+      : outcome === "saved" ? "Your collage is now in Downloads" : isSaved ? "Now in Downloads, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again." : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
     const unreadable = !isOfEarlierCollage && typeof outcome === "object" && "names" in outcome ? outcome.names : [];
     names.hidden = unreadable.length < 2;

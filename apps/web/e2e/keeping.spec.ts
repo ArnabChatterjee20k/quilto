@@ -645,7 +645,8 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
   const sliders = page.locator("aside ui-slider");
-  const values = () => sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`));
+  const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
+    .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
   const seen = new Set<string>();
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
@@ -657,7 +658,12 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
     if (layout === "Freeform") {
       await page.locator("#collage").focus();
+      await page.keyboard.press("Escape"); // Lets go of the text.
       await page.keyboard.press("Enter");
+    } else if (layout === "Rows") {
+      await page.locator("#add-text").click();
+      await page.keyboard.type("Summer");
+      await page.keyboard.press("Escape");
     }
     for (const end of ["End", "Home"]) {
       for (const slider of await sliders.all()) {
@@ -678,7 +684,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await page.locator("#collage").focus();
         await page.keyboard.press("Enter");
         await expect(page.locator("#tile-width")).toBeVisible();
-      }
+      } else if (layout === "Rows") await page.locator("#text-list button").click();
       expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
     }
   }
