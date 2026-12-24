@@ -418,6 +418,7 @@ test("a text is no part of the look: the preset stays marked and still changes n
   const note = page.locator("#nothing-new-note");
   await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click();
   for (const name of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name }).click();
+  await page.waitForTimeout(1000); // Sooner, it would count as part of the choice before.
   await marked.click();
   await expect(note).toBeVisible();
   await addText(page, "Mia is 7!");
