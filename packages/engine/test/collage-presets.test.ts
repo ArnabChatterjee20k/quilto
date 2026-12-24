@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, shuffledLook, shuffledPhotos } from "../src/index.ts";
+import { collagePresets, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, shuffledLook, shuffledPhotos } from "../src/index.ts";
 import { planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 
@@ -155,6 +155,31 @@ describe("shuffledLook", () => {
       shuffles(1, keep, (before, after) => {
         const visible = ({ margin, corners, photoStyle, background }: CollageLook) => JSON.stringify([margin, corners, photoStyle, background]);
         expect(visible(after)).not.toBe(visible(before));
+      });
+    }
+  });
+
+  it("gives one to three photos another margin, other corners or another style, because they are in the same places in every layout", () => {
+    for (const count of [1, 2, 3]) {
+      for (const preset of collagePresets) {
+        for (let seed = 1; seed <= 40; seed++) {
+          const before: CollageLook = { ...lookOf(preset, photos(count)), layout: { kind: "grid", columns: 2 } };
+          const { margin, corners, photoStyle } = shuffledLook(before, photos(count), { layout: false, background: false }, randomFrom(seed));
+          expect([margin, corners, photoStyle]).not.toEqual([before.margin, before.corners, before.photoStyle]);
+        }
+      }
+    }
+  });
+
+  it("takes another background, and never one that is brighter than the photos", () => {
+    const plain = ({ background }: CollageLook) => JSON.stringify({ ...background, grain: 0 });
+    const tooBright = [...gradientPresets, ...meshPresets].filter(({ id }) => id === "electric" || id === "limeade").map(({ background }) => JSON.stringify({ ...background, grain: 0 }));
+    expect(tooBright).toHaveLength(2);
+    const own = collagePresets.filter(({ suits }) => suits.length === 0).map((preset) => plain(lookOf(preset, photos(24))));
+    for (const keepLayout of [false, true]) {
+      shuffles(24, { layout: keepLayout, background: false }, (before, after) => {
+        expect(tooBright).not.toContain(plain(after));
+        if (!own.includes(plain(after))) expect(plain(after)).not.toBe(plain(before));
       });
     }
   });
