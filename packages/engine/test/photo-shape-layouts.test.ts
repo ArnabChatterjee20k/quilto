@@ -338,6 +338,73 @@ it("mosaic arranges three to five photos differently for seeds next to each othe
     }
 });
 
+describe("mosaic of two to five photos", () => {
+  let state = 11;
+  const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+  const usual = [4 / 3, 3 / 4, 3 / 2, 4 / 3, 2 / 3, 1, 3 / 4, 9 / 16, 16 / 9, 4 / 3];
+  const photosWith = (shapes: readonly number[]): Photo[] => shapes.map((shape, i) => ({ id: String(i), width: shape * 3000, height: 3000 }));
+  /** The least area of an even share, and the most that is cut off one photo. */
+  const extremes = (input: readonly Photo[], canvas: CanvasSize, seed: number) => {
+    const cells = place(input, collage(canvas, { kind: "mosaic", seed }));
+    return {
+      smallest: (Math.min(...cells.map(({ width, height }) => width * height)) / (canvas.width * canvas.height)) * input.length,
+      mostLost: Math.max(...cells.map(({ width, height }, i) => {
+        const stretch = width / height / (input[i]!.width / input[i]!.height);
+        return 1 - Math.min(stretch, 1 / stretch);
+      })),
+    };
+  };
+  const canvases = [square, { width: 2400, height: 1600 }, { width: 1080, height: 1350 }, { width: 1080, height: 1920 }, { width: 1920, height: 1080 }, { width: 3000, height: 1500 }];
+
+  it("cuts off at most half of any photo where that is possible", () => {
+    // A 16:9 photo stood upright here and lost two thirds.
+    expect(extremes(photosWith([1.5, 1.33, 1, 1.78]), square, 3).mostLost).toBeLessThanOrEqual(0.5);
+    for (const count of [3, 4, 5]) {
+      let over = 0;
+      for (let i = 0; i < 300; i++) if (extremes(photosWith(Array.from({ length: count }, () => usual[Math.floor(random() * 10)]!)), canvases[i % 6]!, i).mostLost > 0.5) over++;
+      // Three can all be upright on a wide canvas.
+      expect(over, `${count} photos`).toBeLessThanOrEqual(count === 3 ? 3 : 0);
+    }
+  });
+
+  it("makes no photo tiny, unless a photo would lose half", () => {
+    for (let i = 0; i < 600; i++) {
+      const input = photosWith(Array.from({ length: 2 + (i % 4) }, () => Math.exp(random() * 2.8 - 1.4)));
+      const canvas = canvases[Math.floor(random() * 6)]!;
+      // The first and the last one have traded places.
+      const [first, last] = [input[0]!, input.at(-1)!];
+      const swapped = [{ ...last, placeShape: first.width / 3000 }, ...input.slice(1, -1), { ...first, placeShape: last.width / 3000 }];
+      for (const as of [input, swapped]) {
+        const { smallest, mostLost } = extremes(as, canvas, i);
+        // Evening out stops at the first step below the limit, so the photo that loses most can be up to one step from it.
+        if (smallest < 0.3999 && mostLost < 0.3) expect.fail(`${as.map(({ width }) => width / 3000)} on ${canvas.width}x${canvas.height}, seed ${i}: ${smallest} of an even share, ${mostLost} lost`);
+      }
+    }
+    let tiny = 0;
+    for (let i = 0; i < 600; i++) if (extremes(photosWith(Array.from({ length: 2 + (i % 4) }, () => usual[Math.floor(random() * 10)]!)), canvases[i % 6]!, i).smallest < 0.3999) tiny++;
+    expect(tiny).toBeLessThan(12); // Without evening out, more than one in four.
+  });
+
+  it("cuts off more than half of swapped photos only seldom", () => {
+    let state = 5;
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    let over = 0;
+    for (let i = 0; i < 300; i++) {
+      const input = photosWith(Array.from({ length: 2 + (i % 4) }, () => usual[Math.floor(random() * 10)]!));
+      const [first, last] = [input[0]!, input.at(-1)!];
+      const swapped = [{ ...last, placeShape: first.width / 3000 }, ...input.slice(1, -1), { ...first, placeShape: last.width / 3000 }];
+      if (extremes(swapped, canvases[Math.floor(random() * 6)]!, i).mostLost > 0.5) over++;
+    }
+    // It is 6. Without the closer fit it is 18, and with only that one 10.
+    expect(over).toBeLessThan(8);
+  });
+
+  it("copes with broken photo sizes and extreme canvases", () => {
+    for (let start = 0; start + 5 <= brokenPhotos.length; start++)
+      for (const canvas of [square, ...extreme]) expect(extremes(brokenPhotos.slice(start, start + 5), canvas, start).smallest).toBeGreaterThan(0);
+  });
+});
+
 it("mosaic repeats for the same seed, differs for another, and mixes large and small cells", () => {
   const input = photos(23);
   const at = (seed: number) => place(input, collage(square, { kind: "mosaic", seed }));
