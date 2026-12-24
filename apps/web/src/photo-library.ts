@@ -4,6 +4,7 @@ import type { Renderer } from "@quilto/renderer";
 import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import { isStandIn, likenessOf, standInFor, undated } from "./missing-originals.ts";
+import { bitmapOf } from "./photo-sample.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
@@ -13,6 +14,8 @@ import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 const UPLOAD_BUDGET_MS = 4;
 /** While a collage comes back, nothing else is going on, and people wait for it. */
 const COMING_BACK_BUDGET_MS = 12;
+/** Between frames, while the collage has holes and nobody does anything. */
+const BRINGING_BACK_BUDGET_MS = 25;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
 /** The page waits for the browser whenever it hands over a file, longer on a busy machine. After this time, input can come between. */
@@ -55,7 +58,15 @@ export interface PhotoLibrary {
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
+  /** The same for two photos that most likely come from one file. The browser may have to ask the disk. */
+  likenessOf(photoId: string): string;
+  /** Or it can't have one, because the graphics memory is full. */
   hasThumbnail(photoId: string): boolean;
+  /** Call it when the renderer lost all thumbnails. They come again beside everything else, those of the shown photos first. */
+  bringBackThumbnails(): void;
+  readonly isBringingBack: boolean;
+  /** Shown photos that stay grey because the graphics memory is full. */
+  readonly withoutRoomCount: number;
   /** Looks for faces in this copy of the photo, or later when an import is going on. Not when that was done already. */
   findFacesIn(photoId: string, picture: Blob): void;
   /** Call it when the page is no longer in use. */
@@ -87,10 +98,13 @@ interface LibraryPhoto {
   faces: readonly FaceBox[] | undefined;
 }
 
-/** `onShapes` runs when photos on their way turn out to have another shape than the guess, `onFaces` after looking for faces, also when there are none, and `onSearched` when no photo is left to look at. While the page `isInUse`, no new photo is looked at. */
+/**
+ * `onShapes` runs when photos on their way turn out to have another shape than the guess, `onFaces` after looking for faces, also when there are none, and `onSearched` when no photo is left to look at. While the page `isInUse`, no new photo is looked at.
+ * `askForThumbnails` has them made from the small copies that are kept, and answers with `takeThumbnail`. False when there are none.
+ */
 export function createPhotoLibrary(
   renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void, onFaces: (photoId: string, faces: readonly FaceBox[]) => void,
-  onSearched: () => void, isInUse: () => boolean,
+  onSearched: () => void, isInUse: () => boolean, askForThumbnails: (photoIds: readonly string[]) => boolean = () => false,
 ): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
@@ -98,6 +112,14 @@ export function createPhotoLibrary(
   const loading = new Set<string>();
   /** Their thumbnails come from an earlier visit. */
   const broughtBack = new Set<string>();
+  /** The renderer lost their thumbnails, or had no room for them before. */
+  const bringingBack = new Set<string>();
+  /** Those of them without a small copy. */
+  const toDecodeAgain = new Set<string>();
+  const withoutRoom = new Set<string>();
+  /** As in the last `show`. */
+  let shown: ReadonlySet<string> = new Set();
+  let backgroundPhotoId: string | undefined;
   /** Decoded, waiting to be copied to the GPU. */
   const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
@@ -106,8 +128,48 @@ export function createPhotoLibrary(
   let everAdded = 0;
 
   function receive(decoded: DecodedPhoto): void {
+    toDecodeAgain.delete(decoded.photoId);
     arrivals.push(decoded);
     onArrival();
+  }
+
+  /** The ones being imported first, in this order. */
+  function decode(imported: Iterable<string>): void {
+    const arrived = new Set(arrivals.map(({ photoId }) => photoId));
+    const next = [...imported].filter((id) => !arrived.has(id) && !broughtBack.has(id));
+    decoder.makeThumbnails([...next, ...toDecodeAgain].map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
+  }
+
+  function bringBack(photoIds: readonly string[]): void {
+    if (photoIds.length === 0) return;
+    for (const id of photoIds) {
+      withThumbnail.delete(id);
+      withoutRoom.delete(id);
+      bringingBack.add(id);
+    }
+    if (askForThumbnails(photoIds)) return;
+    for (const id of photoIds) toDecodeAgain.add(id);
+    decode(loading);
+  }
+
+  /** Thumbnails that only undo needs. The oldest first. */
+  function spares(): string[] {
+    return [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
+  }
+
+  function giveThumbnail(photoId: string, bitmap: ImageBitmap, size: { readonly width: number; readonly height: number }): void {
+    let hasRoom = renderer.setThumbnail(photoId, bitmap, size);
+    const unneeded = hasRoom ? [] : spares();
+    if (unneeded.length > 0) {
+      for (const id of unneeded) freeThumbnail(id);
+      hasRoom = renderer.setThumbnail(photoId, bitmap, size);
+    }
+    (hasRoom ? withThumbnail : withoutRoom).add(photoId);
+  }
+
+  /** As many as now have room for certain. */
+  function useFreedRoom(count: number): void {
+    if (count > 0) bringBack([...withoutRoom].slice(0, count));
   }
 
   /** Photos that faces are still to be looked for in, and what to look at. */
@@ -177,6 +239,11 @@ export function createPhotoLibrary(
     withThumbnail.delete(photoId);
   }
 
+  const likenessOfPhoto = (photoId: string) => {
+    const { file, likeness } = library.get(photoId)!;
+    return isStandIn(file) ? likeness! : likenessOf(file);
+  };
+
   return {
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
@@ -204,8 +271,7 @@ export function createPhotoLibrary(
       const waiting = new Map<string, string[]>();
       const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
       for (const id of photoIds) {
-        const { file, likeness } = library.get(id)!;
-        const key = isStandIn(file) ? likeness! : likenessOf(file);
+        const key = likenessOfPhoto(id);
         waiting.set(key, [...(waiting.get(key) ?? []), id]);
       }
       const completedIds: string[] = [];
@@ -228,14 +294,19 @@ export function createPhotoLibrary(
     takeThumbnail(photoId, bitmap) {
       broughtBack.delete(photoId);
       const entry = library.get(photoId);
-      if (entry && bitmap) receive({ photoId, bitmap, ...entry.photo });
-      else if (entry && loading.has(photoId)) decoder.makeThumbnails([...loading].filter((id) => !broughtBack.has(id)).map((id) => ({ photoId: id, file: library.get(id)!.file })), receive);
+      if (entry && bitmap) return receive({ photoId, bitmap, ...entry.photo });
+      bitmap?.close();
+      if (entry && bringingBack.has(photoId)) toDecodeAgain.add(photoId);
+      else if (!entry || !loading.has(photoId)) return;
+      decode(loading);
     },
-    show(photoIds, backgroundPhotoId) {
-      const shown = new Set(photoIds);
+    show(photoIds, nextBackgroundPhotoId) {
+      shown = new Set(photoIds);
+      backgroundPhotoId = nextBackgroundPhotoId;
+      for (const id of withoutRoom) if (!shown.has(id)) withoutRoom.delete(id);
       for (const id of loading) if (!shown.has(id)) loading.delete(id);
       importIds = importIds.filter((id) => shown.has(id));
-      const missing = photoIds.filter((id) => !withThumbnail.has(id) && !library.get(id)!.unreadable);
+      const missing = photoIds.filter((id) => !withThumbnail.has(id) && !bringingBack.has(id) && !withoutRoom.has(id) && !library.get(id)!.unreadable);
       const isNew = missing.filter((id) => !loading.has(id));
       // These failed in an import that was undone before it could name them, so this one does.
       const inImport = new Set(importIds);
@@ -248,19 +319,24 @@ export function createPhotoLibrary(
         const { file: { type } } = library.get(id)!;
         if (type !== "" && !type.startsWith("image/")) arrivals.push({ photoId: id, bitmap: null });
       }
-      const refused = new Set(arrivals.map((result) => result.photoId));
-      decoder.makeThumbnails(missing.filter((id) => !refused.has(id) && !broughtBack.has(id)).map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
+      decode(missing);
 
-      const spare = [...withThumbnail].filter((id) => !shown.has(id) && id !== backgroundPhotoId);
-      for (const id of spare.slice(0, Math.max(0, spare.length - MOST_SPARE_THUMBNAILS))) freeThumbnail(id);
+      const spare = spares();
+      const unneeded = spare.slice(0, withoutRoom.size > 0 ? spare.length : Math.max(0, spare.length - MOST_SPARE_THUMBNAILS));
+      for (const id of unneeded) freeThumbnail(id);
+      useFreedRoom(unneeded.length);
     },
     keepOnly(photoIds) {
+      let freed = 0;
       for (const id of library.keys()) {
         if (photoIds.has(id)) continue;
+        if (withThumbnail.has(id)) freed++;
         freeThumbnail(id);
+        for (const waiting of [bringingBack, toDecodeAgain, withoutRoom]) waiting.delete(id);
         library.delete(id);
         unsearched.delete(id);
       }
+      useFreedRoom(freed);
     },
     photosOf(photoIds) {
       if (listed?.photoIds !== photoIds)
@@ -273,7 +349,18 @@ export function createPhotoLibrary(
       const entry = library.get(photoId);
       return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
     },
-    hasThumbnail: (photoId) => withThumbnail.has(photoId),
+    likenessOf: likenessOfPhoto,
+    hasThumbnail: (photoId) => withThumbnail.has(photoId) || withoutRoom.has(photoId),
+    bringBackThumbnails() {
+      const lost = new Set([...withThumbnail, ...withoutRoom, ...bringingBack]);
+      bringBack([...[...shown].filter((id) => lost.has(id)), ...[...lost].filter((id) => !shown.has(id))]);
+    },
+    get isBringingBack() {
+      return bringingBack.size > 0;
+    },
+    get withoutRoomCount() {
+      return withoutRoom.size;
+    },
     findFacesIn(photoId, picture) {
       const entry = library.get(photoId);
       if (!entry || entry.faces || foundFaces.some((found) => found.photoId === photoId)) return;
@@ -301,13 +388,20 @@ export function createPhotoLibrary(
       return arrivals.length > 0;
     },
     takeArrivals(isComingBack) {
-      const budget = isComingBack ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
+      const budget = bringingBack.size > 0 && !isInUse() ? BRINGING_BACK_BUDGET_MS : isComingBack ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
       const started = performance.now();
       let taken = 0;
       if (arrivals.length > 0) listed = undefined;
       while (taken < arrivals.length && (taken === 0 || performance.now() - started < budget)) {
         const result = arrivals[taken++]!;
         const entry = library.get(result.photoId);
+        if (entry && bringingBack.delete(result.photoId)) {
+          // A file that can't be read any more could be read before, and its very small copy is still here.
+          const bitmap = result.bitmap ?? (entry.sample && bitmapOf(entry.sample));
+          if (bitmap) giveThumbnail(result.photoId, bitmap, entry.photo);
+          bitmap?.close();
+          continue;
+        }
         // Removed while it was being decoded. If undo brings it back, it is decoded again.
         if (!entry || !loading.delete(result.photoId)) {
           result.bitmap?.close();
@@ -319,9 +413,8 @@ export function createPhotoLibrary(
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
         const { width, height } = result;
-        renderer.setThumbnail(result.photoId, result.bitmap, { width, height });
+        giveThumbnail(result.photoId, result.bitmap, { width, height });
         result.bitmap.close();
-        withThumbnail.add(result.photoId);
         entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
         entry.sample = result.sample ?? entry.sample;

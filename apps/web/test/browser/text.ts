@@ -284,31 +284,32 @@ export const textChecks: Record<string, () => Promise<void>> = {
   },
   "texts: a title that was whole keeps the height it had in kept collages": async () => {
     const canvas = { width: 2400, height: 1600 }; // What the photos left free in 66e8225, with 7 photos.
-    for (const [font, words, height, backing] of [
+    for (const [font, words, height, backing, size = 0.07, margin = 46.08] of [
       ["montserrat", "Lake days", 275.5, 0], ["montserrat", "Lake days", 275.5, 2], ["pacifico", "Summer 2026", 322.6, 0], ["caveat", "Été à Évian", 285.6, 0],
       ["caveat", "Party 🎉", 285.6, 0], ["cormorant-garamond", "Lake days", 289, 2],
+      ["caveat", "Party 🎉", 349, 2, 0.09, 52.8], ["caveat", "Party 🎉", 489.1, 2, 0.13, 52.8],
     ] as const) {
       await loadTextFonts([{ font, words }]);
-      const title: CollageText = { ...plain, font, words, size: 0.07, titleAt: "top", backing: backings[backing]! };
-      const strip = placeTitle(title, canvas, 46.08).room.height;
+      const title: CollageText = { ...plain, font, words, size, titleAt: "top", backing: backings[backing]! };
+      const strip = placeTitle(title, canvas, margin).room.height;
       expect(Math.abs(strip - height) < 0.1, `the strip of ${words} in ${font} is ${strip} high, not ${height}`);
     }
     // For other fonts and words: the lines, and what was free beside them.
     for (const font of textFonts)
       for (const words of ["Été à Évian", "Party 🎉", "gypsy Ж", "ĂẤ Việt Nam", "שלום"])
-        for (const backing of [0, 2]) {
-          const title: CollageText = { ...plain, font, words, size: 0.07, titleAt: "top", backing: backings[backing]! };
+        for (const [backing, size] of [[0, 0.07], [2, 0.07], [0, 0.13], [2, 0.13]] as const) {
+          const title: CollageText = { ...plain, font, words, size, titleAt: "top", backing: backings[backing]! };
           await loadTextFonts([title]);
           const { text, room } = placeTitle(title, CANVAS, 40);
           const before = textFrame(text, CANVAS).height + 2 * 26;
           if (Math.abs(room.height + 40 - before) < 0.01) continue;
           const { top, bottom } = inkOf(await drawn([{ ...text, y: 0.5 }]));
           const reach = Math.max(CANVAS.height / 2 - top, bottom - CANVAS.height / 2);
-          expect(reach * 2 > before - 6, `the strip of ${words} in ${font} got higher, but its letters take only ${reach * 2} of ${before}`);
+          expect(reach * 2 > before - 2, `the strip of ${words} in ${font} got higher, but its letters take only ${reach * 2} of ${before}`);
         }
   },
   "texts: emoji are words of their own": async () => {
-    for (const [words, parts] of [["Mira🎂🎈 & 1️⃣ 2026", "Mira,e,&,e,2026"], ["👨‍👩‍👧‍👦 👍🏽🇫🇷", "e,e"], ["12 #1", "12,#1"], ["❤️", "e"]] as const) {
+    for (const [words, parts] of [["Mira🎂🎈 & 1️⃣ 2026", "Mira,e,&,e,2026"], ["👨‍👩‍👧‍👦 👍🏽🇫🇷", "e,e"], ["12 #1", "12,#1"], ["❤️ ❤", "e,❤"], ["☝🏽🧑‍🚀 ★ ©", "e,★,©"]] as const) {
       const found = wordFrames({ ...plain, words, width: 1, size: 0.03 }, CANVAS);
       const kinds = parts.split(",").map((part) => part === "e");
       expect(`${found.map(({ hasEmoji }) => hasEmoji)}` === `${kinds}`, `${words} has ${found.map(({ hasEmoji }) => hasEmoji)}`);

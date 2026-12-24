@@ -128,6 +128,19 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a photo that is being cropped is drawn once by the program for colors too, also where it is see-through"() {
+    const stage = openStage(120, 90);
+    for (const id of ids(2)) await stage.set(id, photo(48, 32, (x, y) => [x * 5, y * 7, 90, x > 20 ? 120 : 255]));
+    const placements = Float32Array.of(20, 20, 40, 40, 80, 50, 30, 30);
+    const draw = (own?: (PhotoAdjustments | undefined)[]) => {
+      stage.renderer.setCollage(collageOf(120, 90, { background: WHITE_BACKGROUND, cornerRadius: 8 }), ids(2), placements, undefined, undefined, { index: 0, placement: [10, 20, 60, 40] }, own);
+      return stage.pixels();
+    };
+    const [expected, other] = [draw(), draw([undefined, STRONG])];
+    for (let y = 0; y < 90; y++) for (let x = 0; x < 78; x++) for (let i = 0; i < 4; i++) expectEqual(other[(y * 120 + x) * 4 + i], expected[(y * 120 + x) * 4 + i], `pixel ${x},${y}`);
+    if (other.every((value, i) => value === expected[i])) throw new Error("the other photo kept its colors");
+  },
+
   async "adjusted colors stay in place while panning, and move no photo"() {
     const stage = openStage(100, 80);
     await stage.set("photo-0", photo(64, 64, (x, y) => [x * 3, 120, y * 3, 255]));
@@ -180,13 +193,13 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
       const calls = countCalls(stage.gl, ["linkProgram", "fenceSync", "deleteSync", ...kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`])]);
       await stage.renderer.prepareAdjustments();
       await stage.renderer.prepareAdjustments();
-      expectEqual(calls.linkProgram, 2, "programs built ahead, with and without a style");
+      expectEqual(calls.linkProgram, 1, "programs built ahead");
       expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
       for (const kind of kinds) expectEqual(calls[`delete${kind}`], calls[`create${kind}`], `deleted ${kind}s`);
       expectSame(show(stage, { photoStyle }, placements), plain);
       expectSame(show(stage, { photoStyle, adjustments: STRONG }, placements), changed);
       show(stage, { photoStyle: photoStyle.shadow ? {} : { shadow: { strength: 0.4, softness: 8, distance: 3 } }, adjustments: STRONG }, placements);
-      expectEqual(calls.linkProgram, 2, "programs after the first change");
+      expectEqual(calls.linkProgram, 1, "programs after a change with and without a style");
     }
   },
 
@@ -198,7 +211,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     const preparing = stage.renderer.prepareAdjustments();
     const changed = show(stage, { adjustments: STRONG }, placements);
     await preparing;
-    expectEqual(calls.linkProgram, 1, "programs, as the other one waits while something changes");
+    expectEqual(calls.linkProgram, 1, "programs");
     expectSame(show(stage, { adjustments: STRONG }, placements), changed);
     show(stage, { photoStyle: { shadow: { strength: 0.4, softness: 8, distance: 3 } } }, placements); // It has a program of its own.
     const lost = stage.renderer.prepareAdjustments();

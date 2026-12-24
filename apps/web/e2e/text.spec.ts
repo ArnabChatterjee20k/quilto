@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
 
 let pageErrors: Error[];
 
@@ -271,7 +272,7 @@ test("the field for Hebrew words goes from right to left", async ({ page }) => {
   expect(await direction("#text-list button")).toBe("rtl");
   // The list keeps its focus while the view moves.
   await page.locator("#text-list button").focus();
-  await page.locator("#zoom button").first().evaluate((button: HTMLElement) => button.click());
+  await page.getByRole("button", { name: "Zoom in" }).evaluate((button: HTMLElement) => button.click());
   await nextFrame(page);
   await expect(page.locator("#text-list button")).toBeFocused();
   await addText(page, "Kraków");
@@ -444,7 +445,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
   });
 
 test("a text goes when none of the first photos can be opened", async ({ page }) => {
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   // Reading the file waits until there is a text.
   await page.evaluate(() => {
     const { postMessage } = Worker.prototype;
@@ -478,12 +479,12 @@ test("a text is no part of the look: the preset stays marked and still changes n
   await expect(page.locator("#undo")).toHaveAttribute("title", /text/i); // The preset made no step.
 });
 
-test("starting over takes texts away with the photos, and undo brings both back", async ({ page }) => {
+test("texts go with the last photo, and undo brings both back", async ({ page }) => {
   await addText(page, "For Grandma");
-  await page.locator("#start-over").click();
+  const bringBack = await removeAllPhotos(page);
   await expect(page.locator("#texts")).toBeHidden();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await page.locator("#undo-removal").click();
+  await bringBack();
   await expect(page.locator("#text-summary")).toHaveText("For Grandma");
   expect(await ink(page)).toBeTruthy();
 });
@@ -512,7 +513,7 @@ test.describe("on a phone", () => {
 
   test("colors from the photos follow them while the presets are hidden", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
-    await page.locator("#start-over").tap();
+    await removeAllPhotos(page);
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "new.jpg", width: 640, height: 480, color: "#10c0c0" }]));
     await expect(page.locator("#photo-count")).toHaveText("1 photo");
     await page.locator("#add-text").tap();
@@ -561,6 +562,73 @@ test.describe("on a phone", () => {
     await expect(page.locator("#text-ring")).toBeHidden();
     expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", steps);
+  });
+
+  /** A swipe of 40 pixels to the right that the page only hears of after `noticed`, when it has taken the finger for one that rests. */
+  async function lateSwipe(page: Page, from: { x: number; y: number }, noticed: () => Promise<unknown>) {
+    const collage = page.locator("#collage");
+    await collage.evaluate((element, { x, y }) => {
+      element.setPointerCapture = () => {};
+      const make = (type: string, x: number, coalescedEvents: PointerEvent[] = []) =>
+        new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true, coalescedEvents });
+      element.dispatchEvent(make("pointerdown", x));
+      const events = [make("pointermove", x + 40, [make("pointermove", x + 40)]), make("pointerup", x + 40), make("lostpointercapture", x + 40)];
+      Object.assign(window, { goOn: () => events.forEach((event) => element.dispatchEvent(event)) });
+    }, from);
+    await noticed();
+    await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+  }
+
+  test("a late swipe over a locked photo leaves the picked text and says nothing, but a finger that rests there is told", async ({ page }) => {
+    const collage = await edge(page);
+    const onPhoto = { x: collage.x + collage.width * 0.17, y: collage.y + collage.height * 0.2 };
+    await page.touchscreen.tap(onPhoto.x, onPhoto.y);
+    await page.getByRole("button", { name: "Lock place" }).tap();
+    await page.locator("[data-photo=done]").tap();
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const [before, text] = [await edge(page), await ring(page)];
+    await lateSwipe(page, onPhoto, () => expect(page.locator("#photo-note")).toBeVisible());
+    await expect(page.locator("#photo-note")).toBeHidden({ timeout: 500 }); // It would go by itself, but later.
+    await expect(page.locator("#text-ring")).toBeVisible();
+    expect((await edge(page)).x).toBeCloseTo(before.x + 40, 0);
+    expect((await ring(page)).x).toBeCloseTo(text.x + 40, 0);
+
+    await page.locator("#collage").dispatchEvent("pointerdown", { pointerId: 1, clientX: onPhoto.x + 40, clientY: onPhoto.y, pointerType: "touch", bubbles: true });
+    await expect(page.locator("#photo-note")).toBeVisible();
+    await expect(page.locator("#text-ring")).toBeHidden();
+  });
+
+  test("typing goes on after a late swipe, in one undo step, and a finger that rests on a photo ends it when it is lifted", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    const words = page.locator("#text-words");
+    const before = await edge(page);
+    const onPhoto = { x: before.x + before.width * 0.17, y: before.y + before.height * 0.2 };
+    await lateSwipe(page, onPhoto, () => page.waitForTimeout(700));
+    expect((await edge(page)).x).toBeCloseTo(before.x + 40, 0);
+    await expect(words).toBeFocused();
+    await page.keyboard.type("!?");
+    await expect(words).toHaveValue("Mia!?");
+    await page.locator("#undo").evaluate((button: HTMLElement) => button.click());
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 6 photos");
+    await page.locator("#redo").evaluate((button: HTMLElement) => button.click());
+    await expect(page.locator("#text-summary")).toHaveText("Mia!?");
+
+    await page.locator("#add-text").evaluate((button: HTMLElement) => button.click());
+    await page.keyboard.type("Leo");
+    const touch = (type: string) => page.locator("#collage").dispatchEvent(type, { pointerId: 1, clientX: onPhoto.x + 40, clientY: onPhoto.y, pointerType: "touch", bubbles: true });
+    await touch("pointerdown");
+    await page.waitForTimeout(700);
+    await expect(words).toBeFocused();
+    await touch("pointerup");
+    await touch("lostpointercapture");
+    await expect(page.locator("#text-ring")).toBeHidden();
+    await expect(page.locator("#picked-ring")).toBeHidden();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
   });
 });
 

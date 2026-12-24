@@ -79,6 +79,8 @@ export interface TextPicking extends PhotoCommands {
   stepBack(): boolean;
   /** Draws the texts, and the frame around the picked one. */
   show(view: View): void;
+  /** With the next `show`, because the graphics stopped and the browser can have emptied them. */
+  drawAgain(): void;
 }
 
 /** `startTyping` opens the field for the picked text's words. */
@@ -468,6 +470,8 @@ export function createTextPicking(
       const reach = reachOf(source);
       const handle = handleOfPicked(at, reach);
       const id = handle ? pickedId : photos.needsPress || photos.hasHandleAt(at, source) ? undefined : idAt(at);
+      // Like a tap, a rest elsewhere can only end typing. That is known when the finger is lifted.
+      if (source === "rested finger" && wasTyping && pickedId !== undefined && id !== pickedId) return "moves view";
       if (id === undefined) {
         const use = photos.pickUp(at, source);
         if (use !== "moves view") pick(undefined);
@@ -495,6 +499,9 @@ export function createTextPicking(
     startPinch: photos.startPinch,
     pinch: photos.pinch,
     wheel: photos.wheel,
+    drawAgain() {
+      drawnFor = [];
+    },
     show(view) {
       if (pickedId !== undefined && !picked()) pickedId = undefined; // Undo took it away.
       if (draft && !draft.titleAt && draftFitsFiles !== loadedFileCount()) fitDraft();

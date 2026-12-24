@@ -3,22 +3,25 @@ import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panVie
 import type { Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { createAllPhotos } from "./all-photos.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { clearedIfEmpty, collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
+import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
+import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
-import { createKeepingNotes } from "./keeping-notes.ts";
+import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
+import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
@@ -28,6 +31,7 @@ import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
+import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { createPresetStrip } from "./preset-strip.ts";
@@ -48,6 +52,9 @@ import { partBesidePhotos } from "./unreadable-texts.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
+/** Most devices bring their graphics back sooner, and then there is nothing to say. */
+const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
+const BROUGHT_BACK_SHOWN_EVERY_MS = 1000;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
 const SAY_CLOSING_AFTER_MS = 1000;
@@ -72,7 +79,13 @@ const progress = document.querySelector("ui-progress")!;
 const skipped = element("skipped");
 /** What was picked when the message about skipped files came. */
 let skippedDuring: string | undefined;
-const removed = element("removed");
+const withoutRoom = element("without-room");
+/** From when the graphics came back until the thumbnails are. */
+let isBringingBack = false;
+let isTakingBroughtBack = false;
+let drawnAt = 0;
+/** Photos that the message was about last. */
+let shownWithoutRoom = 0;
 const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
 const pageColor = colorOf(getComputedStyle(document.documentElement).getPropertyValue("--stage").trim());
@@ -95,6 +108,8 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
+/** Its buttons have one more, which goes back there. */
+let cameFromAllPhotos: string | undefined;
 /** What the photos were last told to leave free. */
 let titleRoom: TitleRoom | undefined;
 /** Since the last frame, all photos got other places, so that they can show other parts too. */
@@ -103,8 +118,9 @@ let allPlacesAreNew = false;
 let facesAreDue = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
-/** Starting over also cancels a folder that is still being read. */
-let timesStartedOver = 0;
+/** Files that were chosen, but are not in the collage yet. Reading a large folder takes a while. */
+let choicesBeingRead = 0;
+let isLeaving = false;
 /** Photos that are on their way, and the ones they will replace. Those stay until then, so a file that can't be read costs nothing. */
 const replacements = new Map<string, string>();
 /** Those that did. They count as replaced, not as added. */
@@ -128,7 +144,9 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
 const renderer = startRenderer();
+watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
 const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
@@ -140,7 +158,7 @@ const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) 
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
-}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet);
+}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
 const searchPause = createQuietTime(500, () => library.goOnFindingFaces());
@@ -157,6 +175,7 @@ const editing = createEditing(startingChoices, (before) => {
 });
 
 function showChange(before: CollageChoices): void {
+  photosAddedTwice.noteChange(before, picking.pickedId);
   const { choices } = editing;
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
@@ -167,6 +186,7 @@ function showChange(before: CollageChoices): void {
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
     return;
   }
+  if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
     if (choices.background !== before.background) showBackground();
     settings.show(choices, drawn);
@@ -186,8 +206,7 @@ function showChange(before: CollageChoices): void {
   picking.stopCropping(); // Its frame is about to be somewhere else.
   if (choices.photoIds !== before.photoIds) {
     loadPhotos();
-    if (choices.photoIds.length > 0) removed.hidden = true;
-    else backgroundPanel.stopOpening(); // It would end up behind the next collage.
+    if (choices.photoIds.length === 0) backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
   allPlacesAreNew ||= placesAllAnew(choices, before);
@@ -288,7 +307,10 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
+  onRemoved(photoId) {
+    if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
+    if (photoId === cameFromAllPhotos && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
+  },
   onReplace: replacePhoto,
 }, layoutWithLarge, announce, requestFrame);
 const textPicking = createTextPicking(canvas, editing, picking, {
@@ -316,6 +338,38 @@ const textPicking = createTextPicking(canvas, editing, picking, {
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
 const captionLayer = createCaptionLayer(element<HTMLCanvasElement>("captions"), stage, requestFrame, () => exporting.noteChange());
+
+const allPhotos = createAllPhotos(renderer, {
+  get photos() {
+    return library.photosOf(editing.choices.photoIds);
+  },
+  get lockedIds() {
+    return editing.choices.lockedPhotoIds;
+  },
+  fileOf: library.fileOf,
+  pageColor,
+  get roomBelow() {
+    return roomForMessages();
+  },
+  remove: (photoId) => picking.remove(photoId),
+}, () => {
+  textPanel.stopTyping();
+  textPicking.pick(undefined);
+  picking.stopCropping();
+  picking.unpick();
+  canvas.inert = true;
+  showPicked();
+}, (pickedId) => {
+  canvas.inert = false;
+  cropsChanged = true; // Sends the collage again.
+  backgroundPictures.showMissed();
+  cameFromAllPhotos = pickedId;
+  if (pickedId) picking.pick(pickedId);
+  if (pickedId) canvas.focus({ preventScroll: true });
+  else if (editing.choices.photoIds.length > 0) element("show-all-photos").focus({ preventScroll: true }); // Else the frame that shows the start screen moves it.
+  requestFrame();
+}, announce, requestFrame);
+for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
 const exporting = createExporting({
   picture() {
@@ -358,11 +412,10 @@ const dropTargets: DropTargets = {
   show: (photoId) => picking.showDropTarget(photoId),
 };
 listenForFiles(dropTargets, async (files, droppedOn) => {
-  const timesBefore = timesStartedOver;
-  const chosen = await files;
-  await comeBack;
+  choicesBeingRead++;
+  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
   if (document.body.inert) return; // Quilto is closing.
-  if (chosen.length === 0 || timesStartedOver !== timesBefore) return;
+  if (chosen.length === 0) return;
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
@@ -373,11 +426,11 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"));
-element("start-over").addEventListener("click", startOver);
+element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
 undoButton.addEventListener("click", stepBack);
 redoButton.addEventListener("click", stepForward);
-element("undo-removal").addEventListener("click", stepBack);
+withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
@@ -386,7 +439,8 @@ addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
+    if (allPhotos.isOpen) allPhotos.close();
+    else if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
     if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
@@ -395,7 +449,7 @@ addEventListener("keydown", (event) => {
   event.preventDefault();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && document.body.hasAttribute("data-empty")) keeping.findOthers(); // Their tabs may have closed.
+  if (document.visibilityState === "visible" && document.body.hasAttribute("data-empty")) keeping.listOthers(); // Their tabs may have closed.
 });
 const noteResize = () => {
   stageResized = true;
@@ -408,7 +462,7 @@ const makeRoomForMessages = () => {
   const height = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
   savingRoomChanged ||= height !== savingRowHeight;
   savingRowHeight = height;
-  keptNoteHeight = element("kept-note").offsetHeight;
+  keptNoteHeight = Math.max(element("kept-note").offsetHeight, element("added-twice").offsetHeight);
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
@@ -418,15 +472,23 @@ listenForPress((nowPressed) => {
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
   makeRoomForMessages();
 });
-for (const message of [...savingMessages, element("kept-note")]) messageSizes.observe(message);
+for (const message of [...savingMessages, element("kept-note"), element("added-twice")]) messageSizes.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
-const keepingNotes = createKeepingNotes((others) => keeping.removeOthers(others), keepFocus);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, (others, leftCount) => keepFocus(() => keepingNotes.showOthers(others, leftCount)), (state) => {
+const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce);
+const keepingNotes = createKeepingNotes(keepFocus);
+const leave = createLeaving({ whenKept: () => keeping.whenKept(isMoreComing), whatIsLost }, announce);
+const showCollages = createCollageList({
+  open: (id) => void leave(() => goTo(id)),
+  delete: (collage) => keeping.deleteOther(collage),
+  bringBack: (id) => keeping.bringBackOther(id),
+}, announce);
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, showCollages, (state) => {
   keepingNotes.showState(state);
+  showKeptWithoutGraphics();
   askBeforeLosing();
 });
 const comeBack = bringBack();
@@ -450,10 +512,11 @@ async function bringBack(): Promise<void> {
     showOpened(opened);
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
-    return setAside("Your last collage couldn’t be opened.");
+    return setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
-  if (news || hasSaidSo) announce(news || "Your collage is open");
+  if (!opened.choices) keeping.listOthers();
+  if (news || hasSaidSo) announce(news || (opened.choices ? "Your collage is open" : "Add your photos"));
 }
 
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
@@ -464,12 +527,17 @@ function setAsideHidden(problem: string): boolean {
   return true;
 }
 
+function sayIfOthersAreHidden(): void {
+  setAsideHidden("The other photos of this collage can’t be shown now.");
+}
+
 /** The collage stays stored, and the page starts another one. */
 async function setAside(problem: string): Promise<void> {
   isComingBack = false;
   const startedAnew = keeping.startAnew(); // First, or emptying the page would delete what is stored.
   editing.startFrom(startingChoices);
   announce(keepingNotes.showFailed(await startedAnew, problem));
+  keeping.listOthers();
 }
 
 function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
@@ -484,12 +552,40 @@ function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof kee
   }
 }
 
+/** The graphics can stop at any time, as when the driver fails. The renderer draws again once they are back. */
+function watchGraphics(): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  canvas.addEventListener("webglcontextlost", () => {
+    timer ??= setTimeout(() => {
+      showKeptWithoutGraphics();
+      element("graphics-stopped").hidden = false;
+    }, GRAPHICS_COME_BACK_WITHIN_MS);
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    clearTimeout(timer);
+    timer = undefined;
+    element("graphics-stopped").hidden = true;
+  });
+}
+
+function showKeptWithoutGraphics(): void {
+  const hasCollage = editing.choices.photoIds.length > 0;
+  element("graphics-stopped").querySelector("h1")!.textContent = hasCollage ? "Your collage can’t be drawn now" : "Quilto can’t draw now";
+  element("kept-without-graphics").textContent = !hasCollage ? "Trying again usually helps." : keeping.isUnkept
+    ? "Not everything about your collage is kept yet, so trying again now can lose a part of it."
+    : "Your collage is kept, and trying again usually helps.";
+}
+
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
       showsCheckerboard: true,
       onRestored() {
+        library.bringBackThumbnails();
+        isBringingBack = true;
         backgroundPictures.showAgain();
+        textPicking.drawAgain();
+        presetStrip.drawAllAgain();
         sharperPhotos.postpone();
         requestFrame();
       },
@@ -499,7 +595,6 @@ function startRenderer(): Renderer {
     // In the desktop app, another browser or its settings are no help.
     for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
     element("no-graphics").hidden = false;
-    element("try-graphics-again").addEventListener("click", () => location.reload());
     throw error;
   }
 }
@@ -509,7 +604,9 @@ function addPhotos(files: readonly File[]): void {
   keepingNotes.hideOpened();
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...library.add(files)]), arrangement: freeform.kept });
+  const newIds = library.add(files);
+  photosAddedTwice.noteAdding(newIds);
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -542,6 +639,8 @@ function finishReplacing(): void {
     const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
+    if (cameFromAllPhotos === goneId) cameFromAllPhotos = newId; // The way back stays.
+    allPhotos.noteReplaced(goneId, newId);
     picking.noteReplaced(goneId, newId);
     announce(hadCaption ? "Photo replaced. Its caption is gone, Undo brings both back." : "Photo replaced");
   }
@@ -559,19 +658,22 @@ function finishPhotos(completedIds: readonly string[]): void {
   announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
 }
 
-function startOver(): void {
-  timesStartedOver++;
-  keepingNotes.hideOpened();
-  textPicking.pick(undefined);
-  picking.unpick();
-  skipped.hidden = true;
-  viewIsFitted = true;
-  replacements.clear();
-  editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], largePhotoIds: [], crops: {}, ownAdjustments: {}, captions: {}, placesTaken: {}, replacedShapes: {} }));
-  removed.hidden = false;
-  announce("All photos removed");
-  showScreen();
-  document.querySelector<HTMLElement>("#undo-removal")!.focus();
+/** Whether files are being opened that will be in the collage. What comes back is stored already. */
+function isMoreComing(): boolean {
+  return choicesBeingRead > 0 || (library.isImporting && !isComingBack) || replacements.size > 0 || backgroundPanel.isOpening;
+}
+
+function whatIsLost(): string {
+  const picture = exporting.isSaving ? "Your picture is still being saved, and leaving stops that." : "";
+  const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
+  return [picture, photos].filter(Boolean).join(" ");
+}
+
+/** To a kept collage, or to a new one. The page starts again, so nothing of this one can get into the other. */
+function goTo(collageId?: string): void {
+  isLeaving = true; // The person was asked already.
+  askBeforeLosing();
+  keeping.leaveFor(collageId);
 }
 
 function stepBack(): void {
@@ -613,7 +715,7 @@ function keepFocus(change: () => void): void {
 }
 
 function pan(dx: number, dy: number): void {
-  if (canvas.hidden || (dx === 0 && dy === 0)) return;
+  if (canvas.hidden || allPhotos.isOpen || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
   viewMoved = true;
@@ -621,7 +723,7 @@ function pan(dx: number, dy: number): void {
 }
 
 function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }): void {
-  if (canvas.hidden) return;
+  if (canvas.hidden || allPhotos.isOpen) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
   viewMoved = true;
@@ -655,7 +757,7 @@ function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
 function roomForMessages(): number {
   if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
   const { clientWidth: width, clientHeight: height } = stage;
-  // On a phone the message about the kept collage takes several lines.
+  // On a phone some messages take several lines.
   return width < 600 ? Math.max(72, Math.min(keptNoteHeight + 16, height / 2)) : 88;
 }
 
@@ -895,9 +997,17 @@ function makeRoomForTitle(): void {
 
 function drawCollageFrame(): void {
   isCollageDue = false;
+  drawnAt = performance.now();
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
+  if (isBringingBack && !library.isBringingBack) {
+    isBringingBack = false;
+    performance.mark("thumbnails-back"); // For the benchmark.
+    sharperPhotos.postpone();
+  }
+  showWithoutRoom();
   finishReplacing();
+  if (picking.pickedId || textPicking.picked || editing.choices.photoIds.length === 0) allPhotos.close(); // The panels and the export can pick, too.
   showProgress();
   letSkippedGiveWay();
   makeRoomForTitle();
@@ -924,6 +1034,10 @@ function drawCollageFrame(): void {
     goBack();
     comeCloser(cropping.photoId);
   }
+  if (allPhotos.isOpen) {
+    drawAllPhotos(hasMoved);
+    return;
+  }
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
@@ -935,8 +1049,17 @@ function drawCollageFrame(): void {
   const hasMoreCopies = sharperPhotos.uploadNext();
   renderer.draw();
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
-  // The photo toolbar can have gone since the last frame.
+  showPicked();
+  showEdge();
+  element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
+  if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+}
+
+/** The photo toolbar can have gone since the last frame. */
+function showPicked(): void {
+  if (picking.pickedId !== cameFromAllPhotos) cameFromAllPhotos = undefined;
   keepFocus(() => {
+    element("back-to-all-photos").hidden = cameFromAllPhotos === undefined;
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
@@ -945,15 +1068,39 @@ function drawCollageFrame(): void {
     textPanel.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
-  showEdge();
-  element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
+}
+
+function drawAllPhotos(isPlacedAnew: boolean): void {
+  if (isPlacedAnew) allPhotos.place();
+  if (allPhotos.prepare()) {
+    viewMoved = true;
+    sharperPhotos.postpone();
+  }
+  const hasMoreCopies = sharperPhotos.uploadNext();
+  renderer.draw();
+  allPhotos.drawNames();
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
 }
 
 /** The small copies of a kept collage need almost no decoding, so its frames don't have to leave time for that. */
 function requestFrameForArrivals(): void {
-  if (isComingBack) requestFrame();
+  if (isBringingBack && !library.isImporting) takeBroughtBack();
+  else if (isComingBack) requestFrame();
   else requestQuietFrame();
+}
+
+/** Thumbnails for a collage that was there before, mostly between its frames: a slow graphics card needs far longer for a frame than for them. */
+function takeBroughtBack(): void {
+  if (isTakingBroughtBack) return;
+  isTakingBroughtBack = true;
+  setTimeout(() => {
+    isTakingBroughtBack = false;
+    if (library.isImporting || !library.isBringingBack || performance.now() - drawnAt > BROUGHT_BACK_SHOWN_EVERY_MS) return requestFrame();
+    library.takeArrivals(false);
+    if (!library.isBringingBack) requestFrame();
+    else if (library.hasArrivals) takeBroughtBack();
+    else setTimeout(requestFrame, BROUGHT_BACK_SHOWN_EVERY_MS); // Shows the last ones when the next need long.
+  }, 0);
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
@@ -972,10 +1119,11 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
     textPanel.stopTyping();
     textPicking.pick(undefined);
   }
-  if (setAsideHidden("Your last collage couldn’t be opened.")) return;
+  if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
+  photosAddedTwice.noteImported(news.join(". "));
 }
 
 function placeAll(): void {
@@ -1002,6 +1150,7 @@ function placeAll(): void {
 /** Without placing photos again, so it can follow a drag. A photo that is being cropped is drawn whole, over all others. */
 function sendCollage(): void {
   cropsChanged = false;
+  if (allPhotos.isOpen) return; // It is sent when that closes.
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
   renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf));
@@ -1028,7 +1177,7 @@ function showEdge(): void {
 /** Switches between the start screen and the editor, and shows what undo and redo would do. */
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
-  if (count === 0 && !document.body.hasAttribute("data-empty")) keeping.findOthers();
+  if (count === 0 && !document.body.hasAttribute("data-empty")) keeping.listOthers();
   if (document.body.hasAttribute("data-empty") !== (count === 0)) stageResized = true; // The observer tells only after this frame.
   document.body.toggleAttribute("data-empty", count === 0);
   element("empty").hidden = count > 0;
@@ -1052,7 +1201,6 @@ async function prepareToClose(): Promise<void> {
   addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true }); // The page listens for some everywhere.
   if (exporting.isSaving) element("cancel-saving").click();
   const timer = setTimeout(() => {
-    removed.hidden = true;
     announce(keepingNotes.showClosing(editing.choices.photoIds.length > 0));
   }, SAY_CLOSING_AFTER_MS);
   await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);
@@ -1061,8 +1209,8 @@ async function prepareToClose(): Promise<void> {
 
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
-  // After Start over there is nothing to lose: the person wanted it gone.
-  const wouldLose = exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept);
+  // Without photos there is nothing to lose: the person wanted them gone.
+  const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
@@ -1083,6 +1231,21 @@ function showProgress(): void {
   progress.max = total;
   progress.value = done;
   element("import-count").textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
+}
+
+/** Once an import is done, so that the number doesn't grow in front of the person. */
+function showWithoutRoom(): void {
+  const count = library.withoutRoomCount;
+  if (count === shownWithoutRoom || library.isImporting || library.isBringingBack) return;
+  const photos = count === 1 ? "1 photo shows as a grey tile. It stays" : `${numbers.format(count)} photos show as grey tiles. They stay`;
+  const text = `This device has no graphics memory left, so ${photos} in the collage and in what you export.`;
+  withoutRoom.querySelector("span")!.textContent = text;
+  if (count === 0) withoutRoom.hidden = true;
+  if (count > shownWithoutRoom) {
+    withoutRoom.hidden = false;
+    announce(text);
+  }
+  shownWithoutRoom = count;
 }
 
 /** Names the files that could not be opened, and returns the summary. */

@@ -12,6 +12,7 @@ import { withFrame } from "../src/photo-style-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -324,20 +325,20 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
   });
 }
 
-test("after Start over took a photo background away, the next collage is saved on white", async ({ page }) => {
+test("after a photo background went with the last photo, the next collage is saved on white", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "Photo", exact: true }).click();
   await page.locator("#background-choices input").first().check();
   await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
-  await page.getByRole("button", { name: "Start over" }).click();
+  const bringBack = await removeAllPhotos(page);
   await choose(page, await generatePhotos(page, photos.slice(1, 3)));
   const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
   expect(await saved.colorsAt([[2, 2], [saved.width - 2, saved.height - 2]])).toEqual([[255, 255, 255, 255], [255, 255, 255, 255]]);
   await expectSavedAsShown(page);
   // Undo brings the photo back, in the saved picture too.
   await page.locator("#undo").click();
-  await page.locator("#undo").click();
+  await bringBack();
   await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
   await expectSavedAsShown(page);
 });
@@ -452,6 +453,20 @@ test("Export says which photo is too small for its place in print, and shows it"
   const note = dialog.locator("#print-note");
   await exportButton.click();
   await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. 1 photo is too small to look sharp at this size.");
+  // On small phones too, both that button and the one that saves are in reach.
+  await dialog.getByRole("radio", { name: "JPEG" }).click();
+  const { width, height } = page.viewportSize()!;
+  for (const [width, height] of [[320, 568], [568, 320]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("button", { name: "Cancel" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    const show = dialog.getByRole("button", { name: "Show the photo" });
+    await expect(show).toBeFocused();
+    const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
+    expect(showBox.y + showBox.height).toBeLessThanOrEqual(saveBox.y); // Not below it.
+  }
+  await page.setViewportSize({ width, height });
   await dialog.getByRole("button", { name: "Show the photo" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#status")).toHaveText("Photo 2 of 2: small.jpg");
@@ -589,7 +604,7 @@ test.describe("on a touch screen", () => {
     await expect(zoom).not.toHaveText(smaller!);
   });
 
-  test("once Undo has brought the collage back, a failed save has its usual message", async ({ page }) => {
+  test("once Redo has brought the collage back, a failed save has its usual message", async ({ page }) => {
     await withClock(page);
     test.slow();
     const finish = await holdSaving(page, true);
@@ -597,26 +612,26 @@ test.describe("on a touch screen", () => {
     await startExport(page, "PNG", "Quick share");
     const [saving, message] = [page.locator("#saving"), page.locator("#saving-result")];
     const press = (name: string) => page.getByRole("button", { name, exact: true }).first().click();
-    await press("Start over");
+    await press("Undo");
     await expect(saving).toContainText("Saving the earlier collage.");
     await page.setViewportSize({ width: 320, height: 568 });
     expect(await page.locator("#saving-text").evaluate((text) => text.getBoundingClientRect().bottom <= text.parentElement!.getBoundingClientRect().bottom)).toBe(true); // Not cut off.
-    await press("Undo");
-    await expect(saving).toContainText("Saving your collage.");
     await press("Redo");
+    await expect(saving).toContainText("Saving your collage.");
+    await press("Undo");
     await expect(saving).toContainText("Saving the earlier collage.");
     await expect(async () => {
       finish(); // The worker may not be listening yet.
       await expect(message).toContainText("The earlier collage was not saved.", { timeout: 300 });
     }).toPass();
     // The message that is there already changes too: its advice would now take back another step.
-    await press("Undo");
+    await press("Redo");
     await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos were`);
     await page.clock.runFor(13_000); // The earlier collage's message would be gone.
     await expect(message).toBeVisible();
-    await press("Redo");
+    await press("Undo");
     await expect(message).toBeHidden();
-    await press("Undo"); // A message that is gone stays gone.
+    await press("Redo"); // A message that is gone stays gone.
     await expect(page.getByRole("button", { name: "Export", exact: true })).toBeEnabled();
     await expect(message).toBeHidden();
   });
@@ -627,7 +642,7 @@ test.describe("on a touch screen", () => {
     const finish = await holdSaving(page, true);
     await choose(page, await generatePhotos(page, photos));
     await startExport(page, "PNG", "Quick share");
-    await page.getByRole("button", { name: "Start over" }).click();
+    await page.locator("#undo").click();
     await expect(async () => {
       finish();
       await expect(page.locator("#saving-result")).toBeVisible({ timeout: 300 });
@@ -637,13 +652,13 @@ test.describe("on a touch screen", () => {
   });
 
   for (const [name, outcome] of [["ends", "The earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo or Redo."]] as const)
-    test(`after Start over, a save that ${name} doesn't cover the start screen or stay with the next collage`, async ({ page }) => {
+    test(`after the photos are gone, a save that ${name} doesn't cover the start screen or stay with the next collage`, async ({ page }) => {
       test.slow();
       const finish = await holdSaving(page, name === "fails");
       await choose(page, await generatePhotos(page, photos));
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toBeVisible();
-      await page.getByRole("button", { name: "Start over" }).click();
+      await page.locator("#undo").click();
       const expectFreeButtons = async () => {
         for (const [width, height] of [[568, 320], [320, 480], [390, 664]] as const) {
           await page.setViewportSize({ width, height });
@@ -677,7 +692,7 @@ test.describe("on a touch screen", () => {
     });
 });
 
-test("a message that nothing was saved stays until Start over", async ({ page }) => {
+test("a message that nothing was saved stays until the photos are gone", async ({ page }) => {
   await withClock(page);
   await beforePictureWorker(page, "throw new Error('no worker');");
   await choose(page, await generatePhotos(page, photos));
@@ -686,7 +701,7 @@ test("a message that nothing was saved stays until Start over", async ({ page })
   await expect(message).toContainText("Nothing was saved.");
   await page.clock.runFor(13_000);
   await expect(message).toBeVisible();
-  await page.getByRole("button", { name: "Start over" }).click();
+  await page.locator("#undo").click();
   await expect(message).toBeHidden();
 });
 
@@ -706,6 +721,50 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await page.unrouteAll();
   await exportPicture(page, "PNG", "Quick share");
 });
+
+test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
+  // They are never done, and say that they are still there.
+  const script = `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`;
+  await beforePictureWorker(page, `{
+    const { Worker } = self;
+    self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); } };
+  }`);
+  await page.evaluate(() => {
+    const alive = Object.assign(window, { alive: new Set<number>() }).alive;
+    new BroadcastChannel("alive").onmessage = ({ data }) => alive.add(data);
+  });
+  const workersAlive = async () => {
+    await page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.clear());
+    await page.waitForTimeout(1000);
+    return page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.size);
+  };
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
+  await startExport(page, "JPEG", "Large print");
+  await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(workersAlive).toBe(0);
+  await page.unrouteAll();
+  await exportPicture(page, "JPEG", "Large print");
+});
+
+for (const [when, script] of [["at its start", `throw new Error("planned");`], ["with its first rows", `onmessage = () => { throw new Error("planned"); };`]] as const)
+  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
+    await beforePictureWorker(page, `{
+      const { Worker } = self;
+      self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); new BroadcastChannel("started").postMessage(1); } };
+    }`);
+    await page.evaluate(() => {
+      const counted = Object.assign(window, { started: 0 });
+      new BroadcastChannel("started").onmessage = () => counted.started++;
+    });
+    await choose(page, await generatePhotos(page, photos));
+    await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+    await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
+    await exportPicture(page, "JPEG", "Large print");
+    expect(await page.evaluate(() => (window as unknown as { started: number }).started)).toBeGreaterThan(1);
+  });
 
 test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
@@ -1030,9 +1089,8 @@ test.describe("on a phone that can share files", () => {
     test.slow();
     const bringFaceFinder = await holdFaceFinder(page);
     await page.setViewportSize({ width: 1200, height: 800 });
-    await page.getByRole("button", { name: "Start over" }).click();
-    page.on("dialog", (dialog) => void dialog.accept());
-    await page.reload();
+    await page.getByRole("button", { name: "New collage" }).click();
+    await expect(page.locator("#empty")).toBeVisible();
     await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]));
     await expect(page.locator("#status")).toContainText("Added");
     await page.getByRole("radio", { name: "Grid" }).click();
@@ -1101,11 +1159,11 @@ test.describe("on a phone that can share files", () => {
     await expectSharedAsNow(page);
   });
 
-  test("Start over while the picture is being made leaves no message", async ({ page }) => {
+  test("undoing the photos while the picture is being made leaves no message", async ({ page }) => {
     await holdSaving(page);
     await prepare(page, "PNG");
     await expect(page.locator("#saving")).toBeVisible();
-    await page.getByRole("button", { name: "Start over" }).tap();
+    await page.locator("#undo").tap();
     for (const message of ["#saving", result]) await expect(page.locator(message)).toBeHidden();
   });
 
@@ -1217,7 +1275,7 @@ test("on a phone everything fits", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(await overflow()).toBe(0);
-  for (const name of ["Undo", "Start over", "Add photos", "Export"]) {
+  for (const name of ["Undo", "New collage", "Add photos", "Export"]) {
     const box = (await page.locator("header").getByRole("button", { name }).boundingBox())!;
     expect(box.x >= 0 && box.x + box.width <= 360, `${name} is at ${box.x}, ${box.width} wide`).toBe(true);
   }

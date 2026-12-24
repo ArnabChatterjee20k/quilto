@@ -33,9 +33,10 @@ const MOST_SHADOW_PIXELS = 500_000;
 /** Kept lines and shadows: one for each text there can be, and some for the shapes that a drag has just left. */
 const MOST_KEPT = textLimits.texts + 10;
 
-const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u;
+/** A sign with colors of its own. Without the mark U+FE0F, a sign like the plain heart is drawn as a letter. */
+const EMOJI = /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=[\p{Emoji_Modifier}\ufe0f\u200d])|[\d#*]\ufe0f?\u20e3)[\p{Emoji_Modifier}\ufe0f]*(?:\u200d\p{Extended_Pictographic}[\p{Emoji_Modifier}\ufe0f]*)*/u;
 /** Emoji next to each other, or letters without any. */
-const WORDS = /(?:[\p{Extended_Pictographic}\p{Regional_Indicator}][\p{Emoji_Modifier}\ufe0f\u200d]*|[\d#*]\ufe0f?\u20e3)+|(?:(?![\d#*]\ufe0f?\u20e3)[^\s\p{Extended_Pictographic}\p{Regional_Indicator}])+/gu;
+const WORDS = new RegExp(`(?:${EMOJI.source})+|(?:(?!${EMOJI.source})\\S)+`, "gu");
 const RIGHT_TO_LEFT = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
 
 /** Neither depends on a text's place or turn, or on the view. */
@@ -63,18 +64,22 @@ export function wordFrames(text: CollageText, canvas: CanvasSize): readonly Word
   const context = toMeasure();
   prepareLetters(context, text);
   const { leftOf, baselineOf } = placesOfLines(text, frame.width / scale, frame.height / scale);
-  const beside = text.backing.kind === "outline" ? (OUTLINE_WIDTH + fontShapes[text.font].bolder * EM) / 2 : 0;
+  const outline = text.backing.kind === "outline" ? (OUTLINE_WIDTH + fontShapes[text.font].bolder * EM) / 2 : 0;
   const turn = (text.angle * Math.PI) / 180;
   return lines.flatMap((line, i) => {
     context.direction = line.rightToLeft ? "rtl" : "ltr";
     // Words that are written from right to left can be in another order than their letters, so such a line counts as one.
-    const words = RIGHT_TO_LEFT.test(line.words) ? [{ word: line.words, index: 0 }] : [...line.words.matchAll(WORDS)].map(({ 0: word, index }) => ({ word, index }));
-    return words.map(({ word, index }) => {
+    const parts = [...line.words.matchAll(WORDS)].map(({ 0: word, index }) => ({ word, index }));
+    const words = RIGHT_TO_LEFT.test(line.words) ? [{ word: line.words, index: 0, parts }] : parts.map((part) => ({ ...part, parts: [part] }));
+    return words.map(({ word, index, parts }) => {
+      // Emoji have no outline.
+      const heights = parts.map(({ word }) => ({ ...reachOf(context.measureText(word)), beside: EMOJI.test(word) ? 0 : outline }));
+      const beside = Math.max(...heights.map(({ beside }) => beside));
       const letters = context.measureText(word);
       // Up to its end, so that it is as close to the one before as when it is drawn.
       const start = leftOf(line) + context.measureText(line.words.slice(0, index + word.length)).width - letters.width;
       const [left, right] = [start - letters.actualBoundingBoxLeft - beside, start + letters.actualBoundingBoxRight + beside];
-      const [top, bottom] = [baselineOf(i) - letters.actualBoundingBoxAscent - beside, baselineOf(i) + letters.actualBoundingBoxDescent + beside];
+      const [top, bottom] = [baselineOf(i) - Math.max(...heights.map(({ up, beside }) => up + beside)), baselineOf(i) + Math.max(...heights.map(({ down, beside }) => down + beside))];
       const [x, y] = [((left + right) / 2) * scale, ((top + bottom) / 2) * scale];
       return {
         x: frame.x + x * Math.cos(turn) - y * Math.sin(turn), y: frame.y + x * Math.sin(turn) + y * Math.cos(turn),
@@ -83,6 +88,8 @@ export function wordFrames(text: CollageText, canvas: CanvasSize): readonly Word
     });
   });
 }
+
+const reachOf = ({ actualBoundingBoxAscent: up, actualBoundingBoxDescent: down }: TextMetrics) => ({ up, down });
 
 /** Pixels on each side of the picture that `isWordCutOff` looks at. */
 const LOOKED_AT = 512;
