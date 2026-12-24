@@ -109,6 +109,11 @@ function photosInRow(row: number, rows: number, columns: number, count: number):
   return row < full ? columns : Math.floor((count - full * columns + rows - 1 - row) / sharing);
 }
 
+/** With more photos than this, a shorter last row hardly stands out. */
+const MOST_FOR_FULL_ROWS = 16;
+/** How much more may be cut off so that all rows have the same number and the lines between photos go through. */
+const MOST_LOST_FOR_FULL_ROWS: Losses = { average: 0.12, worst: 0.25 };
+
 /**
  * Weighs how far cells are from the photos' own shapes against how much the last row is stretched.
  * Every photo is weighed against every row, so moving photos around never changes the columns.
@@ -118,6 +123,8 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
   const cropAt = averageCrop(photos);
   let best = 0;
   let bestCost = Infinity;
+  /** Those with as many photos in the last row as in the others. One row or one column is a strip, not a grid. */
+  const full: { readonly columns: number; readonly cost: number }[] = [];
   for (let columns = 1; columns <= count; columns++) {
     const rows = Math.ceil(count / columns);
     const gap = fittingGap(requestedGap, width, height, columns, rows);
@@ -140,8 +147,43 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
       best = columns;
       bestCost = cost;
     }
+    if (columns > 1 && columns < count && count % columns === 0) full.push({ columns, cost });
   }
-  return Math.max(1, best);
+  if (best === 0) return 1;
+  if (count > MOST_FOR_FULL_ROWS || count % best === 0) return best;
+  const least = lossesWith(photos, best, width, height, requestedGap);
+  return full.sort((one, other) => one.cost - other.cost).find(({ columns }) => {
+    const { average, worst } = lossesWith(photos, columns, width, height, requestedGap);
+    return average <= least.average + MOST_LOST_FOR_FULL_ROWS.average && worst <= least.worst + MOST_LOST_FOR_FULL_ROWS.worst;
+  })?.columns ?? best;
+}
+
+/** The part of a photo that is cut off: on average, and of the one that loses most. */
+interface Losses { readonly average: number; readonly worst: number }
+
+/** Every photo is weighed against every row here too. */
+function lossesWith(photos: readonly Photo[], columns: number, width: number, height: number, requestedGap: number): Losses {
+  const count = photos.length;
+  const rows = Math.ceil(count / columns);
+  const gap = fittingGap(requestedGap, width, height, columns, rows);
+  const cellHeight = (height - gap * (rows - 1)) / rows;
+  const cells = new Map<number, number>(); // How many photos are in rows of each length.
+  for (let row = 0; row < rows; row++) {
+    const across = photosInRow(row, rows, columns, count);
+    cells.set(across, (cells.get(across) ?? 0) + across);
+  }
+  let [sum, worst] = [0, 0];
+  for (const photo of photos) {
+    const ratio = cellRatio(photo, 1 / 3, 3);
+    let lost = 0;
+    for (const [across, cellCount] of cells) {
+      const kept = (ratio * cellHeight * across) / (width - gap * (across - 1));
+      lost += (cellCount / count) * (1 - Math.min(kept, 1 / kept));
+    }
+    sum += lost;
+    worst = Math.max(worst, lost);
+  }
+  return { average: sum / count, worst };
 }
 
 function between(from: number, to: number, part: number): number {
