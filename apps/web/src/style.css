@@ -2506,7 +2506,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:has(:is(#saving, #saving-result, #photo-round, #everybody-note):not([hidden])) #presets {
+  body:has(:is(#saving, #saving-result, #photo-round, #everybody-note:not([data-beside-presets])):not([hidden])) #presets {
     display: none;
   }
 
