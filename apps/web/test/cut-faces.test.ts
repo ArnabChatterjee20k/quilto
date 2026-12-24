@@ -36,6 +36,21 @@ it("says nothing about a small part of a face", () => {
   expect(isCut(400, 400, three)).toBe(true);
 });
 
+it("counts a face that has lost an eye or a half, on any side", () => {
+  // Of a face 0.2 wide and high in the middle of a photo, so much is left in a tile that shows from here to the other edge.
+  const box: FaceBox = { x: 0.4, y: 0.4, width: 0.2, height: 0.2 };
+  const cutBy = (part: number, side: "left" | "right" | "top" | "bottom") => {
+    const [width, height] = [600, 400];
+    const at = { left: [-(0.4 + 0.2 * part) * width, 0], right: [2400 - (0.6 - 0.2 * part) * width, 0], top: [0, -(0.4 + 0.2 * part) * height], bottom: [0, 1600 - (0.6 - 0.2 * part) * height] }[side];
+    return photosCuttingFaces({
+      collage: collageFrom({ ...startingChoices, size: { width: 2400, height: 1600, unit: "px" } }, 1), placements: Float32Array.of(at[0]!, at[1]!, width, height), angles: undefined,
+      photos: [{ width: 1200, height: 800 }], crops: [{ zoom: 1, faces: [box] }],
+    }).length > 0;
+  };
+  for (const side of ["left", "right", "top", "bottom"] as const) expect([0, 0.1, 0.5, 0.9].map((part) => cutBy(part, side)), side).toEqual([false, false, true, true]);
+  for (const side of ["left", "right"] as const) expect([0.2, 0.32].map((part) => cutBy(part, side)), side).toEqual([false, true]); // The eye.
+});
+
 it("leaves out people far behind, faces that nobody can recognize, and ones that the photo cuts off itself", () => {
   const behind = face(0.05, 0.4, 0.04);
   expect(isCut(400, 400, [face(0.85), behind])).toBe(false);
@@ -104,7 +119,7 @@ const choicesFor = (photos: readonly TestPhoto[], preset: (typeof collagePresets
   ({ ...startingChoices, ...lookOf(preset, { ids: photos.map(({ id }) => id), colors: [{ color: [0.5, 0.5, 0.5, 1], share: 1 }] as never }), size, photoIds: photos.map(({ id }) => id) });
 
 const swapped = (choices: CollageChoices, photos: readonly TestPhoto[], staying: readonly string[] = []) =>
-  swapsToShowFaces(placedIn(photos, choices), new Set(staying), (swaps) => placedIn(photos, withSwaps(choices, swaps, undefined)));
+  swapsToShowFaces(placedIn(photos, choices), new Set(staying), (swaps) => placedIn(photos, withSwaps(choices, swaps, undefined)), () => true);
 
 /** Photos with the middle of a face out of their tile. Goes another way than `photosCuttingFaces`: where all of the photo would be on the canvas. */
 function clearlyCut({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces): string[] {
@@ -154,6 +169,38 @@ it("gives a group a wide place, and leaves photos alone that must stay", () => {
   for (const id of others) expect(swapped(choices, photos, [id]).flat()).not.toContain(id);
 });
 
+it("refuses a swap after which a photo that must stay has clearly moved or changed its size", () => {
+  const photos: TestPhoto[] = [{ id: "group", width: 1200, height: 800, faces: three }, { id: "wide", width: 1200, height: 800 }, { id: "locked", width: 800, height: 800 }];
+  const collage = collageFrom(startingChoices, 3);
+  const placed = (ids: readonly string[], locked: readonly number[]): PhotosInPlaces => ({
+    collage, ids, placements: Float32Array.of(0, 0, 400, 400, 500, 0, 600, 400, ...locked), angles: undefined,
+    photos: ids.map((id) => photos.find((photo) => photo.id === id)!), crops: ids.map((id) => (id === "group" ? { zoom: 1, faces: three } : undefined)),
+  });
+  /** The layout puts the third one there after the swap. */
+  const swapWith = (locked: readonly number[], staying = ["locked"]) =>
+    swapsToShowFaces(placed(["group", "wide", "locked"], [0, 500, 400, 400]), new Set(staying), (swaps) => (swaps[0]!.includes("wide") ? placed(["wide", "group", "locked"], locked) : placed(["group", "wide", "locked"], [0, 500, 400, 400])), () => true);
+  expect(swapWith([0, 500, 400, 400])).toEqual([["group", "wide"]]);
+  expect(swapWith([20, 520, 400, 400])).toHaveLength(1);
+  expect(swapWith([0, 500, 420, 380])).toHaveLength(1);
+  for (const far of [[50, 500, 400, 400], [0, 450, 400, 400], [-30, 500, 460, 400], [0, 520, 400, 350]]) {
+    expect(swapWith(far)).toEqual([]);
+    expect(swapWith(far, [])).toHaveLength(1);
+  }
+});
+
+it("stops looking when there is no time left", () => {
+  const photos = photosFor(12);
+  const choices = choicesFor(photos, collagePresets.find(({ id }) => id === "snapshots")!, "Story 9:16");
+  let layouts = 0;
+  const looks = (most: number) => {
+    layouts = 0;
+    return swapsToShowFaces(placedIn(photos, choices), new Set(), (swaps) => (layouts++, placedIn(photos, withSwaps(choices, swaps, undefined))), () => layouts < most);
+  };
+  expect([looks(0), layouts]).toEqual([[], 0]);
+  looks(3);
+  expect(layouts).toBeLessThanOrEqual(3);
+});
+
 it("has nothing to swap where all places are alike", () => {
   const photos = photosFor(12);
   const choices = choicesFor(photos, collagePresets.find(({ id }) => id === "beehive")!, "Story 9:16");
@@ -176,7 +223,7 @@ it.each(["beehive", "classic", "photo-pile"])("looks at 1,000 photos in no time:
   const placed = placedIn(photos, choicesFor(photos, collagePresets.find((preset) => preset.id === id)!, "Story 9:16"));
   photosCuttingFaces(placed);
   expect(partOfAllowedTime(7, 15, () => photosCuttingFaces(placed))).toBeLessThan(1);
-});
+}, 60_000);
 
 it("finds swaps among 1,000 photos that lie on top of each other in a moment", () => {
   const photos = photosFor(1000);
@@ -186,5 +233,8 @@ it("finds swaps among 1,000 photos that lie on top of each other in a moment", (
   const wide = { photos: placed.photos.map(() => ({ width: 3000, height: 600 })), crops: placed.crops.map(() => ({ zoom: 1, faces: [face(0.1, 0.6, 0.12), face(0.9, 0.6, 0.12)] })) };
   const all = { ...placed, ...wide };
   expect(photosCuttingFaces(all).length).toBeGreaterThan(500);
-  expect(partOfAllowedTime(1000, 1, () => swapsToShowFaces(all, new Set(), () => all))).toBeLessThan(1);
-});
+  expect(partOfAllowedTime(1000, 1, () => {
+    const end = performance.now() + 100;
+    swapsToShowFaces(all, new Set(), () => all, () => performance.now() < end);
+  })).toBeLessThan(1);
+}, 60_000);

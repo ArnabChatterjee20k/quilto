@@ -146,7 +146,7 @@ export function createPresetStrip(
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
     if (!keepsPlaces) {
-      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null });
+      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, 50);
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
