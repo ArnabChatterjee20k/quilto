@@ -16,8 +16,9 @@ const start: Edited = deepFreeze({
   photos: Array.from({ length: 5 }, (_, i) => ({ id: `photo-${i}`, width: 400, height: 300 })),
 });
 
+/** Also makes a later change to the value throw. What is frozen already counts as done. */
 function deepFreeze<T>(value: T): T {
-  if (typeof value === "object" && value !== null) Object.values(Object.freeze(value)).forEach(deepFreeze);
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) Object.values(Object.freeze(value)).forEach(deepFreeze);
   return value;
 }
 
@@ -173,8 +174,7 @@ describe("edit history", () => {
       for (let i = 0; i < (long ? 600 : 60); i++) {
         const operation = long && random() < 0.7 ? 0 : pick(5);
         const label = ["gap", "margin"][pick(2)]!;
-        const earlier = history;
-        const earlierCopy = structuredClone(history);
+        deepFreeze(history);
         if (operation === 0) {
           const value = pick(4);
           operations.push(`edit ${label} ${value}`);
@@ -215,7 +215,6 @@ describe("edit history", () => {
         expect(history.redoSteps.toReversed(), trace).toEqual(
           timeline.slice(position + 1).map((step) => ({ label: step.label, state: stateOf(step.value) })),
         );
-        expect(earlier, trace).toEqual(earlierCopy);
       }
     }
     expect(forgotten).toBeGreaterThan(0);
