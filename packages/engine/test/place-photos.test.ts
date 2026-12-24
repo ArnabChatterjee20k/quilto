@@ -173,6 +173,90 @@ describe("placePhotos", () => {
     expect(rowLengths(repeated(8, [4 / 3, 3 / 2]), collage({ width: 3000, height: 2000 }, "auto", 10, 20))).toEqual([4, 4]);
   });
 
+  it("makes a full grid of 9 and 16 photos where that cuts off no more than 40% of any of them", () => {
+    const wide = { width: 2400, height: 1600 }, square = { width: 2160, height: 2160 }, tall = { width: 1080, height: 1350 };
+    for (const [canvas, shapes] of [
+      [wide, [4 / 3]], [wide, [4 / 3, 3 / 2, 16 / 9]], [{ width: 1920, height: 1080 }, [4 / 3, 3 / 2]],
+      [square, [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1]], [square, [2 / 3]], [tall, [4 / 3, 3 / 4, 1]], [{ width: 2480, height: 3508 }, [2 / 3, 1]],
+    ] as const)
+      for (const spacing of [0, 0.03])
+        for (const side of [3, 4]) {
+          const settings = collage(canvas, "auto", canvas.width * spacing * 0.3, canvas.width * spacing);
+          expect(rowLengths(repeated(side * side, shapes), settings), `${JSON.stringify(canvas)} ${shapes} ${spacing}`).toEqual(Array(side).fill(side));
+        }
+  });
+
+  /** The part that is cut off the photo that loses most. */
+  const worstLoss = (photos: readonly Photo[], input: Collage) => {
+    const placements = placePhotos(photos, input);
+    return Math.max(...photos.map(({ width, height }, i) => {
+      const stretch = placements[i * 4 + 2]! / placements[i * 4 + 3]! / (width / height);
+      return 1 - Math.min(stretch, 1 / stretch);
+    }));
+  };
+
+  it("weighs each photo of a grid against the one that loses as much in uneven rows, and heights more than widths", () => {
+    const wide = { width: 2400, height: 1600 }, square = { width: 2160, height: 2160 };
+    const some = (count: number, shape: number) => Array<number>(count).fill(shape);
+    for (const [canvas, shapes, rows] of [
+      // The panoramas lose most in any rows, so they may.
+      [wide, [...some(5, 1), ...some(4, 2.75)], [3, 3, 3]], [square, [...some(14, 2 / 3), ...some(2, 2.75)], [4, 4, 4, 4]],
+      // But that is no excuse for others.
+      [square, [...some(7, 9 / 16), ...some(2, 2.75)], [5, 4]], [square, [...some(12, 9 / 16), ...some(4, 2.75)], [6, 5, 5]],
+      // Here it is widths in uneven rows, but heads in full ones.
+      [wide, [...some(2, 3 / 4), ...some(7, 16 / 9)], [5, 4]],
+    ] as const)
+      expect(rowLengths(repeated(shapes.length, shapes), collage(canvas, "auto", canvas.width * 0.014, canvas.width * 0.056)), `${shapes}`).toEqual(rows);
+  });
+
+  it("doesn't cut the heads off upright photos for full rows, also when a panorama or landscapes lose as much in uneven rows", () => {
+    const canvas = { width: 2400, height: 1600 }, por = 900 / 1100, close = 3 / 4, high = 9 / 16, wide = 3 / 2, pano = 2.75;
+    for (const [shapes, uneven] of [
+      [[close, wide, por, por, pano, wide, close, wide, por], [5, 4]],
+      [[close, wide, por, por, pano, wide, close, wide, por, close, por, wide, high, por, wide, close], [6, 5, 5]],
+      [[close, wide, 5 / 3, por, pano, 5 / 8, close, wide, por], [5, 4]],
+      [[pano, close, close, close, close, close, close, close, close], [5, 4]],
+      [[4 / 3, close], [5, 4]], [[wide, 2 / 3], [5, 4]], [[4 / 3, close, wide, 4 / 3, 2 / 3, 1, close, 16 / 9, 4 / 3], [5, 4]],
+    ] as const) {
+      const count = Math.max(9, shapes.length);
+      const photos = repeated(count, shapes);
+      const settings = collage(canvas, "auto", 34, 134);
+      expect(rowLengths(photos, settings), `${shapes}`).toEqual(uneven);
+      expect(Math.max(...heightLost(photos, settings)), `${shapes}`).toBeLessThan(0.45);
+      expect(Math.max(...heightLost(photos, collage(canvas, Math.sqrt(count), 34, 134)))).toBeGreaterThan(0.45);
+      // In any order.
+      for (let i = 1; i < count; i++) expect(rowLengths([...photos.slice(i), ...photos.slice(0, i)], settings)).toEqual(uneven);
+    }
+  });
+
+  it("keeps uneven rows on 3:2 where they are gentler", () => {
+    const canvas = { width: 2400, height: 1600 };
+    for (const [count, shapes, uneven, full] of [[16, [4 / 3, 3 / 4], [6, 5, 5], 4], [16, [3 / 2, 2 / 3], [6, 5, 5], 4], [9, [3 / 4], [5, 4], 3], [9, [2 / 3, 1], [5, 4], 3]] as const) {
+      const photos = repeated(count, shapes);
+      expect(rowLengths(photos, collage(canvas, "auto", 19)), `${count} of ${shapes}`).toEqual(uneven);
+      expect(worstLoss(photos, collage(canvas, full, 19))).toBeGreaterThan(worstLoss(photos, collage(canvas, uneven[0], 19)));
+    }
+  });
+
+  it("gives up full rows only where they would cut off more than 40% of a photo", () => {
+    let state = 7;
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    let refused = 0;
+    for (let i = 0; i < 1500; i++) {
+      const photos = repeated(4 + Math.floor(random() * 13), Array.from({ length: 1 + (i % 5) }, () => Math.exp(random() * 1.6 - 0.8)));
+      const canvas = { width: 2000 * Math.exp(random() * 2 - 1), height: 2000 };
+      const rows = rowLengths(photos, collage(canvas, "auto"));
+      if (new Set(rows).size === 1) continue;
+      for (let columns = 2; columns < photos.length; columns++) {
+        if (photos.length % columns > 0) continue;
+        refused++;
+        const lost = worstLoss(photos, collage(canvas, columns));
+        if (lost < 0.399) expect.fail(`${photos.length} photos in ${rows}, not ${columns} columns, which cut off ${lost}`);
+      }
+    }
+    expect(refused).toBeGreaterThan(100);
+  });
+
   it("does not stretch the last row of landscape photos until it cuts off their tops", () => {
     const landscape = [4 / 3, 3 / 2];
     const canvas = { width: 1800, height: 1200 };
