@@ -236,6 +236,7 @@ test("the buttons for a photo are in one row, and Replace is in sight at every w
       await page.setViewportSize({ width, height });
       await page.locator("#collage").focus();
       if (await page.locator("#photo-toolbar").isHidden()) await page.keyboard.press("Enter");
+      await ringBox(page); // The buttons are those of this layout and size.
       const buttons = () => page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => {
         const { x, y, width, height } = button.getBoundingClientRect();
         const isInSight = [x + 1, x + width - 1].every((edge) => button.contains(document.elementFromPoint(edge, y + height / 2)));
@@ -288,6 +289,7 @@ async function pick(page: Page, index: number, count?: number, choices?: Partial
   const { x, y } = (await middles(page, total, total, choices))[index]!;
   await page.mouse.click(x, y);
   await expect(page.locator("#photo-toolbar")).toBeVisible();
+  await ringBox(page); // Its buttons and the ring are up to date.
 }
 
 /** Until no preset has to be drawn again. */
