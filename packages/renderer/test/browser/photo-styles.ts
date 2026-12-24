@@ -278,7 +278,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
             expectAt(area.x + area.width - 3, area.y + area.height * y, BLUE);
           }
           // The crop is that of the photo's area: how much of the white top is left.
-          const [, cropY, , cropHeight] = coverCrop(100, 100, area.width, area.height);
+          const [, cropY, , cropHeight] = coverCrop(100, 100, area.width, area.height, undefined, "rectangle");
           const whiteUntil = Math.max(0, (10 - cropY) / cropHeight * area.height);
           expectAt(area.x + 20, area.y + whiteUntil + 4, RED);
           if (whiteUntil > 5) expectAt(area.x + 20, area.y + whiteUntil - 4, WHITE);

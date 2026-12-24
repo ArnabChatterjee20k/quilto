@@ -4,6 +4,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { drawLockMarks } from "./lock-marks.ts";
+import { outlinePath } from "./outline-path.ts";
 import { cursorFor, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import type { DragSource, PhotoCommands } from "./view-input.ts";
@@ -34,6 +35,7 @@ export interface ShownPhotos {
   boxOf(photoId: string): ScreenBox | undefined;
   /** The whole canvas on screen. */
   readonly collage: ScreenBox;
+  readonly outline: Outline;
   /** Closer than the whole canvas, so photos can be outside the window. */
   readonly isZoomedIn: boolean;
   /** Moves the view if the photo is outside it. */
@@ -176,9 +178,14 @@ export function createPhotoPicking(
     carriedPhoto.style.width = `${width * scale}px`;
     carriedPhoto.width = Math.max(1, Math.round(width * scale * pixelRatio));
     carriedPhoto.height = Math.max(1, Math.round(height * scale * pixelRatio));
-    carriedPhoto.getContext("2d")!.drawImage(
-      canvas, left * pixelRatio, top * pixelRatio, width * pixelRatio, height * pixelRatio, 0, 0, carriedPhoto.width, carriedPhoto.height,
-    );
+    const context = carriedPhoto.getContext("2d")!;
+    context.scale(carriedPhoto.width / width, carriedPhoto.height / height);
+    context.translate(box.x + box.width / 2 - left, box.y + box.height / 2 - top);
+    // Around a hexagon or a circle the canvas shows the photos next to it.
+    const isCutOut = shown.outline !== "rectangle";
+    carriedPhoto.toggleAttribute("data-is-cut-out", isCutOut);
+    if (isCutOut) context.clip(outlinePath(shown.outline, box.width, box.height, Infinity));
+    context.drawImage(canvas, -box.x - box.width / 2, -box.y - box.height / 2, canvas.clientWidth, canvas.clientHeight);
   }
 
   function sayLocked(id: string): void {

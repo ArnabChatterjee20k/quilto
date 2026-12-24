@@ -5,17 +5,17 @@ import {
 
 describe("coverCrop", () => {
   test("crops the sides of a wide photo in a square cell", () => {
-    expect(coverCrop(128, 64, 50, 50)).toEqual([32, 0, 64, 64]);
+    expect(coverCrop(128, 64, 50, 50, undefined, "rectangle")).toEqual([32, 0, 64, 64]);
   });
   test("takes a third of a tall photo's lost height off the top", () => {
-    expect(coverCrop(64, 128, 200, 100)).toEqual([0, 32, 64, 32]);
+    expect(coverCrop(64, 128, 200, 100, undefined, "rectangle")).toEqual([0, 32, 64, 32]);
   });
   test("keeps the whole photo when the shapes match", () => {
-    expect(coverCrop(120, 80, 30, 20)).toEqual([0, 0, 120, 80]);
+    expect(coverCrop(120, 80, 30, 20, undefined, "rectangle")).toEqual([0, 0, 120, 80]);
   });
   test("keeps the cell's proportions and stays inside the photo", () => {
     for (const [width, height, cellWidth, cellHeight] of [[128, 85, 33, 71], [1, 128, 90, 7], [97, 128, 41, 40]] as const) {
-      const [x, y, cropWidth, cropHeight] = coverCrop(width, height, cellWidth, cellHeight);
+      const [x, y, cropWidth, cropHeight] = coverCrop(width, height, cellWidth, cellHeight, undefined, "rectangle");
       expect(cropWidth / cropHeight).toBeCloseTo(cellWidth / cellHeight, 6);
       expect(Math.min(x, y)).toBe(0);
       expect(x * 2 + cropWidth).toBeCloseTo(width, 6);

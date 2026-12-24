@@ -457,7 +457,7 @@ h1 {
   pointer-events: none;
 }
 
-#swap-target-ring {
+#swap-target-ring:not([data-is-hexagon]) {
   outline-style: dashed;
 }
 
@@ -577,6 +577,12 @@ h1 {
   box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
   opacity: 0.8;
   pointer-events: none;
+}
+
+#carried-photo[data-is-cut-out] {
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 40%));
 }
 
 #locked-note {
