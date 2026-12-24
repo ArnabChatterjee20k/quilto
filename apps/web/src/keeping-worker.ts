@@ -448,7 +448,7 @@ async function doNext(): Promise<boolean> {
     return true;
   }
   if (withoutFaces.size > 0 && Date.now() >= writeFacesAt) {
-    await writeFaces();
+    await writeFaces().catch(() => {}); // They can be found again.
     return true;
   }
   const quietIn = lastPictureAt + QUIET_MS - Date.now();

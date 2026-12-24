@@ -107,6 +107,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
     const [{ crops }, photo, now] = [editing.choices, photoNow(), cropNow()];
     const box = photo && shown.boxOf(photo.id);
     if (!box) return crops;
+    if (zoom < 1 + 1e-9) zoom = 1; // Plus and minus equally often can leave a little.
     const from = (now && zoomedFrom.get(now)) ?? photo.crop ?? { zoom: 1 };
     const crop = withPlace({ ...from, zoom }, photo, box);
     if (crop.x !== from.x || crop.y !== from.y) zoomedFrom.set(crop, from);

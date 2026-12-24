@@ -19,8 +19,6 @@ const MOST_SPARE_THUMBNAILS = 1000;
 const FILES_PER_MESSAGE = 8;
 /** Waiting for each answer would cost a round trip through the busy page for every message. */
 const MESSAGES_UNDERWAY = 8;
-/** With many photos, faces are used in batches. Each one draws the collage again and holds up the sharper copies. */
-const FACE_BATCH_MS = 1000;
 
 export interface FinishedImport {
   readonly openedCount: number;
@@ -87,9 +85,10 @@ interface LibraryPhoto {
   faces: readonly FaceBox[] | undefined;
 }
 
-/** `onShapes` runs when photos on their way turn out to have another shape than the guess, and `onFaces` after looking for faces, also when there are none. */
+/** `onShapes` runs when photos on their way turn out to have another shape than the guess, `onFaces` after looking for faces, also when there are none, and `onSearched` when no photo is left to look at. */
 export function createPhotoLibrary(
   renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void, onFaces: (photoId: string, faces: readonly FaceBox[]) => void,
+  onSearched: () => void,
 ): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
@@ -116,7 +115,6 @@ export function createPhotoLibrary(
   /** Starts with the first photo. When it can't, photos are shown as if nobody was in them. */
   let faceWorker: Worker | undefined;
   let isFindingFaces = false;
-  let facesTakenAt = 0;
 
   /** Goes on with the next photo. An import comes first: looking for faces beside it takes half as long again. */
   function findFaces(): void {
@@ -131,7 +129,7 @@ export function createPhotoLibrary(
         isFindingFaces = false;
         noteFaces(data);
         findFaces();
-        if (foundFaces.length > 0 && mayTakeFaces()) onArrival();
+        if (!isFindingFaces && unsearched.size === 0) onSearched();
       };
     }
     isFindingFaces = true;
@@ -145,8 +143,6 @@ export function createPhotoLibrary(
     else entry.faces = faces;
     onFaces(photoId, faces);
   }
-
-  const mayTakeFaces = () => !isFindingFaces || performance.now() - facesTakenAt >= FACE_BATCH_MS;
 
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
   const shapeless: ShapeRequest[] = [];
@@ -280,8 +276,6 @@ export function createPhotoLibrary(
     },
     facesOf: (photoId) => library.get(photoId)?.faces,
     takeFaces() {
-      if (foundFaces.length === 0 || !mayTakeFaces()) return [];
-      facesTakenAt = performance.now();
       const taken = foundFaces;
       foundFaces = [];
       for (const { photoId, faces } of taken) {

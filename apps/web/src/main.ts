@@ -27,6 +27,7 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { createPresetStrip } from "./preset-strip.ts";
+import { createQuietTime } from "./quiet-time.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
@@ -72,6 +73,8 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
+/** Faces that were found can be used, as soon as nobody is disturbed by that. */
+let facesAreDue = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
@@ -95,7 +98,8 @@ const decoder = createPhotoDecoder(({ photoId, facePicture, ...copy }) => {
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
-}, (photoId, faces) => keeping.addFaces(photoId, faces));
+}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon);
+const quietTime = createQuietTime(useFacesSoon);
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -115,7 +119,6 @@ function showChange(before: CollageChoices): void {
     settings.show(choices, drawn);
     presetStrip.show(choices);
     showScreen();
-    requestFrame(); // Faces can have waited for the end of the drag.
     return;
   }
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
@@ -256,7 +259,10 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   loadFonts: () => textPicking.loadFonts(),
-}, announce, () => askBeforeLosing());
+}, announce, () => {
+  askBeforeLosing();
+  if (facesAreDue) requestFrame();
+});
 
 listenForFiles(async (files) => {
   const timesBefore = timesStartedOver;
@@ -663,13 +669,29 @@ function revealWhole(photoId: string): void {
   pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
 }
 
+/**
+ * After the search and whenever the person has stopped, all faces that were found are used in one step. Each step draws
+ * the whole collage again, which would hold up panning and zooming.
+ */
+function useFacesSoon(): void {
+  facesAreDue = true;
+  requestFrame();
+}
+
+/** Photos don't move in their frames while the person does something, or before a picture of them was shared. In a new layout everything moves anyway. */
+function mayUseFaces(): boolean {
+  if (isPressed || editing.history.gesture || cropping.photoId !== undefined || exporting.hasPicture) return false;
+  if (!layoutChanged && !(facesAreDue && quietTime.isQuiet)) return false;
+  facesAreDue = false;
+  return true;
+}
+
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
-  // Photos don't move in their frames while the person works on them.
-  const withNewFaces = isPressed || editing.history.gesture || cropping.photoId !== undefined ? [] : library.takeFaces();
+  const withNewFaces = mayUseFaces() ? library.takeFaces() : [];
   if (withNewFaces.length > 0) {
     cropsChanged = true;
     presetStrip.noteFaces();
@@ -677,7 +699,7 @@ function drawFrame(): void {
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
-  if (withNewFaces.some(isMovedByFaces)) exporting.noteChange();
+  if (withNewFaces.some(isMovedByFaces)) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
