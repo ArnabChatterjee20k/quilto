@@ -45,6 +45,7 @@ import { listenForViewInput } from "./view-input.ts";
 const CLOSEST_SCALE = 8;
 /** Most devices bring their graphics back sooner, and then there is nothing to say. */
 const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
+const BROUGHT_BACK_SHOWN_EVERY_MS = 500;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
 const SAY_CLOSING_AFTER_MS = 1000;
@@ -71,6 +72,10 @@ const skipped = element("skipped");
 let skippedDuring: string | undefined;
 const removed = element("removed");
 const withoutRoom = element("without-room");
+/** From when the graphics came back until the thumbnails are. */
+let isBringingBack = false;
+let isTakingBroughtBack = false;
+let drawnAt = 0;
 /** Photos that the message was about last. */
 let shownWithoutRoom = 0;
 const undoButton = element<HTMLButtonElement>("undo");
@@ -511,6 +516,7 @@ function startRenderer(): Renderer {
       showsCheckerboard: true,
       onRestored() {
         library.bringBackThumbnails();
+        isBringingBack = true;
         backgroundPictures.showAgain();
         textPicking.drawAgain();
         presetStrip.drawAllAgain();
@@ -899,10 +905,11 @@ function makeRoomForTitle(): void {
 
 function drawCollageFrame(): void {
   isCollageDue = false;
-  const wasBringingBack = library.isBringingBack;
+  drawnAt = performance.now();
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
-  if (wasBringingBack && !library.isBringingBack) {
+  if (isBringingBack && !library.isBringingBack) {
+    isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
     sharperPhotos.postpone();
   }
@@ -959,8 +966,23 @@ function drawCollageFrame(): void {
 
 /** The small copies of a kept collage need almost no decoding, so its frames don't have to leave time for that. */
 function requestFrameForArrivals(): void {
-  if (isComingBack || library.isBringingBack) requestFrame();
+  if (isBringingBack && !library.isImporting) takeBroughtBack();
+  else if (isComingBack) requestFrame();
   else requestQuietFrame();
+}
+
+/** Thumbnails for a collage that was there before, mostly between its frames: a slow graphics card needs far longer for a frame than for them. */
+function takeBroughtBack(): void {
+  if (isTakingBroughtBack) return;
+  isTakingBroughtBack = true;
+  setTimeout(() => {
+    isTakingBroughtBack = false;
+    if (library.isImporting || !library.isBringingBack || performance.now() - drawnAt > BROUGHT_BACK_SHOWN_EVERY_MS) return requestFrame();
+    library.takeArrivals(false);
+    if (!library.isBringingBack) requestFrame();
+    else if (library.hasArrivals) takeBroughtBack();
+    else setTimeout(requestFrame, BROUGHT_BACK_SHOWN_EVERY_MS); // Shows the last ones when the next need long.
+  }, 0);
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */

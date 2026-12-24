@@ -57,7 +57,7 @@ export function createBackgroundPictures(
   let request: number | undefined;
   const waitingSwatches = new Map<HTMLCanvasElement, { background: Background; canvas: CanvasSize }>();
   /** The last call for each swatch, so a late drawing doesn't cover a newer one. */
-  const swatchCalls = new Map<HTMLCanvasElement, { readonly background: Background; readonly canvas: CanvasSize }>();
+  const swatchCalls = new WeakMap<HTMLCanvasElement, { readonly background: Background; readonly canvas: CanvasSize }>();
   let isDrawingSwatches = false;
   /** Only where the worker has no WebGL2. */
   let pageSwatches: { readonly element: HTMLCanvasElement; readonly draw: (swatch: Swatch) => void } | undefined;
@@ -226,7 +226,10 @@ export function createBackgroundPictures(
     },
     showAgain() {
       void load(shown);
-      for (const [swatch, { background, canvas }] of [...swatchCalls]) drawSwatch(swatch, background, canvas);
+      for (const swatch of document.querySelectorAll("canvas")) {
+        const last = swatchCalls.get(swatch);
+        if (last) drawSwatch(swatch, last.background, last.canvas);
+      }
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
     drawWhole: (background, canvas, size) => draw({ background, canvas, size, picture: pictureOf(background) }),

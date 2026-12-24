@@ -221,7 +221,7 @@ export function createPresetStrip(
       return;
     }
     // Nothing can be drawn now. The frame after that changes comes back here.
-    if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
+    if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return;
@@ -229,7 +229,7 @@ export function createPresetStrip(
     // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
     if (keepsPlaces) sample = photos;
     else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
-    if ((isImporting || library.isBringingBack) && !sample.every(({ id }) => library.hasThumbnail(id))) return;
+    if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return;
     const samples = samplesOf(photos);
     // While photos are still arriving, the first ones have to do.
     const hasColors = isImporting ? [...samples.keys()].some((id) => colorsOf.has(id)) : samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id));
