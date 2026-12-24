@@ -146,7 +146,7 @@ async function onlyBackground(background: Background): Promise<Picture> {
 /** Most checks have photos that are not turned, on a color. */
 type SimplePicture = Omit<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts"> & Partial<Pick<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts">>;
 
-async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles): Promise<Uint8ClampedArray> {
+async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
@@ -157,7 +157,7 @@ async function drawn(picture: SimplePicture, scale: number, bandPixels?: number,
   }, (part) => {
     if (part < progress || part > 1) throw new Error(`progress went from ${progress} to ${part}`);
     progress = part;
-  }, bandPixels, openTiles);
+  }, bandPixels, openTiles, adjustingWorkers);
   if (at !== pixels.length || progress !== 1) throw new Error(`${at} of ${pixels.length} bytes drawn, progress ${progress}`);
   return pixels;
 }
@@ -589,6 +589,27 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
     // Rounded by place, so a wrong place shows as many pixels that are one step off.
     const { count, most } = compare(await drawn(picture, 1, 1200 * rows), whole, 0);
     expect(count <= (whole.length / 4) * 0.01 && most <= 2, `bands of ${rows} rows: ${count} of ${whole.length / 4} pixels differ, most ${most}`);
+  }
+};
+checks["adjusted colors are the same from several workers, also when those fail"] = async () => {
+  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: photoLooks[3]!.adjustments })), adjustments: ownAdjustments };
+  const alone = await drawn(picture, 1, undefined, undefined, 0);
+  const { Worker } = window;
+  const script = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+  for (const [name, broken] of [["working", undefined], ["not starting", script("throw 1")], ["failing at the first rows", script("onmessage = () => { throw 1; }")]] as const) {
+    let started = 0;
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(broken ?? url, broken ? undefined : options);
+        started++;
+      }
+    };
+    try {
+      const { count } = compare(await drawn(picture, 1, undefined, undefined, 3), alone, 0);
+      expect(count === 0 && started === 3, `${name}: ${count} pixels differ, ${started} workers`);
+    } finally {
+      window.Worker = Worker;
+    }
   }
 };
 checks["adjustments that change nothing give the same pixels as none"] = async () => {

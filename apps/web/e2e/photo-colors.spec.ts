@@ -272,7 +272,7 @@ test("opening the section gets the graphics ready for the first change of the co
   const programs = () => page.evaluate(() => Number(document.body.dataset.programs));
   const before = await programs();
   await open(page);
-  await expect.poll(programs).toBe(before + 2); // The previews need the second one, for photos with a shadow or a frame.
+  await expect.poll(programs).toBe(before + 1); // It draws shadows and frames too, as the previews need it.
   const afterChange = await page.evaluate(async () => {
     const { renderer } = window;
     const { draw } = renderer;
@@ -285,7 +285,7 @@ test("opening the section gets the graphics ready for the first change of the co
     document.querySelectorAll<HTMLElement>("#photo-looks [role=radio]")[2]!.click();
     return drawn;
   });
-  expect(Number(afterChange)).toBe(before + 2);
+  expect(Number(afterChange)).toBe(before + 1);
   await expect(page.locator("#photo-colors-summary")).not.toHaveText("Original");
   // One photo's own colors are drawn with the same programs, also after all others are as they were.
   await pickFirst(page);
@@ -295,7 +295,7 @@ test("opening the section gets the graphics ready for the first change of the co
   await look(page, "Original").click();
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
-  expect(await programs()).toBe(before + 2);
+  expect(await programs()).toBe(before + 1);
 });
 
 const open = (page: Page) => page.locator("aside > details > summary", { hasText: "Photo colors" }).click();

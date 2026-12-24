@@ -35,7 +35,7 @@ try {
   }
   await page.waitForTimeout(3000);
   for (const type of ["PNG", "JPEG"])
-    for (const scale of ["Quick share", "Full quality", "Large print"])
+    for (const scale of ["quick-share", "full-quality", "large-print"])
       for (let time = 0; time < Number(options.times); time++) {
         await page.waitForTimeout(1500);
         const beforeMb = memoryMb();
@@ -43,7 +43,7 @@ try {
         const sampling = setInterval(() => (peakMb = Math.max(peakMb, memoryMb())), 100);
         await page.getByRole("button", { name: "Export" }).click();
         await page.getByRole("radio", { name: type }).click();
-        await page.getByRole("radio", { name: scale }).click();
+        await page.locator(`#export-scale [value=${scale}]`).click(); // Their names depend on the size.
         // The longest the page goes without drawing a frame.
         await page.evaluate(() => {
           let last = performance.now();

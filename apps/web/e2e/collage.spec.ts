@@ -10,6 +10,7 @@ import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choi
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
@@ -185,9 +186,9 @@ test("leaving asks first while there are photos to lose, and not on an empty sta
   await importFinished(page, "1 photo"); // Staying keeps everything going.
   expect(await asksBeforeReload(page), "with a collage").toBe(true);
 
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   await expect(heading).toBeVisible();
-  expect(await asksBeforeReload(page), "after Start over").toBe(false);
+  expect(await asksBeforeReload(page), "after removing it").toBe(false);
 });
 
 test("leaving doesn't ask after an import in which nothing opened", async ({ page }) => {
@@ -256,14 +257,14 @@ test("zoom and arrow keys before there are photos don't change how the first one
   await importFinished(page, "1 photo");
   await expectFitted(page);
 
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   await spoilView();
   await choose(page, photos);
   await importFinished(page, "1 photo");
   await expectFitted(page);
 
   // Also when the keys come during an import in which nothing can be opened.
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   await watchPictures(page);
   await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
   await spoilView();
@@ -303,22 +304,6 @@ test("arrow keys move over the collage, but typing a color doesn't", async ({ pa
     await nextFrame(page);
     expect(await zoomLevel(page), `after typing ${key}`).toBe(closer);
   }
-});
-
-test("a folder that is still being read when starting over is not added", async ({ page }) => {
-  await choose(page, await solidPhotos(page, [[200, 200]]));
-  await importFinished(page, "1 photo");
-  await page.evaluate(() => {
-    const slow = { name: "slow.jpg", isFile: true, file: (resolve: (file: File) => void) => Object.assign(window, { finishReading: () => resolve(new File([], "slow.jpg")) }) };
-    const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
-    document.body.dispatchEvent(drop);
-  });
-  await page.getByRole("button", { name: "Start over" }).click();
-  await page.evaluate(() => (window as unknown as { finishReading(): void }).finishReading());
-  await page.waitForTimeout(200);
-  await expect(page.locator("#status")).toHaveText("All photos removed");
-  await expect(page.locator("#skipped")).toBeHidden();
 });
 
 test("zooming keeps what is under the cursor in place, and 0 fits the canvas again", async ({ page }) => {
@@ -429,7 +414,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
         await page.waitForTimeout(400);
         await nextFrame(page);
       }
-      for (const box of ["skipped", "import-progress", "photo-toolbar", "removed"]) {
+      for (const box of ["skipped", "import-progress", "photo-toolbar"]) {
         // Two of these are never shown together, so each is checked on its own.
         const { stage, zoom, message } = await shownBoxes(page, box);
         expect(message.width, `${box} is shown`).toBeGreaterThan(0);
@@ -1069,26 +1054,26 @@ test("with many photos, the corners slider stays where it is put and shows what 
   }
 });
 
-test("starting over during an import cancels it", async ({ page }) => {
+test("undoing an import cancels it", async ({ page }) => {
   const [photo] = await generatePhotos(page, [{ name: "big.jpg", width: 3000, height: 2000, color: colors[0]! }]);
   await choose(page, Array.from({ length: 150 }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));
   const progress = page.getByText(/^\d+ of 150$/);
   await expect(progress).toBeVisible();
-  await page.getByRole("button", { name: "Start over" }).click();
+  await page.locator("#undo").click();
   await expect(page.getByRole("heading", { name: "Add your photos" })).toBeVisible();
   await expect(page.locator("#import-progress")).toBeHidden();
+
+  // Redo brings it back, and it carries on by itself.
+  await page.locator("#redo").click();
+  await expect(page.locator("#photo-count")).toHaveText("150 photos");
+  await expect(page.locator("#import-count")).toHaveText(/^\d+ of \d+$/); // Fewer than 150: the first ones were done.
+  await page.locator("#undo").click();
 
   await choose(page, await generatePhotos(page, [{ name: "after.jpg", width: 300, height: 300, color: colors[2]! }]));
   await importFinished(page, "1 photo");
   await page.waitForTimeout(500); // Long enough for a photo that was being decoded to finish.
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   await expectPhotoColors(page, [colors[2]!]);
-
-  // Undo brings the cancelled import back, and it carries on by itself.
-  await page.keyboard.press("Control+z");
-  await page.keyboard.press("Control+z");
-  await expect(page.locator("#photo-count")).toHaveText("150 photos");
-  await expect(page.locator("#import-count")).toHaveText(/^\d+ of \d+$/); // Fewer than 150: the first ones were done.
 });
 
 test("at most six photos are decoded at once, and every picture is closed", async ({ page }) => {
@@ -1104,7 +1089,7 @@ test("at most six photos are decoded at once, and every picture is closed", asyn
   await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 24, closed: 24 });
 });
 
-test("starting over closes the pictures waiting to be drawn, and photos that undo can no longer reach free their space", async ({ page }) => {
+test("undoing imports closes the pictures waiting to be drawn, and photos that undo can no longer reach free their space", async ({ page }) => {
   await watchPictures(page);
   const photos = await solidPhotos(page, colors.map(() => [120, 80]));
   await page.evaluate(() => window.letFilesDecode());
@@ -1116,23 +1101,22 @@ test("starting over closes the pictures waiting to be drawn, and photos that und
   await page.evaluate(() => window.holdFrames());
   await choose(page, photos.slice(0, 4));
   await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(7);
-  await page.getByRole("button", { name: "Start over" }).click();
+  for (let i = 0; i < 2; i++) await page.locator("#undo").click();
   await page.evaluate(() => window.drawHeldFrames());
   await expect.poll(() => pictures(page)).toMatchObject({ opened: 14, closed: 14 });
-  expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(3); // For undo.
+  expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(3); // For redo.
 
-  // Back to the start, and on with another photo: nothing leads to the earlier ones any more.
-  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  // On with another photo: nothing leads to the earlier ones any more.
   await choose(page, photos.slice(0, 1));
   await importFinished(page, "1 photo");
   await expect.poll(async () => (await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(1);
 });
 
-test("starting over closes the pictures that are on their way", async ({ page }) => {
+test("undoing an import closes the pictures that are on their way", async ({ page }) => {
   await watchPictures(page, { processorCores: 7 });
   await choose(page, await solidPhotos(page, colors.map(() => [120, 80])));
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(6);
-  await page.getByRole("button", { name: "Start over" }).click();
+  await page.locator("#undo").click();
   await page.evaluate(() => window.letFilesDecode());
   await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, received: 6, opened: 12, closed: 12 });
   expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(0);
@@ -1238,7 +1222,7 @@ test("a hidden folder the person picks themselves is read, without the hidden on
     await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
     await expectPhotoColors(page, colors.slice(0, 1));
 
-    await page.getByRole("button", { name: "Start over" }).click();
+    await removeAllPhotos(page);
     await drop(page, [picked, join(folder, ".DS_Store")]);
     await importFinished(page, "1 photo");
     await previewsDrawn(page);
@@ -1418,17 +1402,6 @@ test("photos that arrive during a slider drag don't split it", async ({ page }) 
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Add 12 photos");
 });
 
-test("starting over can be undone", async ({ page }) => {
-  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
-  await importFinished(page, "4 photos");
-  await page.getByRole("button", { name: "Start over" }).click();
-  await expect(page.getByText("All photos removed").first()).toBeVisible();
-  await page.locator("#undo-removal").click();
-  await expect(page.locator("#photo-count")).toHaveText("4 photos");
-  await expectPhotoColors(page, colors.slice(0, 4));
-  await expect(page.locator("#removed")).toBeHidden();
-});
-
 test("photos swap by dragging, with the toolbar and with the keyboard, unless one is locked", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
@@ -1597,37 +1570,34 @@ test("an import in which nothing opens leaves an open slider drag and later step
   await expect(undo).toHaveAttribute("title", "Undo: Add 4 photos");
 });
 
-for (const [takeBack, bringBack] of [["Undo", "Redo"], ["Start over", "Undo"]] as const) {
-  const press = (page: Page, button: string) => page.getByRole("button", { name: button, exact: true }).first().click();
-  // Videos are refused at once, and the other files wait for letFilesDecode().
-  const broken = [["a.mp4", "video/mp4"], ["b.mp4", "video/mp4"], ["c.jpg", "image/jpeg"]].map(([name, mimeType]) => ({ name: name!, mimeType: mimeType!, buffer: Buffer.from("no") }));
+// Videos are refused at once, and the other files wait for letFilesDecode().
+const broken = [["a.mp4", "video/mp4"], ["b.mp4", "video/mp4"], ["c.jpg", "image/jpeg"]].map(([name, mimeType]) => ({ name: name!, mimeType: mimeType!, buffer: Buffer.from("no") }));
 
-  test(`${takeBack} and ${bringBack} during an import of only broken files still names them all, and leaves no step`, async ({ page }) => {
-    await watchPictures(page);
-    await choose(page, broken);
-    await expect(page.locator("#import-count")).toHaveText("2 of 3");
-    await press(page, takeBack);
-    await press(page, bringBack);
-    await expect(page.locator("#import-count")).toHaveText("2 of 3");
-    await page.evaluate(() => window.letFilesDecode());
-    await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4", "c.jpg"]);
-    for (const id of ["undo", "redo"]) await expect(page.locator(`#${id}`)).toBeDisabled();
-  });
+test("Undo and Redo during an import of only broken files still name them all, and leave no step", async ({ page }) => {
+  await watchPictures(page);
+  await choose(page, broken);
+  await expect(page.locator("#import-count")).toHaveText("2 of 3");
+  await page.locator("#undo").click();
+  await page.locator("#redo").click();
+  await expect(page.locator("#import-count")).toHaveText("2 of 3");
+  await page.evaluate(() => window.letFilesDecode());
+  await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4", "c.jpg"]);
+  for (const id of ["undo", "redo"]) await expect(page.locator(`#${id}`)).toBeDisabled();
+});
 
-  test(`${takeBack} and ${bringBack} during an import still names the files that failed before`, async ({ page }) => {
-    await watchPictures(page);
-    await choose(page, [...broken.slice(0, 2), ...await solidPhotos(page, [[200, 200]])]);
-    await expect(page.locator("#import-count")).toHaveText("2 of 3");
-    await press(page, takeBack);
-    await page.evaluate(() => window.letFilesDecode());
-    await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(1);
-    await press(page, bringBack);
-    await importFinished(page, "1 photo");
-    await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
-    await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
-    await expectPhotoColors(page, [colors[0]!]);
-  });
-}
+test("Undo and Redo during an import still name the files that failed before", async ({ page }) => {
+  await watchPictures(page);
+  await choose(page, [...broken.slice(0, 2), ...await solidPhotos(page, [[200, 200]])]);
+  await expect(page.locator("#import-count")).toHaveText("2 of 3");
+  await page.locator("#undo").click();
+  await page.evaluate(() => window.letFilesDecode());
+  await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(1);
+  await page.locator("#redo").click();
+  await importFinished(page, "1 photo");
+  await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
+  await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
+  await expectPhotoColors(page, [colors[0]!]);
+});
 
 test("zoomed in, dragging moves the view until a photo is picked", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
@@ -1807,8 +1777,8 @@ test("at most 1,000 thumbnails are kept for removed photos", async ({ page }) =>
   for (let round = 0; round < 2; round++) {
     await choose(page, files);
     await expect(page.locator("#status")).toContainText("Added", { timeout: 25_000 });
-    await page.getByRole("button", { name: "Start over" }).click();
   }
+  for (let i = 0; i < 2; i++) await page.locator("#undo").click();
   await nextFrame(page);
   expect(await page.evaluate(() => window.rendererStats().thumbnailCount)).toBe(1000);
 });
@@ -2675,7 +2645,7 @@ test("a photo shown large is drawn from the original's own pixels", async ({ pag
     // From the thumbnail, these two would be a mix of both colors.
     await expectColors(page, [[{ x: middle.x, y: middle.y - 2 }, "#ffffff"], [{ x: middle.x, y: middle.y + 2 }, "#2050d0"]]);
     expect(await sharperCopyCount(page)).toBe(1);
-    await page.getByRole("button", { name: "Start over" }).click();
+    await removeAllPhotos(page);
     await expect.poll(() => sharperCopyCount(page)).toBe(0);
   }
 });

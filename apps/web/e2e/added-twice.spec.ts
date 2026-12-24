@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
 
 test.beforeEach(({ page }) => page.goto("/"));
 
@@ -28,9 +29,10 @@ test("after an import the page tells which photos were there already, and takes 
   await expect.poll(() => keptIds(page)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 18, 19].map((i) => `photo-${i}`));
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("#photo-count")).toHaveText("20 photos");
-  await expect(note).toBeHidden();
+  await expect(note).toContainText("5 of these photos were already in the collage");
   await page.getByRole("button", { name: "Redo" }).click();
   await expect(page.locator("#photo-count")).toHaveText("15 photos");
+  await expect(note).toBeHidden();
   await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Take out 5 photos");
 });
 
@@ -57,29 +59,44 @@ test("photos that were all there already are told of as such, and stay when noth
   await writeFile(paths[0]!, (await generatePhotos(page, [{ name: "x", width: 500, height: 300, color: "#112233" }]))[0]!.buffer);
   await add(page, paths.slice(0, 1), 9);
   await expect(page.locator("#status")).toHaveText("Added 1 photo");
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   await add(page, paths, 3);
   await page.waitForTimeout(500);
   await expect(note).toBeHidden();
 });
 
-test("the photos can't be taken out by one click any more once something is done with one of them", async ({ page }) => {
-  const paths = await onDisk(page, 2);
+test("no photo is lost: a copy stays when the older one was removed or replaced, or when the person did something with it", async ({ page }) => {
+  test.slow();
+  const paths = await onDisk(page, 7);
   const note = page.locator("#added-twice");
-  const takeOut = note.getByRole("button", { name: "Take them out" });
-  await add(page, paths, 2);
-  await add(page, paths, 4);
-  await expect(takeOut).toBeVisible();
-  await lock(page); // The first photo was there before.
-  await expect(takeOut).toBeVisible();
-  await lock(page, 3);
-  await expect(note).toContainText("Both photos were already in the collage");
-  await expect(takeOut).toBeHidden();
-  await page.getByRole("button", { name: "Undo" }).click();
-  await page.getByRole("button", { name: "Undo" }).click();
-  await page.getByRole("button", { name: "Undo" }).click(); // Now they aren't there.
-  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await add(page, paths.slice(0, 6), 6);
+  await add(page, paths.slice(0, 4), 10);
+  await expect(note).toContainText("All 4 photos were already in the collage");
+
+  await pick(page, 1);
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(note).toContainText("3 of these photos were already in the collage");
+  await undo.click();
+  await expect(note).toContainText("All 4 photos were already in the collage");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(note).toContainText("3 of these photos were already in the collage");
+
+  await pick(page, 1); // The next one, photo-1.
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace with another photo" }).click();
+  await (await chooser).setFiles(paths[6]!);
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await page.locator("[data-photo=done]").click();
+  await expect(note).toContainText("2 of these photos were already in the collage");
+
+  await lock(page, 8); // The copy of photo-2.
+  await expect(note).toContainText("1 of these photos was already in the collage: photo-3.jpg");
+  await note.getByRole("button", { name: "Take it out" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("8 photos");
   await expect(note).toBeHidden();
+  // Without the first two photos and the copy of photo-3, and with the new one.
+  await expect.poll(() => keptIds(page)).toEqual([10, 2, 3, 4, 5, 6, 7, 8].map((i) => `photo-${i}`));
 });
 
 for (const width of [360, 390])
@@ -122,15 +139,28 @@ async function add(page: Page, paths: readonly string[], countAfter: number): Pr
   await expect(page.locator("#import-progress")).toBeHidden({ timeout: 15_000 });
 }
 
-/** Locks a photo by keyboard. `place` counts from 1. */
 async function lock(page: Page, place = 1): Promise<void> {
-  await page.locator("#collage").focus();
-  await page.keyboard.press("Enter");
-  const isPicked = async () => (await page.locator("#status").textContent())!.startsWith(`Photo ${place} of`);
-  for (const key of ["ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowRight"]) if (!(await isPicked())) await page.keyboard.press(key);
-  expect(await isPicked()).toBe(true);
+  await pick(page, place);
   await page.getByRole("button", { name: "Lock place" }).click();
   await page.locator("[data-photo=done]").click();
+}
+
+/** Clicks through the collage until it says that it is this photo. `place` counts from 1. */
+async function pick(page: Page, place: number): Promise<void> {
+  const [stage, status] = [(await page.locator("#stage").boundingBox())!, page.locator("#status")];
+  await expect(async () => {
+    const edge = await page.locator("#collage-edge").evaluate(({ style }: HTMLElement) => {
+      const [x, y] = style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number];
+      return { x, y, width: parseFloat(style.width), height: parseFloat(style.height) };
+    });
+    for (let y = 0.13; y < 0.9; y += 0.15)
+      for (let x = 0.1; x < 0.95; x += 0.1) {
+        await page.mouse.click(stage.x + edge.x + x * edge.width, stage.y + edge.y + y * edge.height);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if ((await status.textContent())!.startsWith(`Photo ${place} of`)) return;
+      }
+    throw new Error(`No photo ${place}`);
+  }).toPass();
 }
 
 async function keptIds(page: Page): Promise<string[]> {

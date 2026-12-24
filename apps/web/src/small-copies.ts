@@ -82,7 +82,7 @@ export function createSmallCopiesNote(announce: (text: string) => void): () => v
     const { count, bytes } = await store!.size().catch(() => ({ count: 0, bytes: 0 }));
     for (const note of notes) {
       note.hidden = count === 0;
-      note.querySelector("span")!.textContent = `Small copies of ${count === 1 ? "1 photo" : `${numbers.format(count)} photos`} are kept on this device, also after you start over, so the same photos open faster. They take ${megabytes.format(Math.max(bytes / 1e6, 0.1))} MB.`;
+      note.querySelector("span")!.textContent = `Small copies of ${count === 1 ? "1 photo" : `${numbers.format(count)} photos`} are kept on this device, also after you delete the collage, so the same photos open faster. They take ${megabytes.format(Math.max(bytes / 1e6, 0.1))} MB.`;
     }
   }
 
