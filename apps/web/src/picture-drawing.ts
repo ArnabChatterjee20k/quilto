@@ -2,6 +2,8 @@ import { adjustmentAmounts, adjustPixels, cornerRadiusOf, hexagonCorners, outlin
 import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
+import { UnreadablePhotos } from "./picture-problem.ts";
+import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawTexts } from "./text-drawing.ts";
 
@@ -14,21 +16,13 @@ const MOST_DECODED_PIXELS = 50_000_000;
 const MOST_DECODED_PHOTOS = 4;
 const SPARE_ROWS = 8;
 
-/** These photos could be read when they were added and can't any more, or are other pictures now. */
-export class UnreadablePhotos extends Error {
-  readonly names: readonly string[];
-  constructor(names: readonly string[]) {
-    super(`${names.length} photos can't be read`);
-    this.names = names;
-  }
-}
-
 /**
  * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.
  * The fonts of its texts have to be there. It draws one band of the picture at a time. A photo that crosses into the next band is decoded again.
  */
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
+  openTiles?: OpenTiles,
 ): Promise<void> {
   await checkFiles(picture.backgroundPhoto ? [...picture.photos, picture.backgroundPhoto] : picture.photos);
   const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(bandPixels / size.width)));
@@ -50,26 +44,26 @@ export async function drawPicture(
     const bitmap = await decode(photo);
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
-  });
+  }, openTiles);
   const { levels } = background;
   const highestLevel = levels.reduce((highest, level) => Math.max(highest, level), 0);
   try {
     for (const { top, bottom, indexes } of bands) {
-      background.draw(context, top, 0);
+      await background.draw(context, top, 0);
       let level = 0;
-      const drawUpTo = (nextLevel: number) => {
-        while (level < nextLevel) background.draw(context, top, ++level);
+      const drawUpTo = async (nextLevel: number) => {
+        while (level < nextLevel) await background.draw(context, top, ++level);
       };
       indexes.sort((a, b) => levels[a]! - levels[b]! || a - b);
-      await inOrder(indexes.map((i) => picture.photos[i]!), (bitmap, at) => {
-        drawUpTo(levels[indexes[at]!]!);
+      await inOrder(indexes.map((i) => picture.photos[i]!), async (bitmap, at) => {
+        await drawUpTo(levels[indexes[at]!]!);
         // Whole rows only, so a photo comes out the same in every band.
         context.setTransform(1, 0, 0, 1, 0, -top);
         drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[indexes[at]!]), top, bottom);
         context.resetTransform();
         advance(photoSteps);
       });
-      drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
+      await drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
       drawTexts(context, picture.texts, picture.collage.canvas, { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top });
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
@@ -198,7 +192,7 @@ function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitm
 }
 
 /** Decodes a few photos ahead, but draws them in order and closes each at once. */
-async function inOrder(photos: readonly PhotoToDraw[], draw: (bitmap: ImageBitmap, index: number) => void): Promise<void> {
+async function inOrder(photos: readonly PhotoToDraw[], draw: (bitmap: ImageBitmap, index: number) => Promise<void>): Promise<void> {
   const ahead: { decoded: Promise<ImageBitmap | undefined>; pixels: number }[] = [];
   let pixels = 0;
   let started = 0;
@@ -217,7 +211,7 @@ async function inOrder(photos: readonly PhotoToDraw[], draw: (bitmap: ImageBitma
     const bitmap = await next.decoded;
     pixels -= next.pixels;
     if (!bitmap) unreadable.push(photos[i]!.file.name);
-    else if (unreadable.length === 0) draw(bitmap, i);
+    else if (unreadable.length === 0) await draw(bitmap, i);
     bitmap?.close();
   }
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);

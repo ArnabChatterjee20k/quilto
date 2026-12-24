@@ -260,7 +260,7 @@ const exporting = createExporting({
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
     };
   },
-  get sizeName() {
+  get size() {
     return editing.choices.size;
   },
   loadFonts: () => textPicking.loadFonts(),
@@ -398,7 +398,7 @@ function startRenderer(): Renderer {
       },
     });
   } catch (error) {
-    element("empty").textContent = "Quilto needs WebGL 2, which this browser doesn’t have or has turned off.";
+    element("empty").textContent = "Quilto needs WebGL 2, which isn’t available here or is turned off.";
     throw error;
   }
 }

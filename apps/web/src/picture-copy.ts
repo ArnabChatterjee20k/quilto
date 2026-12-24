@@ -1,0 +1,21 @@
+/** In pixels of the original. */
+export interface PicturePart {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * A copy of a part in another size, for the graphics card. It is drawn on a canvas, because Chromium skips pixels when
+ * createImageBitmap crops and shrinks at once. The canvas is in ordinary memory, because WebKit on Linux hands any other
+ * bitmap to the graphics card with the wrong pixels.
+ */
+export function copyForGraphicsCard(original: ImageBitmap, { x, y, width, height }: PicturePart, copyWidth: number, copyHeight: number): ImageBitmap {
+  const canvas = new OffscreenCanvas(copyWidth, copyHeight);
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new RangeError("No memory for a copy of a picture");
+  context.imageSmoothingQuality = "high";
+  context.drawImage(original, x, y, width, height, 0, 0, copyWidth, copyHeight);
+  return canvas.transferToImageBitmap();
+}
