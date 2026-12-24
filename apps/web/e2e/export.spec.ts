@@ -352,8 +352,13 @@ test.describe("on a touch screen", () => {
       await expect(page.locator("#saving")).toBeVisible();
       await page.getByRole("button", { name: "Start over" }).click();
       const expectFreeButtons = async () => {
-        for (const button of ["Choose photos", "Choose a folder"]) await page.getByRole("button", { name: button }).click({ trial: true });
-        for (const button of ["Choose photos", "Choose a folder"]) await expect(page.getByRole("button", { name: button })).toBeInViewport({ ratio: 1 });
+        for (const [width, height] of [[568, 320], [390, 664]] as const) {
+          await page.setViewportSize({ width, height });
+          for (const name of ["Choose photos", "Choose a folder"]) {
+            await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+            await page.getByRole("button", { name }).click({ trial: true });
+          }
+        }
       };
       await expect(page.locator("#saving")).toContainText("Saving the earlier collage.");
       await expectFreeButtons();
