@@ -614,7 +614,7 @@ h1 {
 }
 
 /* Then there is no more room beside the zoom buttons than before. */
-.message:not([hidden]) ~ #zoom :is(#show-all-photos span, #zoom-level),
+:is(.message, #nothing-new-note):not([hidden]) ~ #zoom :is(#show-all-photos span, #zoom-level),
 #stage:has(#photo-toolbar:not([hidden]) #back-to-all-photos:not([hidden])) #show-all-photos {
   display: none;
 }
