@@ -35,8 +35,8 @@ import { listenForViewInput } from "./view-input.ts";
 const CLOSEST_SCALE = 8;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
-/** How long nothing has to happen on the start screen before `prepareStyles`. */
-const QUIET_START_MS = 2000;
+/** The page has been shown by then, and hardly anybody has picked a photo yet. */
+const PREPARE_STYLES_AFTER_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -296,7 +296,7 @@ const makeRoomForMessages = () => {
   requestFrame();
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
-setTimeout(prepareStyles, QUIET_START_MS);
+setTimeout(prepareStyles, PREPARE_STYLES_AFTER_MS);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   makeRoomForMessages();
@@ -681,12 +681,12 @@ function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): 
 
 /**
  * Draws a shadow and a frame once where nobody sees them. The graphics card prepares them the first time, which can take
- * over a second on a slow one, and right after the first photos that would disturb. Photos that come early, or come back
- * from an earlier visit, would have to wait for it, so it is only done when the start screen has been quiet for a while.
+ * over a second on a slow one. That disturbs least right after the page is shown, before anybody does something. A kept
+ * collage would have to wait for it, so nothing is drawn while one is opening.
  */
 function prepareStyles(): void {
   if (editing.choices.photoIds.length > 0 || library.isImporting || library.hasArrivals) return; // The previews are about to do it.
-  if (document.body.hasAttribute("data-opening")) return void setTimeout(prepareStyles, QUIET_START_MS);
+  if (document.body.hasAttribute("data-opening")) return void setTimeout(prepareStyles, PREPARE_STYLES_AFTER_MS);
   const photoStyle = { shadow: { strength: 0.5, softness: 10, distance: 5 }, frame: { kind: "print", width: 5 } } as const;
   renderer.setCollage({ ...collageNow(), photoStyle }, ["none"], Float32Array.of(-1000, -1000, 100, 100));
   renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
