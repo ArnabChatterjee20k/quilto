@@ -557,14 +557,14 @@ test.describe("on a phone", () => {
     await page.keyboard.type("Mia");
     await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
     const [before, text] = [await edge(page), await ring(page)];
-    await lateSwipe(page, onPhoto, () => expect(page.locator("#locked-note")).toBeVisible());
-    await expect(page.locator("#locked-note")).toBeHidden({ timeout: 500 }); // It would go by itself, but later.
+    await lateSwipe(page, onPhoto, () => expect(page.locator("#photo-note")).toBeVisible());
+    await expect(page.locator("#photo-note")).toBeHidden({ timeout: 500 }); // It would go by itself, but later.
     await expect(page.locator("#text-ring")).toBeVisible();
     expect((await edge(page)).x).toBeCloseTo(before.x + 40, 0);
     expect((await ring(page)).x).toBeCloseTo(text.x + 40, 0);
 
     await page.locator("#collage").dispatchEvent("pointerdown", { pointerId: 1, clientX: onPhoto.x + 40, clientY: onPhoto.y, pointerType: "touch", bubbles: true });
-    await expect(page.locator("#locked-note")).toBeVisible();
+    await expect(page.locator("#photo-note")).toBeVisible();
     await expect(page.locator("#text-ring")).toBeHidden();
   });
 

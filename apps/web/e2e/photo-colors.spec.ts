@@ -146,6 +146,37 @@ test("a photo's own colors go along when it is swapped, are there in the next vi
   await expect(page.locator("#own-colors-note")).toBeHidden();
 });
 
+test("a photo keeps its own colors when it is made large, when another one is, and in the next visit", async ({ page }) => {
+  test.slow();
+  const seen = async () => (await colorsOf(page)).sort();
+  const pickedPart = async () => {
+    const ring = await page.locator("#picked-ring").boundingBox();
+    const canvas = await page.locator("#collage-edge").evaluate(({ style }) => parseFloat(style.width) * parseFloat(style.height));
+    return ring ? (ring.width * ring.height) / canvas : 0;
+  };
+  await pickFirst(page);
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await look(page, "Black and white").click();
+  await expect.poll(seen, { timeout: 15_000 }).toEqual(["green", "grey", "red"]);
+  await page.getByRole("button", { name: "Make large" }).click();
+  await expect.poll(pickedPart).toBeGreaterThan(0.4);
+  await expect(look(page, "Black and white")).toBeChecked();
+  await expect(page.locator("#photo-note")).toBeHidden(); // It covers colors.
+  await expect.poll(seen).toEqual(["green", "grey", "red"]);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(look(page, "Original")).toBeChecked();
+  await page.getByRole("button", { name: "Make large" }).click();
+  await expect.poll(pickedPart).toBeGreaterThan(0.4);
+  await expect(look(page, "Original")).toBeChecked();
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
+  await expect.poll(seen, { timeout: 15_000 }).toEqual(["green", "grey", "red"]);
+});
+
 test("on a small phone, the colors of one photo open under the collage", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.locator("#panel-choice").getByRole("radio", { name: "Presets" }).click();
@@ -177,6 +208,16 @@ test("a slider that goes both ways is filled from its middle, and Warmth keeps i
   await page.keyboard.press("ArrowRight");
   await expect(slider(page, "Warmth")).toBeEnabled();
   await expect(slider(page, "Warmth")).toHaveValue("4");
+});
+
+test("a look that is undone before the page is drawn again isn't marked", async ({ page }) => {
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#photo-looks ui-segmented-control-item[value=black-and-white]")!.click();
+    document.querySelector<HTMLElement>("#undo")!.click();
+  });
+  await expect(look(page, "Original")).toBeChecked();
+  await look(page, "Black and white").click(); // It isn't taken for the chosen one.
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Black and white");
 });
 
 test("moving the collage leaves the settings alone, because each write to the page would cost every frame time", async ({ page }) => {

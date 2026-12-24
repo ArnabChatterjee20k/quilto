@@ -50,6 +50,7 @@ export function createPhotoColorsPanel(
   const shownNow = () => ownNow() ?? editing.choices.adjustments;
 
   function changedTo(adjustments: PhotoAdjustments): Partial<CollageChoices> {
+    last = []; // The control shows the change already. Undo can take it back before the next frame.
     if (!isForOne || picked === undefined) return { adjustments };
     return { ownAdjustments: { ...editing.choices.ownAdjustments, [picked]: adjustments } };
   }

@@ -20,17 +20,24 @@ function referenceWork(ms: number): number {
   return sum;
 }
 
+/** Of several times. A few in a thousand are far too low, even 0, because the thread's time was not brought up to date. */
+export function middle(times: readonly number[]): number {
+  const sorted = times.filter((time) => time > 0).sort((a, b) => a - b);
+  if (sorted.length === 0) throw new Error("No processor time was measured");
+  return sorted[Math.floor(sorted.length / 2)]!;
+}
+
 /**
- * The fastest of some runs as a part of the time allowed on a usual machine, so under 1 is fast enough. The allowed
+ * The middle one of some runs as a part of the time allowed on a usual machine, so under 1 is fast enough. The allowed
  * time is measured in turns with the work, because a slow machine and one with shared caches slow down both.
  */
 export function partOfAllowedTime(allowedMs: number, runs: number, work: (run: number) => void): number {
-  let fastest = Infinity;
-  let allowed = Infinity;
+  const times: number[] = [];
+  const allowed: number[] = [];
   for (let run = 0; run < runs; run++) {
-    fastest = Math.min(fastest, processorMs(() => work(run)));
-    allowed = Math.min(allowed, processorMs(() => referenceWork(allowedMs)));
+    times.push(processorMs(() => work(run)));
+    allowed.push(processorMs(() => referenceWork(allowedMs)));
   }
-  console.log(`fastest ${fastest.toFixed(2)} ms, allowed ${allowed.toFixed(2)} ms`);
-  return fastest / allowed;
+  console.log(`middle ${middle(times).toFixed(2)} ms, allowed ${middle(allowed).toFixed(2)} ms`);
+  return middle(times) / middle(allowed);
 }

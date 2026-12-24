@@ -8,7 +8,7 @@ const numbers = new Intl.NumberFormat("en");
 /** For the first look at a file's size and date the page waits for the disk, up to some seconds for 1,000 files. */
 const COMPARE_BUDGET_MS = 4;
 /** What the person can change about a single photo. */
-const ABOUT_PHOTOS = ["photoIds", "lockedPhotoIds", "enlargedPhotoId", "crops", "ownAdjustments", "arrangement"] as const;
+const ABOUT_PHOTOS = ["photoIds", "lockedPhotoIds", "largePhotoIds", "crops", "ownAdjustments", "arrangement"] as const;
 
 /** Tells after an import which photos were in the collage already, and can take the new ones out again. */
 export interface PhotosAddedTwice {
