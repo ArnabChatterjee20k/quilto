@@ -18,6 +18,8 @@ export interface SharpenedPhotos {
 export interface SharperPhotos {
   /** Something moved, or photos came or went: drops the waiting copies and starts over when it is still. */
   postpone(): void;
+  /** Files that could not be read may be readable now. */
+  tryAgain(): void;
   /** Copies one finished bitmap to the GPU. Returns whether there are more for the next frames. */
   uploadNext(): boolean;
 }
@@ -78,6 +80,10 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
 
   return {
     postpone,
+    tryAgain() {
+      unreadableIds.clear();
+      postpone();
+    },
     uploadNext() {
       const next = isStill ? finished.shift() : undefined;
       if (!next) return false;

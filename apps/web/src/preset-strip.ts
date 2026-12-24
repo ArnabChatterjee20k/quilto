@@ -30,6 +30,9 @@ export interface PresetStrip {
   readonly isOutdated: boolean;
 }
 
+/** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
+const PAUSE_MS = 300;
+
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
@@ -59,6 +62,8 @@ export function createPresetStrip(
   let colors: readonly PhotoColor[] = [];
   let colorsOf: ReadonlySet<string> = new Set();
   let isOutdated = false;
+  /** Runs while changes follow each other. */
+  let pause: number | undefined;
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
 
@@ -118,12 +123,18 @@ export function createPresetStrip(
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
     isOutdated = true;
     showBusy();
-    requestFrame();
+    clearTimeout(pause);
+    pause = window.setTimeout(() => {
+      pause = undefined;
+      requestFrame();
+    }, PAUSE_MS);
   }
 
   function drawNext(): boolean {
     // With Keep layout on, previews follow the sliders, but only once they are let go.
     if (!isOutdated || editing.history.gesture) return false;
+    // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
+    if (!strip.checkVisibility()) return false;
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return false;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
@@ -144,6 +155,8 @@ export function createPresetStrip(
       void findColors(samples);
       return false;
     }
+    // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
+    if (pause !== undefined) return false;
     const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
@@ -203,7 +216,10 @@ export function createPresetStrip(
       if (colorsOf !== from) return;
       colors = found;
     }
-    show(editing.choices);
+    // A frame may have drawn the previews with the old colors meanwhile.
+    isOutdated = true;
+    showBusy();
+    requestFrame();
   }
 
   function showBusy(): void {

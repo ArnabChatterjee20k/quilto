@@ -152,12 +152,12 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(stage, pixels, 80, 80, YELLOW);
   },
 
-  async "photos lose their sides equally, a third of the lost height at the top, and are never stretched"() {
-    // 16 px stripes. A square cell shows 64 px, which is 4 whole stripes: the middle of the wide photo, the tall one from 16 px down.
+  async "photos lose their sides equally, a third of the lost height at the top but at most 8% of the photo, and are never stretched"() {
+    // 16 px stripes. A square cell shows 64 px, which is 4 whole stripes: the middle of the wide photo, the tall one from 8 px down, which is its second stripe.
     const stripes = (position: number) => [RED, GREEN, BLUE, YELLOW][Math.floor(position / 16) % 4]!;
     const stage = openStage(200, 100);
     await stage.set("wide", photo(128, 64, (x) => stripes(x)));
-    await stage.set("tall", photo(64, 112, (_, y) => stripes(y)));
+    await stage.set("tall", photo(64, 100, (_, y) => stripes(y + 8)));
     stage.renderer.setCollage(collageOf(200, 100), ["wide", "tall"], grid(2, 2, 100, 100));
     const pixels = stage.pixels();
     [BLUE, YELLOW, RED, GREEN].forEach((color, i) => {
@@ -753,7 +753,7 @@ const checks: Record<string, () => Promise<void>> = {
               if (outside > 0) continue;
               const { width: photoWidth, height: photoHeight } = originalOf(photoIds[i]!);
               const scale = Math.max(width / photoWidth, height / photoHeight);
-              const centerInPhoto = (photoHeight - height / scale) / 3 + height / 2 / scale; // the tile's center in the photo
+              const centerInPhoto = Math.min((photoHeight - height / scale) / 3, photoHeight * 0.08) + height / 2 / scale; // the tile's center in the photo
               // Each colour reaches 255 across the whole photo.
               color = [255 * (0.5 + across / scale / photoWidth), 0, 255 * (centerInPhoto + down / scale) / photoHeight, 255];
             }
@@ -799,7 +799,8 @@ const checks: Record<string, () => Promise<void>> = {
           const scale = Math.max(width / photoWidth, height / photoHeight) * zoom;
           const centerOf = (whole: number, part: number, loss: number, point: number | undefined) =>
             point === undefined || Number.isNaN(point) ? (whole - part) * loss + part / 2 : Math.min(whole - part / 2, Math.max(part / 2, point * whole));
-          const centerX = centerOf(photoWidth, width / scale, 1 / 2, crop?.x), centerY = centerOf(photoHeight, height / scale, 1 / 3, crop?.y);
+          const topLoss = Math.min(1 / 3, (0.08 * photoHeight) / Math.max(1e-9, photoHeight - (height / scale) * zoom));
+          const centerX = centerOf(photoWidth, width / scale, 1 / 2, crop?.x), centerY = centerOf(photoHeight, height / scale, topLoss, crop?.y);
           const angle = (angles?.[i] ?? 0) * Math.PI / 180;
           const range = (side: number) => 255 * Math.min(1, side * 2 / Math.max(photoWidth, photoHeight));
           for (let y = -height / 2 + 1.25; y < height / 2 - 1; y += 3.5) {
@@ -944,6 +945,51 @@ const checks: Record<string, () => Promise<void>> = {
         if (Math.abs(area - expected) > expected * 0.003) throw new Error(`${what}: covers ${area} px, expected ${expected}`);
         if (Math.hypot(centerX / area - 100 - shift, centerY / area - 95 - shift) > 0.03) throw new Error(`${what}: center at ${centerX / area}, ${centerY / area}`);
         if (partlyCovered < 150) throw new Error(`${what}: only ${partlyCovered} smooth edge pixels`);
+      }
+    }
+  },
+
+  async "hexagons and circles have smooth edges and their exact size, also turned or stretched"() {
+    const stage = openStage(200, 200);
+    await stage.set("a", photo(64, 64, () => WHITE));
+    for (const [outline, width, height, partOfBox] of [
+      ["hexagon", 100, 115.5, 0.75], ["hexagon", 130, 60, 0.75], ["circle", 110, 110, Math.PI / 4], ["circle", 120, 60, (1 + Math.PI / 4) / 2],
+    ] as const) {
+      for (const angle of [0, 17, 90]) {
+        for (const shift of [0, 0.3]) {
+          stage.renderer.setCollage(collageOf(200, 200, { outline, gap: 3 }), ["a"], Float32Array.of(35 + shift, 40 + shift, width, height), Float32Array.of(angle));
+          const pixels = stage.pixels();
+          let area = 0, partlyCovered = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const covered = pixels[i]! / 255;
+            area += covered;
+            if (covered > 0.02 && covered < 0.98) partlyCovered++;
+          }
+          const expected = width * height * partOfBox;
+          const what = `${outline} ${width} x ${height}, angle ${angle}, shift ${shift}`;
+          if (Math.abs(area - expected) > expected * 0.004) throw new Error(`${what}: covers ${area} px, expected ${expected}`);
+          if (partlyCovered < 100) throw new Error(`${what}: only ${partlyCovered} smooth edge pixels`);
+        }
+      }
+    }
+  },
+
+  async "no line shows between hexagons without a gap, at any zoom"() {
+    const stage = openStage(240, 240);
+    for (const id of ids(23)) await stage.set(id, photo(64, 64, () => WHITE));
+    const collage = collageOf(240, 240, { layout: { kind: "honeycomb" } });
+    const placements = placePhotos(ids(23).map((id) => ({ id, width: 64, height: 64 })), collage);
+    stage.renderer.setCollage(collage, ids(23), placements);
+    for (const scale of [0.37, 1, 1.61]) {
+      stage.renderer.setView({ scale, offsetX: 0.4, offsetY: 0.7 });
+      const pixels = stage.pixels();
+      // Between the leftmost and rightmost photo of each middle row there is nothing but photos.
+      const [, top, width, height] = placements as unknown as [number, number, number, number];
+      const rows = Math.round((240 - top * 2 - height) / (height * 0.75));
+      for (let row = 1; row < rows; row++) {
+        for (let y = Math.ceil((top + row * height * 0.75) * scale + 1); y < (top + height * (row * 0.75 + 0.25)) * scale; y++) {
+          for (let x = Math.ceil(width * 1.6 * scale); x < Math.min(239, (240 - width * 1.6) * scale); x++) expectPixel(stage, pixels, x, y, WHITE, 2);
+        }
       }
     }
   },

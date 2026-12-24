@@ -1,4 +1,5 @@
-import type { Placements } from "./collage.ts";
+import type { Outline, Placements } from "./collage.ts";
+import { tilesOverlap } from "./outline.ts";
 
 /** Overlapping by less than this share of a short side is only touching. */
 const TOUCHING = 0.005;
@@ -9,7 +10,7 @@ const TOUCHING = 0.005;
  * order, and tiles on the same level never shade each other. Photos in a grid are all on level 0. A tile that lies on
  * another one is raised, so it shades every lower tile near it, also one it only touches.
  */
-export function stackLevels(placements: Placements, angles?: Float32Array): Uint32Array {
+export function stackLevels(placements: Placements, angles?: Float32Array, outline: Outline = "rectangle"): Uint32Array {
   const count = Math.floor(placements.length / 4);
   const levels = new Uint32Array(count);
   const centerX = new Float64Array(count), centerY = new Float64Array(count);
@@ -38,6 +39,10 @@ export function stackLevels(placements: Placements, angles?: Float32Array): Uint
     bottom = Math.max(bottom, centerY[i]!);
   }
 
+  const tileAt = (i: number) => ({
+    x: centerX[i]!, y: centerY[i]!, width: halfWidth[i]! * 2, height: halfHeight[i]! * 2, angle: angles?.[i] || 0,
+  });
+
   /** Two rectangles are apart when a line along one of their sides fits between them. */
   function overlaps(a: number, b: number): boolean {
     const x = centerX[b]! - centerX[a]!, y = centerY[b]! - centerY[a]!;
@@ -47,7 +52,7 @@ export function stackLevels(placements: Placements, angles?: Float32Array): Uint
     const isApart = (tile: number, other: number) =>
       Math.abs(x * cos[tile]! + y * sin[tile]!) >= halfWidth[tile]! + alike * halfWidth[other]! + across * halfHeight[other]! - touching
       || Math.abs(y * cos[tile]! - x * sin[tile]!) >= halfHeight[tile]! + across * halfWidth[other]! + alike * halfHeight[other]! - touching;
-    return !isApart(a, b) && !isApart(b, a);
+    return !isApart(a, b) && !isApart(b, a) && (outline === "rectangle" || tilesOverlap(tileAt(a), tileAt(b), outline, touching));
   }
 
   // Each tile is only compared with those in the same squares of a grid over the canvas. The squares are about as large

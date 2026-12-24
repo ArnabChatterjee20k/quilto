@@ -41,9 +41,9 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
       const { topColor, color, orientation } = photos[i]!;
       expected.push([x + 2 * scale, y + 2 * scale, "#ffffff"]); // Outside the rounded corner.
       const upright = sizes[i]!;
-      // Where the colors meet. A third of the height that doesn't fit is cut off at the top.
+      // Where the colors meet. A third of the height that doesn't fit is cut off at the top, but at most 8% of the photo.
       const lostHeight = Math.max(0, upright.height - (upright.width * height) / width);
-      const middle = y + ((upright.height / 2 - lostHeight / 3) / (upright.height - lostHeight)) * height;
+      const middle = y + ((upright.height / 2 - Math.min(lostHeight / 3, upright.height * 0.08)) / (upright.height - lostHeight)) * height;
       if (orientation === 6) expected.push([x + width * 0.45, y + height / 2, color], [x + width * 0.55, y + height / 2, topColor!]);
       // A thumbnail would blur them over many of the file's pixels.
       else expected.push([x + width / 2, middle - 5, topColor ?? color], [x + width / 2, middle + 5, color]);
@@ -429,7 +429,7 @@ test.describe("on a touch screen", () => {
           await page.setViewportSize({ width, height });
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           // Without scrolling, which a click would do first.
-          const covered = await page.locator("#empty button").evaluateAll((buttons) =>
+          const covered = await page.locator("#empty button:visible").evaluateAll((buttons) =>
             buttons.filter((button) => {
               const { left, right, top, bottom } = button.getBoundingClientRect();
               return [[left + 9, top + 9], [right - 9, bottom - 9]].some(([x, y]) => !button.contains(document.elementFromPoint(x!, y!)));
@@ -508,7 +508,7 @@ test("photos whose files are gone or changed are named, and nothing is saved", a
     await expect(page.locator("#unreadable-names li")).toHaveText(["a.jpg", "<b>b.jpg"]);
     expect(await storedPictures(page)).toBe(0);
     expect(downloads).toBe(0);
-    await page.getByRole("button", { name: "Dismiss" }).click();
+    await page.locator("#dismiss-saving-result").click();
     await expect(page.locator("#saving-result")).toBeHidden();
     await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   } finally {
@@ -577,11 +577,15 @@ test("a browser without private storage still saves", async ({ page }) => {
   expect(await storedPictures(page)).toBe(0);
 });
 
-test("several exports keep at most four files and no worker", async ({ page }) => {
+test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
+  await page.clock.install();
+  await page.reload(); // So the page never has the real clock.
   await choose(page, await generatePhotos(page, photos));
   for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
-  expect(await storedPictures(page)).toBe(4);
+  expect(await storedPictures(page)).toBe(5);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  await page.clock.runFor(60_000);
+  await expect.poll(() => storedPictures(page)).toBe(0);
 });
 
 test("on a phone everything fits", async ({ page }) => {
