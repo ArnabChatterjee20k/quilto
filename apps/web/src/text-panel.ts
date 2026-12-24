@@ -1,6 +1,6 @@
 import "@ui-sdk/web/segmented-control";
-import { changeText, textFonts, textLimits } from "@quilto/engine";
-import type { CanvasSize, CollageText, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
+import { changeText, maxUndoSteps, textFonts, textLimits } from "@quilto/engine";
+import type { CanvasSize, CollageText, EditStep, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -10,6 +10,7 @@ import { textFit } from "./text-drawing.ts";
 import { onCanvas, WIDEST, withFirstWords, withFont, withSize, withWholeWords, withWords } from "./text-fitting.ts";
 import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
+import { forgetEarlyRooms, noteOpenedTitle } from "./title-strip.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
@@ -30,6 +31,12 @@ export interface TextPanel {
   pauseTyping(): boolean;
   /** These come from an earlier visit, in which a font can have been missing. */
   noteOpened(texts: readonly CollageText[]): void;
+  /** The last thing that the person did is choosing a font that isn't there yet, so that is what Undo takes back. */
+  readonly awaitsFont: boolean;
+  /** Takes that back, or returns false when a step is what Undo takes back. */
+  giveUpLastFont(): boolean;
+  /** For Undo and Redo: a font that comes after them would be a new step, and leave nothing to redo. */
+  giveUpFonts(): void;
   /** Another panel is shown on a narrow screen, where texts have their own. */
   noteShown(panel: string): void;
 }
@@ -37,6 +44,7 @@ export interface TextPanel {
 /** The text section: typing in a field, which is safer on a phone than typing on the collage, and what the text looks like. */
 export function createTextPanel(
   editing: Editing, texts: TextPicking, joinDrags: JoinDrags, canvasSize: () => CanvasSize, photoColors: () => readonly PhotoColor[], showPanel: (name: string) => void,
+  withPlacesFrom: (before: CollageChoices, after: CollageChoices) => CollageChoices, onAwaitedFont: () => void,
 ): TextPanel {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const section = element("text-section") as HTMLDetailsElement;
@@ -120,18 +128,23 @@ export function createTextPanel(
     const arrived = fittedEarly.filter(({ made }) => hasTextFonts([made]));
     if (arrived.length === 0) return;
     fittedEarly = fittedEarly.filter((fit) => !arrived.includes(fit));
-    for (const { made, again } of arrived) {
-      const fitted = again();
-      editing.correctTexts((text) => {
-        if (text.id !== made.id || text.words !== made.words || text.font !== made.font) return text;
-        // Resized since, so its size is the person's own.
-        if (text.titleAt) return text.size === made.size ? changeText([text], text.id, { size: fitted.size })[0]! : text;
-        const { x, y, width, size } = text.width === made.width && text.size === made.size
-          ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
-          : withRoomForWords(text);
-        return changeText([text], text.id, { x, y, width, size })[0]!;
-      });
-    }
+    const fits = arrived.map(({ made, again }) => ({ made, fitted: again() }));
+    const titles: CollageText[] = [];
+    editing.correctTexts((text) => fits.reduce(fit, text), (before, after) => {
+      titles.push(...before.texts.filter((text) => text.titleAt && hasTextFonts([text])));
+      return withPlacesFrom(before, after);
+    });
+    forgetEarlyRooms(titles);
+  }
+
+  function fit(text: CollageText, { made, fitted }: { readonly made: CollageText; readonly fitted: CollageText }): CollageText {
+    if (text.id !== made.id || text.words !== made.words || text.font !== made.font) return text;
+    // Resized since, so its size is the person's own.
+    if (text.titleAt) return text.size === made.size ? changeText([text], text.id, { size: fitted.size })[0]! : text;
+    const { x, y, width, size } = text.width === made.width && text.size === made.size
+      ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
+      : withRoomForWords(text);
+    return changeText([text], text.id, { x, y, width, size })[0]!;
   }
 
   /** What was typed becomes one undo step. A text that has lost all its words is gone. */
@@ -193,29 +206,42 @@ export function createTextPanel(
   element("stop-typing").addEventListener("click", () => words.blur());
 
   /** By text, the font that was chosen and isn't used yet. */
-  const awaitedFonts = new Map<string, { readonly name: TextFont; isLoaded: boolean }>();
+  const awaitedFonts = new Map<string, { readonly name: TextFont; readonly stepCount: number; readonly step: EditStep<CollageChoices> | undefined; isLoaded: boolean }>();
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
-    const chosen = { name, isLoaded: false };
+    pauseTyping(); // Or what was typed before would come after it.
+    const { undoSteps } = editing.history;
+    const chosen = { name, stepCount: undoSteps.length, step: undoSteps.at(-1), isLoaded: false };
+    awaitedFonts.delete(id); // So the last one that was chosen comes last.
     awaitedFonts.set(id, chosen);
+    onAwaitedFont();
     await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
     chosen.isLoaded = true;
     useLoadedFonts();
+    onAwaitedFont(); // Undo may name something else now, also when the text had that font.
   });
+  const textWith = (id: string) => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
   /** A drag that is taken back would take the font with it, so that ends first. */
   function useLoadedFonts(): void {
     for (const [id, { name, isLoaded }] of awaitedFonts) {
       if (!isLoaded) continue;
       if (texts.isCarrying || !pauseTyping()) return;
       awaitedFonts.delete(id);
-      const textNow = () => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
-      const text = textNow();
+      const text = textWith(id);
       if (!text) continue;
       const again = () => withFont(text, name, canvasSize());
       texts.change("Font", changesOf(again()), id);
-      noteEarlyFit(text, textNow()!, again);
+      noteEarlyFit(text, textWith(id)!, again);
     }
+  }
+  /** The text whose font was chosen after all steps there are, and is still on its way. */
+  function lastAwaited(): string | undefined {
+    const { undoSteps, gesture } = editing.history;
+    if (gesture && gesture.state !== editing.choices) return undefined;
+    const isLastStep = ({ stepCount, step }: { readonly stepCount: number; readonly step: unknown }) =>
+      stepCount === undoSteps.length && (stepCount < maxUndoSteps || step === undoSteps.at(-1)); // Then each new step pushes one out.
+    return [...awaitedFonts].findLast(([id, chosen]) => isLastStep(chosen) && textWith(id))?.[0];
   }
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
   backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
@@ -345,7 +371,22 @@ export function createTextPanel(
     startTyping,
     stopTyping,
     pauseTyping,
-    noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
+    noteOpened(texts) {
+      for (const text of texts) if (text.titleAt) noteOpenedTitle(text);
+      fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }));
+    },
+    get awaitsFont() {
+      return lastAwaited() !== undefined;
+    },
+    giveUpLastFont() {
+      const id = lastAwaited();
+      shownChoices = undefined; // The buttons show the font that the text has.
+      return id !== undefined && awaitedFonts.delete(id);
+    },
+    giveUpFonts() {
+      awaitedFonts.clear();
+      shownChoices = undefined;
+    },
     noteShown(panel) {
       const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
       if (panel === "text") {
@@ -357,7 +398,7 @@ export function createTextPanel(
 }
 
 /** Whether this names a gesture that lasts as long as the field for words is used. */
-export const isTyping = (label: string | undefined) => label === "Add text" || label === "Edit text";
+export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

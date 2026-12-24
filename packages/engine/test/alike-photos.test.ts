@@ -1,0 +1,63 @@
+import { expect, test } from "vitest";
+import { alikePhotos } from "../src/index.ts";
+import type { Thumbnail } from "../src/index.ts";
+import { randomFrom } from "./random.ts";
+
+interface Shot {
+  /** The middle of what it shows, and how wide, as parts of the scene. */
+  readonly at?: readonly [x: number, y: number];
+  readonly width?: number;
+  readonly size?: readonly [number, number];
+  readonly light?: number;
+  readonly turned?: number;
+}
+
+/** A photo of a made-up place: things of many sizes in a few colors. The same `seed` is the same place. */
+function photoOf(seed: number, { at = [0.5, 0.5], width: shown = 0.7, size: [width, height] = [48, 36], light = 1, turned = 0 }: Shot = {}, palette = seed): Thumbnail {
+  const [random, colorRandom, noise] = [randomFrom(seed * 7919), randomFrom(palette * 6271 + 1000), randomFrom(seed * 104729 + width + Math.round(at[0] * 1000))];
+  const colors = Array.from({ length: 5 }, () => [0, 1, 2].map(() => 30 + colorRandom() * 200));
+  const things = Array.from({ length: 40 }, (_, i) => ({ x: random(), y: random(), radius: 0.35 / Math.sqrt(i + 1), color: colors[Math.floor(random() * colors.length)]! }));
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [right, down] = [((x + 0.5) / width - 0.5) * shown, (((y + 0.5) / height - 0.5) * shown * height) / width];
+      const [sceneX, sceneY] = [at[0] + right * Math.cos(turned) - down * Math.sin(turned), at[1] + right * Math.sin(turned) + down * Math.cos(turned)];
+      const thing = things.findLast((one) => Math.hypot(one.x - sceneX, one.y - sceneY) < one.radius);
+      (thing?.color ?? colors[0]!).forEach((value, i) => (pixels[(y * width + x) * 4 + i] = value * light + (noise() - 0.5) * 12));
+      pixels[(y * width + x) * 4 + 3] = 255;
+    }
+  }
+  return { width, height, pixels };
+}
+
+const pairsIn = (photos: readonly Thumbnail[]) => [...alikePhotos(photos)].flatMap((others, i) => others.map((other) => [other, i]));
+
+test("the next moments of the same thing look alike", () => {
+  const places = [1, 2, 3, 4, 5, 6];
+  const others: Shot[] = [
+    { at: [0.54, 0.47] }, { width: 0.5 }, { at: [0.45, 0.5], light: 0.75 }, { size: [36, 48], width: 0.5 }, { size: [48, 48], width: 0.6 }, { at: [0.48, 0.52], turned: 0.05 },
+  ];
+  for (const other of others) {
+    const found = places.filter((place) => pairsIn([photoOf(place), photoOf(place, other)]).length === 1);
+    expect(found.length, JSON.stringify(other)).toBeGreaterThanOrEqual(5);
+  }
+});
+
+test("photos of other things count as different, also in the same colors", () => {
+  const photos = Array.from({ length: 30 }, (_, i) => photoOf(i + 1, {}, i % 3));
+  expect(pairsIn(photos).length).toBeLessThanOrEqual(4); // Of 435.
+});
+
+test("photos with hardly anything in them don't look like anything", () => {
+  const sky = (brightest: number): Thumbnail => ({ width: 48, height: 32, pixels: Uint8ClampedArray.from({ length: 48 * 32 * 4 }, (_, i) => brightest - i / 300 - (i % 4 === 0 ? 60 : 0)) });
+  expect(pairsIn([sky(220), sky(230), sky(200)])).toEqual([]);
+  const plain = (value: number): Thumbnail => ({ width: 48, height: 32, pixels: new Uint8ClampedArray(48 * 32 * 4).fill(value) });
+  expect(pairsIn([plain(200), plain(200), plain(210), { width: 1, height: 1, pixels: new Uint8ClampedArray(4) }, { width: 48, height: 1, pixels: new Uint8ClampedArray(192) }])).toEqual([]);
+});
+
+test("photos that were compared before aren't compared again", () => {
+  const photos = [photoOf(1), photoOf(1, { width: 0.6 }), photoOf(2), photoOf(1, { width: 0.65 })];
+  expect([...alikePhotos(photos)]).toEqual([[], [0], [], expect.arrayContaining([0, 1])]);
+  expect([...alikePhotos(photos, 3)]).toEqual([expect.arrayContaining([0, 1])]);
+  expect([...alikePhotos(photos, 4)]).toEqual([]);
+});
