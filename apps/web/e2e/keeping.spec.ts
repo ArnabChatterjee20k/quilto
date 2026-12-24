@@ -669,6 +669,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await thumb.focus();
         await page.keyboard.press(end);
       }
+      await nextFrame(page); // Only then -180° is shown as 180°.
       const before = await values();
       for (const value of before) seen.add(value.split(" ")[0]!);
       await kept(page, 1000);
@@ -722,7 +723,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   const [x, y, width, height] = placements.subarray(4, 8) as unknown as [number, number, number, number]; // The second photo, which didn't move.
   /** Whether the photo reaches into the middle and into the corner of its tile. */
   const seenIn = async (canvas: string) => {
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await nextFrame(page);
     await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
     const picture = await page.locator(canvas).screenshot();
     return page.evaluate(async ([file, points, color]) => {
@@ -785,11 +786,11 @@ test("swapped photos are back where they were, also after Start over and other s
   // Photos of other shapes, so it shows whose place each one has.
   const shapes = (name: string) => generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${name}-${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color })));
   await choose(page, await shapes("first"));
-  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
   await swapFirstTwo();
   await page.getByRole("button", { name: "Start over" }).click();
   await choose(page, await shapes("second"));
-  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
   await kept(page);
   const unswapped = await screenshotOf(page);
   await swapFirstTwo();
@@ -1201,6 +1202,10 @@ async function choose(page: Page, files: readonly PhotoFile[]): Promise<void> {
   await expect(page.locator("#collage")).toBeVisible(); // A phone has no room for the number of photos.
 }
 
+async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
 async function expectPhotos(page: Page, count: number): Promise<void> {
   await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
 }
@@ -1276,7 +1281,7 @@ async function expectStartScreenInView(page: Page, names: readonly string[]): Pr
   await expect(page.locator("#removed")).toBeVisible();
   for (const [width, height] of [[1280, 800], [390, 844], [390, 664], [360, 640], [320, 568], [568, 320]] as const) {
     await page.setViewportSize({ width, height });
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await nextFrame(page);
     const inView = await page.locator("#empty :is(button, a):visible").evaluateAll((controls) =>
       controls.filter((control) => {
         const { left, right, top, bottom } = control.getBoundingClientRect();

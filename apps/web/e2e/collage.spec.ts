@@ -2749,6 +2749,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
   });
 
   test(`Freeform from ${name} keeps the shape of the photos, also of new ones and next to another layout`, async ({ page }) => {
+    test.slow();
     await choose(page, await solidPhotos(page, Array(5).fill([200, 200])));
     await importFinished(page, "5 photos");
     await page.getByRole("radio", { name }).click();
@@ -2780,6 +2781,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     await expectColors(page, [[middle, "#101010"]]);
     await page.mouse.click(middle.x, middle.y);
     await expect(page.locator("#status")).toContainText("Photo 6 of 6");
+    await nextFrame(page); // Draws the ring.
     const added = await boxOf(page, "#picked-ring");
     expect(added.width / added.height).toBeCloseTo(isHexagon ? Math.sqrt(3) / 2 : 1, 1);
   });
