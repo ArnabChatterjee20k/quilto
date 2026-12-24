@@ -90,10 +90,14 @@ export interface Renderer {
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
   /**
-   * The top left `width` by `height` device pixels of what `draw` just drew. It arrives when the GPU has got that far, so
-   * nothing waits for it. Call it right after `draw`. Undefined when the context is lost or the area doesn't fit the element.
+   * A small picture of another collage, `width` by `height` device pixels, with the thumbnails that are here. Neither the
+   * element nor what it shows next changes. The picture arrives when the GPU has got that far, so nothing waits for it.
+   * Undefined when the context is lost.
    */
-  readDrawing(width: number, height: number): Promise<ImageData | undefined>;
+  drawApart(
+    width: number, height: number, collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
+    crops?: readonly (PhotoCrop | undefined)[],
+  ): Promise<ImageData | undefined>;
   /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
    * under the photos of one level of `stackLevels`: on level 0 the background, and on each level its shadows and frames.
@@ -194,6 +198,8 @@ export function createRenderer(
   let cropsChanged = false;
   let drawCalls = 0;
   let drawMs = 0;
+  /** What is drawn to, when it isn't the element. */
+  let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
 
   const plainResources = createResources(gl, false, false);
@@ -420,8 +426,10 @@ export function createRenderer(
     if (disposed) return;
     const startedAt = performance.now();
     drawCalls = 0;
-    if (collage) backgroundDrawing.prepare(background, collage.canvas);
-    gl!.viewport(0, 0, element.width, element.height);
+    if (collage) backgroundDrawing.prepare(background, collage.canvas, apart !== undefined);
+    const { width: widthPx, height: heightPx } = apart ?? element;
+    if (apart) gl!.bindFramebuffer(gl!.FRAMEBUFFER, apart.framebuffer);
+    gl!.viewport(0, 0, widthPx, heightPx);
     gl!.disable(gl!.SCISSOR_TEST);
     gl!.clearColor(0, 0, 0, 0);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
@@ -436,7 +444,7 @@ export function createRenderer(
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
       const lowest = Math.ceil(bottom);
-      const keepToCanvas = () => gl!.scissor(left, element.height - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
+      const keepToCanvas = () => gl!.scissor(left, heightPx - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
       keepToCanvas();
       if (levelToDraw) {
         // The background is on level 0.
@@ -445,7 +453,7 @@ export function createRenderer(
         gl!.clearColor(red * opacity, green * opacity, blue * opacity, opacity);
         gl!.clear(gl!.COLOR_BUFFER_BIT);
       } else {
-        backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, element.height, checkerPx);
+        backgroundDrawing.draw(background, collage.canvas, { scale, offsetX, offsetY }, heightPx, checkerPx);
         drawCalls++;
       }
 
@@ -455,12 +463,12 @@ export function createRenderer(
 
       // Fading the finished picture once, not each photo, keeps what is covered from showing through.
       for (const { at, covered } of partlyCovered(offsetX, right)) {
-        gl!.scissor(at, 0, 1, element.height);
+        gl!.scissor(at, 0, 1, heightPx);
         backgroundDrawing.fade(covered);
         drawCalls++;
       }
       for (const { at, covered } of partlyCovered(offsetY, bottom)) {
-        gl!.scissor(0, element.height - at - 1, element.width, 1);
+        gl!.scissor(0, heightPx - at - 1, widthPx, 1);
         backgroundDrawing.fade(covered);
         drawCalls++;
       }
@@ -514,7 +522,7 @@ export function createRenderer(
     }
     placementsChanged = cropsChanged = false;
     gl!.useProgram(program);
-    gl!.uniform2f(uniforms.elementPx, element.width, element.height);
+    gl!.uniform2f(uniforms.elementPx, (apart ?? element).width, (apart ?? element).height);
     gl!.uniform3f(uniforms.viewPx, scale, offsetX, offsetY);
     gl!.uniform2f(uniforms.canvasSize, canvas.width, canvas.height);
     gl!.uniform1f(uniforms.cornerRadius, cornerRadius);
@@ -550,6 +558,44 @@ export function createRenderer(
     gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
     gl!.drawArraysInstanced(gl!.TRIANGLE_STRIP, 0, stylingBuffer ? VERTICES.styled : VERTICES.plain, count);
     drawCalls++;
+  }
+
+  function setCollage(...[nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops, nextWhole, nextAdjustments]: Parameters<Renderer["setCollage"]>): void {
+    if (disposed) return;
+    collage = nextCollage;
+    background = asBackground(nextCollage.background);
+    outline = outlineOf(nextCollage);
+    cornerRadius = cornerRadiusOf(nextCollage);
+    photoIds = nextPhotoIds;
+    placements = nextPlacements;
+    angles = nextAngles;
+    photoCrops = nextCrops;
+    whole = nextWhole;
+    photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
+    adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments);
+    photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, outline);
+    placementsChanged = cropsChanged = true;
+  }
+
+  /** What was just drawn, from the framebuffer that is bound now. */
+  async function readPixels(width: number, height: number): Promise<ImageData | undefined> {
+    const buffer = gl!.createBuffer();
+    gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, buffer);
+    gl!.bufferData(gl!.PIXEL_PACK_BUFFER, width * height * 4, gl!.STREAM_READ);
+    gl!.readPixels(0, 0, width, height, gl!.RGBA, gl!.UNSIGNED_BYTE, 0);
+    gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, null);
+    const done = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+    gl!.flush();
+    // Neither object is known any more once the context was lost, even if it has come back.
+    while (gl!.isSync(done) && gl!.clientWaitSync(done, 0, 0) === gl!.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 4));
+    if (!gl!.isSync(done)) return undefined;
+    const bottomUp = new Uint8Array(width * height * 4);
+    gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, buffer);
+    gl!.getBufferSubData(gl!.PIXEL_PACK_BUFFER, 0, bottomUp);
+    gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, null);
+    gl!.deleteBuffer(buffer);
+    gl!.deleteSync(done);
+    return uprightImage(bottomUp, width, height);
   }
 
   function onContextLost(event: Event): void {
@@ -606,22 +652,7 @@ export function createRenderer(
       cropsChanged = true;
     },
 
-    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops, nextWhole, nextAdjustments) {
-      if (disposed) return;
-      collage = nextCollage;
-      background = asBackground(nextCollage.background);
-      outline = outlineOf(nextCollage);
-      cornerRadius = cornerRadiusOf(nextCollage);
-      photoIds = nextPhotoIds;
-      placements = nextPlacements;
-      angles = nextAngles;
-      photoCrops = nextCrops;
-      whole = nextWhole;
-      photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
-      adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments);
-      photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, outline);
-      placementsChanged = cropsChanged = true;
-    },
+    setCollage,
 
     setBackground(nextBackground) {
       background = asBackground(nextBackground);
@@ -730,25 +761,26 @@ export function createRenderer(
       levelToDraw = undefined;
     },
 
-    async readDrawing(width, height) {
-      if (disposed || gl.isContextLost() || width > element.width || height > element.height) return undefined;
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
-      gl.bufferData(gl.PIXEL_PACK_BUFFER, width * height * 4, gl.STREAM_READ);
-      gl.readPixels(0, element.height - height, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
-      gl.flush();
-      // Neither object is known any more once the context was lost, even if it has come back.
-      while (gl.isSync(done) && gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 4));
-      if (!gl.isSync(done)) return undefined;
-      const bottomUp = new Uint8Array(width * height * 4);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, bottomUp);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      gl.deleteBuffer(buffer);
-      gl.deleteSync(done);
-      return uprightImage(bottomUp, width, height);
+    drawApart(width, height, ...[nextCollage, ...rest]) {
+      if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
+      const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, photoPlacements, view, drawCalls, drawMs };
+      const [framebuffer, pixels] = [gl.createFramebuffer(), gl.createRenderbuffer()];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, pixels);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixels);
+      setCollage(nextCollage, ...rest);
+      view = { scale: width / nextCollage.canvas.width / pixelRatio, offsetX: 0, offsetY: 0 };
+      apart = { framebuffer, width, height };
+      draw();
+      apart = undefined;
+      ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, photoPlacements, view, drawCalls, drawMs } = before);
+      placementsChanged = cropsChanged = true; // The buffers hold the other collage.
+      const image = readPixels(width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteRenderbuffer(pixels);
+      return image;
     },
 
     get stats() {
