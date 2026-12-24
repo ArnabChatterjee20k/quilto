@@ -111,7 +111,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
       else timer = setTimeout(write, SETTLED_MS);
     },
     addPicture(id, picture, file) {
-      ask({ task: "keep picture", id, picture: { ...picture, name: file.name, fileSize: file.size, fileDate: file.lastModified }, file });
+      ask({ task: "keep picture", id, picture: { ...picture, name: file.name }, file });
       if (hasAskedToStay) return;
       hasAskedToStay = true;
       // Otherwise the browser may remove everything when the disk gets full.

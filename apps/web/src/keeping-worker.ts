@@ -10,7 +10,7 @@ export type KeepingRequest =
   | { readonly task: "keep choices"; readonly choices: CollageChoices; readonly photoNames: readonly string[] }
   /** The page may be gone in a moment. */
   | { readonly task: "finish" }
-  | { readonly task: "keep picture"; readonly id: string; readonly picture: KeptPicture; readonly file: File }
+  | { readonly task: "keep picture"; readonly id: string; readonly picture: Omit<KeptPicture, "fileSize" | "fileDate">; readonly file: File }
   /** The person added a photo again whose original was missing. */
   | { readonly task: "keep original"; readonly id: string; readonly file: File }
   | { readonly task: "find other collages" }
@@ -128,7 +128,8 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "finish": return finish();
     case "keep picture":
       lost.delete(data.id);
-      known.set(data.id, { picture: data.picture, file: data.file });
+      // Reading these from the disk can wait for it, so the page doesn't do it.
+      known.set(data.id, { picture: { ...data.picture, fileSize: data.file.size, fileDate: data.file.lastModified }, file: data.file });
       lastPictureAt = Date.now();
       return void work();
     case "keep original": {

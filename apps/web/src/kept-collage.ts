@@ -192,13 +192,17 @@ function photoIds(value: unknown): string[] {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, at } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
     case "masonry": return { kind, columns: count(columns) };
     case "justified": return { kind, rows: count(rows) };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
+    case "feature":
+      if (at !== "corner" && at !== "center") throw new Unreadable();
+      return { kind, at };
+    case "scatter": return { kind };
     default: throw new Unreadable();
   }
 }

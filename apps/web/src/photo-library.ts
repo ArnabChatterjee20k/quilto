@@ -142,7 +142,10 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       if (shapeless.length > 0 && !isReadingShapes) readNextShapes();
     },
     complete(files, photoIds) {
+      const isIncomplete = ({ file, unreadable }: LibraryPhoto) => isStandIn(file) || unreadable;
+      if (!photoIds.some((id) => isIncomplete(library.get(id)!))) return { completedIds: [], others: files };
       const waiting = new Map<string, string[]>();
+      const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
       for (const id of photoIds) {
         const { file, likeness } = library.get(id)!;
         const key = isStandIn(file) ? likeness! : likenessOf(file);
@@ -150,10 +153,11 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       }
       const completedIds: string[] = [];
       const others = files.filter((file) => {
-        const id = waiting.get(likenessOf(file))?.shift();
+        // The browser reads the size and date from the disk, which adds up with 1,000 files.
+        const id = names.has(file.name) ? waiting.get(likenessOf(file))?.shift() : undefined;
         if (id === undefined) return true;
         const entry = library.get(id)!;
-        if (isStandIn(entry.file) || entry.unreadable) {
+        if (isIncomplete(entry)) {
           entry.file = file;
           entry.unreadable = entry.isNamed = false;
           listed = undefined;
