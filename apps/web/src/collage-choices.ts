@@ -31,6 +31,8 @@ export interface CollageChoices {
   readonly arrangement: Arrangement | null;
   /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
   readonly keepLayout: boolean;
+  /** Freeform turned `keepLayout` on, not the person. Then it only stays on for what was placed by hand, see `withKeepLayout`. */
+  readonly keepsLayoutForFreeform: boolean;
   readonly keepBackground: boolean;
   readonly size: ChosenSize;
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
@@ -108,6 +110,7 @@ export const startingChoices: CollageChoices = {
   isFreeform: false,
   arrangement: null,
   keepLayout: false,
+  keepsLayoutForFreeform: false,
   keepBackground: false,
   size: "Photo 3:2",
   gap: "auto",
@@ -138,6 +141,13 @@ export function clearedIfEmpty(left: CollageChoices): CollageChoices {
   if (left.photoIds.length > 0) return left;
   const cleared = { ...left, ...withoutPersonalThings(left) };
   return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
+}
+
+/** What a change means for "Keep layout" as long as Freeform has it on: it goes when Freeform ends or starts again, and comes back with the next photo that is placed. */
+export function withKeepLayout(after: CollageChoices, before: CollageChoices): CollageChoices {
+  if (!after.keepsLayoutForFreeform) return after;
+  if (!after.isFreeform) return { ...after, keepLayout: false, keepsLayoutForFreeform: false };
+  return after.arrangement === before.arrangement ? after : { ...after, keepLayout: after.arrangement !== null };
 }
 
 export const widestGap = 50;
