@@ -4282,7 +4282,7 @@ async function holdFaceFinder(page: Page): Promise<() => void> {
 
 test("a photo doesn't move to its face while it is being cropped", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
-  const asked = page.context().waitForEvent("request", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+  const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 20_000 });
   await choose(page, await generatePhotos(page, [photoWithLowFace]));
   await importFinished(page, "1 photo");
   await asked;
