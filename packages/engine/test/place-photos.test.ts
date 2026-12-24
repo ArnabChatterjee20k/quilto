@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placePhotos } from "../src/index.ts";
 import type { CanvasSize, Collage, Photo } from "../src/index.ts";
+import { processorMs } from "./timing.ts";
 
 interface Rect { x: number; y: number; width: number; height: number }
 
@@ -378,9 +379,7 @@ describe("placePhotos", () => {
     const input = repeated(1000, [4 / 3, 3 / 4, 3 / 2, 1, 16 / 9]);
     const times = Array.from({ length: 200 }, (_, i) => {
       const settings = collage({ width: 4000, height: 3000 }, "auto", i / 20, 20);
-      const start = performance.now();
-      placePhotos(input, settings);
-      return performance.now() - start;
+      return processorMs(() => placePhotos(input, settings));
     });
     const sorted = [...times].sort((a, b) => a - b);
     console.log(`1,000 photos: first ${times[0]!.toFixed(3)} ms, median ${sorted[100]!.toFixed(3)} ms, p95 ${sorted[190]!.toFixed(3)} ms`);
@@ -390,12 +389,8 @@ describe("placePhotos", () => {
   it("places 5,000 photos within a layout change, also on extreme canvases", () => {
     const input = repeated(5000, [4 / 3, 3 / 4, 3 / 2, 1, 16 / 9]);
     for (const canvas of canvases) {
-      const times = Array.from({ length: 5 }, () => {
-        const start = performance.now();
-        placePhotos(input, collage(canvas, "auto"));
-        return performance.now() - start;
-      });
-      // The fastest run, because other work on the machine only makes runs slower.
+      const times = Array.from({ length: 5 }, () => processorMs(() => placePhotos(input, collage(canvas, "auto"))));
+      // The fastest run, because the first ones are not compiled yet.
       expect(Math.min(...times)).toBeLessThan(50);
     }
   });
