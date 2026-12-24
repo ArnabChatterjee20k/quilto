@@ -37,6 +37,9 @@ import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
+import { createCaptionLayer } from "./caption-layer.ts";
+import { captionFont } from "./captions.ts";
+import type { CaptionsOfPhotos } from "./captions.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -80,6 +83,7 @@ let drawnView = view;
 let viewIsFitted = true;
 /** Since the last frame, by the person. */
 let viewMoved = false;
+let captionsShown: (CaptionsOfPhotos & { readonly drawn: typeof drawn; readonly from: CollageChoices["captions"] }) | undefined;
 let layoutChanged = true;
 /** Which part of the photos shows changed, but not where they are. */
 let cropsChanged = false;
@@ -311,6 +315,8 @@ const textPicking = createTextPicking(canvas, editing, picking, {
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
+const captionLayer = createCaptionLayer(element<HTMLCanvasElement>("captions"), stage, requestFrame, () => exporting.noteChange());
+
 const exporting = createExporting({
   picture() {
     if (library.isImporting || library.hasArrivals) return undefined;
@@ -320,13 +326,16 @@ const exporting = createExporting({
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf),
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices),
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices), ...captionsNow(),
     };
   },
   get size() {
     return editing.choices.size;
   },
-  loadFonts: () => textPicking.loadFonts(),
+  loadFonts() {
+    textPicking.loadFonts();
+    captionLayer.loadFont();
+  },
   pickPhoto(index) {
     textPicking.pick(undefined);
     picking.pick(drawn.ids[index]!);
@@ -694,6 +703,22 @@ function shownChoices(): CollageChoices {
   return waitingTitle ? { ...editing.choices, texts: [...editing.choices.texts, waitingTitle] } : editing.choices;
 }
 
+function captionsNow() {
+  const { captions } = editing.choices;
+  return { captions: drawn.ids.map((id) => captions[id]), captionFont: captionFont(textsOf(shownChoices())) };
+}
+
+/** The same object until something about them changes. None while a photo is cropped, which is over everything. */
+function shownCaptions(): CaptionsOfPhotos | undefined {
+  const { captions } = editing.choices;
+  if (cropping.photoId !== undefined || Object.keys(captions).length === 0) return (captionsShown = undefined);
+  const font = captionFont(textsOf(shownChoices()));
+  if (captionsShown?.drawn !== drawn || captionsShown.from !== captions || captionsShown.captionFont !== font) {
+    captionsShown = { ...captionsNow(), collage: collageNow(), placements: drawn.placements, angles: drawn.angles, drawn, from: captions };
+  }
+  return captionsShown;
+}
+
 function collageNow() {
   return { ...collageFrom(shownChoices(), drawn.ids.length), outline: drawn.outline };
 }
@@ -888,6 +913,7 @@ function drawCollageFrame(): void {
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    captionLayer.noteResized();
     document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
     stageResized = false;
     hasMoved = true;
@@ -914,6 +940,7 @@ function drawCollageFrame(): void {
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
+    captionLayer.show(shownCaptions(), view);
     textPicking.show(view);
     textPanel.show();
   });
