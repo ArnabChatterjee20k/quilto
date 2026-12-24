@@ -8,6 +8,8 @@ import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { unitsFor } from "../src/own-size.ts";
+import { writtenNumber } from "../src/written-number.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -533,7 +535,7 @@ test.describe("on a phone", () => {
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
       expect(toolbar.height).toBeLessThan(64);
       const names = await page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => button.ariaLabel ?? button.textContent));
-      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
+      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Caption", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
       const done = page.getByRole("button", { name: "Done" });
       for (const name of names) {
         // Its middle takes a tap once it is scrolled to, and Done is there all the time.
@@ -546,7 +548,7 @@ test.describe("on a phone", () => {
         expect(isOnTop, `${name} at ${width}`).toBe(true);
         const [box, doneBox] = [(await button.boundingBox())!, (await done.boundingBox())!];
         expect(box.height).toBeGreaterThanOrEqual(44);
-        expect(box.width).toBeGreaterThanOrEqual(36);
+        expect(box.width).toBeGreaterThanOrEqual(width === 390 ? 32 : 36); // At 390 all ten are in sight without scrolling.
         expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(width - 6);
       }
       await page.evaluate(() => (document.getElementById("saving")!.hidden = false));
@@ -601,7 +603,7 @@ test.describe("on a phone", () => {
       return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
     });
     const seen: string[] = [];
-    for (const [key, count] of [["Tab", 7], ["Shift+Tab", 6]] as const) {
+    for (const [key, count] of [["Tab", 8], ["Shift+Tab", 7]] as const) {
       for (let i = 0; i < count; i++) {
         await page.keyboard.press(key);
         await nextFrame(page);
@@ -609,7 +611,7 @@ test.describe("on a phone", () => {
       }
     }
     // Front and back can't be used on this photo.
-    expect(seen).toEqual(["swap", "lock", "crop", "replace", "colors", "remove", "done", "remove", "colors", "replace", "crop", "lock", "swap"]);
+    expect(seen).toEqual(["swap", "lock", "crop", "replace", "caption", "colors", "remove", "done", "remove", "colors", "caption", "replace", "crop", "lock", "swap"]);
   });
 
   test("all of the photo's buttons fit on a usual phone", async ({ page }) => {
@@ -619,24 +621,23 @@ test.describe("on a phone", () => {
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#photo-toolbar")).toBeVisible();
+    await page.addStyleTag({ content: "#photo-toolbar button { letter-spacing: 0.012em }" }); // Letters are about 2% wider on some devices.
     for (const layout of ["Rows", "Rows, locked", "Freeform, locked"]) {
       if (layout === "Rows, locked") await page.getByRole("button", { name: "Lock place" }).click(); // Unlock is longer.
       if (layout === "Freeform, locked") await page.getByRole("button", { name: "Move and resize" }).click();
-      for (const width of [320, 346, 360, 375, 383, 384, 390, 412, 430, 440]) {
+      for (const width of [320, 346, 359, 360, 375, 384, 389, 390, 399, 400, 412, 430, 440, 460, 499, 500]) {
         await page.setViewportSize({ width, height: 664 });
         await nextFrame(page);
         const { hiddenPart, count, left, right } = await page.locator("#photo-toolbar").evaluate((bar) => {
           const { left, right } = bar.getBoundingClientRect();
           return { hiddenPart: bar.scrollWidth - bar.clientWidth, count: bar.querySelectorAll("button:not([hidden])").length, left, right: innerWidth - right };
         });
-        expect(count).toBe(9);
-        if (width >= 346) expect(hiddenPart, `${layout} at ${width}`).toBe(0);
-        else expect(hiddenPart).toBeGreaterThan(45); // The button before Remove is cut off, which shows that there is more.
+        expect(count).toBe(10);
+        if (width >= 390) expect(hiddenPart, `${layout} at ${width}`).toBe(0); // On narrower phones the others scroll below Remove and Done.
         expect(Math.abs(left - right), `${layout} at ${width}`).toBeLessThan(1); // In the middle.
-        if (width >= 346) {
-          const [bin, done] = await Promise.all(["remove", "done"].map(async (name) => (await page.locator(`[data-photo=${name}]`).boundingBox())!));
-          expect(bin!.x + bin!.width, `${layout} at ${width}`).toBeLessThanOrEqual(done!.x + 0.5);
-        }
+        const [bin, done] = await Promise.all(["remove", "done"].map(async (name) => (await page.locator(`[data-photo=${name}]`).boundingBox())!));
+        expect(bin!.x + bin!.width, `${layout} at ${width}`).toBeLessThanOrEqual(done!.x + 0.5);
+        expect(done!.x + done!.width, `${layout} at ${width}`).toBeLessThanOrEqual(width - right + 0.5);
         if (width === 430) expect(right).toBeLessThanOrEqual(6);
         expect(left).toBeGreaterThanOrEqual(6);
       }
@@ -4298,6 +4299,37 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   }
 });
 
+test("a field keeps every sign that is typed, and takes the number that the text says or none", async ({ page }) => {
+  test.slow();
+  const [first] = await startFreeform(page, 4);
+  await page.locator("#size-section > summary").click();
+  await page.locator("#size").getByRole("radio", { name: "30 × 40 cm" }).click();
+  await page.mouse.click(first.x, first.y);
+  await page.locator("summary", { has: page.getByText("Layout", { exact: true }) }).click();
+  const width = page.getByRole("textbox", { name: "Photo width in cm" });
+  const [least, most] = [0.6, 36]; // On 30 cm.
+  const inCm = unitsFor("cm");
+  let seed = 11;
+  const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
+  const parts = ["1", "2", "8", "12", "1/2", "½", " ", " ", ".", ",", "/", "-", "+", "'", '"', "in", "ft", "cm", "mm", "x", "kg", "é", "~", "(", "€", "8 1/2 in", "4 in"];
+  let understood = 0;
+  for (let i = 0; i < 40; i++) {
+    const text = Array.from({ length: 1 + below(4) }, () => parts[below(parts.length)]).join("");
+    await width.fill("10");
+    await width.press("Enter");
+    await expect(width).toHaveValue("10 cm");
+    await width.press("Control+a");
+    await page.keyboard.type(text);
+    await expect(width).toHaveValue(text.replaceAll(",", "."));
+    await width.press("Enter");
+    const says = writtenNumber(text.replaceAll(",", "."), inCm);
+    if (says !== undefined) understood++;
+    const number = says === undefined || says < 0 ? 10 : Math.min(most, Math.max(least, says));
+    expect(Math.abs(parseFloat(await width.inputValue()) - number), `"${text}" became ${await width.inputValue()}`).toBeLessThan(0.051);
+  }
+  expect(understood).toBeGreaterThan(5);
+});
+
 test("a photo's width and height count in cm or inches when the collage does, and no unit is read as another", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   const openSection = (name: string) => page.locator("summary", { has: page.getByText(name, { exact: true }) }).click();
@@ -4362,6 +4394,9 @@ test("a photo's width and height count in cm or inches when the collage does, an
   await page.locator("#size-unit").getByRole("radio", { name: "Inches" }).click();
   await typeIn(page.locator("#size-width input"), "50.8 cm");
   await expect(page.locator("#size-width input")).toHaveValue("20");
+  await typeIn(page.locator("#size-width input"), "19 1/2 in");
+  await expect(page.locator("#size-width input")).toHaveValue("19.5");
+  await typeIn(page.locator("#size-width input"), "20");
   await typeIn(page.locator("#size-width input"), "300 px");
   await expect(page.locator("#size-width input")).toHaveValue("20");
   await openSection("Layout");
@@ -4370,6 +4405,11 @@ test("a photo's width and height count in cm or inches when the collage does, an
   await expect(inInches).toHaveValue("3.25 in");
   await typeIn(inInches, "5.08 cm");
   await expect(inInches).toHaveValue("2 in");
+
+  for (const [text, shown] of [["2 1/2 in", "2.5 in"], ["3½", "3.5 in"], ["1/2 in", "0.5 in"], ["2-3/4 in", "2.75 in"], ["1'", "12 in"], ["1' 2\"", "14 in"], ["8 12 in", "14 in"]] as const) {
+    await typeIn(inInches, text);
+    await expect(inInches).toHaveValue(shown);
+  }
 
   // Without a real size it is percent, and cm say nothing there.
   await openSection("Size");

@@ -350,9 +350,19 @@ async function openWithCaption(page: Page, index: number, words: string, face?: 
     await ask(database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(stored)]) }, key));
     if (face) {
       const id: IDBValidKey = [key!, stored.choices.photoIds[index]];
-      const picture = await (await ask(database.transaction("pictures").objectStore("pictures").get(id)) as Blob).arrayBuffer();
-      const textEnd = 4 + new Uint32Array(picture, 0, 1)[0]!;
-      const text = new TextEncoder().encode(JSON.stringify({ ...JSON.parse(new TextDecoder().decode(new Uint8Array(picture, 4, textEnd - 4))), faces: [face] }));
+      const read = async () => {
+        const picture = await (await ask(database.transaction("pictures").objectStore("pictures").get(id)) as Blob).arrayBuffer();
+        const textEnd = 4 + new Uint32Array(picture, 0, 1)[0]!;
+        return { picture, textEnd, about: JSON.parse(new TextDecoder().decode(new Uint8Array(picture, 4, textEnd - 4))) };
+      };
+      let kept = await read();
+      // Else the page keeps later that it found no face.
+      while (!kept.about.faces) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        kept = await read();
+      }
+      const { picture, textEnd, about } = kept;
+      const text = new TextEncoder().encode(JSON.stringify({ ...about, faces: [face] }));
       await ask(database.transaction("pictures", "readwrite").objectStore("pictures").put(new Blob([new Uint32Array([text.length]), text, picture.slice(textEnd)]), id));
     }
     database.close();
