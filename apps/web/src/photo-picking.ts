@@ -133,7 +133,7 @@ export function createPhotoPicking(
     swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
     lockButton.ariaLabel = isLocked(id) ? "Unlock" : "Lock place";
     lockButton.firstElementChild!.textContent = isLocked(id) ? "Unlock" : "Lock";
-    lockButton.querySelector<HTMLElement>(".place")!.hidden = isLocked(id);
+    lockButton.querySelector<HTMLElement>(".more")!.hidden = isLocked(id);
     enlargeButton.hidden = freeform.isOn || editing.choices.layout.kind !== "feature";
     enlargeButton.disabled = isLocked(id) || id === shown.ids[0];
     arrangeButton.hidden = freeform.isOn;
@@ -304,6 +304,10 @@ export function createPhotoPicking(
   backButton.addEventListener("click", () => {
     editing.change("Send to back", { arrangement: freeform.restacked(picked!, "back") });
     announce("Sent to back");
+  });
+  // Browsers don't scroll to a button that is partly in sight. Only for keys, because a press would lose its button.
+  toolbar.addEventListener("focusin", ({ target }) => {
+    if ((target as Element).matches(":focus-visible")) (target as Element).scrollIntoView({ inline: "nearest", block: "nearest" });
   });
   button("remove").addEventListener("click", remove);
   button("done").addEventListener("click", () => {
