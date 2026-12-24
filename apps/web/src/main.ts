@@ -12,6 +12,7 @@ import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
+import { createFramePace } from "./frame-pace.ts";
 import { createFreeform } from "./freeform.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -44,7 +45,6 @@ let drawnView = view;
 let viewIsFitted = true;
 let layoutChanged = true;
 let stageResized = true;
-let frameRequested = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
@@ -55,13 +55,14 @@ let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; place
   ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1,
 };
 
+const { soon: requestFrame, whenFree: requestQuietFrame } = createFramePace(drawFrame);
 const renderer = startRenderer();
 const decoder = createPhotoDecoder();
-const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
+const library = createPhotoLibrary(renderer, decoder, requestQuietFrame, () => {
   layoutChanged = true;
   requestFrame();
 });
-const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
+const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background));
 const editing = createEditing(startingChoices, (before) => {
   const { choices } = editing;
@@ -330,15 +331,8 @@ function reveal(photoId: string): void {
   pan(outside(box.x, box.width, stage.clientWidth), outside(box.y, box.height, stage.clientHeight));
 }
 
-function requestFrame(): void {
-  if (frameRequested) return;
-  frameRequested = true;
-  requestAnimationFrame(drawFrame);
-}
-
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
-  frameRequested = false;
   let hasMoved = stageResized;
   if (stageResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
@@ -366,7 +360,7 @@ function drawFrame(): void {
   backgroundPanel.showPicked(picking.pickedId);
   showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
-  if (library.hasArrivals || hasMoreCopies) requestFrame();
+  if (library.hasArrivals || hasMoreCopies) requestQuietFrame();
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */

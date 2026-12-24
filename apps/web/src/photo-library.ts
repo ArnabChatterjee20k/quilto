@@ -10,8 +10,8 @@ import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 const UPLOAD_BUDGET_MS = 4;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
-/** Handing over 1,000 files at once would hold up the page for about 40 ms. */
-const FILES_PER_MESSAGE = 100;
+/** The page waits for the browser while it hands over a file, up to a few milliseconds for each on a busy machine. */
+const FILES_PER_MESSAGE = 8;
 
 export interface FinishedImport {
   readonly openedCount: number;
