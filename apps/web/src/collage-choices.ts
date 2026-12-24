@@ -185,7 +185,7 @@ function entriesWithout<Value>(entries: Readonly<Record<string, Value>>, goneIds
 export function photoReplaced(choices: CollageChoices, goneId: string, newId: string, shape: number | undefined): CollageChoices {
   const after = (id: string) => (id === goneId ? newId : id);
   const { [goneId]: shapeBefore = shape, ...replacedShapes } = choices.replacedShapes;
-  const { arrangement, enlargedPhotoId } = choices;
+  const { arrangement, enlargedPhotoId, background } = choices;
   return {
     ...choices,
     photoIds: choices.photoIds.map(after),
@@ -194,6 +194,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
     replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
     enlargedPhotoId: enlargedPhotoId === goneId ? newId : enlargedPhotoId,
+    background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
     arrangement: arrangement && { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === goneId ? { ...tile, photoId: newId } : tile)) },
   };
 }

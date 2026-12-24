@@ -143,6 +143,32 @@ test("the new photo is locked and large like the one before, but not cropped lik
   }
 });
 
+test("a photo behind the collage is replaced there too, in the same undo step", async ({ page }) => {
+  await addPhotos(page, 4);
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Photo", exact: true }).click();
+  await page.locator("#background-choices").getByRole("radio", { name: "photo-1.jpg" }).click({ force: true });
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { canvas } = collageFrom(startingChoices, 4);
+  const { scale, offsetX, offsetY } = fitView(canvas, { width: stage.width - 56, height: stage.height - 116 }, 0);
+  const inMargin = { x: stage.x + 28 + offsetX + (canvas.width * scale) / 2, y: stage.y + 28 + offsetY + canvas.height * scale * 0.02 };
+  const isGreen = async () => { const [red, green] = await colorAt(page, inMargin); return green - red > 60; };
+  await expect.poll(isGreen).toBe(true);
+  await pick(page, 1);
+  await replaceWith(page, await photo(page, "#c02020", 300, 200));
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  const isRed = async () => { const [red, green] = await colorAt(page, inMargin); return red - green > 60; };
+  await expect.poll(isRed).toBe(true);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(isGreen).toBe(true);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(isRed).toBe(true);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expect.poll(isRed).toBe(true);
+});
+
 test("in Freeform, the new photo is where the other one was put", async ({ page }) => {
   await addPhotos(page, 4);
   await pick(page, 1);

@@ -197,6 +197,13 @@ describe("photoReplaced", () => {
     expect(arrangement).toEqual({ ...before, tiles: before!.tiles.map((tile) => (tile.photoId === "b" ? { ...tile, photoId: "new" } : tile)) });
   });
 
+  it("puts the new photo behind the collage too if the other one was there, blurred as before", () => {
+    const behind = (photoId: string) => ({ kind: "photo", photoId, blur: 30, dim: 10, grain: 0 }) as unknown as Background;
+    expect(photoReplaced({ ...choices, background: behind("b") }, "b", "new", 1).background).toEqual(behind("new"));
+    const other = behind("a");
+    expect(photoReplaced({ ...choices, background: other }, "b", "new", 1).background).toBe(other);
+  });
+
   it("moves no photo in any layout, also among swapped ones and when the new one is replaced or swapped", () => {
     const swapped = { ...choices, lockedPhotoIds: [], ...photosSwapped({ ...choices, lockedPhotoIds: [] }, "a", "b") };
     for (const before of [choices, swapped])
