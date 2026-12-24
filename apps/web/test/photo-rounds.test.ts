@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createPhotoRounds } from "../src/photo-rounds.ts";
 
-/** Stands in for the note's elements. */
-const elements = { "photo-round": note(), "next-in-round": note(), "dismiss-round": note() };
+/** Stand in for the note's elements, new for each test, because the buttons keep their listeners. */
+const newElements = () => ({ "photo-round": note(), "next-in-round": note(), "dismiss-round": note() });
+let elements = newElements();
 function note() {
   return Object.assign(new EventTarget(), { hidden: true, textContent: "", ariaLabel: "" });
 }
-beforeEach(() => vi.stubGlobal("document", { querySelector: (selector: string) => elements[selector.slice(1) as keyof typeof elements] }));
+beforeEach(() => {
+  elements = newElements();
+  vi.stubGlobal("document", { querySelector: (selector: string) => elements[selector.slice(1) as keyof typeof elements] });
+});
 afterEach(() => vi.unstubAllGlobals());
 
 const press = (id: keyof typeof elements) => elements[id].dispatchEvent(new Event("click"));

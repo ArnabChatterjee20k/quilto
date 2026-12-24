@@ -750,9 +750,26 @@ button.kept-collage:hover {
     font-size: 16px;
   }
 
-  & button {
+  & #all-photos-done {
     margin-left: auto;
   }
+
+  &:has(#ticked-photos:not([hidden])) > :is(h2, #photo-order, #photo-order-note) {
+    display: none;
+  }
+}
+
+#ticked-photos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#ticked-locks {
+  color: var(--quiet);
+  font-size: 14px;
+  line-height: 18px;
 }
 
 #photo-order-note {
@@ -800,6 +817,23 @@ button.kept-collage:hover {
   left: 0;
   box-shadow: 0 0 0 1px #58585c;
   pointer-events: none;
+}
+
+/* Seen on dark and light photos, and gone as soon as nothing is dragged. */
+#covered-by-apps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: solid rgb(128 128 128 / 0.3);
+  border-width: var(--covered) 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+#covered-by-apps[data-shown] {
+  opacity: 1;
 }
 
 .ring {
@@ -1114,12 +1148,14 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
+#stage:has(#import-progress:not([hidden])) #removed,
+#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #photo-round),
 #stage:is([data-photos-coming-back], :has(:is(#import-progress, #added-twice):not([hidden]))) #kept-note {
   display: none;
 }
 
 /* The other messages are about something that just happened. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #added-twice, #kept-note):not([hidden])) #without-room {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room {
   display: none;
 }
 
@@ -1224,6 +1260,7 @@ ui-progress-indicator {
 
 #skipped,
 #added-twice,
+#removed,
 #kept-note {
   padding: 4px 4px 4px 16px;
 }
@@ -1616,9 +1653,28 @@ ui-checkbox svg {
   }
 }
 
+#size {
+  display: grid;
+  gap: 14px;
+}
+
+#size .tiles > span {
+  grid-column: 1 / -1;
+  color: var(--quiet);
+}
+
 #size ui-segmented-control-item {
-  min-height: 92px;
+  min-height: 80px;
   padding: 8px 4px;
+}
+
+#size #own-size ui-segmented-control-item {
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
 }
 
 #size-sides {
@@ -2602,7 +2658,8 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2 {
+    & h2,
+    &:has(#ticked-photos:not([hidden])) #all-photos-done {
       display: none;
     }
   }
@@ -2748,6 +2805,11 @@ body[data-keyboard] {
 }
 
 @container (width < 400px) {
+  #ticked-locks {
+    font-size: 13px;
+    line-height: 15px;
+  }
+
   #crop-toolbar button {
     padding: 0 10px;
   }
