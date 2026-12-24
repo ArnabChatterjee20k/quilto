@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { areaOf, clearlyLargest, placeForText } from "../src/text-place.ts";
+
+const canvas = { width: 1000, height: 1000 };
+const nothing = { texts: [], faces: [], largePhoto: undefined };
+const place = (taken: Partial<Parameters<typeof placeForText>[3]>) => placeForText(900, 100, canvas, { ...nothing, ...taken }, 15) * 1000;
+const across = (top: number, bottom: number) => ({ left: 100, right: 900, top, bottom });
+
+describe("where a new text goes", () => {
+  it("is the lower third when nothing is in the way", () => {
+    expect(place({})).toBeCloseTo(833, 0);
+  });
+
+  it("is off the large photo and off faces", () => {
+    expect(place({ largePhoto: across(200, 860) })).toBeGreaterThanOrEqual(910);
+    expect(place({ largePhoto: across(200, 1000) })).toBeLessThanOrEqual(150);
+    const y = place({ faces: [across(780, 850), across(900, 950)] });
+    expect(y).toBeLessThanOrEqual(730);
+    expect(y).toBeGreaterThan(700);
+  });
+
+  it("covers the fewest faces when it must cover some, and rather a face than another text", () => {
+    const everywhere = Array.from({ length: 20 }, (_, i) => across(i * 50, i * 50 + 50));
+    expect(place({ faces: [...everywhere.filter((_, i) => i < 3 || i > 5), across(700, 990)] }) / 50).toBeCloseTo(4.7, 0);
+    expect(place({ texts: [across(0, 800)], faces: [across(800, 1000)] })).toBeGreaterThanOrEqual(850);
+  });
+
+  it("is the middle on a canvas that is flatter than the text", () => {
+    expect(placeForText(900, 100, { width: 1000, height: 90 }, nothing, 15)).toBe(0.5);
+  });
+});
+
+it("a photo counts as large only when it is twice as large as the next", () => {
+  expect(clearlyLargest([0, 0, 10, 10, 0, 0, 20, 10, 0, 0, 5, 5])).toBe(1);
+  expect(clearlyLargest([0, 0, 10, 10, 0, 0, 19, 10])).toBeUndefined();
+  expect(clearlyLargest([0, 0, 10, 10])).toBeUndefined();
+  expect(clearlyLargest([])).toBeUndefined();
+});
+
+it("a turned box takes more room", () => {
+  const { left, right, top, bottom } = areaOf(100, 100, 40, 20, 90);
+  expect([left, right, top, bottom].map(Math.round)).toEqual([90, 110, 80, 120]);
+});

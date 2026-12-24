@@ -1210,17 +1210,7 @@ test("a collage from older layout rules looks the same in every visit, until its
   await expect(page.locator("#status")).toHaveText("Added 5 photos");
   await kept(page);
   const today = await screenshotOf(page);
-  // As if older rules had put every photo on the other side.
-  await change(page, `
-    const [collage] = await ask(stores("collages").getAll()), [key] = await ask(stores("collages").getAllKeys());
-    const reading = collage.data.text();
-    later = async () => {
-      const data = JSON.parse(await reading), { placements, canvas } = data.places;
-      for (let i = 0; i < placements.length; i += 4) placements[i] = canvas.width - placements[i] - placements[i + 2];
-      const writing = database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(data)]) }, key);
-      await ask(writing);
-    };
-  `);
+  await mirrorKeptPlaces(page);
   const open = async () => {
     await page.reload();
     await kept(page, 0); // Opening can take a while.
@@ -1259,6 +1249,61 @@ test("a collage from older layout rules looks the same in every visit, until its
   await open();
   await expectSame(rounded);
 });
+
+test("a collage with a title from older layout rules looks the same in every visit, until the title goes", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos");
+  await kept(page);
+  const untitled = await screenshotOf(page);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Mira & Jonas");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await kept(page);
+  const today = await screenshotOf(page);
+  await mirrorKeptPlaces(page);
+  const open = async () => {
+    await page.reload();
+    await kept(page, 0);
+    await expectPhotos(page, 5);
+    await expect(page.locator("#kept-note")).toBeHidden();
+  };
+  const difference = async (from: Buffer) => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // The line around the collage would count as a difference.
+    return differentPart(page, from, await screenshotOf(page));
+  };
+  await open();
+  await expect.poll(() => difference(today), { timeout: 10_000 }).toBeGreaterThan(0.2);
+  const mirrored = await screenshotOf(page);
+  await open();
+  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Delete");
+  await expect.poll(() => difference(untitled), { timeout: 10_000 }).toBeLessThan(0.005);
+  await page.locator("#undo").click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+});
+
+/** As if older rules had put every photo on the other side. It shows after a reload. */
+function mirrorKeptPlaces(page: Page): Promise<unknown> {
+  return change(page, `
+    const [collage] = await ask(stores("collages").getAll()), [key] = await ask(stores("collages").getAllKeys());
+    const reading = collage.data.text();
+    later = async () => {
+      const data = JSON.parse(await reading), { placements, canvas } = data.places;
+      for (let i = 0; i < placements.length; i += 4) placements[i] = canvas.width - placements[i] - placements[i + 2];
+      const writing = database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(data)]) }, key);
+      await ask(writing);
+    };
+  `);
+}
 
 test("photos that can't be decoded in one visit stay kept, and are back in the next", async ({ page }) => {
   const files = await photos(page, 4);

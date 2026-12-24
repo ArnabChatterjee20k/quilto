@@ -204,6 +204,17 @@ test("texts are saved as they are on screen", async ({ page }) => {
   await expectSavedAsShown(page, 0.008); // The edges of many small letters.
 });
 
+test("a title is saved in its strip, and photos beside it as they are on screen", async ({ page }) => {
+  await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Mira & Jonas");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Done", exact: true }).last().click();
+  await expect(page.locator("#text-toolbar")).toBeHidden();
+  await expectSavedAsShown(page, 0.008);
+});
+
 test("a text whose font can't be loaded is saved as it is on screen, and that is said", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 900, height: 700, color: "#305080" }]));
