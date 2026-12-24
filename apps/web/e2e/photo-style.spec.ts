@@ -31,14 +31,14 @@ test("every change of the shadow and the frame is one undo step, and the closed 
   for (let i = 0; i < 3; i++) await page.keyboard.down("ArrowRight");
   await page.keyboard.up("ArrowRight");
   const widthNow = async () => Number(await width.getAttribute("aria-valuenow") ?? await width.inputValue());
-  expect(await widthNow()).toBe(before + 2);
+  await expect.poll(widthNow).toBe(before + 2);
   await page.locator("#frame-gold button").click();
   await expectColor(page, "gold");
 
   await undo.click();
   await expectColor(page, "ink");
   await undo.click();
-  expect(await widthNow()).toBe(before);
+  await expect.poll(widthNow).toBe(before);
   await undo.click();
   await expect(choice(page, "Frame", "None")).toBeChecked();
   await expect(width).toBeHidden();
@@ -54,7 +54,7 @@ test("every change of the shadow and the frame is one undo step, and the closed 
   await expect(page.locator("#frame-color")).toBeHidden();
   await choice(page, "Frame", "Border").click();
   await expectColor(page, "gold");
-  expect(await widthNow()).toBe(before + 2);
+  await expect.poll(widthNow).toBe(before + 2);
 });
 
 test("a shadow that came with a frame goes with it, and a chosen one stays", async ({ page }) => {
@@ -71,6 +71,32 @@ test("a shadow that came with a frame goes with it, and a chosen one stays", asy
   await choice(page, "Shadow", "Soft").click();
   await choice(page, "Frame", "None").click();
   await expect(choice(page, "Shadow", "Soft")).toBeChecked();
+});
+
+test("Undo and Redo keep apart which shadow came with a frame and which was chosen", async ({ page }) => {
+  test.slow();
+  await start(page, 3);
+  const [undo, redo] = [page.getByRole("button", { name: "Undo" }), page.getByRole("button", { name: "Redo" })];
+  for (const earlier of ["None", "Border"]) {
+    await choice(page, "Frame", earlier).click();
+    await choice(page, "Shadow", "Soft").click();
+    await choice(page, "Shadow", "None").click();
+    await choice(page, "Frame", "Print").click();
+    await expect(choice(page, "Shadow", "Soft")).toBeChecked();
+    for (let i = 0; i < 2; i++) await undo.click();
+    await expect(choice(page, "Frame", earlier)).toBeChecked();
+    await expect(choice(page, "Shadow", "Soft")).toBeChecked(); // The chosen one.
+    await choice(page, "Frame", "Paper").click();
+    await choice(page, "Frame", "None").click();
+    await expect(choice(page, "Shadow", "Soft")).toBeChecked();
+    await choice(page, "Shadow", "None").click();
+  }
+  await choice(page, "Frame", "Print").click();
+  await undo.click();
+  await redo.click();
+  await expect(choice(page, "Shadow", "Soft")).toBeChecked();
+  await choice(page, "Frame", "None").click();
+  await expect(choice(page, "Shadow", "None")).toBeChecked();
 });
 
 test("a print on white paper brings a shadow in the same undo step, or it would not show", async ({ page }) => {

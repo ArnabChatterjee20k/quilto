@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 import { placeLayout } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 
@@ -728,6 +729,8 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     await page.getByRole("radio", { name: background, exact: true }).click();
     if (pick) await page.locator("#background-choices").getByRole("radio", { name: pick }).first().click({ force: true });
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
+    await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
+    await expect(page.locator("#frame-width")).toBeVisible();
     if (layout === "Freeform") {
       await page.locator("#collage").focus();
       await page.keyboard.press("Escape"); // Lets go of the text.
@@ -738,7 +741,9 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.keyboard.press("Escape");
     }
     for (const end of ["End", "Home"]) {
-      for (const slider of await sliders.all()) {
+      const all = await sliders.all();
+      // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
+      for (const slider of end === "Home" ? all.reverse() : all) {
         if (!(await slider.isVisible())) continue;
         const thumb = slider.getByRole("slider");
         if (!(await thumb.isEnabled())) continue;
@@ -900,6 +905,124 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   expect(await seenIn(preview)).toEqual([true, false]);
 });
+
+test("faces are kept with each photo, and only looked for when that is still to be done", async ({ page }) => {
+  test.slow();
+  let searches = 0;
+  await page.context().route(/quilto_faces.*\.wasm/, async (route) => {
+    searches++;
+    await route.continue();
+  });
+  const low = { width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0" };
+  await choose(page, await generatePhotos(page, [{ ...low, name: "face.jpg", face: [0.5, 0.8, 0.14] }, { ...low, name: "plain.jpg" }]));
+  await expectPhotos(page, 2);
+  /** They hold up everything on the screen where drawing is slow. */
+  const previewsDrawn = () => expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  const kept = async () => (await read(page, `await Promise.all((await ask(stores("pictures").getAll())).map((picture) => picture.text()))`) as string[]).map((text) => /"faces":\[(\{)?/.exec(text)?.[0]);
+  const both = ['"faces":[{', '"faces":['];
+  await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
+  await nextFrame(page);
+  const before = await screenshotOf(page);
+  expect(searches).toBe(1);
+
+  await page.reload();
+  await expectPhotos(page, 2);
+  await previewsDrawn();
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  await page.waitForTimeout(1500); // Longer than finding two faces takes.
+  expect(searches).toBe(1);
+
+  // As an older Quilto stored them: without the field.
+  const pictures = await read(page, `await Promise.all((await ask(stores("pictures").getAll())).map(async (picture) => [...new Uint8Array(await picture.arrayBuffer())]))`) as number[][];
+  const changed = pictures.map((bytes) => {
+    bytes[Buffer.from(bytes).indexOf('"faces"') + 1] = "x".charCodeAt(0);
+    return bytes;
+  });
+  await change(page, `const keys = await ask(stores("pictures").getAllKeys()); ${JSON.stringify(changed)}.forEach((bytes, i) => stores("pictures").put(new Blob([new Uint8Array(bytes)]), keys[i]))`);
+  expect(await kept()).toEqual([undefined, undefined]);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await previewsDrawn();
+  await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
+  expect(searches).toBe(2);
+  await nextFrame(page);
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+});
+
+test("an older crop with only a zoom stays when faces are found", async ({ page }) => {
+  test.slow();
+  const bringFaceFinder = await holdFaceFinder(page);
+  const low = { width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] } as const;
+  await choose(page, await generatePhotos(page, [{ ...low, name: "cropped.jpg" }, { ...low, name: "other.jpg" }]));
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await kept(page);
+  await changeCollage(page, `choices.crops = { "photo-0": { zoom: 2 } };`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  const whole = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await expect(page.locator("#crop-whole")).toBeVisible();
+    await nextFrame(page);
+    const box = await page.locator("#crop-whole").boundingBox();
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+    await nextFrame(page);
+    return box;
+  };
+  const before = await whole();
+  const shown = await screenshotOf(page);
+  bringFaceFinder();
+  await expect.poll(async () => differentPart(page, shown, await screenshotOf(page)), { timeout: 15_000 }).toBeGreaterThan(0.02); // The other photo moves.
+  expect(await whole()).toEqual(before);
+});
+
+test("faces that can't be written, as on a full disk, don't make the collage unkept", async ({ page }) => {
+  await beforeKeepingWorker(page, `{
+    const { put } = IDBObjectStore.prototype;
+    const written = new Set();
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "pictures" && written.has(String(key))) {
+        console.warn("refused");
+        return this.transaction.abort(); // The browser finds out after the call too.
+      }
+      written.add(this.name === "pictures" ? String(key) : "");
+      return put.call(this, value, key);
+    };
+  }`);
+  await page.reload();
+  const bringFaceFinder = await holdFaceFinder(page);
+  await choose(page, await photos(page, 2));
+  await kept(page, 2000); // The originals too.
+  const refused = page.waitForEvent("console", (message) => message.text() === "refused");
+  bringFaceFinder();
+  await refused;
+  await page.waitForTimeout(500);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await expect(page.locator("#kept-note")).toBeHidden();
+});
+
+for (const how of ["the storage was cleared", "Start over", "a photo was removed"])
+  test(`faces that are found after ${how} bring nothing back into the storage`, async ({ page }) => {
+    test.slow();
+    page.on("dialog", (dialog) => void dialog.accept());
+    const bringFaceFinder = await holdFaceFinder(page);
+    await choose(page, await photos(page, 2));
+    await kept(page);
+    if (how === "the storage was cleared") await change(page, `stores("collages").clear(); stores("pictures").clear(); stores("originals").clear();`);
+    else if (how === "Start over") await page.getByRole("button", { name: "Start over" }).click();
+    else await removeFirstPhoto(page);
+    const left = how === "a photo was removed" ? 1 : 0;
+    const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+    bringFaceFinder();
+    await hasCome;
+    await page.waitForTimeout(3000); // Longer than finding two faces and writing them takes.
+    if (how === "the storage was cleared") expect((await storedIds(page)).pictures).toBe(0);
+    await page.reload(); // Leaving writes what is still waiting.
+    await expectPhotos(page, left);
+    await page.waitForTimeout(1500);
+    expect(await storedIds(page)).toEqual({ collages: left, pictures: left, originals: left });
+  });
 
 test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
   test.slow();
