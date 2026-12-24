@@ -13,7 +13,7 @@ import { pictureName } from "./picture-name.ts";
 import { textNote, printNote, purposeOf } from "./print-note.ts";
 import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
-import { isBackgroundSoft, softPhotos } from "./soft-photos.ts";
+import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
 import { isLostOnBackground } from "./unreadable-texts.ts";
 import { hasTextFonts } from "./text-fonts.ts";
@@ -23,6 +23,10 @@ export interface ExportedCollage {
   /** The picture as it is now, or nothing while photos are still being added. */
   picture(): Picture | undefined;
   readonly size: ChosenSize;
+  /** How often the device's graphics have stopped since the start. */
+  readonly graphicsStops: number;
+  /** One undo step. Only for a picture as the background. */
+  blurBackground(blur: number): void;
   /** Tries again to load the fonts of the texts that are missing. */
   loadFonts(): void;
   /** How many photos don't show everybody. */
@@ -106,6 +110,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const shareButton = element("share-saved");
   const remakeButton = element<HTMLButtonElement>("remake-picture");
   const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
+  const blurButton = element<HTMLButtonElement>("blur-background");
+  let blurThatHides: number | undefined;
   const showTextButton = element<HTMLButtonElement>("show-text");
   let firstTextToMend: string | undefined;
   let isPossible = false;
@@ -144,10 +150,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const factor = pictureScales[scale.value as PictureScale](picture.collage.canvas);
     const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size));
     const soft = softPhotos(picture, factor, dpi);
-    const hasSoftBackground = isBackgroundSoft(picture, factor, dpi);
+    blurThatHides = blurForSoftBackground(picture, factor, dpi);
+    const hasSoftBackground = blurThatHides !== undefined;
     const softCount = new Set(soft.map((index) => picture.photos[index]!.file)).size; // A photomosaic has them more than once.
     element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground);
     isPrintSoft = soft.length > 0 || hasSoftBackground;
+    blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
     showSoftButton.textContent = softCount === 1 ? "Show the photo" : "Show the first";
     showNoteButton(); // The new text can take the same room.
@@ -201,6 +209,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     pick();
   };
   showSoftButton.addEventListener("click", () => goBackTo(() => collage.showSoftPhotos(scale.value as PictureScale)));
+  blurButton.addEventListener("click", () => {
+    collage.blurBackground(blurThatHides!);
+    showPrintNote();
+    element("save-picture").focus({ preventScroll: true }); // The button is gone.
+  });
   element("show-cut-faces").addEventListener("click", () => goBackTo(() => collage.showCutPhotos()));
   showTextButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstTextToMend!)));
 
@@ -278,6 +291,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }
     const factor = pictureScales[choices.scale](picture.collage.canvas);
     const hasFonts = hasTextFonts(picture.texts);
+    const stopsBefore = collage.graphicsStops;
     const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), pictureName(collage.size, choices.scale, factor, picture.texts, new Date()), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
@@ -304,7 +318,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const drawn = await thisSaving.result; // Never settles when it is canceled.
     if (drawn.kind !== "finished") {
       stop();
-      showResult(drawn);
+      showResult(drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
       return;
     }
     const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
@@ -370,7 +384,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("saving-result-text").textContent = text;
     shareButton.hidden = outcome.kind !== "ready" || (outcome.sharingFailed ? outcome.folder !== undefined : !canShare(outcome.picture.file));
     shareButton.textContent = outcome.kind === "ready" && outcome.sharingFailed ? "Save" : "Share";
-    remakeButton.hidden = outcome.kind !== "outdated" || isOfEarlierCollage;
+    remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
     names.hidden = unreadable.length < 2;
     names.open = false;
@@ -462,6 +476,7 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated>
     case "no room": return "There isn’t enough free space on this device. Free some space or pick a smaller size.";
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
+    case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
     case "unknown": return "Something went wrong. Try again, or pick a smaller size.";
   }
 }

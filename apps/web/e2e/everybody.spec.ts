@@ -136,7 +136,7 @@ test("in Freeform, photos trade their places in one step too", async ({ page }) 
   await expect(page.locator("#status")).toHaveText(/^(1 photo doesn’t show|Everybody is shown)/); // Places keep their shapes here, so one can be left.
 });
 
-test("on a small phone, the note and the way through the photos fit", async ({ page }) => {
+test("on a small phone, the note and the way through the photos fit, also held sideways", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
   await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
@@ -147,7 +147,23 @@ test("on a small phone, the note and the way through the photos fit", async ({ p
     return left >= row.getBoundingClientRect().left && right <= Math.min(innerWidth, row.getBoundingClientRect().right);
   }));
   expect(await fits("#everybody-note")).toBe(true);
+  // Held sideways, both leave the collage free, with all buttons in one line.
+  await page.setViewportSize({ width: 568, height: 320 });
+  const lines = (selector: string) => page.locator(`${selector} > button:visible`).evaluateAll((buttons) => new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size);
+  const isAbove = async (selector: string) => {
+    const [note, collage] = await Promise.all([page.locator(selector).boundingBox(), page.evaluate(() => {
+      const { transform, height } = document.querySelector<HTMLElement>("#collage-edge")!.style; // Has the collage's place, although it isn't shown.
+      return document.querySelector("#stage")!.getBoundingClientRect().top + new DOMMatrix(transform).f + parseFloat(height);
+    })]);
+    return collage <= note!.y;
+  };
+  await expect.poll(() => isAbove("#everybody-note")).toBe(true);
+  expect([await lines("#everybody-note"), await fits("#everybody-note")]).toEqual([1, true]);
   await page.locator("#look-at-cut").click();
   await expect(round(page)).toBeVisible();
+  await expect(page.locator("#next-in-round")).toBeVisible();
+  await expect.poll(() => isAbove("#photo-round")).toBe(true);
+  expect([await lines("#photo-round"), await fits("#photo-round")]).toEqual([1, true]);
+  await page.setViewportSize({ width: 320, height: 640 });
   expect(await fits("#photo-round")).toBe(true);
 });
