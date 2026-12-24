@@ -19,25 +19,32 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+  # Each on a machine of its own, so that nothing slows down the benchmark, which fails when a performance target is missed.
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: pixels, run: "npm run check:pixels -w @quilto/renderer" }
+          - { name: pictures, run: "npm run check:pictures -w @quilto/web" }
+          - { name: bench, run: "npm run bench -w @quilto/web" }
+    name: browser (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run check:pixels -w @quilto/renderer
-      - run: npm run check:pictures -w @quilto/web
-      - run: npm run bench -w @quilto/web
+      - run: ${{ matrix.run }}
   # The browser tests, split over machines so that they stay well within the time limit.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { shard: [1, 2, 3] }
+      matrix: { shard: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,6 +52,11 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          # The part of the tests that each machine gets, so that all take about as long. The last tests are slower ones.
+          # The log of each machine says how long its tests take. Playwright doesn't document this setting. A version that
+          # ignores it gives all machines as many tests, and still runs every test once.
+          PWTEST_SHARD_WEIGHTS: "31:25:23:21"
   imaging:
     runs-on: ubuntu-latest
     timeout-minutes: 15
