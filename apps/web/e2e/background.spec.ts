@@ -441,6 +441,39 @@ test("the angle slider goes to its end and back", async ({ page }) => {
   await expect(value).toHaveText("180°");
 });
 
+test("swatches are the same when the worker has no WebGL2 and the page draws them", async ({ page, browser }) => {
+  test.slow(); // It opens the app twice.
+  /** The middle row of every swatch in three tabs. */
+  const swatchesIn = async (page: Page) => {
+    const all: number[][] = [];
+    for (const tab of ["Gradient", "Pattern", "Photo"]) {
+      await openTab(page, tab);
+      const rows = () => page.locator("#background-choices canvas").evaluateAll((canvases) =>
+        canvases.map((canvas) => [...(canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 48, 96, 1).data]));
+      const emptyOnes = async () => (await rows()).filter((row) => row.every((value) => value === 0)).length;
+      await expect.poll(emptyOnes, { timeout: 15_000 }).toBe(0);
+      all.push(...await rows());
+    }
+    return all;
+  };
+  await start(page, ["#d02020", "#2050d0"]);
+  const fromWorker = await swatchesIn(page);
+  await page.close();
+  const other = await (await browser.newContext()).newPage(); // Without the collage that was kept.
+  await other.route(/background-worker/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `const { getContext } = OffscreenCanvas.prototype;
+      OffscreenCanvas.prototype.getContext = function (kind, ...options) { return kind === "webgl2" ? null : getContext.call(this, kind, ...options); };
+      ${await response.text()}` });
+  });
+  await other.goto("/");
+  await start(other, ["#d02020", "#2050d0"]);
+  const fromPage = await swatchesIn(other);
+  expect(fromPage.length).toBe(fromWorker.length);
+  const mostOff = Math.max(...fromPage.flatMap((row, i) => row.map((value, at) => Math.abs(value - fromWorker[i]![at]!))));
+  expect(mostOff).toBeLessThanOrEqual(1);
+});
+
 test("swatches: patterns show a few shapes, a late one doesn't cover a newer color, and a dropped photo doesn't stop them", async ({ page }) => {
   await start(page, ["#d02020", "#2050d0", "#20a040"]);
   await openTab(page, "Pattern");
@@ -1037,7 +1070,7 @@ function countPictures(isWorker: boolean, mustWait = false): void {
   }) as typeof createImageBitmap;
   const transfer = OffscreenCanvas.prototype.transferToImageBitmap;
   OffscreenCanvas.prototype.transferToImageBitmap = function () {
-    count("opened");
+    count("opened", this.width);
     return transfer.call(this);
   };
   const close = ImageBitmap.prototype.close;
