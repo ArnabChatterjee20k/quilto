@@ -1,4 +1,5 @@
 import type { Background, Color } from "./background.ts";
+import type { PhotoAdjustments } from "./photo-adjustments.ts";
 import type { PhotoStyle } from "./photo-style.ts";
 
 /** A photo in the collage. Width and height are upright pixels, after EXIF rotation. */
@@ -8,6 +9,8 @@ export interface Photo {
   readonly height: number;
   /** Which part its frame shows. Kept with the photo, so it goes along to every place and layout. */
   readonly crop?: PhotoCrop;
+  /** Its own colors, in place of the collage's. Take it away to go back to those. */
+  readonly adjustments?: PhotoAdjustments;
 }
 
 /** The frame is always filled, whatever is asked for. Without a crop, or with only a zoom of 1, Placements says what shows. */
@@ -87,6 +90,8 @@ export interface Collage {
   readonly cornerRadius: number;
   /** Shadows and frames. Without it photos have neither. */
   readonly photoStyle?: PhotoStyle;
+  /** The colors of all photos that have none of their own. The background and frames keep theirs. */
+  readonly adjustments?: PhotoAdjustments;
   /** A plain color is short for a solid background without grain. */
   readonly background: Background | Color;
 }
