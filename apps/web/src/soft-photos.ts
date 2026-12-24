@@ -1,11 +1,15 @@
-import { cornerRadiusOf, coverCrop, outlineOf, photoArea, visiblePhotoStyle } from "@quilto/engine";
-import type { Picture } from "./picture.ts";
+import { cornerRadiusOf, coverCrop, outlineOf, photoArea, photoIndexAt, visiblePhotoStyle } from "@quilto/engine";
+import type { Picture, PictureSize } from "./picture.ts";
 
 /** With fewer pixels than this for each inch of paper, a photo looks soft in the hand. */
 const SOFT_DPI = 150;
+/** A background that shows less than this between the photos doesn't have to be sharp. */
+const LEAST_SEEN = 0.05;
+/** Points across and down at which it is looked for. */
+const LOOKS = 40;
 
 /** Which of `picture.photos` have too few pixels for their place when the file is printed at `dpi`. Counts the originals' pixels in the part that shows. */
-export function softPhotos({ collage, photos, placements, crops }: Pick<Picture, "collage" | "photos" | "placements" | "crops">, scale: number, dpi: number): number[] {
+export function softPhotos({ collage, photos, placements, crops }: Pick<Picture, "collage" | "placements" | "crops"> & { readonly photos: readonly PictureSize[] }, scale: number, dpi: number): number[] {
   const [cornerRadius, outline, { frame }] = [cornerRadiusOf(collage), outlineOf(collage), visiblePhotoStyle(collage.photoStyle)];
   const soft: number[] = [];
   photos.forEach((photo, i) => {
@@ -14,4 +18,23 @@ export function softPhotos({ collage, photos, placements, crops }: Pick<Picture,
     if ((pixelsAcross / (width * scale)) * dpi < SOFT_DPI) soft.push(i);
   });
   return soft;
+}
+
+/** Whether the picture behind the photos has too few pixels for the print. One with blur is meant to be soft. */
+export function isBackgroundSoft({ collage, placements, angles, backgroundPhoto }: Pick<Picture, "collage" | "placements" | "angles" | "backgroundPhoto">, scale: number, dpi: number): boolean {
+  const { canvas, background } = collage;
+  if (!backgroundPhoto || !("kind" in background) || (background.kind !== "photo" && background.kind !== "image") || background.blur > 0) return false;
+  const { width, height } = backgroundPhoto;
+  const fit = background.kind === "photo" ? "cover" : background.fit;
+  // Canvas pixels for each of its own, as the renderer has them.
+  const enlarged = fit === "tile" ? Math.min(1, Math.min(canvas.width, canvas.height) / 2 / Math.max(width, height))
+    : (fit === "cover" ? Math.max : Math.min)(canvas.width / width, canvas.height / height);
+  if (dpi / (enlarged * scale) >= SOFT_DPI) return false;
+  const view = { scale: 1, offsetX: 0, offsetY: 0 };
+  let seen = 0;
+  for (let i = 0; i < LOOKS * LOOKS; i++) {
+    const at = { x: ((i % LOOKS) + 0.5) * (canvas.width / LOOKS), y: (Math.floor(i / LOOKS) + 0.5) * (canvas.height / LOOKS) };
+    if (photoIndexAt(placements, view, at, angles, outlineOf(collage)) < 0) seen++;
+  }
+  return seen >= LOOKS * LOOKS * LEAST_SEEN;
 }

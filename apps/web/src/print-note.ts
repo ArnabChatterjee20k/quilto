@@ -21,11 +21,15 @@ export function paperOf(size: ChosenSize, scale: number): string {
   return `${across} × ${down} ${unit}`;
 }
 
-/** How large the picture prints, and how good that looks. Nothing for a picture that isn't for printing. With photos that are too small for their place, it doesn't look sharp whatever the file has. */
-export function printNote(collage: Collage, scale: number, size: ChosenSize, softPhotoCount: number): string {
+/** How large the picture prints, and how good that looks. Nothing for a picture that isn't for printing. With photos or a background that are too small for their place, it doesn't look sharp whatever the file has. */
+export function printNote(collage: Collage, scale: number, size: ChosenSize, softPhotoCount: number, hasSoftBackground = false): string {
   const sheet = sheetOf(size);
   const dpi = pictureDpi(collage, scale, sheet);
-  const softly = softPhotoCount > 0 && ` at ${dpi} dpi. ${softPhotoCount === 1 ? "1 photo is" : `${numbers.format(softPhotoCount)} photos are`} too small to look sharp at this size.`;
+  const small = [
+    ...(softPhotoCount > 0 ? [softPhotoCount === 1 ? "1 photo" : `${numbers.format(softPhotoCount)} photos`] : []),
+    ...(hasSoftBackground ? [`${softPhotoCount > 0 ? "the" : "The"} picture in the background`] : []),
+  ];
+  const softly = small.length > 0 && ` at ${dpi} dpi. ${small.join(" and ")} ${small.length + softPhotoCount > 2 ? "are" : "is"} too small to look sharp at this size.`;
   if (!sheet) {
     const { width, height } = pictureSize(collage, scale);
     const inCm = (pixels: number) => {
