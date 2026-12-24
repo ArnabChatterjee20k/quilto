@@ -49,6 +49,16 @@ test("a size of one's own can be typed in every unit, turned, undone and found a
   await expect(page.getByRole("button", { name: "Turn" })).toBeDisabled();
 });
 
+test("a size of one's own starts in the unit that is shown", async ({ page }) => {
+  const tile = (name: string) => page.getByRole("radio", { name, exact: true });
+  await tile("Centimeters").click();
+  await tile("Your own").click();
+  await expectSides(page, "20.32", "13.55");
+  await type(page, "Width", "40");
+  await type(page, "Height", "30");
+  await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
+});
+
 test("sides stay within the limits, and it says what they changed", async ({ page }) => {
   const hint = page.locator("#size-hint");
   await type(page, "Width", "90000");

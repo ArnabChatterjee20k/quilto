@@ -40,7 +40,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
 
   tiles.addEventListener("valuechange", ({ detail }) => {
     const name = String(detail.value);
-    resize("Size", name === "own" ? lastOwn ?? inOwnNumbers(editing.choices.size) : name);
+    const { size } = editing.choices;
+    const after = name === "own" ? lastOwn ?? inOwnNumbers(size) : name;
+    if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
+    resize("Size", after);
   });
   unit.addEventListener("valuechange", ({ detail }) => {
     looked = { size: editing.choices.size, unit: detail.value as SizeUnit };
