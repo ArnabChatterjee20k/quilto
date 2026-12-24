@@ -469,6 +469,30 @@ test("two collages are both there after going back and forth and after a reload"
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
 });
 
+test("the next visit opens the collage that was open last, or none after New, and only a change moves one in the list", async ({ page, context }) => {
+  test.slow();
+  for (const count of [3, 2]) {
+    await choose(page, await photos(page, count));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+  }
+  const listed = page.locator("#kept-collages li");
+  await listed.nth(1).locator(".kept-collage").click();
+  await expectPhotos(page, 3);
+  await page.close();
+
+  const next = await openTab(context);
+  await expectPhotos(next, 3);
+  await next.locator("#new-collage").click();
+  await expect(next.locator("#kept-collages li")).toContainText(["2 photos", "3 photos"]);
+  await next.close();
+
+  const last = await openTab(context);
+  await expect(last.locator("#kept-collages li")).toContainText(["2 photos", "3 photos"]);
+  await expect(last.locator("#collage")).toBeHidden();
+});
+
 test("a collage is called by its first text, or by its title", async ({ page }) => {
   await choose(page, await photos(page, 1));
   await section(page, "Text");
@@ -583,10 +607,10 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await expect(fourth.locator("#collage")).toBeHidden();
   await fourth.close();
 
-  // The next visit gets the latest one.
+  // The next visit gets the one that was open last, although the other one was changed later.
   await page.close();
   const later = await openTab(context);
-  await expectPhotos(later, 4);
+  await expectPhotos(later, 2);
   await expect(later.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device. “New” leads to the others.");
 });
 
@@ -599,6 +623,7 @@ test("only a collage that is as it was listed is deleted", async ({ page, contex
   await expect(listed).toHaveCount(1);
   await change(page, `stores("collages").put({ format: 99 }, "newer");`);
   const other = await openTab(context);
+  await other.locator("#kept-collages .kept-collage").click();
   await expectPhotos(other, 2);
   await listed.getByRole("button", { name: /^Delete/ }).click();
   await expect(listed).toContainText(["Open in another tab"]);
@@ -2013,6 +2038,36 @@ test("a full disk with another name for it is not taken for moved files, and the
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
+
+for (const makesRoom of [true, false])
+  test(`on a full disk, a removed photo is gone in the next visit, ${makesRoom ? "and what it leaves is enough for the change" : "also when nothing more can be written"}`, async ({ page }) => {
+    await beforeKeepingWorker(page, `{
+      const { put, delete: remove } = IDBObjectStore.prototype;
+      let isFull = false;
+      new BroadcastChannel("disk").onmessage = () => (isFull = true);
+      IDBObjectStore.prototype.put = function (...input) {
+        if (!isFull) return put.apply(this, input);
+        this.transaction.abort(); // The browser finds out after the call too.
+      };
+      IDBObjectStore.prototype.delete = function (...input) {
+        if (${makesRoom} && this.name === "originals") isFull = false;
+        return remove.apply(this, input);
+      };
+    }`);
+    await page.reload();
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000); // The originals too.
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+    await page.evaluate(() => new BroadcastChannel("disk").postMessage(""));
+    page.on("dialog", (dialog) => void dialog.accept());
+    await removeFirstPhoto(page);
+    await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+    await expect(page.locator("#keeping")).toHaveText(makesRoom ? "Kept on this device" : "Not kept");
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 2);
+    await expect(page.locator("#kept-note")).toBeVisible({ visible: !makesRoom });
+  });
 
 test("a program that knows how much room the disk has is asked before each photo is kept", async ({ page }) => {
   await withShortMinute(page);

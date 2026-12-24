@@ -12,6 +12,8 @@ const READ_MS = 20_000;
 const LOOK_AGAIN_MS = 100;
 /** The collage to open after a reload. Survives that, but is this tab's own. */
 const WANTED_ID = "collage";
+/** The collage that was open last, in any tab. The next visit opens it. */
+const LAST_OPEN_ID = "last-open-collage";
 
 declare global {
   interface Window {
@@ -66,6 +68,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     worker.postMessage(request);
   };
   const pictures: OpenedPicture[] = [];
+  /** Of this tab. */
+  let collageId = "";
   let state: KeepingState = { kind: "empty" };
   let unwritten: CollageChoices | undefined;
   let written: CollageChoices | undefined;
@@ -89,12 +93,14 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten) });
     written = unwritten;
     unwritten = undefined;
+    noteOpen();
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && write());
   addEventListener("pagehide", () => {
     write();
+    noteOpen();
     ask({ task: "finish" });
   });
 
@@ -112,10 +118,19 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     }
   }
 
-  function rememberId(collageId: string): void {
+  function rememberId(id: string): void {
+    collageId = id;
     try {
-      sessionStorage.setItem(WANTED_ID, collageId);
+      sessionStorage.setItem(WANTED_ID, id);
     } catch {} // Turned off. Then a reload opens the latest collage.
+  }
+
+  /** An empty one only counts when the person asked for it, not when a tab was opened beside another one. */
+  function noteOpen(isAskedFor = false): void {
+    if (!isAskedFor && !written?.photoIds.length) return;
+    try {
+      localStorage.setItem(LAST_OPEN_ID, collageId);
+    } catch {} // Turned off. Then the next visit opens the collage that was changed last.
   }
 
   return {
@@ -143,6 +158,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           clearTimeout(waiting);
           if (data.opened.collageId) rememberId(data.opened.collageId);
           written = opened = data.opened.choices;
+          noteOpen();
           resolve({ ...data.opened, pictures });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
@@ -154,10 +170,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       };
       worker.onerror = () => giveUp(false);
       let wantedId: string | undefined;
+      let lastOpenId: string | undefined;
       try {
         wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
+        lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
       } catch {}
-      ask({ task: "open", wantedId, asksForRoom: window.roomToKeep !== undefined });
+      ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined });
     }),
     noteChange(choices, isDragging) {
       if (choices === (unwritten ?? written)) {
@@ -195,8 +213,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     },
     // One wait for all who ask, or they would take each other's answers.
     whenKept: (isMoreComing) => (untilKept ??= waitUntilKept(isMoreComing).finally(() => (untilKept = undefined))),
-    leaveFor(collageId = crypto.randomUUID()) {
-      rememberId(collageId);
+    leaveFor(id = crypto.randomUUID()) {
+      rememberId(id);
+      noteOpen(true);
       location.reload();
     },
     get state() {

@@ -9,9 +9,10 @@ import type { PackedCollage } from "./kept-files.ts";
 export type KeepingRequest =
   /**
    * `wantedId` is the collage this tab had before a reload, or the one the person chose. When it isn't stored, the tab starts with an
-   * empty one. Without an id, the last collage opens. With `asksForRoom`, only the page can find out how much room there is.
+   * empty one. A new tab has none: it opens `lastOpenId`, or without that the last changed one, but only when no other tab has a
+   * collage. With `asksForRoom`, only the page can find out how much room there is.
    */
-  | { readonly task: "open"; readonly wantedId: string | undefined; readonly asksForRoom: boolean }
+  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
@@ -179,7 +180,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
   switch (data.task) {
     case "open":
       asksForRoom = data.asksForRoom;
-      return void open(data.wantedId);
+      return void open(data.wantedId, data.lastOpenId);
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
     case "finish": return finish();
@@ -222,13 +223,13 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
 
 const noteProblem = (error: unknown) => console.warn("The kept collages can’t be changed:", error);
 
-async function open(wantedId: string | undefined): Promise<void> {
+async function open(wantedId: string | undefined, lastOpenId: string | undefined): Promise<void> {
   let opened: OpenedCollage = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: false };
   try {
     database = await openDatabase();
     tell({ isReading: true });
     try {
-      opened = await openCollage(wantedId);
+      opened = await openCollage(wantedId, lastOpenId);
     } catch (error) {
       console.warn("The last collage can’t be opened:", error);
       await startAnew();
@@ -256,13 +257,14 @@ async function sendThumbnails(): Promise<void> {
   }
 }
 
-async function openCollage(wantedId: string | undefined): Promise<OpenedCollage> {
+async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined): Promise<OpenedCollage> {
   const openElsewhere = await openIds();
   // Undo went with the page. Before collages are read, or the browser would leave their files on the disk for longer.
   if (openElsewhere.size === 0) await removeDeleted(0).catch(noteProblem);
   const collages = await keptCollages();
   // A new tab beside another one is for a new collage, or one of the list.
-  const candidates = wantedId !== undefined ? collages.filter(({ id }) => id === wantedId) : collages.some(({ id }) => openElsewhere.has(id)) ? [] : collages;
+  const opensLast = wantedId === undefined && !collages.some(({ id }) => openElsewhere.has(id));
+  const candidates = opensLast && lastOpenId === undefined ? collages : collages.filter(({ id }) => id === (opensLast ? lastOpenId : wantedId));
   let mine: StoredCollage | undefined;
   for (const { id, isNewer } of candidates) {
     if (isNewer) continue;
@@ -651,10 +653,15 @@ function* waitingOriginals(): Generator<string, undefined> {
 
 async function writeChoices(): Promise<void> {
   const writing = waitingChoices!;
-  await write(["collages"], (stores) => {
+  const store = () => write(["collages"], (stores) => {
     // An empty collage is nothing to come back to.
     if (writing.choices.photoIds.length > 0) stores("collages").put(packCollage(writing), collageId);
     else stores("collages").delete(collageId);
+  });
+  await store().catch(async () => {
+    // The disk can be full. Then what left the collage goes at once: that makes room, and it must not be back in the next visit.
+    await removeUnneeded(Infinity);
+    await store();
   });
   if (waitingChoices === writing) waitingChoices = undefined;
 }
