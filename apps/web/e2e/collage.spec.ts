@@ -1868,10 +1868,18 @@ test("in Freeform, presets and Shuffle leave the photos where they are until Kee
   const { x: left, y: top, width } = await wholeCanvas(page);
   // Over the upper left corner of the canvas, where no layout puts a photo.
   await drag(page, first, { x: left + 30, y: top + 30 });
+  const ring = (await page.locator("#picked-ring").boundingBox())!;
+  const itsCorner = { x: ring.x + ring.width - 8, y: ring.y + ring.height - 8 };
+  await expectColors(page, [[itsCorner, colors[0]!]]);
+  const angle = page.getByRole("textbox", { name: "Angle in degrees" });
+  await angle.fill("45");
+  await angle.press("Enter");
   await page.getByRole("button", { name: "Done" }).click();
   const inCorner = { x: left + 8, y: top + 8 };
   await expectColors(page, [[inCorner, colors[0]!]]);
   await previewsDrawn(page);
+  await nextFrame(page);
+  await expectColors(page, [[itsCorner, "#ffffff"]]); // Still turned after the previews were drawn.
   for (const name of ["Gallery", "Daydream", "Edge to edge"]) expect(await photoColorIn(page, name, 8 / width, 12 / width), name).toBe(colors[0]);
 
   await preset(page, "Sunshine").click();
