@@ -59,40 +59,20 @@ describe("readCollage", () => {
       }
   });
 
-  it("loses only the swap that is broken", () => {
-    const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4", "photo-5", "photo-6"];
-    const fine = { "photo-0": "photo-1", "photo-1": "photo-0" }, turn = { "photo-2": "photo-3", "photo-3": "photo-4", "photo-4": "photo-2" };
+  it("loses only the taken place that is broken", () => {
+    const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4"];
     const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, crops: {}, ownAdjustments: {}, placesTaken } });
-    expect(opened({ ...fine, ...turn })).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: false });
-    for (const broken of [
-      { "photo-5": 7 }, { "photo-5": null }, { "photo-5": "photo-5" }, { "photo-5": "photo-99", "photo-99": "photo-5" }, { "image-1": "photo-5", "photo-5": "image-1" },
-      { "photo-5": "photo-6" }, JSON.parse('{ "__proto__": "photo-5", "photo-5": "__proto__" }'), { ...turn, "photo-4": "photo-5" },
-    ]) {
-      const { choices: { placesTaken }, isRepaired } = opened({ ...fine, ...broken });
-      expect(placesTaken).toEqual(fine);
-      expect(isRepaired).toBe(true);
-    }
-    // Who claims a place that a good swap has loses only its own.
-    for (const broken of [{ "photo-5": "photo-2" }, { "photo-5": "photo-2", "photo-6": "photo-5" }, { "photo-5": "photo-2", "photo-6": "photo-0" }])
-      for (const placesTaken of [{ ...broken, ...fine, ...turn }, { ...fine, ...turn, ...broken }])
-        expect(opened(placesTaken)).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: true });
-  });
-
-  it("never gives two photos one place, however broken the swaps are", () => {
-    let state = 7;
-    const random = (below: number) => (state = (state * 16807) % 2147483647) % below;
-    const photoIds = Array.from({ length: 8 }, (_, i) => `photo-${i}`);
-    for (let i = 0; i < 500; i++) {
-      const claims = Object.fromEntries(photoIds.filter(() => random(4) > 0).map((id) => [id, `photo-${random(9)}`]));
-      const { placesTaken } = read({ ...stored, choices: { ...choices, photoIds, crops: {}, ownAdjustments: {}, placesTaken: claims } }).choices;
-      const places = Object.values(placesTaken);
-      expect(new Set(places)).toEqual(new Set(Object.keys(placesTaken)));
-      expect(new Set(places).size).toBe(places.length);
-      // Nothing good is lost: following a photo that lost its place never leads back to it.
-      for (const id of Object.keys(claims).filter((id) => !(id in placesTaken))) {
-        let at: string | undefined = claims[id];
-        for (let steps = 0; steps < 9 && at !== id; steps++) at = at === undefined ? undefined : claims[at];
-        if (claims[id] !== id) expect(at).not.toBe(id);
+    const swap = { "photo-0": "photo-1", "photo-1": "photo-0" };
+    // Half a swap, after the other photo was made large, and two in the shape of one, after that one was swapped again.
+    for (const fine of [swap, { "photo-0": "photo-1" }, { "photo-0": "photo-1", "photo-1": "photo-2", "photo-2": "photo-1" }]) {
+      expect(opened(fine)).toMatchObject({ choices: { placesTaken: fine }, isRepaired: false });
+      for (const broken of [
+        { "photo-4": 7 }, { "photo-4": null }, { "photo-4": "photo-99" }, { "photo-99": "photo-4" }, { "photo-4": "image-1" }, { "image-1": "photo-4" },
+        JSON.parse('{ "__proto__": "photo-4", "photo-4": "__proto__" }'),
+      ]) {
+        const { choices: { placesTaken }, isRepaired } = opened({ ...fine, ...broken });
+        expect(placesTaken).toEqual(fine);
+        expect(isRepaired).toBe(true);
       }
     }
   });

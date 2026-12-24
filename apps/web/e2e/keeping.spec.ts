@@ -1099,6 +1099,90 @@ test("swapped photos are back where they were, also after Start over and other s
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
+test("a photo that was swapped with one that is large now stays where it is after a reload", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 1500, 450, 800][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
+  await page.locator("#layout").getByRole("radio", { name: "One large" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Swap" }).press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await page.locator("#collage").blur(); // Without its outline.
+  await kept(page);
+  const { placesTaken } = (await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`)) as { placesTaken: object };
+  expect(Object.keys(placesTaken)).toHaveLength(1);
+  await nextFrame(page);
+  const before = await screenshotOf(page);
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 5);
+  await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 20_000 }).toBeLessThan(0.005);
+});
+
+test("a collage from older layout rules looks the same in every visit, until its layout changes", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos");
+  await kept(page);
+  const today = await screenshotOf(page);
+  // As if older rules had put every photo on the other side.
+  await change(page, `
+    const [collage] = await ask(stores("collages").getAll()), [key] = await ask(stores("collages").getAllKeys());
+    const reading = collage.data.text();
+    later = async () => {
+      const data = JSON.parse(await reading), { placements, canvas } = data.places;
+      for (let i = 0; i < placements.length; i += 4) placements[i] = canvas.width - placements[i] - placements[i + 2];
+      const writing = database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(data)]) }, key);
+      await ask(writing);
+    };
+  `);
+  const open = async () => {
+    await page.reload();
+    await kept(page, 0); // Opening can take a while.
+    await expectPhotos(page, 5);
+    await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+  };
+  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  await open();
+  const mirrored = await page.evaluate(async (file) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext("2d")!;
+    context.scale(-1, 1);
+    context.drawImage(bitmap, -bitmap.width, 0);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    return btoa(String.fromCharCode(...bytes));
+  }, today.toString("base64"));
+  // One color in each photo, so only the edges between pixels can differ.
+  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.05);
+  const old = await screenshotOf(page);
+  expect(await differentPart(page, today, old)).toBeGreaterThan(0.2);
+
+  await section(page, "Photo style");
+  await setSlider(page, "Rounded corners", 1);
+  await kept(page);
+  const rounded = await screenshotOf(page);
+  expect(await differentPart(page, old, rounded)).toBeLessThan(0.05);
+  await open();
+  await expectSame(rounded);
+
+  await setSlider(page, "Space around the edge", 1);
+  await kept(page);
+  expect(await differentPart(page, today, await screenshotOf(page))).toBeLessThan(0.1);
+  await page.keyboard.press("Control+z");
+  await expectSame(rounded);
+  await kept(page);
+  await open();
+  await expectSame(rounded);
+});
+
 test("photos that can't be decoded in one visit stay kept, and are back in the next", async ({ page }) => {
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
