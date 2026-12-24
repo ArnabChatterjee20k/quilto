@@ -732,7 +732,6 @@ test("a text at the edge isn't called cut off when only its empty corner is, aft
 });
 
 test("a chosen font arrives also when something else changes while its file is loading", async ({ page }) => {
-  await addText(page, "Seaside");
   let letIn = () => {};
   const isHeld = new Promise<void>((resolve) => (letIn = resolve));
   await page.route(/pacifico.*woff2/, async (route) => {
@@ -740,6 +739,7 @@ test("a chosen font arrives also when something else changes while its file is l
     await route.continue();
   });
   const asked = page.waitForRequest(/pacifico.*woff2/);
+  await addText(page, "Seaside");
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await asked;
   await page.getByRole("radio", { name: "Shadow", exact: true }).click();
