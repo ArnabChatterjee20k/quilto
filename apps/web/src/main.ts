@@ -617,19 +617,19 @@ function requestFrame(): void {
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   frameRequested = false;
-  const hasResized = stageResized;
-  let hasMoved = hasResized;
-  if (stageResized) {
-    renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
-    document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
-    stageResized = false;
-  }
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
-  hasMoved ||= layoutChanged || cropsChanged;
+  let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
+  const hasResized = stageResized; // Only now, because the editor can have just opened.
+  if (hasResized) {
+    renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
+    stageResized = false;
+    hasMoved = true;
+  }
   const hasOtherRoom = savingRoomChanged && !isPressed;
   if (hasOtherRoom) savingRoomChanged = false;
   if ((hasResized || hasOtherRoom) && cropping.photoId) {
@@ -726,6 +726,7 @@ function showEdge(): void {
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   if (count === 0 && !document.body.hasAttribute("data-empty")) keeping.findOthers();
+  if (document.body.hasAttribute("data-empty") !== (count === 0)) stageResized = true; // The observer tells only after this frame.
   document.body.toggleAttribute("data-empty", count === 0);
   element("empty").hidden = count > 0;
   canvas.hidden = count === 0;
