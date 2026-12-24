@@ -4,13 +4,15 @@ import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow,
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor, photosInPlaces } from "./collage-choices.ts";
+import { collageFrom, gapFor, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
+import { drawTexts } from "./text-drawing.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
 
@@ -231,7 +233,8 @@ export function createPresetStrip(
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       const collage = drawnCollage(choices, sample.length, keepsPlaces);
-      const drawnFor = JSON.stringify([collage, devicePixelRatio]) + places;
+      const title = textsOf(choices).filter(({ titleAt }) => titleAt); // Without its words, the strip would look like a mistake.
+      const drawnFor = JSON.stringify([collage, title, devicePixelRatio, title.length > 0 && loadedFileCount()]) + places;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
@@ -252,6 +255,7 @@ export function createPresetStrip(
         preview.picture.getContext("2d")!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
+        if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 });
       });
       requestFrame();
       return;

@@ -1,0 +1,65 @@
+import type { Background, CanvasSize, CollageText, TitleRoom } from "@quilto/engine";
+import { isSame, textLimits } from "@quilto/engine";
+import { clearestOn } from "./background-choices.ts";
+import { textFit, textFrame } from "./text-drawing.ts";
+import { WIDEST, withWholeWords } from "./text-fitting.ts";
+import { loadedFileCount } from "./text-fonts.ts";
+
+/** Of what the margin leaves of the canvas's height. A larger title gets smaller letters. */
+const HIGHEST = 0.4;
+/** Free above and below the title, as a part of the margin and at least as a share of the canvas's width. */
+const PART_OF_MARGIN = 0.65;
+const LEAST_BESIDE = 0.018;
+
+export interface PlacedTitle {
+  /** Where it is drawn, and in which size. */
+  readonly text: CollageText;
+  /** What the photos leave free for it. */
+  readonly room: TitleRoom;
+}
+
+/** Neither the background nor anything about the photos matters here. */
+const placed = new WeakMap<CollageText, Map<string, PlacedTitle>>();
+
+/** The title between the canvas's edge and the photos. It takes part of the margin, so it isn't farther from the photos than from the edge. `margin` is in canvas pixels. */
+export function placeTitle(title: CollageText, canvas: CanvasSize, margin: number): PlacedTitle {
+  const known = placed.get(title) ?? new Map<string, PlacedTitle>();
+  placed.set(title, known);
+  const key = [canvas.width, canvas.height, margin, loadedFileCount()].join(" ");
+  if (!known.has(key)) known.set(key, placeNew(title, canvas, margin));
+  return known.get(key)!;
+}
+
+function placeNew(title: CollageText, canvas: CanvasSize, margin: number): PlacedTitle {
+  const side = title.titleAt!;
+  let text = withWholeWords({ ...title, x: 0.5, angle: 0, width: WIDEST }, WIDEST);
+  const highest = (canvas.height - margin * 2) * HIGHEST;
+  while (textFrame(text, canvas).height > highest && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
+  const { height } = textFrame(text, canvas);
+  const strip = height + Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE) * 2;
+  const middle = strip / 2 / canvas.height;
+  return {
+    text: { ...text, width: Math.max(textLimits.minWidth, Math.min(WIDEST, textFit(text).width)), y: side === "top" ? middle : 1 - middle },
+    room: { side, height: Math.max(0, strip - margin) },
+  };
+}
+
+const colored = new WeakMap<CollageText, CollageText>();
+
+/** The title in a color that is readable on the background, unless the person chose one. The same text while neither changes. */
+export function coloredTitle(title: CollageText, background: Background): CollageText {
+  if (!title.followsBackground) return title;
+  const color = clearestOn(background);
+  const last = colored.get(title);
+  if (last && isSame(last.color, color)) return last;
+  const text = { ...title, color };
+  colored.set(title, text);
+  return text;
+}
+
+/** The title as a text like others, on the photos. Letters that suited the background get a box. */
+export function withoutStrip({ titleAt: _, followsBackground, ...text }: CollageText): CollageText {
+  if (!followsBackground || text.backing.kind !== "none") return text;
+  const isLight = text.color[0] > 0.5;
+  return { ...text, backing: { kind: "box", color: isLight ? [0.106, 0.106, 0.11, 1] : [1, 1, 1, 1] } };
+}

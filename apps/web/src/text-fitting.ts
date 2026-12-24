@@ -7,12 +7,15 @@ import { textFit, textFrame } from "./text-drawing.ts";
 export const WIDEST = 0.92;
 const MOST_FIRST_LINES = 2;
 const SMALLEST_FIRST_SIZE = 0.035;
+/** A title in smaller letters than this gets a second line instead. */
+const SMALLEST_ONE_LINE = 0.032;
 
 /**
  * The text with other words. `before` is the text as it was when typing began, so nothing that was typed and taken back
  * leaves a trace. A line that was never broken gets wider until it fills the canvas. A word that is too long makes the text smaller, and isn't cut.
  */
 export function withWords(before: CollageText, words: string, canvas: CanvasSize): CollageText {
+  if (before.titleAt) return { ...before, words };
   const text = { ...before, words };
   const widest = Math.max(WIDEST, before.width);
   const { widthForLines } = textFit(text);
@@ -21,6 +24,7 @@ export function withWords(before: CollageText, words: string, canvas: CanvasSize
 
 /** Words for a new text. A long one gets smaller, so that it doesn't cover the whole collage, or reach out of it. */
 export function withFirstWords(empty: CollageText, words: string, canvas: CanvasSize): CollageText {
+  if (empty.titleAt) return withTitleWords(empty, words);
   const mostLines = Math.max(MOST_FIRST_LINES, words.split("\n").length);
   let text = withWords(empty, words, canvas);
   const isTooTall = () => textFrame(text, canvas).height > canvas.height - canvas.width * EDGE_MARGIN * 2;
@@ -32,8 +36,17 @@ export function withFirstWords(empty: CollageText, words: string, canvas: Canvas
   }
 }
 
+/** A title fits its strip by itself, so only its size matters: as few lines as possible, and then letters as large as possible. */
+function withTitleWords(empty: CollageText, words: string): CollageText {
+  const text = { ...empty, words, width: WIDEST };
+  const { widthForLines } = textFit(text);
+  const size = (text.size * Math.min(1, WIDEST / widthForLines)) * 0.999; // Widths are rounded.
+  return size >= SMALLEST_ONE_LINE ? { ...text, size } : text;
+}
+
 /** The text in another font, with as many lines as before if they fit on the canvas. */
 export function withFont(before: CollageText, font: CollageText["font"], canvas: CanvasSize): CollageText {
+  if (before.titleAt) return { ...before, font };
   const { lineCount } = textFit(before);
   const widest = Math.max(WIDEST, before.width);
   const text = { ...before, font };
@@ -49,13 +62,15 @@ export function withFont(before: CollageText, font: CollageText["font"], canvas:
 
 /** The text in another size. Its lines stay the same until it fills the canvas, and then break earlier. `before` is from when the slider was pressed. */
 export function withSize(before: CollageText, size: number, canvas: CanvasSize): CollageText {
+  if (before.titleAt) return { ...before, size };
   const width = Math.min(Math.max(WIDEST, before.width), (before.width * size) / before.size);
   const text = { ...before, size, width };
   return onCanvas(before, snug({ ...text, width: Math.max(width, textFit(text).widthForWords) }, canvas), canvas);
 }
 
-/** The text moved back onto the canvas if it is larger than `before`. */
+/** The text moved back onto the canvas if it is larger than `before`. A title has its place already. */
 export function onCanvas(before: CollageText, text: CollageText, canvas: CanvasSize): CollageText {
+  if (text.titleAt) return text;
   return { ...text, ...placeOnCanvas(textFrame(before, canvas), canvas, textFrame(text, canvas), canvas) };
 }
 

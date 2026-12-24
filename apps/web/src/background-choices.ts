@@ -138,6 +138,27 @@ function luminance([red, green, blue]: Color): number {
   return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 }
 
+/** White or nearly black, whichever is easier to read on the background. Of a picture, only its color is known here. */
+export function clearestOn(background: Background): Color {
+  const behind = colorsOf(background);
+  const least = (color: Color) => Math.min(...behind.map((one) => contrast(color, one)));
+  const [white, ink] = [colorOf("#ffffff"), colorOf("#1b1b1c")];
+  return least(white) > least(ink) ? white : ink;
+}
+
+export function colorsOf(background: Background): readonly Color[] {
+  switch (background.kind) {
+    case "solid":
+    case "photo":
+    case "image": return [background.color];
+    case "linear-gradient":
+    case "radial-gradient": return background.stops.map(({ color }) => color);
+    case "mesh": return background.points.map(({ color }) => color);
+    case "pattern": return [background.color, background.shapeColor];
+    case "transparent": return [[1, 1, 1, 1]];
+  }
+}
+
 export function solid(hex: string, grain = 0): Background {
   return { kind: "solid", color: colorOf(hex), grain };
 }

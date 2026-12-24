@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
 import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Outline, Photo, PhotoCrop, Placements, Point, View } from "@quilto/engine";
+import type { Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -8,7 +8,7 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { collageFrom, photosInPlaces, placesAllAnew, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
+import { collageFrom, photosInPlaces, placesAllAnew, startingChoices, textsOf, titleIn, withoutPersonalThings } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -73,6 +73,8 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
+/** What the photos were last told to leave free. */
+let titleRoom: TitleRoom | undefined;
 /** Since the last frame, all photos got other places, so that they can show other parts too. */
 let allPlacesAreNew = false;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -257,17 +259,24 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get windowWidth() {
     return stage.clientWidth;
   },
+  get margin() {
+    return collageNow().margin;
+  },
+  get arrangement() {
+    return freeform.arrangement;
+  },
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
 const exporting = createExporting({
   picture() {
     if (library.isImporting || library.hasArrivals) return undefined;
+    makeRoomForTitle();
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: [],
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices),
     };
   },
   get size() {
@@ -714,11 +723,22 @@ function drawFrame(): void {
   viewMoved = false;
 }
 
+/** The title needs other room after typing, and also when its font arrives. */
+function makeRoomForTitle(): void {
+  const room = titleIn(editing.choices)?.room;
+  if (room === titleRoom) return;
+  titleRoom = room;
+  if (layoutChanged) return;
+  picking.stopCropping(); // Its frame is about to be somewhere else.
+  layoutChanged = true;
+}
+
 function drawCollageFrame(): void {
   isCollageDue = false;
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
+  makeRoomForTitle();
   const withNewFaces = mayUseFaces() ? library.takeFaces() : [];
   if (withNewFaces.length > 0) {
     cropsChanged = true;

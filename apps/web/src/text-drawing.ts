@@ -36,7 +36,9 @@ const MOST_KEPT = textLimits.texts + 10;
 const keptLines = new Map<string, readonly TextLine[]>();
 const keptShadows = new Map<string, OffscreenCanvas>();
 
-const measuring = new OffscreenCanvas(1, 1).getContext("2d")!;
+let measuring: OffscreenCanvasRenderingContext2D | undefined;
+/** Only made when there is a text. */
+const toMeasure = () => (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
 
 export function textFrame(text: CollageText, canvas: CanvasSize): TextFrame {
   return frameOf(text, canvas, linesOf(text).length);
@@ -56,8 +58,9 @@ export interface TextFit {
 
 export function textFit(text: CollageText): TextFit {
   const lines = linesOf(text);
-  prepare(measuring, text);
-  const needed = widthsNeeded(text.words, (words) => measuring.measureText(words).width);
+  const context = toMeasure();
+  prepare(context, text);
+  const needed = widthsNeeded(text.words, (words) => context.measureText(words).width);
   const share = (width: number) => ((width + PADDING_X * 2 + ROOM_STEP) * text.size) / EM; // `roomOf` can round it down.
   return {
     lineCount: lines.length, isBroken: lines.length > text.words.split("\n").length,
@@ -166,8 +169,9 @@ function shadowOf(
 
 function linesOf(text: CollageText): readonly TextLine[] {
   return kept(keptLines, shapeOf(text), () => {
-    prepare(measuring, text);
-    return breakLines(text.words, roomOf(text), (words) => measuring.measureText(words).width);
+    const context = toMeasure();
+    prepare(context, text);
+    return breakLines(text.words, roomOf(text), (words) => context.measureText(words).width);
   });
 }
 

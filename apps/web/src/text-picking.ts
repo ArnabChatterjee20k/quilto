@@ -1,12 +1,14 @@
 import { addText, changeText, textLimits } from "@quilto/engine";
-import type { CanvasSize, CollageText, Point, SnapGuide, View } from "@quilto/engine";
+import type { Arrangement, CanvasSize, CollageText, Point, SnapGuide, TitleRoom, View } from "@quilto/engine";
 import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { movedText, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
+import { textsOf } from "./collage-choices.ts";
 import { onCanvas, snug } from "./text-fitting.ts";
 import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { coloredTitle, placeTitle, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import type { PhotoCommands } from "./view-input.ts";
@@ -26,6 +28,9 @@ const startingText: Omit<CollageText, "id"> = {
   backing: { kind: "box", color: [1, 1, 1, 1] }, // The only one that is readable on every photo.
 };
 
+/** On the background instead of photos, so it needs no box. */
+const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true };
+
 /** The first text is mostly a title, and later ones say more. */
 const NEXT_SIZE = 0.06;
 
@@ -42,6 +47,10 @@ export interface ShownCollage {
   readonly canvas: CanvasSize;
   readonly view: View;
   readonly windowWidth: number;
+  /** In canvas pixels. */
+  readonly margin: number;
+  /** Where the photos are now. */
+  readonly arrangement: Arrangement;
 }
 
 /** Picking, moving, resizing and turning texts on the collage. What isn't for a text goes on to the photos. */
@@ -51,6 +60,10 @@ export interface TextPicking extends PhotoCommands {
   readonly isCarrying: boolean;
   /** Picks a new text without words. Without any, it is gone when something else is picked. */
   add(): void;
+  /** The same for the title, in a strip of its own. In Freeform photos make no room, so there it is a text at the top. */
+  addTitle(): void;
+  /** Puts the picked text in the strip at the top or bottom, or on the photos. */
+  moveTitle(to: TitleRoom["side"] | undefined): void;
   pick(textId: string | undefined): void;
   /** Changes the picked text. One undo step with this label, or part of the open drag with the same one. */
   change(label: string, changes: Partial<Omit<CollageText, "id">>): void;
@@ -93,8 +106,19 @@ export function createTextPicking(
   let drawnFor: readonly unknown[] = [];
   let fontsFor: readonly [texts: readonly CollageText[], draft: CollageText | undefined] = [[], undefined];
 
-  const picked = () => draft ?? editing.choices.texts.find(({ id }) => id === pickedId);
-  const seen = (text: CollageText): CollageText => (text.id === draft?.id ? { ...text, words: PLACEHOLDER } : text);
+  const picked = () => (draft ? drawnDraft(draft.words) : textsOf(editing.choices).find(({ id }) => id === pickedId));
+  const seen = (text: CollageText): CollageText => (text.id === draft?.id ? drawnDraft(PLACEHOLDER) : text);
+
+  let lastDraft: { readonly from: readonly unknown[]; readonly text: CollageText } | undefined;
+  /** A title follows the margin and the background before it is in the collage, too. */
+  function drawnDraft(words: string): CollageText {
+    if (!draft!.titleAt) return words === draft!.words ? draft! : { ...draft!, words };
+    const { background } = editing.choices;
+    const from = [draft, words, shown.canvas, shown.margin, background, loadedFileCount()];
+    if (!lastDraft || from.some((part, i) => part !== lastDraft!.from[i]))
+      lastDraft = { from, text: coloredTitle(placeTitle({ ...draft!, words }, shown.canvas, shown.margin).text, background) };
+    return lastDraft.text;
+  }
 
   function boxOf(text: CollageText): ScreenBox {
     const { x, y, width, height, angle } = textFrame(seen(text), shown.canvas);
@@ -103,7 +127,7 @@ export function createTextPicking(
   }
 
   function idAt(at: Point): string | undefined {
-    const texts = draft ? [...editing.choices.texts, draft] : editing.choices.texts;
+    const texts = draft ? [...textsOf(editing.choices), draft] : textsOf(editing.choices);
     return texts.findLast((text) => {
       const box = boxOf(text);
       const { x, y } = fromMiddle(box, at);
@@ -113,7 +137,9 @@ export function createTextPicking(
 
   function handleOfPicked(at: Point, reach: number): FrameHandle | undefined {
     const text = picked();
-    return text && handleAt(boxOf(text), at, reach, canvas, "text");
+    const handle = text && handleAt(boxOf(text), at, reach, canvas, "text");
+    // Its strip decides how wide and how straight a title is.
+    return text?.titleAt && handle && ["e", "w", "turn"].includes(handle) ? undefined : handle;
   }
 
   function pick(textId: string | undefined): void {
@@ -132,20 +158,38 @@ export function createTextPicking(
   function change(label: string, changes: Partial<Omit<CollageText, "id">>): void {
     const { texts } = editing.choices;
     if (!draft) {
-      if (pickedId !== undefined) editing.change(label, { texts: changeText(texts, pickedId, changes) });
+      if (pickedId !== undefined) changeTexts(label, changeText(texts, pickedId, changes));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
-      editing.change(label, { texts: addText(texts, text) });
+      changeTexts(label, addText(texts, text));
     } else draft = changeText([draft], draft.id, changes)[0];
     requestFrame();
+  }
+
+  /** A title's height decides where the layout puts photos, but in Freeform they stay where they are. */
+  function changeTexts(label: string, texts: readonly CollageText[]): void {
+    const { isFreeform, arrangement, texts: before } = editing.choices;
+    const movesPhotos = isFreeform && !arrangement && texts !== before && [...texts, ...before].some(({ titleAt }) => titleAt);
+    editing.change(label, { texts, ...(movesPhotos && { arrangement: shown.arrangement }) });
+  }
+
+  function moveTitle(to: TitleRoom["side"] | undefined): void {
+    const text = picked();
+    if (!text || text.titleAt === to) return;
+    change("Move title", to ? { titleAt: to } : onPhotos(text));
+  }
+
+  /** What changes when a title becomes a text like others. */
+  function onPhotos(title: CollageText): Partial<CollageText> {
+    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined };
   }
 
   function remove(): void {
     const id = pickedId;
     const wasDraft = draft !== undefined;
     pick(undefined);
-    if (!wasDraft) editing.change("Remove text", { texts: editing.choices.texts.filter((text) => text.id !== id) });
+    if (!wasDraft) changeTexts("Remove text", editing.choices.texts.filter((text) => text.id !== id));
     announce("Text removed");
     canvas.focus({ preventScroll: true });
   }
@@ -153,6 +197,8 @@ export function createTextPicking(
   function startDrag(at: Point, handle: FrameHandle | undefined): void {
     endKeyDrag();
     const text = picked()!;
+    const stored = editing.choices.texts.find(({ id }) => id === text.id) ?? draft!;
+    const strip = text.titleAt && stripOf(text);
     const frame = textFrame(seen(text), shown.canvas);
     const { widthForWords } = textFit(seen(text));
     const fromWindow = ({ x, y }: Point) => ({ x: (x - shown.view.offsetX) / shown.view.scale, y: (y - shown.view.offsetY) / shown.view.scale });
@@ -165,18 +211,30 @@ export function createTextPicking(
         const { x, y } = fromWindow(at);
         if (handle === "turn") return change(label, turnedText(text, directionFrom(frame, { x, y }) - startDirection));
         if (handle && handle !== "n" && handle !== "s") return change(label, resizedText(text, frame, shown.canvas, handle, x - from.x, y - from.y, widthForWords));
+        // A title stays in its strip until the pointer leaves that.
+        if (strip && y >= strip.top && y <= strip.bottom) {
+          guides = [];
+          return change(label, stored);
+        }
         const step = movedText(text, shown.canvas, x - from.x, y - from.y, SNAP_DISTANCE / shown.view.scale);
         guides = step.guides;
-        change(label, step.place);
+        change(label, { ...(strip && onPhotos(text)), ...step.place });
       },
     };
     if (!draft) editing.startDrag(label);
   }
 
+  /** From the canvas's edge to the photos. */
+  function stripOf(title: CollageText): { readonly top: number; readonly bottom: number } {
+    const { height } = shown.canvas;
+    const high = placeTitle(title, shown.canvas, shown.margin).room.height + shown.margin;
+    return title.titleAt === "top" ? { top: 0, bottom: high } : { top: height - high, bottom: height };
+  }
+
   function endDrag(): void {
     if (!drag) return;
     const text = picked();
-    if (text && drag.label === "Resize text") {
+    if (text && !text.titleAt && drag.label === "Resize text") {
       const { x, y, width } = snug(seen(text), shown.canvas);
       // More lines need more room. A corner is where the person put it.
       const breaksLines = drag.handle === "e" || drag.handle === "w";
@@ -203,6 +261,8 @@ export function createTextPicking(
   /** Everything while a key is down is one undo step. */
   function nudge(key: string, { x, y }: Point, resizes: boolean): void {
     const text = picked()!;
+    if (text.titleAt && !resizes) return y === 0 ? undefined : moveTitle(y < 0 ? "top" : "bottom");
+    if (text.titleAt && x !== 0) return;
     const label = resizes ? "Resize text" : "Move text";
     if (heldKey !== undefined && editing.history.gesture?.label !== label) endKeyDrag();
     if (heldKey === undefined) {
@@ -221,6 +281,23 @@ export function createTextPicking(
     const { widthForWords, widthForLines } = textFit(seen(text));
     const width = Math.max(widthForWords, Math.min(widthForLines, text.width + (x * step * 2) / canvas.width));
     change(label, { width, ...placeOf(onCanvas(seen(text), { ...seen(text), width }, canvas)) });
+  }
+
+  function startWith(kind: "text" | "title" | "text at the top"): void {
+    const { texts } = editing.choices;
+    pick(undefined);
+    photos.unpick();
+    const id = crypto.randomUUID();
+    if (kind === "title") draft = { ...startingTitle, id, font: texts.at(-1)?.font ?? startingTitle.font };
+    else {
+      const { font, color, backing } = texts.at(-1) ?? startingText;
+      const y = kind === "text" ? freeHeight(textsOf(editing.choices), shown.canvas) : 0;
+      draft = { ...startingText, id, y, font, color, backing, size: texts.length > 0 ? NEXT_SIZE : startingText.size };
+      fitDraft();
+      if (kind !== "text") draft = { ...draft, ...placeOf(onCanvas({ ...seen(draft), size: textLimits.minSize }, seen(draft), shown.canvas)) };
+    }
+    pickedId = id;
+    requestFrame();
   }
 
   function endKeyDrag(): void {
@@ -281,7 +358,7 @@ export function createTextPicking(
   });
 
   function loadFonts(): void {
-    const { texts } = editing.choices;
+    const texts = textsOf(editing.choices);
     fontsFor = [texts, draft];
     const all = draft ? [...texts, seen(draft)] : texts;
     if (all.length === 0) return;
@@ -291,7 +368,7 @@ export function createTextPicking(
 
   function draw(view: View): void {
     // A photo that is being cropped is over everything.
-    const texts = photos.isCropping ? [] : editing.choices.texts;
+    const texts = photos.isCropping ? [] : textsOf(editing.choices);
     drawing.hidden = texts.length === 0 && !draft;
     if (drawing.hidden) {
       drawnFor = [];
@@ -300,7 +377,7 @@ export function createTextPicking(
     // Only after a change, and not for every step of a drag, or a file that can't be read is asked for all the time.
     if ((fontsFor[0] !== texts || fontsFor[1] !== draft) && !drag && heldKey === undefined) loadFonts();
     const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
-    const needed = [texts, draft, view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
+    const needed = [texts, draft && seen(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
     drawnFor = needed;
     if (drawing.width !== width) drawing.width = width;
@@ -325,17 +402,9 @@ export function createTextPicking(
     get isCropping() {
       return photos.isCropping;
     },
-    add() {
-      const { texts } = editing.choices;
-      pick(undefined);
-      photos.unpick();
-      const { font, color, backing } = texts.at(-1) ?? startingText;
-      const y = freeHeight(texts, shown.canvas);
-      draft = { ...startingText, id: crypto.randomUUID(), y, font, color, backing, size: texts.length > 0 ? NEXT_SIZE : startingText.size };
-      fitDraft();
-      pickedId = draft.id;
-      requestFrame();
-    },
+    add: () => startWith("text"),
+    addTitle: () => startWith(editing.choices.isFreeform ? "text at the top" : "title"),
+    moveTitle,
     pick,
     change,
     remove,
@@ -397,10 +466,11 @@ export function createTextPicking(
     wheel: photos.wheel,
     show(view) {
       if (pickedId !== undefined && !picked()) pickedId = undefined; // Undo took it away.
-      if (draft && draftFitsFiles !== loadedFileCount()) fitDraft();
+      if (draft && !draft.titleAt && draftFitsFiles !== loadedFileCount()) fitDraft();
       draw(view);
       const text = picked();
       ring.hidden = text === undefined;
+      ring.toggleAttribute("data-title", text?.titleAt !== undefined);
       toolbar.hidden = text === undefined || drag !== undefined || draft !== undefined;
       if (!text) return;
       const box = boxOf(text);

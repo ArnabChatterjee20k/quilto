@@ -556,6 +556,11 @@
               <textarea id="text-words" dir="auto" rows="2" maxlength="500" placeholder="Type your text" aria-label="Words" enterkeyhint="enter"></textarea>
               <button type="button" id="stop-typing" class="primary">Done</button>
             </div>
+            <ui-segmented-control id="title-place" class="tabs" aria-label="Place" default-value="photos">
+              <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom">Bottom</ui-segmented-control-item>
+              <ui-segmented-control-item value="photos">On the photos</ui-segmented-control-item>
+            </ui-segmented-control>
             <ui-segmented-control id="text-font" class="tiles" aria-label="Font" default-value="montserrat"></ui-segmented-control>
             <ui-slider id="text-size" min="2" max="30" step="0.5" default-value="9">
               <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
@@ -600,6 +605,7 @@
               </ui-slider-control>
             </ui-slider>
           </div>
+          <button type="button" id="add-title">Add title</button>
           <button type="button" id="add-text">Add text</button>
         </div>
       </details>
