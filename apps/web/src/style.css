@@ -2384,6 +2384,7 @@ body[data-keyboard] {
 
   ui-dialog-content {
     padding: 26px 18px 0;
+    scroll-padding-bottom: 144px; /* The buttons can take two rows. */
   }
 
   .dialog-buttons {
@@ -2524,6 +2525,17 @@ body[data-keyboard] {
 
   body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
     display: none;
+  }
+
+  /* Its buttons take two lines rather than two rows, which leave no room for the photo. */
+  #photo-round {
+    flex-wrap: nowrap !important;
+    padding: 2px 4px;
+
+    & button {
+      line-height: 17px;
+      white-space: normal;
+    }
   }
 }
 
@@ -2841,7 +2853,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons fit from 390 pixels on. On narrower phones the others scroll below Remove and Done, and show it by one that is cut off. */
-@container (width < 440px) {
+@container (width < 500px) {
   #photo-toolbar {
     right: 6px;
     left: 6px;
@@ -2874,6 +2886,14 @@ body[data-keyboard] {
 
   #photo-toolbar [data-photo="done"] {
     right: -4px;
+  }
+}
+
+/* With room for Unlock, which is longer than Lock, and because letters are a little wider on some devices. */
+@container (width < 410px) {
+  #photo-toolbar button {
+    min-width: 32px;
+    font-size: 11.5px;
   }
 }
 
