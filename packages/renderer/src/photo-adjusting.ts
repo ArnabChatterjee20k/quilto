@@ -3,8 +3,8 @@
  * pictures, so keep both the same. A check compares them.
  */
 export const ADJUSTING = `
-flat in vec4 adjustment; // warmth, brightness, contrast and saturation
-flat in float fade;
+flat in vec4 adjustment; // warmth, how much light brightness gives, contrast and saturation
+flat in float fade; // Below 0 when nothing about this photo changes.
 uniform vec2 elementPx;
 uniform vec3 viewPx;
 
@@ -18,7 +18,7 @@ float roundingAt(ivec2 place) {
 
 /** Takes and gives a premultiplied color. */
 vec4 adjusted(vec4 photo) {
-  if (photo.a == 0.0 || chunk < 0 || (adjustment == vec4(0) && fade == 0.0)) return photo;
+  if (photo.a == 0.0 || chunk < 0 || fade < 0.0) return photo;
   vec3 color = min(photo.rgb / photo.a, 1.0);
   color = mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)), vec3(greaterThan(color, vec3(0.04045))));
   vec3 cones = pow(max(mat3(
@@ -27,7 +27,7 @@ vec4 adjusted(vec4 photo) {
   vec2 ab = vec2(dot(cones, vec3(1.9779984951, -2.428592205, 0.4505937099)), dot(cones, vec3(0.0259040371, 0.7827717662, -0.808675766)))
     + vec2(0.018, 0.055) * adjustment.x * lightness;
 
-  float lift = pow(1.7, adjustment.y);
+  float lift = adjustment.y;
   float light = lightness * lift / (1.0 + (lift - 1.0) * lightness);
   light += adjustment.z * 1.6 * light * (1.0 - light) * (light - 0.55);
   ab *= lightness > 0.0001 ? light / lightness : 1.0;
@@ -38,21 +38,21 @@ vec4 adjusted(vec4 photo) {
     ab *= 1.0 + 0.9 * saturation * (1.0 - 0.6 * likeSkin) * max(0.0, 1.0 - chroma / 0.32);
   }
   ab *= 1.0 - 0.25 * fade;
-  light = 0.24 * fade + light * (1.0 - 0.28 * fade);
+  if (fade > 0.0) {
+    float added = 0.008 * fade * fade * fade;
+    float lit = pow(light * light * light * (1.0 - added) + added, 1.0 / 3.0);
+    ab *= light / lit;
+    light = 0.14 * fade + lit * (1.0 - 0.18 * fade);
+  }
 
   cones = light + mat2x3(0.3963377774, -0.1055613458, -0.0894841775, 0.2158037573, -0.0638541728, -1.291485548) * ab;
   color = mat3(
     4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.707614701) * (cones * cones * cones);
-  float least = min(color.r, min(color.g, color.b)), most = max(color.r, max(color.g, color.b));
-  if (most > 1.0) {
-    float darker = pow(most, -0.8);
-    color *= darker;
-    least *= darker;
-    most *= darker;
-  }
-  if (least < 0.0 || most > 1.0) {
-    float grey = clamp(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    color = grey + (color - grey) * min(least < 0.0 ? grey / (grey - least) : 1.0, most > 1.0 ? (1.0 - grey) / (most - grey) : 1.0);
+  color /= max(1.0, max(color.r, max(color.g, color.b)));
+  float least = min(color.r, min(color.g, color.b));
+  if (least < 0.0) {
+    float grey = max(0.0, dot(color, vec3(0.2126, 0.7152, 0.0722)));
+    color = grey + (color - grey) * grey / (grey - least);
   }
   color = clamp(color, 0.0, 1.0);
   color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, vec3(greaterThan(color, vec3(0.0031308))));

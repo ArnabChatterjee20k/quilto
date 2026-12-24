@@ -6,12 +6,17 @@ import { partOfAllowedTime } from "./timing.ts";
 
 type Rgb = readonly [number, number, number];
 const changed = (changes: Partial<PhotoAdjustments>): PhotoAdjustments => ({ ...noAdjustments, ...changes });
-/** Averaged over 64 x 64 pixels, so that rounding by place shows parts of a step. */
-function adjusted(color: Rgb, changes: Partial<PhotoAdjustments>): Rgb {
-  const pixels = Uint8ClampedArray.from({ length: 64 * 64 * 4 }, (_, i) => [...color, 255][i % 4]!);
-  adjustPixels(pixels, 64, 0, 0, adjustmentAmounts(changed(changes))!);
-  return [0, 1, 2].map((channel) => pixels.reduce((sum, value, i) => sum + (i % 4 === channel ? value : 0), 0) / 4096) as unknown as Rgb;
+/** One column for each color, averaged over its pixels, so that rounding by place shows parts of a step. */
+function allAdjusted(colors: readonly Rgb[], changes: Partial<PhotoAdjustments>, rows = 256): Rgb[] {
+  const pixels = Uint8ClampedArray.from({ length: colors.length * rows * 4 }, (_, i) => (i % 4 === 3 ? 255 : colors[(i >> 2) % colors.length]![i % 4]!));
+  adjustPixels(pixels, colors.length, 0, 0, adjustmentAmounts(changed(changes))!);
+  return colors.map((_, column) => {
+    const sum: [number, number, number] = [0, 0, 0];
+    for (let row = 0; row < rows; row++) for (const channel of [0, 1, 2] as const) sum[channel] += pixels[(row * colors.length + column) * 4 + channel]! / rows;
+    return sum;
+  });
 }
+const adjusted = (color: Rgb, changes: Partial<PhotoAdjustments>): Rgb => allAdjusted([color], changes, 4096)[0]!;
 const labOf = ([red, green, blue]: Rgb) => {
   const [lightness, a, b] = oklabFromSrgb(red / 255, green / 255, blue / 255);
   return { lightness, chroma: Math.hypot(a, b), hue: (Math.atan2(b, a) * 180) / Math.PI };
@@ -95,17 +100,39 @@ describe("photoLooks", () => {
   });
 });
 
+const allGreys = Array.from({ length: 256 }, (_, i): Rgb => [i, i, i]);
+
 describe("adjustPixels", () => {
+  it("keeps neighboring colors neighbors on the screen, also next to black", () => {
+    const farthest = (one: Rgb, other: Rgb) => Math.max(...one.map((value, channel) => Math.abs(value - other[channel]!)));
+    const dark = Array.from({ length: 1000 }, (_, i): Rgb => [i % 10, Math.floor(i / 10) % 10, Math.floor(i / 100)]);
+    const others = Array.from({ length: 1000 }, (_, i): Rgb => [(i * 97) % 255, (i * 193 + 20) % 255, i % 3 ? (i * 59) % 255 : i % 20]);
+    const yellows = Array.from({ length: 1000 }, (_, i): Rgb => [225 + (i % 30), 215 + (i % 40), i % 25]);
+    for (const { id, adjustments } of [...photoLooks, ...[10, 25, 50, 100].map((fade) => ({ id: `fade ${fade}`, adjustments: changed({ fade }) }))]) {
+      const greys = allAdjusted(allGreys, adjustments);
+      for (let i = 1; i < 256; i++) expect(farthest(greys[i]!, greys[i - 1]!), `${id}, grey ${i}`).toBeLessThan(2.6);
+      for (const colors of [dark, others, yellows]) {
+        const from = allAdjusted(colors, adjustments, 64);
+        for (const channel of [0, 1, 2]) {
+          const to = allAdjusted(colors.map((color) => color.map((value, at) => value + (at === channel ? 1 : 0)) as unknown as Rgb), adjustments, 64);
+          for (let i = 0; i < colors.length; i++) expect(farthest(from[i]!, to[i]!), `${id}, ${colors[i]} and one more in ${channel}`).toBeLessThan(colors === dark ? 4.3 : 6);
+        }
+      }
+    }
+  });
+
+  it("fits what the screen can't show without a change of hue, as cutting it off would do", () => {
+    const tones: Rgb[] = [[240, 200, 178], [250, 214, 190], [255, 200, 160], [120, 200, 255]];
+    for (const tone of tones) for (const changes of [{ brightness: 100 }, { brightness: 100, contrast: 60 }, { brightness: 80, saturation: 100 }])
+      expect(Math.abs(labOf(adjusted(tone, changes)).hue - labOf(tone).hue), `${tone} ${JSON.stringify(changes)}`).toBeLessThan(2);
+    // And what is too colorful loses color.
+    for (const tone of [[102, 0, 51], [0, 153, 102], [0, 102, 51]] as const)
+      expect(Math.abs(labOf(adjusted(tone, { saturation: 100 })).hue - labOf(tone).hue), `${tone}`).toBeLessThan(2);
+  });
+
   it("keeps black, white and the order of greys, and never makes a step much larger", () => {
     for (const changes of [...extremes, { fade: 100 }, { brightness: 100, contrast: -100 }, { brightness: -100, contrast: -100 }, { brightness: 100, contrast: 100 }, { brightness: -100, contrast: 100, fade: 50 }, ...photoLooks.map((look) => look.adjustments)]) {
-      // One column for each grey, averaged from top to bottom.
-      const pixels = Uint8ClampedArray.from({ length: 256 * 256 * 4 }, (_, i) => (i % 4 === 3 ? 255 : (i >> 2) % 256));
-      adjustPixels(pixels, 256, 0, 0, adjustmentAmounts(changed(changes))!);
-      const greys = Array.from({ length: 256 }, (_, column) => {
-        const sum = [0, 0, 0];
-        for (let row = 0; row < 256; row++) for (let channel = 0; channel < 3; channel++) sum[channel]! += pixels[(row * 256 + column) * 4 + channel]!;
-        return labOf(sum.map((value) => value / 256) as unknown as Rgb).lightness;
-      });
+      const greys = allAdjusted(allGreys, changes).map((grey) => labOf(grey).lightness);
       for (let i = 1; i < 256; i++) {
         const [from, to] = [labOf([i - 1, i - 1, i - 1]).lightness, labOf([i, i, i]).lightness];
         expect(greys[i]! - greys[i - 1]!, `${JSON.stringify(changes)} at ${i}`).toBeGreaterThan(-0.001);
@@ -114,7 +141,7 @@ describe("adjustPixels", () => {
       if (changes.fade) continue;
       expect(adjusted([0, 0, 0], changes)).toEqual([0, 0, 0]);
       // Under a warmer or cooler light white has a tint, and otherwise none.
-      if (changes.warmth) expect(labOf(adjusted([255, 255, 255], changes)).lightness).toBeGreaterThan(0.9);
+      if (changes.warmth) expect(labOf(adjusted([255, 255, 255], changes)).lightness).toBeGreaterThan(0.88);
       else expect(Math.min(...adjusted([255, 255, 255], changes))).toBeGreaterThan(254.9);
     }
   });

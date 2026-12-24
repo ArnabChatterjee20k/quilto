@@ -78,7 +78,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     ] as Collage["photoStyle"][]) {
       const style: Partial<Collage> = { cornerRadius: 8, background: [0.9, 0.6, 0.3, 1], ...(photoStyle ? { photoStyle } : {}) };
       const [before, after] = [show(stage, style, placements, undefined, angles), show(stage, { ...style, adjustments }, placements, undefined, angles)];
-      const area = photoArea(100, 90, 8, photoStyle?.frame);
+      const area = photoArea(100, 90, 8, photoStyle?.frame, "rectangle");
       let greys = 0;
       for (let i = 0; i < before.length; i += 4) {
         const isPhoto = (before[i]! > 200 && before[i + 1]! < 40 && before[i + 2]! < 40) || (before[i]! < 40 && before[i + 1]! < 40 && before[i + 2]! > 200);

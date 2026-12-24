@@ -1,6 +1,6 @@
 import {
-  adjustmentAmounts, frameMaterial, photoArea, photoInTile, photoShadow, stackLevels, visiblePhotoStyle,
-  type Background, type Collage, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
+  adjustmentAmounts, cornerRadiusOf, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, visiblePhotoStyle,
+  type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { buildProgram, premultiplied } from "./program.ts";
@@ -90,6 +90,11 @@ export interface Renderer {
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
   /**
+   * The top left `width` by `height` device pixels of what `draw` just drew. It arrives when the GPU has got that far, so
+   * nothing waits for it. Call it right after `draw`. Undefined when the context is lost or the area doesn't fit the element.
+   */
+  readDrawing(width: number, height: number): Promise<ImageData | undefined>;
+  /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
    * under the photos of one level of `stackLevels`: on level 0 the background, and on each level its shadows and frames.
    * The rest is left clear. So start with level 0, and on each level lay this over the picture and then the level's
@@ -165,6 +170,8 @@ export function createRenderer(
   /** The background picture asked for last. Undefined once it has ended. */
   let requestedPicture: { readonly request: number; readonly photoId: string | undefined } | undefined;
   let pictureRequestCount = 0;
+  let outline: Outline = "rectangle";
+  let cornerRadius = 0;
   let photoIds: readonly string[] = [];
   let placements: Placements = new Float32Array();
   let angles: Float32Array | undefined;
@@ -322,7 +329,7 @@ export function createRenderer(
     const { slot, width, height } = thumbnail;
     // The original's size, because a wide panorama's thumbnail is rounded to a slightly different shape.
     const photo = thumbnail.photoSize ?? thumbnail;
-    const [x, y, cropWidth, cropHeight] = coverCrop(photo.width, photo.height, tileWidth, tileHeight, crop);
+    const [x, y, cropWidth, cropHeight] = coverCrop(photo.width, photo.height, tileWidth, tileHeight, crop, outline);
     const scaleX = width / photo.width, scaleY = height / photo.height;
     crops.set([
       slot.x + x * scaleX, slot.y + y * scaleY, cropWidth * scaleX, cropHeight * scaleY, slot.chunk, slot.layer,
@@ -359,7 +366,7 @@ export function createRenderer(
   function instancesToDraw(photoCount: number, isStyled: boolean): Instance[] {
     const { shadow, frame } = photoStyle;
     const levels = shadow || levelToDraw !== undefined
-      ? stackLevels(placements.subarray(0, photoCount * 4), angles) : new Uint32Array(photoCount);
+      ? stackLevels(placements.subarray(0, photoCount * 4), angles, outline) : new Uint32Array(photoCount);
     const byLevel: number[][] = [];
     levels.forEach((level, i) => {
       if (i !== wholeIndex()) (byLevel[level] ??= []).push(i);
@@ -395,7 +402,8 @@ export function createRenderer(
       else crops.set(photoCropValues.subarray(photo * FLOATS_PER_CROP, (photo + 1) * FLOATS_PER_CROP), i * FLOATS_PER_CROP);
       if (adjustmentBuffer) adjusting.set(adjustments!.subarray(photo * FLOATS_PER_ADJUSTMENT, (photo + 1) * FLOATS_PER_ADJUSTMENT), i * FLOATS_PER_ADJUSTMENT);
       if (!stylingBuffer) return;
-      const area = photoArea(width, height, collage!.cornerRadius, part === "whole" ? undefined : frame);
+      const area = part === "whole"
+        ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline);
       const { deviation, distance } = part === "shadow" ? photoShadow(width, height, shadow!) : { deviation: -1, distance: 0 };
       stylings.set([area.x, area.y, area.width, area.height, deviation, distance, area.cornerRadius], i * FLOATS_PER_STYLING);
     });
@@ -460,9 +468,14 @@ export function createRenderer(
         gl!.useProgram(program);
         gl!.uniform1i(uniforms.showsOutside, 1);
         gl!.uniform1i(uniforms.hasFrame, 0);
+        // All of the photo is a rectangle, whatever its tile is.
+        gl!.uniform1f(uniforms.hexagonReach, 0);
+        if (outline !== "rectangle") gl!.uniform1f(uniforms.cornerRadius, 0);
         gl!.disable(gl!.SCISSOR_TEST);
         drawInstances(used, tileInstanceCount, 1);
         gl!.uniform1i(uniforms.showsOutside, 0);
+        gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
+        gl!.uniform1f(uniforms.cornerRadius, cornerRadius);
         gl!.uniform1i(uniforms.hasFrame, photoStyle.frame ? 1 : 0);
         gl!.enable(gl!.SCISSOR_TEST);
         keepToCanvas();
@@ -480,7 +493,7 @@ export function createRenderer(
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
-  function preparePhotos({ canvas, cornerRadius, gap }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): Resources | undefined {
+  function preparePhotos({ canvas, gap }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): Resources | undefined {
     const { shadow, frame } = photoStyle;
     const isStyled = shadow !== undefined || frame !== undefined;
     if (!isStyled && levelToDraw !== undefined) return undefined;
@@ -504,7 +517,8 @@ export function createRenderer(
     gl!.uniform2f(uniforms.canvasSize, canvas.width, canvas.height);
     gl!.uniform1f(uniforms.cornerRadius, cornerRadius);
     // Two antialiased edges that touch would let the background through as a thin line.
-    gl!.uniform1i(uniforms.softEdges, gap > 0 ? 1 : 0);
+    gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
+    gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
     if (isStyled) {
       const strength = shadow?.strength ?? 0;
       gl!.uniform1f(uniforms.shadowStrength, strength);
@@ -519,6 +533,11 @@ export function createRenderer(
       }
     }
     return used;
+  }
+
+  /** Slanted edges are always smoothed, so without a gap each reaches over the next. */
+  function hexagonReach(): number {
+    return outline !== "hexagon" ? 0 : collage!.gap > 0 ? 0.5 : 1;
   }
 
   function drawInstances({ vertexArray, startAt, stylingBuffer }: ReturnType<typeof createResources>, first: number, count: number): void {
@@ -589,6 +608,8 @@ export function createRenderer(
       if (disposed) return;
       collage = nextCollage;
       background = asBackground(nextCollage.background);
+      outline = outlineOf(nextCollage);
+      cornerRadius = cornerRadiusOf(nextCollage);
       photoIds = nextPhotoIds;
       placements = nextPlacements;
       angles = nextAngles;
@@ -596,7 +617,7 @@ export function createRenderer(
       whole = nextWhole;
       photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
       adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments);
-      photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, nextCollage.cornerRadius, photoStyle.frame);
+      photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, outline);
       placementsChanged = cropsChanged = true;
     },
 
@@ -707,6 +728,27 @@ export function createRenderer(
       levelToDraw = undefined;
     },
 
+    async readDrawing(width, height) {
+      if (disposed || gl.isContextLost() || width > element.width || height > element.height) return undefined;
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, width * height * 4, gl.STREAM_READ);
+      gl.readPixels(0, element.height - height, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+      gl.flush();
+      // Neither object is known any more once the context was lost, even if it has come back.
+      while (gl.isSync(done) && gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 4));
+      if (!gl.isSync(done)) return undefined;
+      const bottomUp = new Uint8Array(width * height * 4);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, bottomUp);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      gl.deleteBuffer(buffer);
+      gl.deleteSync(done);
+      return uprightImage(bottomUp, width, height);
+    },
+
     get stats() {
       return {
         drawCalls,
@@ -749,12 +791,24 @@ function asBackground(background: Collage["background"]): Background {
   return "kind" in background ? background : { kind: "solid", color: background, grain: 0 };
 }
 
+/** From the GPU's order, the bottom row first with premultiplied colors. */
+function uprightImage(bottomUp: Uint8Array, width: number, height: number): ImageData {
+  const image = new ImageData(width, height);
+  for (let row = 0; row < height; row++) image.data.set(bottomUp.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const alpha = image.data[i + 3]!;
+    if (alpha === 0 || alpha === 255) continue;
+    for (let channel = i; channel < i + 3; channel++) image.data[channel] = (image.data[channel]! * 255) / alpha;
+  }
+  return image;
+}
+
 /** Each photo's size without its frame. The middle hardly differs from the tile's, and only the size decides what is cropped. */
-function placementsOfPhotos(placements: Placements, angles: Float32Array | undefined, cornerRadius: number, frame: PhotoStyle["frame"]): Placements {
+function placementsOfPhotos(placements: Placements, angles: Float32Array | undefined, cornerRadius: number, frame: PhotoStyle["frame"], outline: Outline): Placements {
   if (!frame) return placements;
   const inside = Float32Array.from(placements);
   for (let i = 0; i + 3 < inside.length; i += 4) {
-    inside.set(photoInTile(placements.subarray(i, i + 4), angles?.[i / 4] ?? 0, cornerRadius, frame), i);
+    inside.set(photoInTile(placements.subarray(i, i + 4), angles?.[i / 4] ?? 0, cornerRadius, frame, outline), i);
   }
   return inside;
 }
@@ -811,6 +865,7 @@ function createResources(gl: WebGL2RenderingContext, isStyled: boolean, isAdjust
     cornerRadius: gl.getUniformLocation(program, "cornerRadius"),
     softEdges: gl.getUniformLocation(program, "softEdges"),
     showsOutside: gl.getUniformLocation(program, "showsOutside"),
+    hexagonReach: gl.getUniformLocation(program, "hexagonReach"),
     shadowStrength: gl.getUniformLocation(program, "shadowStrength"),
     shadowReach: gl.getUniformLocation(program, "shadowReach"),
     hasFrame: gl.getUniformLocation(program, "hasFrame"),

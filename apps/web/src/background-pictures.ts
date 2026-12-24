@@ -1,6 +1,8 @@
 import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
+import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, SwatchPicture } from "./background-worker.ts";
+import { standInFor } from "./missing-originals.ts";
 
 /** What it needs to know about the photos in the collage. */
 export interface BackgroundPhotos {
@@ -15,6 +17,8 @@ export interface BackgroundPictures {
   addImage(file: File): Promise<string | undefined>;
   /** Of a small copy, when the background is a picture. */
   pixelsOf(background: Background): Thumbnail["pixels"] | undefined;
+  /** Brings back an image from an earlier visit. */
+  restore(image: OpenedPicture): void;
   imageName(imageId: string): string;
   /** The whole original and its size, for a saved picture. Undefined for backgrounds without a picture. */
   originalOf(background: Background): { readonly file: File; readonly width: number; readonly height: number } | undefined;
@@ -25,6 +29,8 @@ export interface BackgroundPictures {
   /** Gives it again, after the renderer lost everything. */
   showAgain(): void;
   findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
+  /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
+  drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
   /** Draws what the background looks like. Of several calls for one swatch, only the last one counts. */
   drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void;
 }
@@ -35,9 +41,11 @@ interface AddedImage extends SwatchPicture {
 
 export function createBackgroundPictures(
   renderer: Renderer, photos: BackgroundPhotos, requestFrame: () => void, onUnreadable: (background: Background) => void,
+  onAdded: (imageId: string, image: SwatchPicture & { readonly file: File }) => void,
 ): BackgroundPictures {
   /** Kept as long as the page is open, because undo can bring any of them back. Only the file and a small copy. */
   const images = new Map<string, AddedImage>();
+  let everAdded = 0;
   /** An image that was just read, so it isn't read twice. */
   let justRead: { readonly id: string; readonly decoded: DecodedPicture } | undefined;
   let shown: Background = { kind: "transparent" };
@@ -138,12 +146,17 @@ export function createBackgroundPictures(
       // Decoding a video as an image would read all of it into memory first.
       const decoded = file.type === "" || file.type.startsWith("image/") ? await read(file) : null;
       if (!decoded) return undefined;
-      const id = `image-${images.size}`;
+      const id = `image-${everAdded++}`;
       const { width, height, sample } = decoded;
       images.set(id, { file, width, height, sample });
+      onAdded(id, { file, width, height, sample });
       justRead?.decoded.bitmap.close();
       justRead = { id, decoded };
       return id;
+    },
+    restore({ id, name, file = standInFor(name), width, height, sample }) {
+      everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
+      images.set(id, { file, width: width!, height: height!, sample: sample! });
     },
     originalOf(background) {
       const picture = pictureOf(background);
@@ -171,6 +184,7 @@ export function createBackgroundPictures(
       void load(shown);
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
+    drawWhole: (background, canvas, size) => ask<"draw swatch">({ task: "draw swatch", background, canvas, size, picture: pictureOf(background) }),
     drawSwatch(swatch, background, canvas) {
       swatchCalls.set(swatch, (swatchCalls.get(swatch) ?? 0) + 1);
       // A plain color doesn't need the worker, so the page starts without one.

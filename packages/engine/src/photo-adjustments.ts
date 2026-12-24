@@ -56,15 +56,14 @@ export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: P
  * - Brightness and contrast are curves from black to white that never clip. None makes the step between two greys more
  *   than 1.8 times as large, or 3 times together, so skies stay smooth. Color follows lightness, as with more light on the scene.
  * - Saturation scales the color. Above 0, strong colors get less of it, and so do the hues of skin.
- * - Fade moves black to dark grey.
- * What sRGB can't show gets darker first and loses color only for the rest. Clipping would turn bright skin yellow, and
- * losing color alone would turn bright yellow to cream. So white takes a tint with warmth, as under a warmer light.
+ * - Fade lifts black to dark grey, and adds a little light as well. Lifting alone would show steps between dark greys that
+ *   nobody sees next to black, such as the blocks of a JPEG.
+ * What is too light for the screen gets darker, and what is too colorful loses color. Clipping would turn bright skin
+ * yellow, and losing color for both would turn bright yellow to cream. So white takes a tint with warmth, as under a warmer light.
  * The renderer has the same steps in its shader (`ADJUSTING` in photo-adjusting.ts). A check compares them.
  */
 
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => (i <= 10 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
-/** How far a color that is too light for the screen is made darker, before it loses color for the rest. 1 is all the way. */
-const DARKENED = 0.8;
 /** Powers are slow, so they are looked up at the square root of the light, which spreads dark values out. */
 const STEPS = 4096;
 const tableOf = (valueAt: (light: number) => number) => Float64Array.from({ length: STEPS + 2 }, (_, i) => valueAt(Math.min(1, (i / STEPS) ** 2)));
@@ -84,6 +83,7 @@ function lookUp(table: Float64Array, light: number): number {
 export function adjustPixels(pixels: Uint8ClampedArray, width: number, left: number, top: number, amounts: AdjustmentAmounts): void {
   const [warmth, brightness, contrast, saturation, fade] = amounts;
   const lift = 1.7 ** brightness;
+  const added = (0.2 * fade) ** 3;
   for (let i = 0, x = left, y = top; i < pixels.length; i += 4, x++) {
     if (x === left + width) {
       x = left;
@@ -110,7 +110,12 @@ export function adjustPixels(pixels: Uint8ClampedArray, width: number, left: num
     }
     a *= color;
     b *= color;
-    light = 0.24 * fade + light * (1 - 0.28 * fade);
+    if (fade > 0) {
+      const lit = lookUp(CUBE_ROOT, light * light * light * (1 - added) + added);
+      a *= light / lit;
+      b *= light / lit;
+      light = 0.14 * fade + lit * (1 - 0.18 * fade);
+    }
 
     const newL = light + 0.3963377774 * a + 0.2158037573 * b, l3 = newL * newL * newL;
     const newM = light - 0.1055613458 * a - 0.0638541728 * b, m3 = newM * newM * newM;
@@ -118,18 +123,16 @@ export function adjustPixels(pixels: Uint8ClampedArray, width: number, left: num
     let newRed = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3;
     let newGreen = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3;
     let newBlue = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3;
-    let least = Math.min(newRed, newGreen, newBlue), most = Math.max(newRed, newGreen, newBlue);
-    if (least < 0 || most > 1) {
-      if (most > 1) {
-        const darker = most ** -DARKENED;
-        newRed *= darker;
-        newGreen *= darker;
-        newBlue *= darker;
-        least *= darker;
-        most *= darker;
-      }
-      const grey = Math.min(1, Math.max(0, 0.2126 * newRed + 0.7152 * newGreen + 0.0722 * newBlue));
-      const kept = Math.min(least < 0 ? grey / (grey - least) : 1, most > 1 ? (1 - grey) / (most - grey) : 1);
+    const most = Math.max(newRed, newGreen, newBlue);
+    if (most > 1) {
+      newRed /= most;
+      newGreen /= most;
+      newBlue /= most;
+    }
+    const least = Math.min(newRed, newGreen, newBlue);
+    if (least < 0) {
+      const grey = Math.max(0, 0.2126 * newRed + 0.7152 * newGreen + 0.0722 * newBlue);
+      const kept = grey / (grey - least);
       newRed = grey + (newRed - grey) * kept;
       newGreen = grey + (newGreen - grey) * kept;
       newBlue = grey + (newBlue - grey) * kept;
