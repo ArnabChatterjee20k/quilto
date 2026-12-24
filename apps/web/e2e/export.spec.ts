@@ -54,50 +54,54 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
   });
 
 // A pattern has many more edges.
-for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
-  test(`a collage saved with the preset ${name} is what is on screen`, async ({ page }) => {
-    await choose(page, await generatePhotos(page, photos));
-    await page.locator("#preset-strip").getByRole("radio", { name }).click();
-    await expectSavedAsShown(page, edges);
-  });
+test("a collage saved with a preset is what is on screen", async ({ page }) => {
+  test.setTimeout(120_000); // Five pictures.
+  await choose(page, await generatePhotos(page, photos));
+  for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
+    await test.step(name, async () => {
+      await page.locator("#preset-strip").getByRole("radio", { name }).click();
+      await expect(page.locator("#preset-name")).toHaveText(name);
+      await expectSavedAsShown(page, edges);
+    });
+});
 
-for (const [name, words] of [["Snapshots", "turned photos in paper frames"], ["Centerpiece", "the large photo in the middle"], ["Backdrop", "shadows on a blurred photo"]] as const)
-  test(`the preview of ${name} shows ${words} as the collage does, with a cropped one`, async ({ page }) => {
-    test.slow(); // All previews are drawn first.
-    await choose(page, await generatePhotos(page, photos));
-    await page.locator("#collage").focus();
-    await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Crop" }).click();
-    await page.keyboard.press("ArrowDown");
-    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
-    for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
-    await page.locator("#preset-strip").getByRole("radio", { name }).click();
-    await expect(page.locator("#photo-toolbar")).toBeHidden();
-    await page.mouse.move(2, 2);
-    await page.waitForTimeout(700); // Sharper copies have arrived.
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-    const screen = (await page.locator("#collage").screenshot()).toString("base64");
-    const stage = (await page.locator("#stage").boundingBox())!;
-    const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
-    const preview = page.locator("#preset-strip").getByRole("radio", { name }).locator("canvas");
-    const { share, below } = await preview.evaluate(async (preview: HTMLCanvasElement, { screen, x, y, collageWidth, collageHeight }) => {
-      const { width, height } = preview;
-      const shown = await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob());
-      const context = new OffscreenCanvas(width, height).getContext("2d")!;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(shown, x, y, collageWidth, collageHeight, 0, 0, width, height);
-      const [collage, small] = [context.getImageData(0, 0, width, height).data, preview.getContext("2d")!.getImageData(0, 0, width, height).data];
-      let different = 0;
-      for (let i = 0; i < collage.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(collage[i + channel]! - small[i + channel]!) > 60)) different++;
-      // The strip below the photos, where Backdrop's shadow falls.
-      let below = 0;
-      const [top, bottom, left, right] = [height * 0.84, height * 0.9, width * 0.2, width * 0.8].map(Math.round) as [number, number, number, number];
-      for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) below += (collage[(y * width + x) * 4 + 2]! - small[(y * width + x) * 4 + 2]!) / ((bottom - top) * (right - left));
-      return { share: different / (width * height), below };
-    }, { screen, x: 28 + offsetX, y: 28 + offsetY, collageWidth: 2400 * scale, collageHeight: 1600 * scale });
-    expect(share).toBeLessThan(0.02);
-    if (name === "Backdrop") expect(Math.abs(below)).toBeLessThan(10); // Without the shadow it is 14.
-  });
+test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
+  test.setTimeout(90_000); // All previews are drawn first.
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Crop" }).click();
+  await page.keyboard.press("ArrowDown");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+  for (const name of ["Snapshots", "Centerpiece", "Backdrop"])
+    await test.step(name, async () => {
+      await page.locator("#preset-strip").getByRole("radio", { name }).click();
+      await expect(page.locator("#photo-toolbar")).toBeHidden();
+      await drawn(page);
+      const screen = (await page.locator("#collage").screenshot()).toString("base64");
+      const stage = (await page.locator("#stage").boundingBox())!;
+      const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+      const preview = page.locator("#preset-strip").getByRole("radio", { name }).locator("canvas");
+      const { share, below } = await preview.evaluate(async (preview: HTMLCanvasElement, { screen, x, y, collageWidth, collageHeight }) => {
+        const { width, height } = preview;
+        const shown = await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob());
+        const context = new OffscreenCanvas(width, height).getContext("2d")!;
+        context.imageSmoothingQuality = "high";
+        context.drawImage(shown, x, y, collageWidth, collageHeight, 0, 0, width, height);
+        const [collage, small] = [context.getImageData(0, 0, width, height).data, preview.getContext("2d")!.getImageData(0, 0, width, height).data];
+        let different = 0;
+        for (let i = 0; i < collage.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(collage[i + channel]! - small[i + channel]!) > 60)) different++;
+        // The strip below the photos, where Backdrop's shadow falls.
+        let below = 0;
+        const [top, bottom, left, right] = [height * 0.84, height * 0.9, width * 0.2, width * 0.8].map(Math.round) as [number, number, number, number];
+        for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) below += (collage[(y * width + x) * 4 + 2]! - small[(y * width + x) * 4 + 2]!) / ((bottom - top) * (right - left));
+        return { share: different / (width * height), below };
+      }, { screen, x: 28 + offsetX, y: 28 + offsetY, collageWidth: 2400 * scale, collageHeight: 1600 * scale });
+      expect(share).toBeLessThan(0.02);
+      if (name === "Backdrop") expect(Math.abs(below)).toBeLessThan(10); // Without the shadow it is 14.
+    });
+});
 
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
@@ -391,6 +395,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
 });
 
 test("the message that a picture was saved goes away by itself, but not from under the pointer or during a drag", async ({ page }) => {
+  await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "A4 print" }).click();
@@ -401,7 +406,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   const message = page.locator("#saving-result");
   await expect(message).toHaveText(/Your collage is now in Downloads/);
   await message.hover();
-  await page.waitForTimeout(7000);
+  await page.clock.runFor(7000);
   await expect(message).toBeVisible();
   const smaller = await zoom.textContent();
   expect(smaller).not.toBe(fitted);
@@ -417,23 +422,23 @@ test("the message that a picture was saved goes away by itself, but not from und
 });
 
 test("the saved message waits for keyboard focus, and a dismissed one doesn't take the next one along", async ({ page }) => {
+  await withClock(page);
   test.slow();
   await choose(page, await generatePhotos(page, photos));
   const message = page.locator("#saving-result");
   const dismiss = page.getByRole("button", { name: "Dismiss" });
   await exportPicture(page, "PNG", "Quick share");
   await expect(message).toBeVisible();
-  const shownAt = Date.now();
   await dismiss.focus();
   await page.keyboard.press("Enter");
   await expect(message).toBeHidden();
-  await page.waitForTimeout(2500);
+  await page.clock.runFor(2500);
   await exportPicture(page, "PNG", "Quick share");
   await expect(message).toBeVisible();
-  await page.waitForTimeout(Math.max(0, shownAt + 6500 - Date.now())); // The first message would be gone by now.
+  await page.clock.runFor(4000); // The first message would be gone by now.
   await expect(message).toBeVisible();
   await dismiss.focus();
-  await page.waitForTimeout(7500);
+  await page.clock.runFor(7500);
   await expect(dismiss).toBeFocused();
 });
 
@@ -441,6 +446,7 @@ test.describe("on a touch screen", () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
 
   test("the collage keeps its size until the last finger is up", async ({ page }) => {
+    await withClock(page);
     await choose(page, await generatePhotos(page, photos));
     // A tall collage, because a wide one has room to spare above and below it.
     await page.locator("#panel-choice [value=settings]").click();
@@ -456,7 +462,8 @@ test.describe("on a touch screen", () => {
     const fingers = [{ x: x + 40, y: y + 40, id: 0 }, { x: x + 120, y: y + 40, id: 1 }];
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: fingers.slice(0, 1) });
-    await expect(page.locator("#saving-result")).toBeHidden({ timeout: 9000 });
+    await page.clock.runFor(6000);
+    await expect(page.locator("#saving-result")).toBeHidden();
     await page.waitForTimeout(200);
     await expect(zoom).toHaveText(smaller!);
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -464,6 +471,7 @@ test.describe("on a touch screen", () => {
   });
 
   test("once Undo has brought the collage back, a failed save has its usual message", async ({ page }) => {
+    await withClock(page);
     test.slow();
     const finish = await holdSaving(page, true);
     await choose(page, await generatePhotos(page, photos));
@@ -485,7 +493,7 @@ test.describe("on a touch screen", () => {
     // The message that is there already changes too: its advice would now take back another step.
     await press("Undo");
     await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos were`);
-    await page.waitForTimeout(13_000); // The earlier collage's message would be gone.
+    await page.clock.runFor(13_000); // The earlier collage's message would be gone.
     await expect(message).toBeVisible();
     await press("Redo");
     await expect(message).toBeHidden();
@@ -495,6 +503,7 @@ test.describe("on a touch screen", () => {
   });
 
   test("a failed save's message about an earlier collage goes by itself", async ({ page }) => {
+    await withClock(page);
     test.slow();
     const finish = await holdSaving(page, true);
     await choose(page, await generatePhotos(page, photos));
@@ -504,7 +513,8 @@ test.describe("on a touch screen", () => {
       finish();
       await expect(page.locator("#saving-result")).toBeVisible({ timeout: 300 });
     }).toPass();
-    await expect(page.locator("#saving-result")).toBeHidden({ timeout: 15_000 });
+    await page.clock.runFor(12_000);
+    await expect(page.locator("#saving-result")).toBeHidden();
   });
 
   for (const [name, outcome] of [["ends", "The earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo or Redo."]] as const)
@@ -549,12 +559,13 @@ test.describe("on a touch screen", () => {
 });
 
 test("a message that nothing was saved stays until Start over", async ({ page }) => {
+  await withClock(page);
   await beforePictureWorker(page, "throw new Error('no worker');");
   await choose(page, await generatePhotos(page, photos));
   await startExport(page, "PNG", "Quick share");
   const message = page.locator("#saving-result");
   await expect(message).toContainText("Nothing was saved.");
-  await page.waitForTimeout(8000);
+  await page.clock.runFor(13_000);
   await expect(message).toBeVisible();
   await page.getByRole("button", { name: "Start over" }).click();
   await expect(message).toBeHidden();
@@ -669,8 +680,7 @@ test("a browser without private storage still saves", async ({ page }) => {
 });
 
 test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
-  await page.clock.install();
-  await page.reload(); // So the page never has the real clock.
+  await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
   expect(await storedPictures(page)).toBe(5);
@@ -728,6 +738,9 @@ test.describe("on a phone that can share files", () => {
   for (const type of ["PNG", "JPEG"] as const)
     test(`a ${type} goes to another app without being saved, also after the person looked twice`, async ({ page }) => {
       if (type === "JPEG") await page.setViewportSize({ width: 320, height: 568 });
+      await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
+      await withClock(page);
+      await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
       const downloads = downloadsOf(page);
       await prepare(page, type);
       await expect(page.locator(result)).toContainText("Your collage is ready to share");
@@ -735,7 +748,7 @@ test.describe("on a phone that can share files", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await answerWith(page, "closed");
       await page.locator("#share-saved").tap();
-      await page.waitForTimeout(8000); // Longer than a message about a saved picture stays.
+      await page.clock.runFor(13_000); // Longer than a message about a saved picture stays.
       await expect(page.locator(result)).toContainText("Your collage is ready to share");
       await answerWith(page, "shared");
       await page.locator("#share-saved").tap();
@@ -895,8 +908,7 @@ test.describe("on a phone that can share files", () => {
 
   test("the file stays while it can be shared, and goes a minute later", async ({ page }) => {
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
-    await page.clock.install();
-    await page.reload();
+    await withClock(page);
     await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
@@ -926,13 +938,32 @@ test("on a phone everything fits", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
 });
 
+/** Until the previews are drawn, the photos are sharp and a background picture has had time to arrive. */
+async function drawn(page: Page): Promise<void> {
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.evaluate(() => performance.clearMarks("photos-sharp"));
+  await page.mouse.down();
+  await page.mouse.up(); // After a press, the app looks again whether a photo could be sharper.
+  await Promise.all([
+    page.waitForTimeout(700),
+    expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 }),
+    page.waitForFunction(() => performance.getEntriesByName("photos-sharp").length > 0 || null, undefined, { timeout: 15_000 }),
+  ]);
+}
+
+/** The page's timers then follow `page.clock`, so a test can let time pass without waiting. */
+async function withClock(page: Page): Promise<void> {
+  await page.clock.install();
+  await page.reload(); // So the page never has the real clock.
+}
+
 /** Saves a picture and compares it with the fitted collage in the window. */
 async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
-  await page.mouse.move(2, 2);
-  await page.waitForTimeout(700); // Sharper copies have arrived.
+  await drawn(page);
   const screen = (await page.locator("#collage").screenshot()).toString("base64");
 
   const saved = (await exportPicture(page, "PNG", "Full quality")).toString("base64");
