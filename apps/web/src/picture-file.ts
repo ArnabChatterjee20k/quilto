@@ -25,6 +25,12 @@ const page = `${Date.now()}-${Math.random()}`;
 const lockName = (ofPage: string) => `quilto-pictures-${ofPage}`;
 let pictureCount = 0;
 
+export interface TakenPicture {
+  readonly file: Blob;
+  /** Nobody starts to copy the file from now on. It goes once copies that have begun had their time. */
+  release(): void;
+}
+
 /** Resolves when the files of this page are safe from other tabs. Call it before writing any. */
 export function holdPictureFiles(): Promise<void> {
   return new Promise((resolve) => {
@@ -74,8 +80,8 @@ export async function removePicture(name: string): Promise<void> {
   }
 }
 
-/** A complete picture, for a download that starts now. It removes itself afterwards. */
-export async function takePicture(name: string, type: string): Promise<Blob> {
+/** A complete picture, for a download or for sharing. */
+export async function takePicture(name: string, type: string): Promise<TakenPicture> {
   const folder = (await privateFolder())!;
   const file = await (await folder.getFileHandle(name)).getFile();
   const takenAt = Date.now();
@@ -83,11 +89,18 @@ export async function takePicture(name: string, type: string): Promise<Blob> {
     if (Date.now() - takenAt >= DOWNLOAD_BEFORE_LEAVING_MS) void folder.removeEntry(name).catch(() => {});
   };
   addEventListener("pagehide", leave);
-  setTimeout(() => {
-    removeEventListener("pagehide", leave);
-    void removePicture(name);
-  }, DOWNLOAD_MS);
-  return file.slice(undefined, undefined, type);
+  let isReleased = false;
+  return {
+    file: file.slice(undefined, undefined, type),
+    release() {
+      if (isReleased) return;
+      isReleased = true;
+      setTimeout(() => {
+        removeEventListener("pagehide", leave);
+        void removePicture(name);
+      }, DOWNLOAD_MS);
+    },
+  };
 }
 
 /** 0 when it isn't there any more. */

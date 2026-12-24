@@ -1414,6 +1414,18 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     display: none;
   }
 
+  ui-dialog-content {
+    padding: 26px 18px;
+  }
+
+  .dialog-buttons {
+    gap: 6px;
+  }
+
+  .dialog-buttons :is(button, .primary) {
+    padding: 0 10px;
+  }
+
   header {
     gap: 2px;
     padding: 8px;
