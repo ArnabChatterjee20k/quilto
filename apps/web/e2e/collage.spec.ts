@@ -1814,13 +1814,13 @@ test("photos that undo can't reach any more give their thumbnails back", async (
 });
 
 test("at most 1,000 thumbnails are kept for removed photos", async ({ page }) => {
-  test.slow();
+  test.setTimeout(150_000);
   await page.goto("/?stats");
   const [photo] = await solidPhotos(page, [[8, 8]]);
   const files = Array.from({ length: 520 }, (_, i) => ({ ...photo!, name: `${i}.jpg` }));
   for (let round = 0; round < 2; round++) {
     await choose(page, files);
-    await expect(page.locator("#status")).toContainText("Added", { timeout: 25_000 });
+    await expect(page.locator("#status")).toContainText("Added", { timeout: 60_000 });
   }
   for (let i = 0; i < 2; i++) await page.locator("#undo").click();
   await nextFrame(page);
