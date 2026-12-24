@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #presets, aside, #zoom, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -163,6 +163,45 @@ header > strong {
   color: var(--quiet);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+#keeping {
+  margin-right: 8px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+#keeping[data-problem] {
+  color: var(--accent-text);
+}
+
+#keeping-where {
+  margin: 0;
+  padding: 16px 20px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+/* The start screen would only flash before the last collage is there. */
+[data-opening] #empty {
+  visibility: hidden;
+}
+
+#opening:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #b9b7b3;
+  font-size: 17px;
+  animation: appear 0.3s; /* So one that goes again at once is no flash. */
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 
 #start-over {
@@ -303,6 +342,20 @@ h1 {
   font-size: 17px;
 }
 
+#kept-others:not([hidden]) {
+  display: flex;
+  gap: 0 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  color: #b9b7b3;
+}
+
+#kept-others a {
+  padding: 10px 14px;
+  color: var(--accent-text);
+}
+
 /* Messages never cover its buttons. */
 #stage:has(.message:not([hidden])) #empty {
   bottom: calc(var(--room-for-messages, 88px) + var(--room-for-saving, 0px));
@@ -310,18 +363,18 @@ h1 {
 
 /* On a small screen the drawing makes way, so the buttons can be seen as well. */
 @media (height < 760px) {
-  #stage:has(.message:not([hidden])) #empty {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #empty {
     gap: 14px;
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #sample-photos {
     display: none;
   }
 }
 
 @media (height < 420px) {
-  #stage:has(.message:not([hidden])) #empty :is(h1, p) {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #empty :is(h1, p) {
     display: none;
   }
 }
@@ -668,7 +721,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar):not([hidden])) :is(#import-progress, #skipped) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar):not([hidden])) :is(#import-progress, #skipped, #kept-note) {
   display: none;
 }
 
@@ -741,7 +794,8 @@ ui-progress-indicator {
 }
 
 #skipped,
-#removed {
+#removed,
+#kept-note {
   padding: 4px 4px 4px 16px;
 }
 
@@ -1394,6 +1448,13 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
+/* Only in the settings, where the header has no room for it. */
+@media (width < 780px) {
+  #keeping {
+    display: none;
+  }
+}
+
 @media (width < 680px) {
   header {
     gap: 4px;
@@ -1622,9 +1683,26 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     bottom: 8px;
   }
 
+  #empty {
+    gap: 20px;
+    padding: 24px 20px;
+  }
+
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
+  }
+
+  /* The text above its buttons, so it needs fewer lines. */
+  #kept-note:not([hidden]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 10px 6px 2px 14px;
+  }
+
+  #kept-note > span {
+    flex: 1 0 100%;
+    padding: 0 8px 0 0;
   }
 
   .hint,

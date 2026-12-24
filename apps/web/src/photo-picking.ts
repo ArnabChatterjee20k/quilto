@@ -40,6 +40,7 @@ export interface ShownPhotos {
   /** Moves the view if the photo is outside it. */
   reveal(photoId: string): void;
   describe(photoId: string): string;
+  onRemoved(): void;
 }
 
 export interface PhotoPicking extends PhotoCommands {
@@ -231,6 +232,7 @@ export function createPhotoPicking(
     const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
     editing.change("Remove photo", left.photoIds.length > 0 ? left : { ...left, background: backgroundWithoutPhotos(left) });
     announce("Photo removed");
+    shown.onRemoved();
     canvas.focus({ preventScroll: true });
   }
 

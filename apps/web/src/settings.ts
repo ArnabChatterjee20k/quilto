@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { FeatureLayout, Layout } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { cornersChoice, cornersFor, gapFor, mostSpacing } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, mostSpacing, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -144,7 +144,7 @@ export function createSettings(
       const most = mostSpacing(choices, photoCount);
       const drawnGap = gapFor(choices, photoCount);
       showWithin(gap, drawnGap, most.gap);
-      showWithin(margin, choices.margin, margin.max ?? 140);
+      showWithin(margin, choices.margin, widestMargin);
       const drawnCorners = cornersFor(choices, photoCount);
       showWithin(corners, drawnCorners, most.corners);
 
