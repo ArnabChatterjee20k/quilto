@@ -29,6 +29,7 @@ export type SliderChanges = (control: Slider, label: string, changed: (value: nu
 
 export interface Settings {
   readonly changesInDrags: SliderChanges;
+  readonly joinDrags: JoinDrags;
   /**
    * Puts the choices in the controls. `drawnCount` is the rows or columns in the picture. Every slider stops
    * where a bigger number would no longer change it.
@@ -88,7 +89,7 @@ export function createSettings(
     };
     control.addEventListener("pointerdown", () => startDrag(), { capture: true });
     control.addEventListener("keydown", (event) => {
-      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=slider]")) return;
+      if (event.repeat || editing.history.gesture || !SLIDER_KEYS.test(event.key) || !(event.target as HTMLElement).matches("[type=range], [type=radio], [role=slider], ui-number-input input")) return;
       startDrag(event.key);
     }, { capture: true });
   }
@@ -100,6 +101,7 @@ export function createSettings(
 
   return {
     changesInDrags,
+    joinDrags,
     show(choices, photoCount, drawnCount) {
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];

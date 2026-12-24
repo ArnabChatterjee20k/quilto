@@ -119,7 +119,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags);
+const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const picking = createPhotoPicking(canvas, editing, freeform, {
   get ids() {
     return drawn.ids;
@@ -171,7 +171,7 @@ addEventListener("keydown", (event) => {
   if (key === "escape") {
     if (!editing.cancelDrag() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
-    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return; // Undoes typing.
+    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
   } else return;
@@ -242,7 +242,7 @@ function stepBack(): void {
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
-  picking.unpick();
+  picking.settle();
   editing.undo();
   backgroundPanel.stopOpening();
   afterStep(`Undone: ${label}`);
@@ -251,7 +251,7 @@ function stepBack(): void {
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
   const { label } = editing.history.redoSteps.at(-1)!;
-  picking.unpick();
+  picking.settle();
   editing.redo();
   backgroundPanel.stopOpening();
   afterStep(`Redone: ${label}`);

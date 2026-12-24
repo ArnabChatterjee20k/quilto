@@ -70,7 +70,7 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
     const { x, y, width, height } = (await locator.boundingBox())!;
     return { x: x + width / 2, y: y + height / 2 };
   };
-  // Picks the first photo, moves it over others, turns it and makes it larger, then brings it forward by one.
+  // Picks the first photo, moves it over others, turns it and makes it larger, then brings it to the front.
   await canvas.focus();
   await page.keyboard.press("Enter");
   await expect(ring).toBeVisible();
@@ -79,9 +79,9 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await drag(await middle(page.locator("[data-handle=se]")), { x: 30, y: 50 });
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
-  await page.getByRole("button", { name: "Bring forward" }).click();
+  await page.getByRole("button", { name: "Bring to front" }).click();
   await expect(undo).not.toHaveAttribute("title", "Undo: Resize photo");
-  expect((await page.locator("#tile-shape ui-slider-value").allTextContents())[2]).not.toBe("0°");
+  await expect(page.getByRole("textbox", { name: "Angle in degrees" })).not.toHaveValue("0°");
   await page.keyboard.press("Escape");
   await expect(ring).toBeHidden();
   await expectSavedAsShown(page);
