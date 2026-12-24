@@ -263,6 +263,13 @@ describe("kept files", () => {
     expect(await unpackPicture(packPicture(image))).toEqual(image);
   });
 
+  it("keeps where the faces are, and loses only those when they are broken", async () => {
+    const face = { x: 0.1, y: -0.01, width: 0.2, height: 0.3 };
+    for (const faces of [[], [face], [face, { ...face, x: 0.5 }]]) expect(await unpackPicture(packPicture({ ...picture, faces }))).toEqual({ ...picture, faces });
+    for (const faces of [null, 3, "x", {}, [3], [null], [face, { ...face, width: -1 }], [{ ...face, x: "0" }], [{ ...face, y: 1e9 }], [{ x: 0, y: 0 }], Array(1e4).fill(face)])
+      expect(readPicture({ ...picture, faces }), JSON.stringify(faces).slice(0, 80)).toEqual(picture);
+  });
+
   it("puts nothing about the photos outside of files", () => {
     expect(Object.keys(packCollage(stored))).toEqual(["format", "changedAt", "data"]);
   });
