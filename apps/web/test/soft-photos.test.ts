@@ -18,8 +18,8 @@ it("finds the photos with under 150 of their own pixels for each inch of their p
   expect(soft([320, 320, 1500, 1490], [2700, 300, 3000, 3000])).toEqual([0, 3]);
 });
 
-it("is the same for a sheet at every size of the file, but not for a collage that prints larger with more pixels", () => {
-  for (const scale of [0.5, 1, 2]) expect(soft([1400, 1600], [3000, 3000], { scale })).toEqual([0]);
+it("is the same for a sheet when the file has fewer pixels, but not when it prints larger with more of them", () => {
+  expect([0.5, 1, 2].map((scale) => soft([1400, 1600], [3000, 3000], { scale }))).toEqual([[0], [0], [0, 1]]);
   expect([0.5, 1, 2].map((scale) => soft([1000], [1500], { scale, size: "Photo 3:2" }))).toEqual([[], [], [0]]);
 });
 
