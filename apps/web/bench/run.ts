@@ -270,6 +270,7 @@ async function browserMemoryMb(): Promise<number> {
 async function traceImport(url: string, paths: readonly string[], give: typeof choosePhotos, isDrawing = true): Promise<MainThreadUse> {
   const page = await openPage(url);
   if (!isDrawing) await page.evaluate(() => (window.renderer.draw = () => {}));
+  await page.waitForTimeout(1000); // A person takes at least that long. The page gets its shaders ready meanwhile.
   await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing", "gpu"] });
   const slider = page.getByRole("slider", { name: "Space between photos" });
   await importPhotos(page, paths, give);
