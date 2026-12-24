@@ -285,6 +285,7 @@ test("a photo that undo just took away can't be locked, and the next removal wor
   await expect(page.locator("#photo-toolbar")).toBeHidden();
   await expect(page.locator("#collage")).toBeFocused();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 5 photos");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))); // Until then, Enter goes by the photos before the undo.
   await page.keyboard.press("Enter");
   await expect(status(page)).toHaveText(/^Photo \d of 5/);
   await page.keyboard.press("Delete");
