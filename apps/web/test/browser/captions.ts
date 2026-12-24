@@ -94,7 +94,8 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     }
   },
   "captions: they go off faces, or where they hide least, except where the person wants them": async () => {
-    const face = (top: number, bottom: number) => ({ left: 200, right: 600, top, bottom });
+    const face = (top: number, bottom: number) => ({ left: 100, right: 700, top, bottom });
+    const everywhere = { left: -400, right: 1200, top: -400, bottom: 1200 };
     const [usual] = await placed(captioned());
     const place = async (faces: ReturnType<typeof face>[], side?: CaptionSide, more: number[] = []) => (await placed(captioned({ placements: Float32Array.from([...big, ...more]), faces: [faces], captionSides: [side] })))[0]!;
     expect((await place([face(150, 600)])).y === usual!.y, "a face that it isn't on moves it");
@@ -104,8 +105,8 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     expect(lowerEdge(atTop) <= 160 && atTop.y - atTop.height / 2 >= 100, `with a face from 160 on it ends at ${lowerEdge(atTop)}`);
     const least = await place([face(130, 700)]);
     expect(least.y - least.height / 2 < 130 && least.y < usual!.y, "it isn't where it hides least");
-    expect((await place([face(0, 800)])).y === usual!.y, "with a face everywhere it isn't at the edge");
-    const forehead = await place([face(0, 800), face(350, 650)]);
+    expect((await place([everywhere])).y === usual!.y, "with a face everywhere it isn't at the edge");
+    const forehead = await place([everywhere, face(200, 750)]);
     expect(forehead.y - forehead.height / 2 < 130, "above eyes and mouth it isn't at the upper edge");
     const top = await place([face(100, 300)], "top");
     expect(Math.abs(top.y - 100 - (700 - usual!.y)) < 0.01, "at the top it isn't as far from the edge as at the bottom");
@@ -117,6 +118,29 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       const { isDrawn } = await drawn(captioned({ collage: { ...collage, outline }, captionSides: ["top"] }));
       expect(round!.y < 250 && isDrawn(round!.x - round!.width / 2 + 2, round!.y), `it isn't at the top of a ${outline}`);
     }
+  },
+  "captions: with a face as high as the photo they go beside it, at the left or right edge": async () => {
+    const [usual] = await placed(captioned());
+    const [left, right] = [(caption: PlacedCaption) => caption.x - caption.width / 2, (caption: PlacedCaption) => caption.x + caption.width / 2];
+    const fromEdge = 700 - lowerEdge(usual!);
+    const place = async (from: number, to: number, changes: Partial<CaptionsOfPhotos> = {}) => (await placed(captioned({ faces: [[{ left: from, right: to, top: -200, bottom: 1000 }]], ...changes })))[0]!;
+    const isAt = (one: number, other: number) => Math.abs(one - other) < 0.01;
+    const besideRight = await place(280, 700);
+    expect(isAt(left(besideRight), 100 + fromEdge) && besideRight.y === usual!.y, `it begins at ${left(besideRight)}, ${besideRight.y} high`);
+    expect(isAt(right(await place(100, 520)), 700 - fromEdge), "it isn't at the right edge");
+    expect(isAt(left(await place(300, 500)), 100 + fromEdge), "with room on both sides it isn't at the left");
+    expect((await place(280, 700, { captionSides: ["bottom"] })).x === 400, "a face moves one that is wanted at the bottom");
+    expect((await place(-400, 1200)).x === 400, "with a face everywhere it isn't in the middle");
+    const chin = [{ left: 150, right: 650, top: 50, bottom: 690 }];
+    const cheek = (await placed(captioned({ faces: [chin] })))[0]!;
+    expect(cheek.y === usual!.y && isAt(left(cheek), 100 + fromEdge), "the corner beside a chin counts as face");
+    const long = { captions: ["Two weeks by the sea with Mia and the dog"] };
+    const [wide, wideUsual] = [await place(280, 700, long), (await placed(captioned(long)))[0]!];
+    expect(isAt(wide.x, wideUsual.x), "one that is too wide for a side isn't in the middle");
+    const underLid = await place(280, 700, { placements: Float32Array.from([...big, 0, 600, 300, 200]) });
+    expect(lowerEdge(underLid) <= 600 && left(underLid) < 200, `beside the face it is under another photo, at ${lowerEdge(underLid)}`);
+    const turned = await place(0, 0, { angles: Float32Array.from([20]), faces: [[{ left: 330, right: 800, top: 0, bottom: 800 }]] });
+    expect(right(turned) < 340 && turned.angle === 20, `in a turned photo it ends at ${right(turned)}`);
   },
   "captions: in Snapshots nearly all can be read whole": async () => {
     const words = ["Grandma", "Mia & Tom", "Two weeks by the sea with everyone we love, and the dog", "שלום 2026", "海辺"];
@@ -168,7 +192,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       angles: Float32Array.from({ length: count }, (_, i) => (i % 5) * 7 - 14), captions: Array.from({ length: count }, (_, i) => (i % 7 === 3 ? undefined : `Photo ${i}`)),
     });
     const captions = await placed(photos);
-    expect(captions.some(({ isMovedUp }) => isMovedUp) && captions.some(({ isMovedUp }) => !isMovedUp), "they don't lie on each other");
+    expect(captions.some(({ isMoved }) => isMoved) && captions.some(({ isMoved }) => !isMoved), "they don't lie on each other");
     const green = (rows: number) => {
       const context = new OffscreenCanvas(CANVAS.width, rows).getContext("2d", { willReadFrequently: true })!;
       context.fillStyle = "#20a040";
