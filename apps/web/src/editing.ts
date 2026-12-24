@@ -16,6 +16,8 @@ export interface Editing {
   cancelDrag(): boolean;
   undo(): void;
   redo(): void;
+  /** Starts from these choices, with nothing to undo. */
+  startFrom(choices: CollageChoices): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -58,6 +60,7 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
       moveTo(endGesture(recordEdit(history, gesture.state, gesture.label)));
       return true;
     },
+    startFrom: (choices) => moveTo(startHistory(choices)),
     undo: () => moveTo(undo(history)),
     redo: () => moveTo(redo(history)),
     forgetPhotos(photoIds) {

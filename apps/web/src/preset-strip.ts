@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, lookOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, cornerRadiusOf, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -8,6 +8,7 @@ import { collageFrom, gapFor, photosInPlaces } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
+import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import type { JoinDrags } from "./settings.ts";
 
@@ -160,7 +161,8 @@ export function createPresetStrip(
     const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
-      const collage = collageFrom(choices, sample.length);
+      const outline = keepsPlaces ? { outline: freeform.arrangement?.outline ?? "rectangle" } as const : {}; // The one it was made with.
+      const collage: Collage = { ...collageFrom(choices, sample.length), ...outline };
       const drawnFor = JSON.stringify([collage, devicePixelRatio]) + places;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
@@ -244,7 +246,8 @@ export function createPresetStrip(
 type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
 
 /** Puts the background behind the photos in the picture, and their shadows on it. */
-function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: TilePlacements, { canvas, cornerRadius, photoStyle }: Collage): void {
+function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: TilePlacements, collage: Collage): void {
+  const { canvas, photoStyle } = collage;
   const { width, height } = picture;
   const context = picture.getContext("2d")!;
   const front = new OffscreenCanvas(width, height);
@@ -255,8 +258,7 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   const scale = width / canvas.width;
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
-    const photo = new Path2D();
-    photo.roundRect(-photoWidth / 2, -photoHeight / 2, photoWidth, photoHeight, Math.min(cornerRadius, photoWidth / 2, photoHeight / 2));
+    const photo = outlinePath(outlineOf(collage), photoWidth, photoHeight, cornerRadiusOf(collage));
     const turned = new Path2D();
     turned.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles[i / 4]!));
     photos.addPath(turned);

@@ -59,7 +59,7 @@ describe("collagePresets", () => {
     }));
   });
 
-  it("show most of the height of the few upright photos among wide ones, which a grid doesn't", () => {
+  it("show most of the height of the few upright photos among wide ones, except for the grid that people know", () => {
     const canvas = { width: 2400, height: 1600 };
     const shapes = [[4, 3], [3, 2], [4, 3], [2, 3]] as const;
     /** Of the upright photos, on average. */
@@ -70,7 +70,7 @@ describe("collagePresets", () => {
       return shown.reduce((sum, part) => sum + part) / shown.length;
     };
     for (const count of [12, 24]) {
-      for (const preset of collagePresets) expect(heightShown(count, lookOf(preset, photos(count))), `${preset.name}, ${count} photos`).toBeGreaterThan(0.75);
+      for (const preset of collagePresets.filter(({ id }) => id !== "classic")) expect(heightShown(count, lookOf(preset, photos(count))), `${preset.name}, ${count} photos`).toBeGreaterThan(0.75);
       expect(heightShown(count, { layout: { kind: "grid", columns: "auto" }, gap: 14, margin: 56 })).toBeLessThan(0.7);
     }
   });
@@ -86,7 +86,7 @@ describe("collagePresets", () => {
           const tileAt = (i: number) => [...placements.subarray(i * 4, i * 4 + 4), (angles[i]! * Math.PI) / 180] as [number, number, number, number, number];
           some.forEach((_, i) => {
             const [x, y, width, height, angle] = tileAt(i);
-            const area = photoArea(width, height, 0, frame && { ...frame, width: frame.width * px });
+            const area = photoArea(width, height, 0, frame && { ...frame, width: frame.width * px }, "rectangle");
             let covered = 0;
             for (let step = 0; step < 100; step++) {
               // The middle of the width, from a tenth to a half of the height.
@@ -104,6 +104,16 @@ describe("collagePresets", () => {
         }
       }
     }
+  });
+});
+
+describe("the preset Classic", () => {
+  it("puts nine photos of any shape on a square canvas in equal squares, and is one of the first three", () => {
+    const { layout, gap, margin } = collagePresets.slice(0, 3).find(({ id }) => id === "classic")!;
+    const nine: Photo[] = Array.from({ length: 9 }, (_, i) => ({ id: `photo-${i}`, width: 200 + (i % 3) * 150, height: 300 }));
+    const placements = placePhotos(nine, { canvas: { width: 1000, height: 1000 }, layout, gap, margin, cornerRadius: 0, background: [1, 1, 1, 1] });
+    const sides = [...placements].filter((_, i) => i % 4 > 1);
+    for (const side of sides) expect(side).toBeCloseTo((1000 - 2 * gap) / 3, 2);
   });
 });
 
@@ -182,6 +192,13 @@ describe("shuffledLook", () => {
         if (!own.includes(plain(after))) expect(plain(after)).not.toBe(plain(before));
       });
     }
+  });
+
+  it("reaches every kind of layout that a preset has", () => {
+    const seen = new Set<string>();
+    shuffles(24, { layout: false, background: false }, (_, { layout }) => seen.add(layout.kind));
+    expect([...seen].sort()).toEqual([...new Set(collagePresets.map(({ layout }) => layout.kind))].sort());
+    expect(seen).toContain("grid");
   });
 
   it("changes a mosaic of one to three photos", () => {

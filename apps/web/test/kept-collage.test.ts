@@ -1,0 +1,226 @@
+import { describe, expect, it } from "vitest";
+import type { Background, Layout } from "@quilto/engine";
+import { cornersChoice, mostSpacing, startingChoices, widestMargin } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
+import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import type { KeptCollage } from "../src/kept-collage.ts";
+
+const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
+const choices: CollageChoices = {
+  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" },
+  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
+  arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
+  keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
+  photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
+};
+const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
+const pictures = new Set(["photo-3", "photo-0", "photo-12", "photo-7"]);
+const read = (value: unknown, ids: ReadonlySet<string> = pictures) => {
+  const result = readCollage(value, ids);
+  if (result.kind !== "collage") throw new Error("not a collage");
+  return result;
+};
+
+describe("readCollage", () => {
+  it("gives back everything that was stored", () => {
+    const { nameOf, ...rest } = read(structuredClone(stored));
+    expect(rest).toEqual({ kind: "collage", choices, changedAt: 5, isRepaired: false });
+    expect([...nameOf]).toEqual([["photo-3", "a.jpg"], ["photo-0", "b.jpg"], ["photo-12", "<b>c</b>.jpg"]]);
+    for (const layout of [{ kind: "grid", columns: "auto" }, { kind: "masonry", columns: 4 }, { kind: "justified", rows: 2 }] as const)
+      expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
+  });
+
+  it("takes every length that a slider can set, with any number of photos", () => {
+    for (const photoCount of [1, 24, 25, 40, 1000, 100_000])
+      for (const margin of [0, widestMargin]) {
+        const most = mostSpacing({ ...choices, margin }, photoCount);
+        for (const lengths of [{ gap: 0, corners: 0, margin }, { gap: most.gap, corners: cornersChoice(most.corners, photoCount), margin }]) {
+          const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, ...lengths } });
+          expect(opened).toEqual({ ...choices, ...lengths });
+          expect(isRepaired).toBe(false);
+        }
+      }
+  });
+
+  it("loses only the swap that is broken", () => {
+    const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4", "photo-5", "photo-6"];
+    const fine = { "photo-0": "photo-1", "photo-1": "photo-0" }, turn = { "photo-2": "photo-3", "photo-3": "photo-4", "photo-4": "photo-2" };
+    const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, crops: {}, placesTaken } });
+    expect(opened({ ...fine, ...turn })).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: false });
+    for (const broken of [
+      { "photo-5": 7 }, { "photo-5": null }, { "photo-5": "photo-5" }, { "photo-5": "photo-99", "photo-99": "photo-5" }, { "image-1": "photo-5", "photo-5": "image-1" },
+      { "photo-5": "photo-6" }, JSON.parse('{ "__proto__": "photo-5", "photo-5": "__proto__" }'), { ...turn, "photo-4": "photo-5" },
+    ]) {
+      const { choices: { placesTaken }, isRepaired } = opened({ ...fine, ...broken });
+      expect(placesTaken).toEqual(fine);
+      expect(isRepaired).toBe(true);
+    }
+    // Who claims a place that a good swap has loses only its own.
+    for (const broken of [{ "photo-5": "photo-2" }, { "photo-5": "photo-2", "photo-6": "photo-5" }, { "photo-5": "photo-2", "photo-6": "photo-0" }])
+      for (const placesTaken of [{ ...broken, ...fine, ...turn }, { ...fine, ...turn, ...broken }])
+        expect(opened(placesTaken)).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: true });
+  });
+
+  it("never gives two photos one place, however broken the swaps are", () => {
+    let state = 7;
+    const random = (below: number) => (state = (state * 16807) % 2147483647) % below;
+    const photoIds = Array.from({ length: 8 }, (_, i) => `photo-${i}`);
+    for (let i = 0; i < 500; i++) {
+      const claims = Object.fromEntries(photoIds.filter(() => random(4) > 0).map((id) => [id, `photo-${random(9)}`]));
+      const { placesTaken } = read({ ...stored, choices: { ...choices, photoIds, crops: {}, placesTaken: claims } }).choices;
+      const places = Object.values(placesTaken);
+      expect(new Set(places)).toEqual(new Set(Object.keys(placesTaken)));
+      expect(new Set(places).size).toBe(places.length);
+      // Nothing good is lost: following a photo that lost its place never leads back to it.
+      for (const id of Object.keys(claims).filter((id) => !(id in placesTaken))) {
+        let at: string | undefined = claims[id];
+        for (let steps = 0; steps < 9 && at !== id; steps++) at = at === undefined ? undefined : claims[at];
+        if (claims[id] !== id) expect(at).not.toBe(id);
+      }
+    }
+  });
+
+  it("loses only the crop that is broken", () => {
+    const fine = { "photo-12": { zoom: 1, y: 0.25 } };
+    for (const broken of [null, 3, { zoom: 0.5 }, { zoom: 8.1 }, { zoom: NaN }, { x: 0.5 }, { zoom: 2, x: -0.1 }, { zoom: 2, y: "1" }]) {
+      const { choices: { crops }, isRepaired } = read({ ...stored, choices: { ...choices, crops: { ...fine, "photo-3": broken } } });
+      expect(crops).toEqual(fine);
+      expect(isRepaired).toBe(true);
+    }
+    expect(read({ ...stored, choices: { ...choices, crops: { ...fine, "photo-99": { zoom: 2 } } } }).choices.crops).toEqual(fine);
+  });
+
+  it("keeps the places of photos that this visit doesn't show", () => {
+    const tile = (n: number, x = n) => ({ photoId: `photo-${n}`, x, y: 0, width: 10, height: 10, angle: 5, locked: false });
+    const opened = { width: 100, height: 50, tiles: [tile(0), tile(1), tile(2)] };
+    const now = (photoIds: string[], tiles: ReturnType<typeof tile>[], width = 100) => withHiddenTiles({ ...choices, photoIds, arrangement: { ...opened, width, tiles } }, opened).arrangement!.tiles;
+    expect(now(["photo-0", "photo-1", "photo-2"], [tile(0, 9), tile(2)])).toEqual([tile(0, 9), tile(1), tile(2)]);
+    expect(now(["photo-0", "photo-2"], [tile(0, 9), tile(2)])).toEqual([tile(0, 9), tile(2)]); // Removed.
+    expect(now(["photo-0", "photo-1"], [tile(0)], 200)).toEqual([tile(0)]); // Other lengths, after starting again.
+    expect(withHiddenTiles({ ...choices, arrangement: null }, opened).arrangement).toBeNull();
+  });
+
+  it("leaves a newer format alone", () => {
+    expect(readCollage({ ...stored, format: KEPT_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
+  });
+
+  it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
+    const { corners: _, ...older } = choices;
+    const { choices: opened, isRepaired } = read({ ...stored, choices: { ...older, sparkles: 3 } });
+    expect(opened).toEqual({ ...choices, corners: startingChoices.corners });
+    expect(isRepaired).toBe(false);
+  });
+
+  it("keeps every kind of layout", () => {
+    const layouts: { [Kind in Layout["kind"]]: Extract<Layout, { kind: Kind }> } = {
+      grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
+      mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
+      honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" },
+    };
+    for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
+  });
+
+  it("replaces only what is broken", () => {
+    const broken: { [Name in keyof CollageChoices]: unknown[] } = {
+      photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
+      lockedPhotoIds: [null, { length: 3 }],
+      placesTaken: [null, [], "photo-3", 4],
+      crops: [null, [], "photo-3", 4],
+      layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
+      isFreeform: ["true", 1],
+      arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
+        { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }],
+      keepLayout: [null],
+      size: ["constructor", "__proto__", 3],
+      gap: ["wide", -1, NaN, 1e9],
+      margin: ["auto", Infinity, -1],
+      corners: [undefined, -1, 1e9],
+      photoStyle: [null, "paper", { frame: { kind: "glow", width: 3 } }, { shadow: { strength: 2, softness: 1, distance: 1 } }, { frame: { kind: "print", width: 1e9 } }],
+      background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
+    };
+    for (const [name, values] of Object.entries(broken))
+      for (const value of values) {
+        const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, [name]: value } });
+        expect(isRepaired, `${name} ${JSON.stringify(value)}`).toBe(true);
+        for (const [other, expected] of Object.entries(choices))
+          if (other !== name) expect(opened[other as keyof CollageChoices], `${other} when ${name} is ${JSON.stringify(value)}`).toEqual(expected);
+      }
+  });
+
+  it("shows every stored photo when the list or all of it is broken", () => {
+    for (const value of [null, 5, "x", [], {}, { ...stored, choices: 4 }]) {
+      const { choices: opened, isRepaired } = read(value, new Set(["photo-1", "photo-2", "image-0"]));
+      expect(opened).toEqual({ ...startingChoices, photoIds: ["photo-1", "photo-2"] });
+      expect(isRepaired).toBe(true);
+    }
+  });
+
+  it("falls back to the background's color when its picture is gone, and forgets locks of photos that are not there", () => {
+    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"] } }, new Set(["photo-3"]));
+    expect(opened.background).toEqual({ kind: "solid", color: photoBackground.color, grain: 0.1 });
+    expect(opened.lockedPhotoIds).toEqual(["photo-0"]);
+  });
+
+  it("never throws, whatever part is replaced by whatever", () => {
+    const junk = [undefined, null, NaN, -1, 1e300, "", "photo-3", [], {}, [[]], true, { length: 1e9 }];
+    const everywhere = (value: unknown, replacement: unknown): unknown[] => [
+      replacement,
+      ...(typeof value === "object" && value !== null
+        ? Object.entries(value).flatMap(([key, part]) => everywhere(part, replacement).map((changed) => (Array.isArray(value) ? value.with(Number(key), changed) : { ...value, [key]: changed })))
+        : []),
+    ];
+    for (const replacement of junk) for (const value of everywhere(stored, replacement)) expect(() => readCollage(value, pictures)).not.toThrow();
+  });
+});
+
+describe("readPicture", () => {
+  const sample = { width: 2, height: 1, pixels: new Uint8ClampedArray(8) };
+  const picture = { name: "a.jpg", width: 4000, height: 3000, fileSize: 5e6, fileDate: 1.7e12, sample, small: new Uint8Array([1, 2]) };
+
+  it("reads what was stored, with and without a small copy", () => {
+    expect(readPicture(picture)).toEqual(picture);
+    const { small: _, ...image } = picture;
+    expect(readPicture(image)).toEqual(image);
+  });
+
+  it("refuses anything broken", () => {
+    for (const changes of [{ name: 3 }, { width: 0 }, { width: 1.5 }, { height: Infinity }, { small: "x" }, { small: [1] }, { fileSize: -1 }, { fileDate: "now" }, { sample: undefined }, { sample: { ...sample, width: 3 } }, { sample: { ...sample, pixels: [0] } }])
+      expect(readPicture({ ...picture, ...changes }), JSON.stringify(changes)).toBeUndefined();
+    for (const value of [undefined, null, 3, []]) expect(readPicture(value)).toBeUndefined();
+  });
+});
+
+describe("kept files", () => {
+  const sample = { width: 2, height: 1, pixels: new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0]) };
+  const picture = { name: "é <b>.jpg", width: 4000, height: 3000, fileSize: 5e6, fileDate: 1.7e12, sample, small: new Uint8Array([1, 2, 3]) };
+
+  it("gives back what was packed", async () => {
+    expect(await unpackCollage(packCollage(stored))).toEqual(stored);
+    expect(await unpackPicture(packPicture(picture))).toEqual(picture);
+    const { small: _, ...image } = picture;
+    expect(await unpackPicture(packPicture(image))).toEqual(image);
+  });
+
+  it("puts nothing about the photos outside of files", () => {
+    expect(Object.keys(packCollage(stored))).toEqual(["format", "changedAt", "data"]);
+  });
+
+  it("doesn't trip over a file that is cut off or something else", async () => {
+    const whole = new Uint8Array(await packPicture(picture).arrayBuffer());
+    for (let length = 0; length < whole.length - 3; length++) expect(await unpackPicture(new Blob([whole.slice(0, length)])), `${length} bytes`).toBeUndefined();
+    for (const value of [undefined, null, 3, {}, new Blob(["x".repeat(99)])]) expect(await unpackPicture(value)).toBeUndefined();
+    for (const value of [undefined, null, 3, {}, { format: 1, data: new Blob(["{"]) }, { format: 1, data: new Blob(["null"]) }])
+      expect(readCollage(await unpackCollage(value), new Set(["photo-1"]))).toMatchObject({ kind: "collage", isRepaired: true });
+    expect(readCollage(await unpackCollage({ ...packCollage(stored), format: 99 }), pictures)).toEqual({ kind: "newer" });
+  });
+});
+
+describe("pictureIdsOf", () => {
+  it("has the photos and the picture behind them", () => {
+    expect([...pictureIdsOf(choices)]).toEqual(["photo-3", "photo-0", "photo-12", "photo-7"]);
+    expect([...pictureIdsOf({ ...choices, background: { kind: "image", imageId: "image-2", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 } })].at(-1)).toBe("image-2");
+    expect([...pictureIdsOf(startingChoices)]).toEqual([]);
+    expect([...pictureIdsOf({ ...choices, photoIds: [] })]).toEqual([]);
+  });
+});

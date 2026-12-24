@@ -59,14 +59,14 @@ export const presetPatterns = {
 export const planks = pattern("lines", 95, 0.03, 90, "#5b3d29", "#8d6547", 0.45);
 
 /**
- * In the order they are shown: the first few already differ in every way. No grids, because their equal cells cut heads off
- * when upright and wide photos mix.
+ * In the order they are shown: the first few already differ in every way.
  */
 export const collagePresets: readonly CollagePreset[] = [
   preset("gallery", "Gallery", rows, 14, 56, 0, solid("#ffffff"), ["Neutral", "Dark", "From photos"]),
   preset("snapshots", "Snapshots", scatter, 14, 40, 0, planks, ["Wood", "Neutral", "Dark"], {
     shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "paper", width: 14 },
   }),
+  preset("classic", "Classic", grid, 8, 0, 0, solid("#ffffff"), ["Neutral", "Dark"]),
   preset("daydream", "Daydream", mosaic(11), 16, 76, 22, "photo-blur", ["Soft", "Vivid", "From photos"]),
   preset("spotlight", "Spotlight", oneLarge("corner"), 14, 44, 0, solid("#22252b", 0.2), ["Dark", "From photos"], {
     frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },

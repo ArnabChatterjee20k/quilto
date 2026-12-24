@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/src/style.css" />
     <script type="module" src="/src/main.ts"></script>
   </head>
-  <body data-empty>
+  <body data-empty data-opening>
     <header>
       <strong>Quilto</strong>
       <button type="button" id="undo" class="icon" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>
@@ -20,6 +20,7 @@
       </button>
       <span id="photo-count" hidden><span></span><span></span></span>
       <span class="spacer"></span>
+      <span id="keeping"></span>
       <button type="button" id="start-over" class="quiet">Start over</button>
       <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
       <ui-dialog id="export-dialog">
@@ -52,26 +53,39 @@
       <i class="guide" hidden></i>
       <i class="guide" hidden></i>
       <div id="picked-ring" class="ring" hidden>
+        <svg class="hexagon" viewBox="0 0 4 4" preserveAspectRatio="none" aria-hidden="true"><path d="M2 0 4 1V3L2 4 0 3V1z" vector-effect="non-scaling-stroke"/></svg>
         <i data-handle="turn"></i>
         <i data-handle="n"></i><i data-handle="e"></i><i data-handle="s"></i><i data-handle="w"></i>
         <i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="se"></i><i data-handle="sw"></i>
       </div>
-      <div id="swap-target-ring" class="ring" hidden></div>
+      <div id="swap-target-ring" class="ring" hidden>
+        <svg class="hexagon" viewBox="0 0 4 4" preserveAspectRatio="none" aria-hidden="true"><path d="M2 0 4 1V3L2 4 0 3V1z" vector-effect="non-scaling-stroke"/></svg>
+      </div>
       <canvas id="carried-photo" aria-hidden="true" hidden></canvas>
       <div id="crop-whole" aria-hidden="true" hidden></div>
-      <div id="crop-frame" aria-hidden="true" hidden></div>
+      <div id="crop-frame" aria-hidden="true" hidden>
+        <svg viewBox="0 0 4 4" preserveAspectRatio="none"><path d="M2 0 4 1V3L2 4 0 3V1zM-400-400H400V400H-400z" vector-effect="non-scaling-stroke"/></svg>
+      </div>
       <div id="crop-note" aria-hidden="true" hidden></div>
       <div id="locked-note" aria-hidden="true" hidden>This photo is locked</div>
+
+      <p id="opening" hidden>Opening your collage…</p>
 
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div>
           <h1>Add your photos</h1>
-          <p>One photo or a thousand. They never leave your device.</p>
+          <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
         </div>
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
+        </div>
+        <div id="kept-others" hidden>
+          <span id="kept-others-text"></span>
+          <a id="open-kept-other" href="./" target="_blank" rel="noopener"></a>
+          <button type="button" id="remove-kept-others" class="quiet accent"></button>
+          <button type="button" id="keep-others" class="quiet" hidden>Keep</button>
         </div>
       </section>
 
@@ -92,6 +106,16 @@
       <div id="removed" class="message" hidden>
         <span>All photos removed</span>
         <button type="button" id="undo-removal" class="quiet accent">Undo</button>
+      </div>
+
+      <div id="kept-note" class="message" hidden>
+        <span id="kept-note-text"></span>
+        <details id="kept-note-names" class="names">
+          <summary>Show names</summary>
+          <ul></ul>
+        </details>
+        <button type="button" id="remove-others" class="quiet accent" hidden></button>
+        <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="saving" class="message" hidden>
@@ -473,6 +497,7 @@
           </ui-slider>
         </div>
       </details>
+      <p id="keeping-where"></p>
     </aside>
 
     <div id="drop-hint" aria-hidden="true">Drop to add photos</div>
