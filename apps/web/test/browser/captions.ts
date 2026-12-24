@@ -1,4 +1,4 @@
-import { captionLimits, collagePresets, placeLayout } from "@quilto/engine";
+import { captionLimits, collagePresets, placeLayout, textFonts } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../../src/collage-choices.ts";
 import type { Collage } from "@quilto/engine";
 import { drawCaptions, placeCaptions } from "../../src/captions.ts";
@@ -33,7 +33,7 @@ async function drawn(photos: CaptionsOfPhotos, least = 0, scale = 1) {
     const [x, y] = [(i / 4) % CANVAS.width, Math.floor(i / 4 / CANVAS.width)];
     [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x + 1), Math.min(top, y), Math.max(bottom, y + 1)];
   }
-  return { count, dark, darkWidth: right - left, darkHeight: bottom - top, isDrawn: (x: number, y: number) => data[at(x, y) + 3]! > 128 };
+  return { count, dark, darkTop: top, darkBottom: bottom, darkWidth: right - left, darkHeight: bottom - top, isDrawn: (x: number, y: number) => data[at(x, y) + 3]! > 128 };
 }
 
 const lowerEdge = ({ y, height }: PlacedCaption) => y + height / 2;
@@ -80,6 +80,18 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     const [inside] = await placed(captioned({ placements: Float32Array.of(100, 300, 600, 600) }));
     expect(lowerEdge(inside!) <= 800 && lowerEdge(inside!) > 800 - inside!.height / 2, "it is cut off where the collage ends");
     expect((await placed(captioned({ placements: Float32Array.of(-450, 100, 600, 600) }))).length === 0, "half of it is outside the collage");
+  },
+  "captions: the box is high enough for its letters in every font": async () => {
+    for (const captionFont of textFonts) {
+      for (const words of ["ĂẤỆ", "Ångström", "(Qyjg)", "สวัสดีปีใหม่ที่นี่", "مُحَمَّدٌ"]) {
+        const photos = captioned({ captionFont, captions: [words] });
+        await loadTextFonts([{ font: captionFont, words }]);
+        const [caption] = await placed(photos);
+        const { darkTop, darkBottom } = await drawn(photos);
+        const [top, bottom] = [caption!.y - caption!.height / 2, lowerEdge(caption!)];
+        expect(darkTop > top && darkBottom < bottom && bottom < 700, `${words} in ${captionFont} is from ${darkTop} to ${darkBottom}, and its box from ${top} to ${bottom}`);
+      }
+    }
   },
   "captions: they go off faces, or where they hide least, except where the person wants them": async () => {
     const face = (top: number, bottom: number) => ({ left: 200, right: 600, top, bottom });
@@ -131,6 +143,12 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     };
     expect(!(await besideDiamond(0)), "the corner of a turned photo doesn't cover it");
     expect(await besideDiamond(width / 2 + 35), "a turned photo covers more than itself");
+    const pointed = captioned({ collage: { ...collage, outline: "hexagon" } });
+    const [whole] = await placed(pointed);
+    // Its lowest corner is in the box, between the points along the upper side.
+    const tip = [whole!.x + whole!.width / 16 - 100, whole!.y - whole!.height / 2 + 5 - 1000, 200, 1000];
+    const [offTip] = await placed({ ...pointed, placements: Float32Array.from([...big, ...tip]) });
+    expect(offTip?.y !== whole!.y, "the corner of a hexagon lies on it");
     for (const outline of ["circle", "hexagon"] as const) {
       const shaped = { ...collage, outline };
       const [here] = await placed(captioned({ collage: shaped }));

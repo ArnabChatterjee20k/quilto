@@ -144,6 +144,8 @@ describe("usableCaption", () => {
     expect(usableCaption("  Grandma\r\n and\tMia \n")).toBe("Grandma and Mia");
     expect(usableCaption("שלום 🎉")).toBe("שלום 🎉");
     expect(usableCaption(" \n\t\u0007 ")).toBe("");
+    for (const nothing of ["\u200b", "\u2060 \u200d", "\u00ad\ufeff", "\u200e\u3164"]) expect(usableCaption(nothing), JSON.stringify(nothing)).toBe("");
+    expect(usableCaption("👩‍👩‍👧 می‌خواهم")).toBe("👩‍👩‍👧 می‌خواهم");
   });
 
   it("cuts a long one between characters", () => {

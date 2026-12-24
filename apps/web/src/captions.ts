@@ -24,10 +24,16 @@ export interface CaptionsOfPhotos {
   readonly faces: readonly (readonly Area[] | undefined)[];
 }
 
+/** At the font size `EM`. */
+interface CaptionLine extends TextLine {
+  /** How far its letters reach up or down from its middle. */
+  readonly reach: number;
+}
+
 /** A caption in its photo, in canvas pixels, turned around its middle. */
 export interface PlacedCaption extends CaptionPlace {
   readonly angle: number;
-  readonly line: TextLine;
+  readonly line: CaptionLine;
   /** The font size after making a long line fit. */
   readonly size: number;
   /** The index of its photo. */
@@ -42,6 +48,8 @@ export const SMALLEST_LETTERS = 5;
 const EM = 100;
 /** Beside the letters, on each side. */
 const PADDING = 0.45 * EM;
+/** Above or below letters that reach further than usual, which make the box higher. */
+const LEAST_ABOVE = 0.08 * EM;
 const RADIUS = 0.24 * EM;
 /** How thick the line is that stands for letters. */
 const LINE = 0.25 * EM;
@@ -50,7 +58,7 @@ const SMALLEST = 0.7;
 const [INK, WHITE] = ["#1b1b1c", "#ffffff"];
 
 /** Measured for one font. The other files of a font can come later. */
-let measured: { readonly font: TextFont; readonly fileCount: number; readonly lines: Map<string, TextLine> } | undefined;
+let measured: { readonly font: TextFont; readonly fileCount: number; readonly lines: Map<string, CaptionLine> } | undefined;
 let measuring: OffscreenCanvasRenderingContext2D | undefined;
 const characters = new Intl.Segmenter("und", { granularity: "grapheme" });
 
@@ -87,7 +95,7 @@ function placeCaption({ collage, placements, angles, captionFont, captionSides, 
   const usual = captionPlace(...where);
   if (!usual) return undefined;
   const inPlace = (place: CaptionPlace, { line, size }: Fitted): PlacedCaption =>
-    ({ ...place, width: Math.min(place.width, widthOf(line, size)), height: (place.height * size) / place.size, angle, line, size, index, isMovedUp: false });
+    ({ ...place, width: Math.min(place.width, widthOf(line, size)), height: Math.max((place.height * size) / place.size, ((line.reach + LEAST_ABOVE) * 2 * size) / EM), angle, line, size, index, isMovedUp: false });
   const canBeSeen = (caption: PlacedCaption, others: readonly number[]) => isInside(caption, collage.canvas) && !others.some((other) => other > index && liesOn(tileOf(placements, angles, other), caption, outline));
   const side = captionSides[index];
   const facesUnder = (caption: PlacedCaption) => (side || caption.isOnPaper || !faces[index] ? 0 : hiddenBy(caption, faces[index]));
@@ -184,7 +192,11 @@ function liesOn(tile: PlacedTile, box: PlacedTile, outline: Outline): boolean {
   if (Math.hypot(tile.x - box.x, tile.y - box.y) * 2 > Math.hypot(tile.width, tile.height) + Math.hypot(box.width, box.height)) return false;
   if (!tilesOverlap(box, tile, "rectangle", 0)) return false;
   if (outline === "rectangle") return true;
-  return Array.from({ length: LOOKED_AT * 2 }, (_, i) => {
+  const hasCornerInside = outline === "hexagon" && cornersOf(tile, outline).some(([x, y]) => {
+    const [across, down] = turned(x - box.x, y - box.y, -box.angle);
+    return Math.abs(across) < box.width / 2 && Math.abs(down) < box.height / 2;
+  });
+  return hasCornerInside || Array.from({ length: LOOKED_AT * 2 }, (_, i) => {
     const [across, down] = [((i % LOOKED_AT) / (LOOKED_AT - 1) - 0.5) * box.width, (i < LOOKED_AT ? -0.5 : 0.5) * box.height];
     const [x, y] = turned(across, down, box.angle);
     return turned(box.x + x - tile.x, box.y + y - tile.y, -tile.angle);
@@ -197,7 +209,7 @@ function turned(x: number, y: number, degrees: number): [number, number] {
 }
 
 interface Fitted {
-  readonly line: TextLine;
+  readonly line: CaptionLine;
   readonly size: number;
 }
 
@@ -220,14 +232,17 @@ function fitted(words: string, font: TextFont, place: CaptionPlace): Fitted {
 
 const shortened = (words: string, end: number) => `${words.slice(0, end).trimEnd()}…`;
 
-function lineOf(words: string, font: TextFont): TextLine {
+function lineOf(words: string, font: TextFont): CaptionLine {
   const fileCount = loadedFileCount();
   if (measured?.font !== font || measured.fileCount !== fileCount || measured.lines.size > MOST_LINES) measured = { font, fileCount, lines: new Map() };
   let line = measured.lines.get(words);
   if (!line) {
     const context = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
     prepareLetters(context, { font });
-    measured.lines.set(words, (line = breakLines(words, Infinity, (part) => context.measureText(part).width)[0]!));
+    const baseline = fontShapes[font].baseline * EM;
+    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = context.measureText(words);
+    line = { ...breakLines(words, Infinity, (part) => context.measureText(part).width)[0]!, reach: Math.max(up - baseline, down + baseline) };
+    measured.lines.set(words, line);
   }
   return line;
 }

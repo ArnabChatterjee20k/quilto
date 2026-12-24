@@ -294,7 +294,7 @@ test("a caption stays on its photo when the size of the collage changes", async 
   await openWithCaption(page, 2, "Mia");
   const before = (await ink(page))!;
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  for (const size of ["Square", "A4 print"]) {
+  for (const size of ["Square", "A4"]) {
     await page.getByRole("radio", { name: size, exact: true }).click();
     await expect.poll(async () => { const at = (await ink(page))!; return Math.hypot(at.x - before.x, at.y - before.y); }).toBeGreaterThan(5);
     await expectOnPhoto(page, colors[2]!);

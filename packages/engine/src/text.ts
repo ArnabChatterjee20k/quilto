@@ -74,9 +74,13 @@ export function usableWords(words: string): string {
   return wordsWithin(words, textLimits.length);
 }
 
+/** Not only spaces and characters that nobody sees, like a zero-width space. */
+const SOMETHING_TO_READ = /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+
 /** The same for a caption, in one line. Empty when there is nothing to read. */
 export function usableCaption(words: string): string {
-  return wordsWithin(words.trim().replace(/\s+/g, " "), captionLimits.length).trim();
+  const usable = wordsWithin(words.trim().replace(/\s+/g, " "), captionLimits.length).trim();
+  return SOMETHING_TO_READ.test(usable) ? usable : "";
 }
 
 function wordsWithin(words: string, length: number): string {
