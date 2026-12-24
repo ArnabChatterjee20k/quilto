@@ -64,9 +64,10 @@ export function createSettings(
   layout.addEventListener("valuechange", (event) => {
     if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
-    editing.change(`${name} layout`, { layout: withCount("auto"), isFreeform: false, arrangement: freeform.kept });
+    const layout = event.detail.value === "feature" ? largeIn(largeAt.value) : withCount("auto"); // It is still where it was the last time.
+    editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: { kind: "feature", at: event.detail.value as FeatureLayout["at"] } }));
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: largeIn(event.detail.value) }));
   size.addEventListener("valuechange", (event) => editing.change("Size", { size: String(event.detail.value) }));
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
@@ -151,6 +152,8 @@ export function createSettings(
     },
   };
 }
+
+const largeIn = (place: unknown): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"] });
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 function showFromTop(section: HTMLElement): void {

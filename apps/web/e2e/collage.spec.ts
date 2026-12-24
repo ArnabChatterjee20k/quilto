@@ -1361,6 +1361,18 @@ test("another photo becomes the large one, which can be in the middle", async ({
   const whole = await wholeCanvas(page);
   expect(middle!.x).toBeCloseTo(whole.x + whole.width / 2, 0);
   await expect(page.locator("#stays-in-corner")).toBeHidden();
+  // It is still in the middle after a look at another layout.
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await expect(page.locator("#large-photo")).toBeHidden();
+  await page.getByRole("radio", { name: "One large" }).click();
+  await expect(page.getByRole("radio", { name: "In the middle" })).toBeChecked();
+  await expectPhotoColors(page, seen, { layout: { kind: "feature", at: "center" } });
+  // Also when undo went past that and back.
+  for (const name of ["Undo", "Undo", "Undo"]) await page.getByRole("button", { name }).click();
+  await expect(page.getByRole("radio", { name: "In the corner" })).toBeChecked();
+  for (const name of ["Redo", "Redo"]) await page.getByRole("button", { name }).click();
+  await page.getByRole("radio", { name: "One large" }).click();
+  await expect(page.getByRole("radio", { name: "In the middle" })).toBeChecked();
   await page.getByRole("radio", { name: "In the corner" }).click();
   await expectPhotoColors(page, seen, corner); // Drawn before it is clicked.
 
