@@ -1,7 +1,8 @@
-import type { Photo, Thumbnail } from "@quilto/engine";
+import type { FaceBox, Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { SwatchPicture } from "./background-worker.ts";
+import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
@@ -12,6 +13,8 @@ const UPLOAD_BUDGET_MS = 4;
 const MOST_SPARE_THUMBNAILS = 1000;
 /** Handing over 1,000 files at once would hold up the page for about 40 ms. */
 const FILES_PER_MESSAGE = 100;
+/** With many photos, faces are used in batches. Each one draws the collage again and holds up the sharper copies. */
+const FACE_BATCH_MS = 1000;
 
 export interface FinishedImport {
   readonly openedCount: number;
@@ -35,6 +38,10 @@ export interface PhotoLibrary {
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
+  /** The largest first. Undefined until they are found, and when there are none. */
+  facesOf(photoId: string): readonly FaceBox[] | undefined;
+  /** Uses the faces that were found since the last time, so call it when photos may move in their frames. Returns whether there were any. */
+  takeFaces(): boolean;
   readonly progress: { readonly done: number; readonly total: number };
   readonly isImporting: boolean;
   readonly hasArrivals: boolean;
@@ -49,6 +56,9 @@ interface LibraryPhoto {
   /** Its size is known for certain. */
   isDecoded: boolean;
   sample: Thumbnail | undefined;
+  faces: readonly FaceBox[] | undefined;
+  /** Faces were looked for, or will be. */
+  isSearched: boolean;
 }
 
 /** `onShapes` runs when photos on their way turn out to have another shape than the guess. */
@@ -64,9 +74,38 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
   let listed: { photoIds: readonly string[]; photos: readonly Photo[] } | undefined;
   let everAdded = 0;
 
+  /** Small copies of photos that faces are still to be looked for in. */
+  const unsearched = new Map<string, Blob>();
+  /** Photos with faces that `takeFaces` hasn't taken yet. */
+  let foundFaces: FacesOfPhoto[] = [];
+  /** Starts with the first photo. When it can't, photos are shown as if nobody was in them. */
+  let faceWorker: Worker | undefined;
+  let isFindingFaces = false;
+  let facesTakenAt = 0;
+
   function receive(decoded: DecodedPhoto): void {
     arrivals.push(decoded);
     onArrival();
+  }
+
+  /** Goes on with the next photo. An import waits for nothing, so it comes first: looking for faces beside it takes half as long again. */
+  function findFaces(): void {
+    if (loading.size > 0 || isFindingFaces) return;
+    const next = unsearched.entries().next().value;
+    if (!next) return;
+    const [photoId, picture] = next;
+    unsearched.delete(photoId);
+    if (!faceWorker) {
+      faceWorker = new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" });
+      faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto>) => {
+        isFindingFaces = false;
+        if (data.faces.length > 0) foundFaces.push(data);
+        findFaces();
+        if (foundFaces.length > 0) onArrival();
+      };
+    }
+    isFindingFaces = true;
+    faceWorker.postMessage({ photoId, picture } satisfies FaceRequest);
   }
 
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
@@ -100,7 +139,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false, sample: undefined });
+        library.set(id, { file, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isDecoded: false, sample: undefined, faces: undefined, isSearched: false });
       shapeless.push(...added);
       if (!isReadingShapes) readNextShapes();
       return added.map(({ photoId }) => photoId);
@@ -133,6 +172,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         if (photoIds.has(id)) continue;
         freeThumbnail(id);
         library.delete(id);
+        unsearched.delete(id);
       }
     },
     photosOf(photoIds) {
@@ -144,6 +184,18 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     pictureOf(photoId) {
       const entry = library.get(photoId);
       return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
+    },
+    facesOf: (photoId) => library.get(photoId)?.faces,
+    takeFaces() {
+      if (foundFaces.length === 0 || (isFindingFaces && performance.now() - facesTakenAt < FACE_BATCH_MS)) return false;
+      facesTakenAt = performance.now();
+      const taken = foundFaces;
+      foundFaces = [];
+      for (const { photoId, faces } of taken) {
+        const entry = library.get(photoId);
+        if (entry) entry.faces = faces;
+      }
+      return true;
     },
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
@@ -178,8 +230,11 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         entry.photo = { id: result.photoId, width, height };
         entry.isDecoded = true;
         entry.sample = result.sample;
+        if (result.facePicture && !entry.isSearched) unsearched.set(result.photoId, result.facePicture);
+        entry.isSearched = true;
       }
       arrivals.splice(0, taken);
+      findFaces();
       // Taking the last loading photos out of the collage completes an import too.
       if (importIds.length === 0 || loading.size > 0) return undefined;
       performance.mark("import-finished");

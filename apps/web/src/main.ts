@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
 import { fitView, keepCanvasInView, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Photo, Placements, Point, View } from "@quilto/engine";
+import type { Photo, PhotoCrop, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -83,6 +83,7 @@ const editing = createEditing(startingChoices, (before) => {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
     showScreen();
+    requestFrame(); // Faces can have waited for the end of the drag.
     return;
   }
   if (differsOnlyInBackground(choices, before)) {
@@ -151,7 +152,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
 })));
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
-  photoOf,
+  photoOf: croppedPhotoOf,
   boxOf,
   wholeBoxOf(id) {
     const whole = wholePlacementOf(id);
@@ -430,13 +431,22 @@ function photoOf(photoId: string) {
   return library.photosOf(editing.choices.photoIds).find(({ id }) => id === photoId);
 }
 
-const cropOf = (photoId: string) => editing.choices.crops[photoId];
+/** What the person chose, and where the faces are. */
+function cropOf(photoId: string): PhotoCrop | undefined {
+  const [crop, faces] = [editing.choices.crops[photoId], library.facesOf(photoId)];
+  return faces ? { zoom: 1, ...crop, faces } : crop;
+}
+
+function croppedPhotoOf(photoId: string): Photo | undefined {
+  const [photo, crop] = [photoOf(photoId), cropOf(photoId)];
+  return photo && crop ? { ...photo, crop } : photo;
+}
 
 /** Where all of the photo would be, also what its frame cuts off. */
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
-  const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
+  const [photo, index] = [croppedPhotoOf(photoId), drawn.indexes.get(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
+  return wholePhotoPlacement(photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
 }
 
 function reveal(photoId: string): void {
@@ -468,6 +478,8 @@ function drawFrame(): void {
   const finished = library.takeArrivals();
   if (finished) finishImport(finished);
   showProgress();
+  // Photos don't move in their frames while the person works on them.
+  if (!isPressed && !editing.history.gesture && cropping.photoId === undefined && library.takeFaces()) cropsChanged = true;
   hasMoved ||= layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();

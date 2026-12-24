@@ -16,6 +16,7 @@ const SLIDER_STEPS = 100;
 
 /** The photo being cropped, as it is on screen. */
 export interface CroppedPhoto {
+  /** With its crop. */
   photoOf(photoId: string): Photo | undefined;
   /** The frame. */
   boxOf(photoId: string): ScreenBox | undefined;
@@ -70,12 +71,11 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
   let drag: { photo: Photo; from: Point } | undefined;
   let wheelTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** What the person chose, without the faces that were found. */
   const cropNow = () => (photoId === undefined ? undefined : editing.choices.crops[photoId]);
 
   function photoNow(): Photo | undefined {
-    const photo = photoId === undefined ? undefined : shown.photoOf(photoId);
-    const crop = cropNow();
-    return photo && (crop ? { ...photo, crop } : photo);
+    return photoId === undefined ? undefined : shown.photoOf(photoId);
   }
 
   /** Runs `next` with the photo and its frame. The frame is in screen pixels, so the view is already in it. */
@@ -182,7 +182,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
         if (editing.choices.crops === before) announce("The photo ends here");
       } else if (key === "+" || key === "=" || key === "-") {
         const zoom = usablePhotoZoom({ zoom: usablePhotoZoom(cropNow()) * (key === "-" ? 1 / KEY_ZOOM : KEY_ZOOM) });
-        change(({ crop }) => ({ ...crop, zoom }));
+        change(() => ({ ...cropNow(), zoom }));
         announce(`Zoom ${Math.round(zoom * 100)} %`);
       } else return false;
       return true;

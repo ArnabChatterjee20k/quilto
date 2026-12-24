@@ -1,5 +1,5 @@
 import { clamp, turned } from "./arrangement.ts";
-import type { Photo, PhotoCrop, Point, View } from "./collage.ts";
+import type { FaceBox, Photo, PhotoCrop, Point, View } from "./collage.ts";
 
 /** Most of the photo's details are gone at 8 times: a 12 MP photo then shows a part of about 500 x 380 pixels. */
 export const photoZoomLimits = { min: 1, max: 8 };
@@ -11,6 +11,10 @@ export const photoZoomLimits = { min: 1, max: 8 };
 const TOP_LOSS = 1 / 3;
 /** The most of a photo's height that comes off the top. An upright photo loses a lot in a wide frame, and a third of that can be the whole head. */
 const MOST_OFF_TOP = 0.08;
+/** Room for hair above a face, and a little on its other sides, as parts of the face. */
+const [ROOM_ABOVE, ROOM_AROUND] = [0.35, 0.1];
+/** The part of a face with the eyes and the mouth. When the whole face doesn't fit, this has to do. */
+const [EYES_START, MOUTH_END] = [0.25, 0.9];
 
 /** The zoom that is drawn: within the limits, and 1 when it is not a number. */
 export function usablePhotoZoom(crop: PhotoCrop | undefined): number {
@@ -26,12 +30,45 @@ export function coverCrop(
   photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number, crop?: PhotoCrop,
 ): [number, number, number, number] {
   const zoom = usablePhotoZoom(crop);
-  const width = Math.min(photoWidth, photoHeight * cellWidth / cellHeight) / zoom;
+  const unzoomedWidth = Math.min(photoWidth, photoHeight * cellWidth / cellHeight);
   const unzoomedHeight = Math.min(photoHeight, photoWidth * cellHeight / cellWidth);
-  const height = unzoomedHeight / zoom;
+  const [width, height] = [unzoomedWidth / zoom, unzoomedHeight / zoom];
+  const [lostWidth, lostHeight] = [photoWidth - unzoomedWidth, photoHeight - unzoomedHeight];
   // The same part of the loss at every zoom, so zooming in never jumps.
-  const topLoss = Math.min(TOP_LOSS, (MOST_OFF_TOP * photoHeight) / (photoHeight - unzoomedHeight));
-  return [partStart(photoWidth, width, 1 / 2, crop?.x), partStart(photoHeight, height, topLoss, crop?.y), width, height];
+  let leftLoss = 1 / 2;
+  let topLoss = Math.min(TOP_LOSS, (MOST_OFF_TOP * photoHeight) / lostHeight);
+  if (crop?.faces?.length) {
+    // One of the two is 0, or almost after rounding.
+    if (lostWidth > photoWidth * 1e-9)
+      leftLoss = startWithFaces(photoWidth, unzoomedWidth, lostWidth * leftLoss, crop.faces.map((face) => faceSpans(face.x, face.width, photoWidth, [-ROOM_AROUND, 1 + ROOM_AROUND], [ROOM_AROUND, 1 - ROOM_AROUND]))) / lostWidth;
+    if (lostHeight > photoHeight * 1e-9)
+      topLoss = startWithFaces(photoHeight, unzoomedHeight, lostHeight * topLoss, crop.faces.map((face) => faceSpans(face.y, face.height, photoHeight, [-ROOM_ABOVE, 1 + ROOM_AROUND], [EYES_START, MOUTH_END]))) / lostHeight;
+  }
+  return [partStart(photoWidth, width, leftLoss, crop?.x), partStart(photoHeight, height, topLoss, crop?.y), width, height];
+}
+
+type Span = readonly [from: number, to: number];
+
+/** Where a face is in one direction. `roomy` and `least` are parts of the face. */
+function faceSpans(start: number, length: number, whole: number, roomy: Span, least: Span) {
+  const spanOf = ([from, to]: Span): Span => [clamp(start + from * length, 0, 1) * whole, clamp(start + to * length, 0, 1) * whole];
+  return { roomy: spanOf(roomy), bare: spanOf([0, 1]), least: spanOf(least) };
+}
+
+/** The place closest to `usual` where the part shows the first face, and as much as possible of the next ones with it. */
+function startWithFaces(whole: number, part: number, usual: number, faces: readonly ReturnType<typeof faceSpans>[]): number {
+  let [first, last] = [0, whole - part];
+  /** Keeps this in the part from now on, if it fits with what is kept already. */
+  const keep = ([from, to]: Span) => {
+    const [lowest, highest] = [Math.max(first, to - part), Math.min(last, from)];
+    if (lowest > highest) return false;
+    [first, last] = [lowest, highest];
+    return true;
+  };
+  const { bare, least } = faces[0]!;
+  if (!keep(bare) && !keep(least)) first = last = clamp((least[0] + least[1] - part) / 2, first, last);
+  for (const kind of ["least", "bare", "roomy"] as const) for (const face of faces) keep(face[kind]);
+  return clamp(usual, first, last);
 }
 
 /** `usualLoss` is the part of what is cut off that comes off the start when no point is chosen. */

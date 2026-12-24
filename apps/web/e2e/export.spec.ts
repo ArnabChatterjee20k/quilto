@@ -53,6 +53,21 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     await expect(page.locator("#saving")).toBeHidden();
   });
 
+test("a saved picture shows the faces that the screen shows", async ({ page }) => {
+  const [topColor, color] = ["#d02020", "#2050d0"];
+  await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
+  const colorOnScreen = () => page.locator("#collage").screenshot().then((png) => page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(bitmap.width / 6, bitmap.height / 2, 1, 1).data[0]!;
+  }, png.toString("base64")));
+  await expect.poll(colorOnScreen).toBeLessThan(60); // The bottom color has little red.
+  const saved = await openSaved(page, await exportPicture(page, "PNG", "Full quality"));
+  const margin = 0.056 * saved.width;
+  expect(await saved.wrongColors([[margin + 20, margin + 20, color], [margin + 20, saved.height - margin - 20, color]])).toEqual([]);
+});
+
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await setSlider(page, "Rounded corners", "Photo style", "ArrowRight", 30);

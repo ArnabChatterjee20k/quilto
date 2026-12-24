@@ -19,6 +19,7 @@ packages/engine     collage model, layouts, view math (no DOM)
 packages/renderer   WebGL2 drawing and thumbnail atlas
 apps/web            the app: import workers, input, UI, saving, browser tests, benchmarks
 crates/imaging      writes PNG and JPEG piece by piece, in Rust
+crates/faces        finds where faces are in a small picture, in Rust
 ```
 
 ## Performance targets
@@ -40,7 +41,7 @@ npm run bench -w @quilto/web
 npm run bench:gpu -w @quilto/web   # in a visible window, with the real graphics card
 ```
 
-Imports use `.ts` extensions. Packages export `src/index.ts`, so there is no build step in development. The encoder in `crates/imaging` is kept in the repo as compiled wasm, so only changing it needs Rust: run `npm run build:imaging` and commit the new `quilto_imaging.wasm`. CI fails when it doesn't match the source. Never use `git stash`, and stop every server and browser you start.
+Imports use `.ts` extensions. Packages export `src/index.ts`, so there is no build step in development. The crates are kept in the repo as compiled wasm, so only changing them needs Rust: run `npm run build:imaging` or `npm run build:faces` and commit the new wasm file. CI fails when one doesn't match its source. Never commit photos of people; tests draw their faces. Never use `git stash`, and stop every server and browser you start.
 
 ## Untrusted input
 

@@ -3014,6 +3014,56 @@ test("cropping decodes nothing until the drag rests", async ({ page }) => {
   await expect.poll(asked).toBeGreaterThan(before);
 });
 
+/** Without its face, the frame shows only the photo's top color. */
+const photoWithLowFace: PhotoSpec = { name: "low face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] };
+const corners = ({ x, y, width, height }: Box): Point[] => [{ x: x + 12, y: y + 12 }, { x: x + width - 12, y: y + 12 }, { x: x + 12, y: y + height - 12 }];
+
+test("a photo shows its face, until the person crops it and again after a reset", async ({ page }) => {
+  await choose(page, await generatePhotos(page, [photoWithLowFace, { name: "plain.jpg", width: 1200, height: 3000, topColor: TOP, color: BOTTOM }]));
+  await importFinished(page, "2 photos");
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await openSection(page, "Size");
+  await page.getByRole("radio", { name: "Banner 2:1" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const ring = await boxOf(page, "#picked-ring");
+  await expectColors(page, corners(ring).map((at) => [at, BOTTOM] as const));
+  await expectColors(page, corners({ ...ring, x: ring.x + ring.width * 1.05 }).map((at) => [at, TOP] as const));
+
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveAttribute("title", "Undo: Size"); // Finding a face is no undo step.
+  const { frame } = await startCropping(page);
+  await drag(page, middleOf(frame), { x: frame.x + 50, y: frame.y + frame.height * 6 });
+  await drag(page, middleOf(frame), { x: frame.x + 50, y: frame.y + frame.height * 6 });
+  await nextFrame(page);
+  await expectColors(page, corners(frame).map((at) => [at, TOP] as const));
+  await page.getByRole("button", { name: "Reset" }).click();
+  await nextFrame(page);
+  await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const));
+});
+
+test("a photo doesn't move to its face while it is being cropped", async ({ page }) => {
+  let bringFaceFinder = () => {};
+  const mayCome = new Promise<void>((resolve) => (bringFaceFinder = resolve));
+  await page.context().route(/quilto_faces.*\.wasm/, async (route) => {
+    await mayCome;
+    await route.continue();
+  });
+  const asked = page.context().waitForEvent("request", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+  await choose(page, await generatePhotos(page, [photoWithLowFace]));
+  await importFinished(page, "1 photo");
+  await asked;
+  await page.locator("#collage").focus();
+  const { frame, whole } = await startCropping(page);
+  await expectColors(page, corners(frame).map((at) => [at, TOP] as const));
+  bringFaceFinder();
+  await page.waitForTimeout(1500); // Longer than finding a face takes.
+  await nextFrame(page);
+  expect(await boxOf(page, "#crop-whole")).toEqual(whole);
+  await page.keyboard.press("Escape");
+  await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const));
+});
+
 const [TOP, BOTTOM] = ["#d02020", "#2050d0"] as const;
 
 /** Tall photos, of which every frame shows only the top color at first. */

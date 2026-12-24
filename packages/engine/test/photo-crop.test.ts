@@ -1,11 +1,81 @@
 import { describe, expect, it } from "vitest";
 import { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePhotoPlacement, zoomPhotoInFrame } from "../src/index.ts";
-import type { Photo, PhotoCrop } from "../src/index.ts";
+import type { FaceBox, Photo, PhotoCrop } from "../src/index.ts";
 
 const sizes = [[4000, 3000], [3000, 4000], [1, 5000], [5000, 1], [12000, 2000], [100, 100]] as const;
 const frames = [[300, 200], [200, 300], [250, 250], [2000, 3], [3, 2000]] as const;
 const bad = [NaN, Infinity, -Infinity, -3, 0, 1e39];
 const view = { scale: 0.7, offsetX: 40, offsetY: -9 };
+
+describe("coverCrop with faces", () => {
+  const face = (x: number, y: number, width: number, height: number): FaceBox => ({ x, y, width, height });
+  const shown = (faces: FaceBox[], [width, height]: readonly number[] = [3000, 4000], ratio = 3 / 2) => {
+    const [x, y, partWidth, partHeight] = coverCrop(width!, height!, ratio, 1, { zoom: 1, faces });
+    return { left: x / width!, top: y / height!, right: (x + partWidth) / width!, bottom: (y + partHeight) / height! };
+  };
+  const holds = (part: ReturnType<typeof shown>, { x, y, width, height }: FaceBox) =>
+    part.left <= x + 1e-9 && part.right >= x + width - 1e-9 && part.top <= y + 1e-9 && part.bottom >= y + height - 1e-9;
+
+  it("keeps a face whole wherever it is, in every frame it fits", () => {
+    for (const size of [[3000, 4000], [4000, 3000], [2000, 2000]])
+      for (const ratio of [1 / 2, 1, 3 / 2, 2])
+        for (let x = 0; x <= 0.8; x += 0.1) for (let y = 0; y <= 0.8; y += 0.1) {
+          const found = face(x, y, 0.2, 0.2);
+          expect(holds(shown([found], size, ratio), found)).toBe(true);
+        }
+  });
+
+  it("changes nothing when the usual part has the face with some room, or when there are none", () => {
+    const usual = coverCrop(3000, 4000, 3, 2);
+    expect(coverCrop(3000, 4000, 3, 2, { zoom: 1, faces: [face(0.4, 0.25, 0.2, 0.2)] })).toEqual(usual);
+    expect(coverCrop(3000, 4000, 3, 2, { zoom: 1, faces: [] })).toEqual(usual);
+  });
+
+  it("shows eyes and mouth of a face that is larger than the frame", () => {
+    for (const ratio of [3 / 2, 2]) {
+      const { top, bottom } = shown([face(0.1, 0.1, 0.8, 0.8)], [3000, 4000], ratio);
+      expect(top).toBeLessThan(0.1 + 0.8 * 0.35);
+      expect(bottom).toBeGreaterThan(0.1 + 0.8 * 0.7);
+    }
+  });
+
+  it("keeps the largest face, and the next ones that fit with it", () => {
+    const [large, near, far] = [face(0.1, 0.6, 0.3, 0.25), face(0.6, 0.45, 0.15, 0.12), face(0.4, 0, 0.1, 0.1)];
+    const part = shown([large, far, near]);
+    expect([large, near, far].map((one) => holds(part, one))).toEqual([true, true, false]);
+  });
+
+  it("lets a person's own point win, in the direction that was chosen", () => {
+    const faces = [face(0.4, 0.8, 0.2, 0.2)];
+    expect(coverCrop(3000, 4000, 3, 2, { zoom: 1, y: 0, faces })).toEqual(coverCrop(3000, 4000, 3, 2, { zoom: 1, y: 0 }));
+    expect(movePhotoInFrame({ id: "a", width: 3000, height: 4000, crop: { zoom: 1, faces } }, { width: 300, height: 200 }, 0, view, 0, 10)).not.toHaveProperty("faces");
+  });
+
+  it("zooms in without a jump", () => {
+    const faces = [face(0.7, 0.7, 0.2, 0.2), face(0, 0.5, 0.1, 0.1)];
+    for (const [frameWidth, frameHeight] of frames) {
+      let before = coverCrop(3000, 4000, frameWidth, frameHeight, { zoom: 1, faces });
+      for (let zoom = 1.01; zoom <= 8; zoom *= 1.01) {
+        const next = coverCrop(3000, 4000, frameWidth, frameHeight, { zoom, faces });
+        expect(Math.abs(next[0] - before[0])).toBeLessThan(40);
+        expect(Math.abs(next[1] - before[1])).toBeLessThan(40);
+        before = next;
+      }
+    }
+  });
+
+  it("never leaves the photo, whatever boxes it gets", () => {
+    const numbers = [-2, 0, 0.5, 1, 3];
+    for (const [width, height] of sizes) for (const [frameWidth, frameHeight] of frames)
+      for (const x of numbers) for (const size of [0, 0.3, 2, 50]) {
+        const [left, top, partWidth, partHeight] = coverCrop(width, height, frameWidth, frameHeight, { zoom: 1.5, faces: [face(x, x, size, size), face(0.2, 0.9, size, 0.1)] });
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(left + partWidth).toBeLessThanOrEqual(width * (1 + 1e-9));
+        expect(top + partHeight).toBeLessThanOrEqual(height * (1 + 1e-9));
+      }
+  });
+});
 
 describe("coverCrop", () => {
   it("shows the usual part without a crop, and at zoom 1 without a point", () => {
