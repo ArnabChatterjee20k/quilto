@@ -8,6 +8,7 @@ export default defineConfig({
   // Still one at a time, but lets --shard split a file.
   fullyParallel: true,
   timeout: 20_000,
+  reporter: "list", // In CI too, so that its log says how long each test takes.
   forbidOnly: Boolean(process.env.CI),
   use: {
     actionTimeout: 5_000,
