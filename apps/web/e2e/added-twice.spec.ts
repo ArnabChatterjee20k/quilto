@@ -40,6 +40,7 @@ test("photos that were all there already are told of as such, and stay when noth
   const paths = await onDisk(page, 3);
   const note = page.locator("#added-twice");
   await add(page, paths, 3);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200))); // Imports that follow at once are told of as one.
   await add(page, paths, 6);
   await expect(note).toContainText("All 3 photos were already in the collage");
   await add(page, paths.slice(1, 2), 7);

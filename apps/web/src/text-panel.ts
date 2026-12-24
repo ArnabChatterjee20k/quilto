@@ -64,7 +64,11 @@ export function createTextPanel(
   const loadForButtons = (retries: boolean) => {
     if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
   };
-  section.addEventListener("toggle", () => loadForButtons(false));
+  // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
+  section.addEventListener("toggle", () => {
+    loadForButtons(true);
+    if (section.open) texts.loadFonts();
+  });
   addEventListener("online", () => loadForButtons(true));
   for (const name of textFonts) {
     const item = document.createElement("ui-segmented-control-item");
@@ -179,6 +183,7 @@ export function createTextPanel(
   function withNewWords(text: CollageText, words: string): CollageText {
     return (text.words === "" ? withFirstWords : withWords)(text, words, canvasSize());
   }
+  words.addEventListener("focus", () => texts.loadFonts()); // Also for a new text.
   words.addEventListener("blur", stopTyping);
   words.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.isComposing) return;
@@ -187,15 +192,24 @@ export function createTextPanel(
   });
   element("stop-typing").addEventListener("click", () => words.blur());
 
+  /** By text, the font that was chosen while its file isn't there yet. */
+  const awaitedFonts = new Map<string, { readonly name: TextFont }>();
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
+    const chosen = { name };
+    awaitedFonts.set(id, chosen);
     await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
-    const text = texts.picked;
-    if (text?.id !== id || font.value !== name) return;
+    if (awaitedFonts.get(id) !== chosen) return;
+    awaitedFonts.delete(id);
+    const textNow = () => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
+    const text = textNow();
+    if (!text) return;
     const again = () => withFont(text, name, canvasSize());
-    texts.change("Font", changesOf(again()));
-    noteEarlyFit(text, texts.picked!, again);
+    if (text === texts.picked) texts.change("Font", changesOf(again()));
+    // The person let go of it. A drag that is open now goes on.
+    else editing.change(editing.history.gesture?.label ?? "Font", { texts: changeText(editing.choices.texts, id, changesOf(again())) });
+    noteEarlyFit(text, textNow()!, again);
   });
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
   backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
@@ -303,7 +317,8 @@ export function createTextPanel(
       }));
     if (!text) return;
     if (words.value !== text.words) words.value = text.words;
-    if (font.value !== text.font) font.value = text.font;
+    const shownFont = awaitedFonts.get(text.id)?.name ?? text.font;
+    if (font.value !== shownFont) font.value = shownFont;
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
     titlePlace.hidden = !text.titleAt && (hasTitle || choices.isFreeform);

@@ -24,10 +24,13 @@ export interface Slot {
   readonly y: number;
 }
 
+/** 256 thumbnails, about 22 MB. */
+export const SMALLEST_CHUNK_LAYERS = 4;
+
 /** Layers for the next chunk: at least 256 thumbnails, then a quarter more each time. 15 chunks hold over 12,000. */
 export function nextChunkLayers(chunkLayers: readonly number[]): number {
   const total = chunkLayers.reduce((sum, layers) => sum + layers, 0);
-  return Math.max(4, Math.ceil(total / 4));
+  return Math.max(SMALLEST_CHUNK_LAYERS, Math.ceil(total / 4));
 }
 
 /** The slots of a new chunk, last one first so that `pop` hands them out in order. */

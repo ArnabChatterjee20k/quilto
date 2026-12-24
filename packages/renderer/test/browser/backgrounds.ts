@@ -217,6 +217,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     const expectShown = (color: Color) => expectPixel(stage, show(stage, background, 40, 40), 20, 20, color);
     const setThumbnail = () => stage.set("p", photo(8, 8, () => RED));
     await setThumbnail();
+    await stage.set("another", photo(8, 8, () => RED)); // So that not all memory is given back below.
     const early = renderer.requestBackgroundPicture();
     expectEqual(await give(GREEN, early), false, "a picture given before its background was taken");
     const withoutPicture = renderer.stats.textureBytes;

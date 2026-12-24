@@ -39,8 +39,8 @@
           </ui-segmented-control>
           <p id="print-note" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
-          <p id="cut-note" aria-live="polite"></p>
-          <button type="button" id="show-cut-text" hidden></button>
+          <p id="text-note" aria-live="polite"></p>
+          <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -67,6 +67,19 @@
       <div id="collage-edge" hidden></div>
       <canvas id="texts" aria-hidden="true" hidden></canvas>
       <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
+      <canvas id="photo-names" aria-hidden="true" hidden></canvas>
+      <section id="all-photos" aria-labelledby="all-photos-title" hidden>
+        <div id="all-photos-bar">
+          <h2 id="all-photos-title">All photos</h2>
+          <ui-segmented-control id="photo-order" class="tabs" aria-label="Order" default-value="collage">
+            <ui-segmented-control-item value="collage">As in the collage</ui-segmented-control-item>
+            <ui-segmented-control-item value="date">By date</ui-segmented-control-item>
+          </ui-segmented-control>
+          <span id="photo-order-note" hidden>Reading dates…</span>
+          <button type="button" id="all-photos-done" class="quiet accent">Done</button>
+        </div>
+        <div id="photo-list" tabindex="0" role="application"><div></div></div>
+      </section>
       <i class="guide" hidden></i>
       <i class="guide" hidden></i>
       <div id="picked-ring" class="ring" hidden>
@@ -94,7 +107,7 @@
 
       <p id="opening" hidden>Opening your collage…</p>
 
-      <section id="no-graphics" role="alert" hidden>
+      <section id="no-graphics" class="no-drawing" role="alert" hidden>
         <div>
           <h1>Quilto can’t draw here</h1>
           <p class="in-browser">Quilto draws with your device’s graphics (WebGL&nbsp;2), and this browser doesn’t offer them right now.</p>
@@ -103,7 +116,16 @@
         <p class="in-browser">Starting the browser again can help, and so can switching on hardware acceleration in its settings, a newer graphics driver or another browser.</p>
         <p class="in-app">Starting your computer again can help, and so can a newer graphics driver.</p>
         <p>A collage you made here before is still kept.</p>
-        <button type="button" id="try-graphics-again" class="primary">Try again</button>
+        <button type="button" class="primary">Try again</button>
+      </section>
+
+      <section id="graphics-stopped" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1></h1>
+          <p>The graphics of this device stopped, and they didn’t come back on their own.</p>
+        </div>
+        <p id="kept-without-graphics"></p>
+        <button type="button" class="primary">Try again</button>
       </section>
 
       <section id="empty">
@@ -136,6 +158,11 @@
           <ul></ul>
         </details>
         <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="without-room" class="message" hidden>
+        <span></span>
+        <button type="button" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="added-twice" class="message" hidden>
@@ -177,6 +204,9 @@
       </div>
 
       <div id="photo-toolbar" class="message" role="toolbar" aria-label="Selected photo" hidden>
+        <button type="button" id="back-to-all-photos" class="quiet" aria-label="Back to all photos" title="Back to all photos" hidden>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
+        </button>
         <button type="button" class="quiet" data-photo="swap" aria-pressed="false">Swap</button>
         <button type="button" class="quiet" data-photo="enlarge" aria-label="Make large" hidden><span class="more">Make </span><span>large</span></button>
         <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
@@ -214,6 +244,10 @@
       </div>
 
       <div id="zoom" role="group" aria-label="Zoom">
+        <button type="button" id="show-all-photos" class="quiet" aria-label="All photos" title="All photos">
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
+          <span>All photos</span>
+        </button>
         <button type="button" class="quiet" data-zoom="out" aria-label="Zoom out">&minus;</button>
         <span id="zoom-level"></span>
         <button type="button" class="quiet" data-zoom="in" aria-label="Zoom in">+</button>
