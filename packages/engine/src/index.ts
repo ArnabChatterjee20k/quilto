@@ -21,6 +21,7 @@ export type { SnapGuide, TileDrag, TileDragStep, TileHandle } from "./tile-drag.
 export { startHistory, recordEdit, beginGesture, endGesture, undo, redo, maxUndoSteps } from "./edit-history.ts";
 export type { EditHistory, EditStep } from "./edit-history.ts";
 export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePhotoPlacement, zoomPhotoInFrame } from "./photo-crop.ts";
+export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf } from "./outline.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
 export { addText, changeText, textFonts, textLimits, usableWords } from "./text.ts";
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";

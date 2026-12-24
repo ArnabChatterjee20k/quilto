@@ -22,6 +22,9 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "One large", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
+  // These have no button yet (#296).
+  honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
+  circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
 };
 
 export const layoutNames = Object.fromEntries(Object.entries(layouts).map(([kind, { name }]) => [kind, name])) as Record<LayoutKind, string>;
