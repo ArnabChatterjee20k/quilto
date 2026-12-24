@@ -27,10 +27,10 @@ export function cellRatio(photo: Photo, min: number, max: number): number {
  * How far cells follow the real shapes of swapped photos. With 1 they crop least, but push their neighbors, and then one
  * photo in ten lands clearly beside its new place. With 0 nothing moves, but a portrait can lose half its height.
  */
-const FIT = 0.75;
+export const FIT = 0.75;
 
 /** Changes the slices' shares from suiting the first photos towards suiting the second. Every photo stays in its slice. */
-function refitSlices(slice: Slice, from: readonly Photo[], to: readonly Photo[]): Slice {
+function refitSlices(slice: Slice, from: readonly Photo[], to: readonly Photo[], fit: number): Slice {
   /** `before` and `after` are the slice's width over height where nothing is cropped. */
   const refit = (slice: Slice): { slice: Slice; before: number; after: number } => {
     if (typeof slice === "number") return { slice, before: cellRatio(from[slice]!, 1 / 3, 3), after: cellRatio(to[slice]!, 1 / 3, 3) };
@@ -38,7 +38,7 @@ function refitSlices(slice: Slice, from: readonly Photo[], to: readonly Photo[])
     const parts = slice.parts.map(refit);
     const ratio = (ratios: readonly number[]) => (across ? ratios.reduce((sum, each) => sum + each, 0) : 1 / ratios.reduce((sum, each) => sum + 1 / each, 0));
     return {
-      slice: cut(across, parts.map((part) => part.slice), shares.map((share, i) => share * (parts[i]!.after / parts[i]!.before) ** (across ? FIT : -FIT))),
+      slice: cut(across, parts.map((part) => part.slice), shares.map((share, i) => share * (parts[i]!.after / parts[i]!.before) ** (across ? fit : -fit))),
       before: ratio(parts.map((part) => part.before)),
       after: ratio(parts.map((part) => part.after)),
     };
@@ -47,10 +47,10 @@ function refitSlices(slice: Slice, from: readonly Photo[], to: readonly Photo[])
 }
 
 /** Arranges swapped photos as if they had the shapes their places were made for, and then fits the cells to them. */
-export function arrangeInPlaces(photos: readonly Photo[], arrange: (photos: readonly Photo[]) => Slice): Slice {
+export function arrangeInPlaces(photos: readonly Photo[], arrange: (photos: readonly Photo[]) => Slice, fit = FIT): Slice {
   if (photos.every((photo) => photo.placeShape === undefined)) return arrange(photos);
   const inPlaces = photos.map((photo) => (photo.placeShape !== undefined ? { ...photo, width: photo.placeShape, height: 1 } : photo));
-  return refitSlices(arrange(inPlaces), inPlaces, photos);
+  return refitSlices(arrange(inPlaces), inPlaces, photos, fit);
 }
 
 /** Fills the rectangle with the slices, with one gap between all neighbors. */
