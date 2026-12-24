@@ -18,6 +18,14 @@ export interface DraggedPhoto {
   readonly tile: PlacedTile;
 }
 
+export interface CaptionCanvases {
+  readonly canvas: HTMLCanvasElement;
+  /** Only as large as the caption of the dragged photo. */
+  readonly draggedCanvas: HTMLCanvasElement;
+  /** For the captions of photos above the dragged one. */
+  readonly upperCanvas: HTMLCanvasElement;
+}
+
 /** The captions over the photos on screen. */
 export interface CaptionLayer {
   /** While a photo is dragged, only its own caption moves, and the others stay as they were before. Call it in every frame. `shown` is the same object until something about it changes. Undefined when there are none, or while they would be in the way. */
@@ -31,7 +39,7 @@ export interface CaptionLayer {
 }
 
 /** `onFontArrived` runs when captions look different now, although nothing about them changed. */
-export function createCaptionLayer(canvas: HTMLCanvasElement, draggedCanvas: HTMLCanvasElement, collage: HTMLElement, requestFrame: () => void, onFontArrived: () => void): CaptionLayer {
+export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: CaptionCanvases, collage: HTMLElement, requestFrame: () => void, onFontArrived: () => void): CaptionLayer {
   let shown: CaptionsOfPhotos | undefined;
   let placed: readonly PlacedCaption[] = [];
   /** The font files that were there. */
@@ -51,13 +59,20 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, draggedCanvas: HTM
   function draw(view: View): void {
     room ??= { width: collage.clientWidth, height: collage.clientHeight };
     const [width, height] = [Math.round(room.width * devicePixelRatio), Math.round(room.height * devicePixelRatio)];
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    const context = canvas.getContext("2d")!;
-    context.clearRect(0, 0, width, height);
     const inPixels = { scale: view.scale * devicePixelRatio, offsetX: view.offsetX * devicePixelRatio, offsetY: view.offsetY * devicePixelRatio };
-    drawCaptions(context, placed.filter(({ index }) => index !== draggedIndex), shown!, inPixels, SMALLEST_LETTERS * devicePixelRatio);
-    canvas.style.transform = "";
+    const drawOn = (layer: HTMLCanvasElement, captions: readonly PlacedCaption[]) => {
+      if (layer.width !== width) layer.width = width;
+      if (layer.height !== height) layer.height = height;
+      const context = layer.getContext("2d")!;
+      context.clearRect(0, 0, width, height);
+      drawCaptions(context, captions, shown!, inPixels, SMALLEST_LETTERS * devicePixelRatio);
+      layer.style.transform = "";
+    };
+    const dragged = draggedIndex ?? Infinity;
+    drawOn(canvas, placed.filter(({ index }) => index < dragged));
+    const upper = placed.filter(({ index }) => index > dragged);
+    upperCanvas.hidden = upper.length === 0;
+    if (upper.length > 0) drawOn(upperCanvas, upper);
     [drawnView, framesSince, isStill] = [view, 0, false];
     clearTimeout(timer);
   }
@@ -70,7 +85,7 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, draggedCanvas: HTM
     const zoomed = view.scale / scale;
     const transform = `matrix(${zoomed}, 0, 0, ${zoomed}, ${view.offsetX - offsetX * zoomed}, ${view.offsetY - offsetY * zoomed})`;
     if (canvas.style.transform === transform) return;
-    canvas.style.transform = transform;
+    for (const layer of [canvas, upperCanvas]) layer.style.transform = transform;
     clearTimeout(timer);
     timer = setTimeout(() => {
       isStill = true;
@@ -87,7 +102,7 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, draggedCanvas: HTM
     if (dragged) {
       const { width, height } = room!;
       const corners = cornersOf(dragged.tile, outlineOf(shown!.collage)).map(([x, y]) => `${x * drawnView.scale + drawnView.offsetX} ${y * drawnView.scale + drawnView.offsetY}`);
-      canvas.style.clipPath = `path(evenodd, "M0 0H${width}V${height}H0ZM${corners.join("L")}Z")`; // It lies on the captions there.
+      canvas.style.clipPath = `path(evenodd, "M0 0H${width}V${height}H0ZM${corners.join("L")}Z")`; // It lies on the lower captions there.
     } else if (canvas.style.clipPath) canvas.style.clipPath = "";
     if (!caption || draggedCanvas.hidden) return;
     const [width, height] = [caption.width, caption.height].map((side) => Math.ceil(side * view.scale) + 2) as [number, number];
@@ -127,7 +142,7 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, draggedCanvas: HTM
     show(next, view, dragged) {
       canvas.hidden = next === undefined;
       if (!next) {
-        draggedCanvas.hidden = true;
+        for (const layer of [draggedCanvas, upperCanvas]) layer.hidden = true;
         [shown, drawnFor, fontFor] = [undefined, -1, undefined];
         return clearTimeout(timer);
       }

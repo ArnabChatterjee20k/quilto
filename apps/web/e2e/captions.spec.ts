@@ -94,6 +94,168 @@ test("the saved picture has it at the same place with the same letters", async (
   expect(saved.middle).toBeCloseTo((shown.x - edge.x) / edge.width, 2);
 });
 
+test("a caption is typed as one undo step, and Next photo goes on in the order of the collage", async ({ page }) => {
+  const [field, next, status] = [page.getByLabel("Caption of this photo"), page.getByRole("button", { name: "Next photo" }), page.locator("#status")];
+  await page.locator("#text-section > summary").click();
+  await expect(page.getByText("Pick a photo to give it a caption.")).toBeVisible();
+  await expect(field).toBeHidden();
+  await pickFirst(page);
+  await expect(page.getByText("Pick a photo to give it a caption.")).toBeHidden();
+  await field.click();
+  await page.keyboard.type("Grandma and ");
+  await expect(field).toHaveValue("Grandma and ");
+  await page.keyboard.type("Mia");
+  await expectOnPhoto(page, colors[0]!);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#collage")).toBeFocused();
+  await expect(field).toHaveValue("Grandma and Mia");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add caption");
+  await next.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await expect(status).toHaveText("Photo 2 of 6: 1.jpg");
+  await page.keyboard.type("Tom ");
+  await next.click();
+  await page.keyboard.press("Shift+Tab");
+  await expect(status).toHaveText("Photo 3 of 6: 2.jpg");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(status).toHaveText("Photo 2 of 6: 1.jpg, “Tom”");
+  await expect(field).toHaveValue("Tom");
+  await page.locator("#undo").click();
+  await expect(field).toHaveValue("");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add caption");
+  await page.locator("#undo").click();
+  await expect(page.locator("#captions")).toBeHidden();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 6 photos");
+  for (let i = 0; i < 4; i++) await next.click();
+  await expect(status).toHaveText("Photo 6 of 6: 5.jpg");
+  await expect(next).toBeDisabled();
+  await expect(field).toBeFocused();
+});
+
+test("Replace takes the caption along, says so, and Undo brings both back", async ({ page }) => {
+  const field = page.getByLabel("Caption of this photo");
+  await page.locator("#text-section > summary").click();
+  await pickFirst(page);
+  await field.fill("Grandma");
+  await field.press("Enter");
+  const [another] = await generatePhotos(page, [{ name: "better.jpg", width: 300, height: 260, color: "#f8f8f8" }]);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace with another photo" }).click();
+  await (await chooser).setFiles(another!);
+  await expect(page.locator("#status")).toHaveText("Photo replaced. Its caption is gone, Undo brings both back.");
+  await expect(field).toHaveValue("");
+  await expect(page.locator("#captions")).toBeHidden();
+  await page.locator("#undo").click();
+  await expectOnPhoto(page, colors[0]!);
+});
+
+test("in Freeform a caption goes along with its photo, up when another covers it, and the field says when there is no room", async ({ page }) => {
+  await openWithCaption(page, 2, "Mia");
+  await page.getByRole("radio", { name: "Freeform", exact: true }).click();
+  await expectOnPhoto(page, colors[2]!);
+  const before = (await ink(page))!;
+  await page.mouse.move(before.x, before.y - 60);
+  await page.mouse.down();
+  await page.mouse.move(before.x - 30, before.y - 85, { steps: 4 });
+  const dragged = (await page.locator("#dragged-caption").boundingBox())!;
+  expect(await ink(page)).toBeUndefined();
+  await page.mouse.up();
+  await expect(page.locator("#dragged-caption")).toBeHidden();
+  await page.keyboard.press("Escape"); // Without the ring around the photo.
+  await expectOnPhoto(page, colors[2]!);
+  const after = (await ink(page))!;
+  expect(after.x).toBeCloseTo(dragged.x + dragged.width / 2, -0.5);
+  expect(after.y).toBeCloseTo(dragged.y + dragged.height / 2, -0.5);
+  expect(after.x).toBeLessThan(before.x - 15);
+
+  const photo = await middleOf(page, colors[2]!);
+  await drag(page, await middleOf(page, colors[5]!), { x: photo.x, y: photo.y + photo.height * 0.6 });
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await ink(page))!.y).toBeLessThan(after.y - 20);
+
+  await drag(page, await middleOf(page, colors[5]!), photo);
+  await page.keyboard.press("Escape");
+  await page.locator("#text-section > summary").click();
+  await pickFirst(page);
+  const next = page.getByRole("button", { name: "Next photo" });
+  await expect(page.getByText("Another photo covers this caption.")).toBeHidden();
+  await next.click();
+  await next.click();
+  await expect(page.getByLabel("Caption of this photo")).toHaveValue("Mia");
+  await expect(page.getByText("Another photo covers this caption.")).toBeVisible();
+});
+
+test("a photo dragged under another leaves the caption of that one in sight", async ({ page }) => {
+  await openWithCaption(page, 5, "Tom");
+  await page.getByRole("radio", { name: "Freeform", exact: true }).click();
+  await expectOnPhoto(page, colors[5]!);
+  const caption = (await ink(page))!;
+  const under = await middleOf(page, colors[2]!);
+  /** The box is white, and the photo there isn't. */
+  const isInSight = async () => {
+    const box = { x: Math.round(caption.x - caption.width / 2) + 2, y: Math.round(caption.y) - 2, width: 3, height: 3 };
+    return page.evaluate(async (screen) => {
+      const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob()), 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data].every((value) => value > 240);
+    }, (await page.screenshot({ clip: box })).toString("base64"));
+  };
+  expect(await isInSight()).toBe(true);
+  await page.mouse.move(under.x, under.y);
+  await page.mouse.down();
+  await page.mouse.move(caption.x, caption.y - 30, { steps: 5 });
+  expect(await isInSight()).toBe(true);
+  await page.mouse.up();
+  expect(await isInSight()).toBe(true);
+});
+
+test("a caption stays on its photo when the size of the collage changes", async ({ page }) => {
+  await openWithCaption(page, 2, "Mia");
+  const before = (await ink(page))!;
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  for (const size of ["Square", "A4 print"]) {
+    await page.getByRole("radio", { name: size, exact: true }).click();
+    await expect.poll(async () => { const at = (await ink(page))!; return Math.hypot(at.x - before.x, at.y - before.y); }).toBeGreaterThan(5);
+    await expectOnPhoto(page, colors[2]!);
+  }
+});
+
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+}
+
+/** Of everything on screen with this color, in CSS pixels. */
+async function middleOf(page: Page, color: string): Promise<{ x: number; y: number; height: number }> {
+  const screen = (await page.screenshot()).toString("base64");
+  return page.evaluate(async ({ screen, color }) => {
+    const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d")!;
+    context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob()), 0, 0, innerWidth, innerHeight);
+    const stage = document.querySelector("#collage")!.getBoundingClientRect();
+    const { data, width } = context.getImageData(0, 0, innerWidth, innerHeight);
+    const wanted = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+    const [across, down]: [number[], number[]] = [[], []];
+    for (let i = 0, at = 0; i < data.length; i += 4, at++) {
+      const [x, y] = [at % width, Math.floor(at / width)];
+      if (x < stage.left || x > stage.right || y < stage.top || y > stage.bottom || !wanted.every((value, k) => Math.abs(data[i + k]! - value) < 6)) continue;
+      across.push(x);
+      down.push(y);
+    }
+    const [x, y] = [across, down].map((all) => all.sort((a, b) => a - b)).map((all) => [all[0]!, all.at(-1)!]) as [[number, number], [number, number]];
+    return { x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2, height: y[1] - y[0] };
+  }, { screen, color });
+}
+
+async function pickFirst(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#status")).toHaveText(/^Photo 1 of 6: 0\.jpg/);
+}
+
 /** Writes it into the kept collage. */
 async function openWithCaption(page: Page, index: number, words: string): Promise<void> {
   await page.waitForTimeout(600); // A change is written half a second later.

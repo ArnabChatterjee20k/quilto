@@ -67,6 +67,7 @@
       <div id="collage-edge" hidden></div>
       <canvas id="captions" aria-hidden="true" hidden></canvas>
       <canvas id="dragged-caption" aria-hidden="true" hidden></canvas>
+      <canvas id="upper-captions" aria-hidden="true" hidden></canvas>
       <canvas id="texts" aria-hidden="true" hidden></canvas>
       <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
       <canvas id="photo-names" aria-hidden="true" hidden></canvas>
@@ -726,6 +727,15 @@
       <details name="settings" id="text-section">
         <summary><span>Text</span><span class="summary"><span id="text-summary" dir="auto"></span></span></summary>
         <div class="controls">
+          <p id="caption-hint" class="note">Pick a photo to give it a caption.</p>
+          <div id="caption-part" hidden>
+            <label for="caption-words">Caption of this photo</label>
+            <div id="caption-typing">
+              <input type="text" id="caption-words" dir="auto" autocomplete="off" enterkeyhint="done" placeholder="One line" aria-describedby="caption-covered">
+              <button type="button" id="next-caption">Next photo</button>
+            </div>
+            <p id="caption-covered" class="note" hidden>Another photo covers this caption.</p>
+          </div>
           <div id="text-list" role="group" aria-label="Texts on the collage" hidden></div>
           <div id="text-controls" hidden>
             <div id="text-typing">

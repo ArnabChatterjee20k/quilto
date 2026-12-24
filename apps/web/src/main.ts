@@ -41,6 +41,7 @@ import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
+import { createCaptionField } from "./caption-field.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto } from "./caption-layer.ts";
 import { captionFont } from "./captions.ts";
@@ -97,7 +98,7 @@ let drawnView = view;
 let viewIsFitted = true;
 /** Since the last frame, by the person. */
 let viewMoved = false;
-let captionsShown: (CaptionsOfPhotos & { readonly madeFrom: readonly unknown[] }) | undefined;
+let captionsShown: (CaptionsOfPhotos & { readonly ids: readonly string[]; readonly madeFrom: readonly unknown[] }) | undefined;
 /** Captions stay off faces. */
 let timesFacesCame = 0;
 let layoutChanged = true;
@@ -309,7 +310,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   reveal,
   revealWhole,
-  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id]}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   onRemoved(photoId) {
     if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
     if (photoId === cameFromAllPhotos && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
@@ -340,7 +341,21 @@ const textPicking = createTextPicking(canvas, editing, picking, {
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
-const captionLayer = createCaptionLayer(element<HTMLCanvasElement>("captions"), element<HTMLCanvasElement>("dragged-caption"), stage, requestFrame, () => exporting.noteChange());
+const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame, () => exporting.noteChange());
+
+const captionField = createCaptionField(editing, {
+  get pickedId() {
+    return textPicking.picked ? undefined : picking.pickedId;
+  },
+  get isTextPicked() {
+    return textPicking.picked !== undefined;
+  },
+  get ids() {
+    return library.photosOf(editing.choices.photoIds).map(({ id }) => id);
+  },
+  isCovered: (photoId) => captionLayer.isCovered(captionsShown?.ids.indexOf(photoId) ?? -1),
+  pick: (photoId) => picking.pick(photoId),
+}, textPanel.stopTyping);
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {
@@ -428,7 +443,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
-makeRoomForKeyboard(element("text-words"));
+makeRoomForKeyboard(element("text-words"), element("caption-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
 undoButton.addEventListener("click", stepBack);
@@ -821,10 +836,11 @@ function shownCaptions(): CaptionsOfPhotos | undefined {
   const { captions, crops } = editing.choices;
   if (cropping.photoId !== undefined || Object.keys(captions).length === 0) return (captionsShown = undefined);
   const font = captionFont(textsOf(shownChoices()));
-  if (captionsShown && draggedPhoto() && captionsShown.madeFrom[0] === captions) return captionsShown; // The others find their places when the drag ends.
+  const isSamePhotos = captionsShown?.ids.length === drawn.ids.length && drawn.ids.every((id, i) => id === captionsShown!.ids[i]);
+  if (captionsShown && isSamePhotos && draggedPhoto() && captionsShown.madeFrom[0] === captions) return captionsShown; // The others find their places when the drag ends.
   const madeFrom = [captions, drawn, crops, font, timesFacesCame];
   if (!captionsShown || madeFrom.some((value, i) => value !== captionsShown!.madeFrom[i])) {
-    captionsShown = { ...captionsNow(), collage: collageNow(), placements: drawn.placements, angles: drawn.angles, madeFrom };
+    captionsShown = { ...captionsNow(), ids: drawn.ids, collage: collageNow(), placements: drawn.placements, angles: drawn.angles, madeFrom };
   }
   return captionsShown;
 }
@@ -1087,6 +1103,7 @@ function showPicked(): void {
     captionLayer.show(shownCaptions(), view, draggedPhoto());
     textPicking.show(view);
     textPanel.show();
+    captionField.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
 }
