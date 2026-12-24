@@ -44,6 +44,12 @@ vec4 adjusted(vec4 photo) {
   color = mat3(
     4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.707614701) * (cones * cones * cones);
   float least = min(color.r, min(color.g, color.b)), most = max(color.r, max(color.g, color.b));
+  if (most > 1.0) {
+    float darker = pow(most, -0.8);
+    color *= darker;
+    least *= darker;
+    most *= darker;
+  }
   if (least < 0.0 || most > 1.0) {
     float grey = clamp(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
     color = grey + (color - grey) * min(least < 0.0 ? grey / (grey - least) : 1.0, most > 1.0 ? (1.0 - grey) / (most - grey) : 1.0);

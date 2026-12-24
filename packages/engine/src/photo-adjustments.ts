@@ -30,10 +30,9 @@ export const photoLooks: readonly PhotoLook[] = [
   { id: "bright", name: "Bright", adjustments: { brightness: 30, contrast: 5, saturation: 8, warmth: 0, fade: 0 } },
   { id: "warm", name: "Warm", adjustments: { brightness: 8, contrast: 5, saturation: 0, warmth: 28, fade: 0 } },
   { id: "cool", name: "Cool", adjustments: { brightness: 5, contrast: 10, saturation: 0, warmth: -25, fade: 0 } },
-  { id: "vivid", name: "Vivid", adjustments: { brightness: 5, contrast: 30, saturation: 40, warmth: 0, fade: 0 } },
-  { id: "soft", name: "Soft", adjustments: { brightness: 15, contrast: -30, saturation: -15, warmth: 8, fade: 15 } },
+  { id: "vivid", name: "Vivid", adjustments: { brightness: 22, contrast: 30, saturation: 30, warmth: 0, fade: 0 } },
   { id: "faded", name: "Faded", adjustments: { brightness: 0, contrast: -5, saturation: -20, warmth: 15, fade: 65 } },
-  { id: "black-and-white", name: "Black and white", adjustments: { brightness: 0, contrast: 25, saturation: -100, warmth: 0, fade: 0 } },
+  { id: "black-and-white", name: "Black and white", adjustments: { brightness: 17, contrast: 25, saturation: -100, warmth: 0, fade: 0 } },
 ];
 
 /** Warmth, brightness, contrast, saturation and fade, from -1 to 1. What `adjustPixels` and the renderer's shader take. */
@@ -58,11 +57,14 @@ export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: P
  *   than 1.8 times as large, or 3 times together, so skies stay smooth. Color follows lightness, as with more light on the scene.
  * - Saturation scales the color. Above 0, strong colors get less of it, and so do the hues of skin.
  * - Fade moves black to dark grey.
- * What sRGB can't show loses color instead of clipping, so bright skin and skies don't turn yellow or cyan.
+ * What sRGB can't show gets darker first and loses color only for the rest. Clipping would turn bright skin yellow, and
+ * losing color alone would turn bright yellow to cream. So white takes a tint with warmth, as under a warmer light.
  * The renderer has the same steps in its shader (`ADJUSTING` in photo-adjusting.ts). A check compares them.
  */
 
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => (i <= 10 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
+/** How far a color that is too light for the screen is made darker, before it loses color for the rest. 1 is all the way. */
+const DARKENED = 0.8;
 /** Powers are slow, so they are looked up at the square root of the light, which spreads dark values out. */
 const STEPS = 4096;
 const tableOf = (valueAt: (light: number) => number) => Float64Array.from({ length: STEPS + 2 }, (_, i) => valueAt(Math.min(1, (i / STEPS) ** 2)));
@@ -116,8 +118,16 @@ export function adjustPixels(pixels: Uint8ClampedArray, width: number, left: num
     let newRed = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3;
     let newGreen = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3;
     let newBlue = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3;
-    const least = Math.min(newRed, newGreen, newBlue), most = Math.max(newRed, newGreen, newBlue);
+    let least = Math.min(newRed, newGreen, newBlue), most = Math.max(newRed, newGreen, newBlue);
     if (least < 0 || most > 1) {
+      if (most > 1) {
+        const darker = most ** -DARKENED;
+        newRed *= darker;
+        newGreen *= darker;
+        newBlue *= darker;
+        least *= darker;
+        most *= darker;
+      }
       const grey = Math.min(1, Math.max(0, 0.2126 * newRed + 0.7152 * newGreen + 0.0722 * newBlue));
       const kept = Math.min(least < 0 ? grey / (grey - least) : 1, most > 1 ? (1 - grey) / (most - grey) : 1);
       newRed = grey + (newRed - grey) * kept;

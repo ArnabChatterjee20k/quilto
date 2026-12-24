@@ -48,18 +48,49 @@ describe("photoLooks", () => {
     for (const { adjustments } of photoLooks) expect(adjustmentAmounts(adjustments)).toBeDefined();
   });
 
-  it("keep dark and light skin between pink and yellow, about as light as it was", () => {
-    const skin: Rgb[] = [[60, 46, 40], [96, 65, 52], [130, 92, 67], [161, 126, 84], [198, 134, 105], [215, 180, 150], [240, 200, 178]];
+  // For each look: how light and how colorful skin gets, as a share of what it was. Close to what the looks do, so that
+  // a stronger one has to be looked at with real faces first.
+  const skinLimits: Record<string, { light: [number, number]; color?: [number, number] }> = {
+    bright: { light: [1.02, 1.12], color: [1.03, 1.16] },
+    warm: { light: [1, 1.03], color: [1.1, 1.28] },
+    cool: { light: [0.97, 1.03], color: [0.78, 0.94] },
+    vivid: { light: [0.95, 1.08], color: [1.07, 1.21] },
+    faded: { light: [0.98, 1.62], color: [0.69, 0.78] },
+    "black-and-white": { light: [0.95, 1.06] },
+  };
+
+  it("keep dark and light skin believable, also in dim light", () => {
+    const skin: Rgb[] = [[30, 21, 17], [52, 36, 28], [60, 46, 40], [96, 65, 52], [130, 92, 67], [161, 126, 84], [198, 134, 105], [215, 180, 150], [240, 200, 178]];
+    expect(Object.keys(skinLimits)).toEqual(photoLooks.map(({ id }) => id));
     for (const { id, adjustments } of photoLooks) {
-      for (const color of skin) {
-        const [before, after] = [labOf(color), labOf(adjusted(color, adjustments))];
-        expect(Math.abs(after.lightness - before.lightness), `${id} ${color}`).toBeLessThan(0.12);
-        if (id === "black-and-white") continue;
-        expect(after.hue, `${id} ${color}`).toBeGreaterThan(20);
-        expect(after.hue, `${id} ${color}`).toBeLessThan(85);
-        expect(after.chroma / before.chroma, `${id} ${color}`).toBeGreaterThan(0.55);
-        expect(after.chroma / before.chroma, `${id} ${color}`).toBeLessThan(1.6);
+      const { light, color } = skinLimits[id]!;
+      for (const tone of skin) {
+        const [before, after] = [labOf(tone), labOf(adjusted(tone, adjustments))];
+        expect(after.lightness / before.lightness, `${id} ${tone}`).toBeGreaterThan(light[0]);
+        expect(after.lightness / before.lightness, `${id} ${tone}`).toBeLessThan(light[1]);
+        if (!color) continue;
+        expect(after.chroma / before.chroma, `${id} ${tone}`).toBeGreaterThan(color[0]);
+        expect(after.chroma / before.chroma, `${id} ${tone}`).toBeLessThan(color[1]);
+        expect(Math.abs(after.hue - before.hue), `${id} ${tone}`).toBeLessThan(7);
       }
+    }
+  });
+
+  it("keep lemons yellow and sunsets smooth", () => {
+    const yellows: Rgb[] = [[250, 220, 20], [255, 240, 60], [255, 225, 0], [245, 225, 20], [250, 230, 20], [255, 250, 120], [255, 170, 30]];
+    for (const { id, adjustments } of photoLooks) {
+      if (id === "black-and-white" || id === "faded") continue; // They are meant to lose color.
+      for (const color of yellows) expect(labOf(adjusted(color, adjustments)).chroma / labOf(color).chroma, `${id} ${color}`).toBeGreaterThan(0.9);
+    }
+    const ramps: ((part: number) => Rgb)[] = [(part) => [150 + 105 * part, 110 + 135 * part, 10 + 60 * part], (part) => [120 + 135 * part, 40 + 190 * part, 60 + 40 * part]];
+    const apart = (one: Rgb, other: Rgb) => {
+      const [first, second] = [one, other].map(([red, green, blue]) => oklabFromSrgb(red / 255, green / 255, blue / 255)) as [Rgb, Rgb];
+      return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
+    };
+    for (const { id, adjustments } of photoLooks) for (const ramp of ramps) {
+      const before = Array.from({ length: 33 }, (_, i) => ramp(i / 32));
+      const after = before.map((color) => adjusted(color, adjustments));
+      for (let i = 1; i < before.length; i++) expect(apart(after[i]!, after[i - 1]!) / apart(before[i]!, before[i - 1]!), `${id} ${before[i]}`).toBeLessThan(1.6);
     }
   });
 });
@@ -82,7 +113,9 @@ describe("adjustPixels", () => {
       }
       if (changes.fade) continue;
       expect(adjusted([0, 0, 0], changes)).toEqual([0, 0, 0]);
-      expect(Math.min(...adjusted([255, 255, 255], changes))).toBeGreaterThan(252);
+      // Under a warmer or cooler light white has a tint, and otherwise none.
+      if (changes.warmth) expect(labOf(adjusted([255, 255, 255], changes)).lightness).toBeGreaterThan(0.9);
+      else expect(Math.min(...adjusted([255, 255, 255], changes))).toBeGreaterThan(254.9);
     }
   });
 
@@ -99,6 +132,12 @@ describe("adjustPixels", () => {
     expect(red).toBeGreaterThan(blue + 10);
     const [coolRed, , coolBlue] = adjusted([128, 128, 128], { warmth: -60 });
     expect(coolBlue).toBeGreaterThan(coolRed + 10);
+    // Warmth goes along the line between blue and yellow-orange, not to green or pink.
+    expect(labOf([red, adjusted([128, 128, 128], { warmth: 60 })[1], blue]).hue).toBeGreaterThan(68);
+    expect(labOf([red, adjusted([128, 128, 128], { warmth: 60 })[1], blue]).hue).toBeLessThan(76);
+    // Pale colors gain most.
+    const gain = (from: Rgb) => labOf(adjusted(from, { saturation: 60 })).chroma / labOf(from).chroma - 1;
+    expect(gain([110, 60, 170])).toBeLessThan(gain([125, 110, 140]) * 0.75);
     // More light on a color doesn't change its hue.
     for (const brightness of [-100, -40, 40]) expect(Math.abs(labOf(adjusted(color, { brightness })).hue - before.hue)).toBeLessThan(1.5);
   });
