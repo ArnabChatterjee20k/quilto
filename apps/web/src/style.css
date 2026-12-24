@@ -2148,7 +2148,7 @@ body[data-keyboard] {
     bottom: 8px;
   }
 
-  #empty {
+  :is(#empty, #no-graphics:not([hidden])) {
     gap: 20px;
     padding: 24px 20px;
   }
