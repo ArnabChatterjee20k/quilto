@@ -327,6 +327,7 @@ h1 {
 
 #kept-others:not([hidden]) {
   display: flex;
+  gap: 0 8px;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
@@ -334,7 +335,6 @@ h1 {
 }
 
 #kept-others a {
-  margin-left: 12px;
   padding: 10px 14px;
   color: var(--accent-text);
 }
