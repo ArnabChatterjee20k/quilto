@@ -15,10 +15,10 @@ const UPLOAD_BUDGET_MS = 4;
 const COMING_BACK_BUDGET_MS = 12;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
-/** The page waits for the browser while it hands over a file, up to a few milliseconds for each on a busy machine. */
-const FILES_PER_MESSAGE = 8;
-/** Waiting for each answer would cost a round trip through the busy page for every message. */
-const MESSAGES_UNDERWAY = 8;
+/** The page waits for the browser whenever it hands over a file, longer on a busy machine. After this time, input can come between. */
+const HANDOVER_BUDGET_MS = 8;
+/** Waiting for each answer would cost a round trip through the busy page for every file. */
+const FILES_UNDERWAY = 64;
 
 export interface FinishedImport {
   readonly openedIds: readonly string[];
@@ -148,7 +148,7 @@ export function createPhotoLibrary(
 
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
   const shapeless: ShapeRequest[] = [];
-  let messagesUnderway = 0;
+  let filesUnderway = 0;
   const shapeWorker = new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" });
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
     listed = undefined;
@@ -156,16 +156,20 @@ export function createPhotoLibrary(
       const entry = library.get(photoId);
       if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
     }
-    messagesUnderway--;
+    filesUnderway--;
     if (shapeless.length > 0) readNextShapes();
-    else if (messagesUnderway === 0) onShapes();
+    else if (filesUnderway === 0) onShapes();
   };
 
   function readNextShapes(): void {
-    if (shapeless.length === 0 || messagesUnderway === MESSAGES_UNDERWAY) return;
-    messagesUnderway++;
-    shapeWorker.postMessage(shapeless.splice(0, FILES_PER_MESSAGE));
-    setTimeout(readNextShapes); // In a task of its own, so that input can come between.
+    const start = performance.now();
+    while (shapeless.length > 0 && filesUnderway < FILES_UNDERWAY) {
+      filesUnderway++;
+      shapeWorker.postMessage(shapeless.splice(0, 1));
+      if (performance.now() - start < HANDOVER_BUDGET_MS) continue;
+      setTimeout(readNextShapes);
+      return;
+    }
   }
 
   function freeThumbnail(photoId: string): void {

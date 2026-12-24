@@ -9,6 +9,9 @@ const files = (count: number) => Array.from({ length: count }, (_, i) => new Fil
 
 /** Messages with files that the shape worker has not answered yet. */
 let unanswered: (readonly ShapeRequest[])[] = [];
+/** How long the page waits for the browser with each file. */
+let msPerFile = 0;
+let now = 0;
 /** Photos that the face worker got. */
 let searched: string[] = [];
 let answer: (data: readonly ShapeResult[] | FacesOfPhoto) => void;
@@ -17,6 +20,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   unanswered = [];
   searched = [];
+  msPerFile = now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
   vi.stubGlobal("Worker", class {
     onmessage?: (event: { data: readonly ShapeResult[] | FacesOfPhoto }) => void;
     constructor() {
@@ -24,11 +29,15 @@ beforeEach(() => {
     }
     postMessage(request: readonly ShapeRequest[] | FaceRequest) {
       if ("photoId" in request) searched.push(request.photoId);
-      else unanswered.push(request);
+      else {
+        unanswered.push(request);
+        now += request.length * msPerFile;
+      }
     }
   });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -37,21 +46,27 @@ function answerFirst(): void {
   answer(unanswered.shift()!.map(({ photoId }) => ({ photoId, width: 300, height: 200 })));
 }
 
-test("files go to the shape worker a few at a time, each message in its own task and several before the first answer", () => {
+test.each([[3, 3], [20, 1]])("when handing over a file takes %i ms, each task hands over %i", (ms, filesPerTask) => {
+  msPerFile = ms;
   const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
   library.add(files(1000));
-  expect(unanswered).toHaveLength(1);
+  expect(unanswered.flat()).toHaveLength(filesPerTask);
   vi.advanceTimersToNextTimer();
-  expect(unanswered).toHaveLength(2);
-  vi.runAllTimers();
-  expect(unanswered.length).toBeGreaterThan(4);
-  expect(unanswered.length).toBeLessThan(20);
-  expect(Math.max(...unanswered.map((message) => message.length))).toBeLessThan(20);
+  expect(unanswered.flat()).toHaveLength(2 * filesPerTask);
+  answerFirst(); // An answer is a task too.
+  expect(unanswered.flat()).toHaveLength(3 * filesPerTask - 1);
+});
 
-  const before = unanswered.length;
+test("files go to the shape worker without waiting for each answer, but not all at once", () => {
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
+  library.add(files(1000));
+  vi.runAllTimers();
+  const before = unanswered.flat().length;
+  expect(before).toBeGreaterThan(30);
+  expect(before).toBeLessThan(200);
   answerFirst();
   vi.runAllTimers();
-  expect(unanswered).toHaveLength(before);
+  expect(unanswered.flat()).toHaveLength(before);
 });
 
 test("the layout changes once, when the shapes of all photos are known, also of ones added meanwhile", () => {

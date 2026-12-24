@@ -25,3 +25,14 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize, sof
   const look = dpi >= 240 ? "enough to look sharp up close" : dpi >= 140 ? "a little soft up close, good on a wall" : "soft up close, good from a few steps away";
   return `Prints ${printed} at ${dpi} dpi, ${look}.`;
 }
+
+const MOST_QUOTED = 30;
+
+/** Says which texts reach over the collage's edge. */
+export function cutNote(words: readonly string[]): string {
+  if (words.length === 0) return "";
+  if (words.length > 1) return `${words.length} texts are cut off at the edge.`;
+  const line = words[0]!.replace(/\s+/g, " ").trim();
+  const letters = [...line];
+  return `“${letters.length > MOST_QUOTED ? `${letters.slice(0, MOST_QUOTED).join("").trim()}…` : line}” is cut off at the edge.`;
+}

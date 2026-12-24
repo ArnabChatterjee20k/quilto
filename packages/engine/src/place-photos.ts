@@ -1,4 +1,4 @@
-import { usableCanvasSide, usableMargin } from "./canvas-side.ts";
+import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
 import type { Collage, Layout, Photo, Placements, TilePlacements } from "./collage.ts";
 import { featureSlices } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
@@ -29,18 +29,21 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const canvasHeight = usableCanvasSide(collage.canvas.height);
   const margin = usableMargin(collage.margin, canvasWidth, canvasHeight);
   const width = canvasWidth - margin * 2;
-  const height = canvasHeight - margin * 2;
+  const { titleRoom } = collage;
+  const titleHeight = titleRoom ? usableTitleHeight(titleRoom.height, canvasHeight - margin * 2) : 0;
+  const top = titleRoom?.side === "top" ? margin + titleHeight : margin;
+  const height = canvasHeight - margin * 2 - titleHeight;
   const requestedGap = lengthOrZero(collage.gap);
 
   const { layout } = collage;
   if (layout.kind === "honeycomb" || layout.kind === "circles") {
-    return { placements: honeycomb(count, layout.kind, margin, margin, width, height, requestedGap) };
+    return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
   }
   if (layout.kind !== "grid") {
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
-    if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
+    if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, top, width, height);
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape) : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
-    return { placements: placeSlices(slices, count, margin, margin, width, height, requestedGap) };
+    return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
   const requested = layout.columns;
@@ -58,7 +61,7 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     const rowCount = photosInRow(row, rows, columns, count);
     const rowEnd = index + rowCount;
     const cellWidth = (width - gap * (rowCount - 1)) / rowCount;
-    const y = margin + row * (cellHeight + gap);
+    const y = top + row * (cellHeight + gap);
     for (let column = 0; index < rowEnd; column++, index++) {
       placements[index * 4] = margin + column * (cellWidth + gap);
       placements[index * 4 + 1] = y;
