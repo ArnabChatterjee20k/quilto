@@ -1,5 +1,5 @@
 import { movePhotoInFrame, photoZoomLimits, usablePhotoZoom, zoomPhotoInFrame } from "@quilto/engine";
-import type { Photo, PhotoCrop, Point, View } from "@quilto/engine";
+import type { Outline, Photo, PhotoCrop, Point, View } from "@quilto/engine";
 import { withCrop } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ScreenBox } from "./photo-picking.ts";
@@ -17,8 +17,10 @@ const SLIDER_STEPS = 100;
 /** The photo being cropped, as it is on screen. */
 export interface CroppedPhoto {
   photoOf(photoId: string): Photo | undefined;
-  /** The frame. */
-  boxOf(photoId: string): ScreenBox | undefined;
+  /** The part of the photo that shows. */
+  boxOf(photoId: string): (ScreenBox & { readonly cornerRadius: number }) | undefined;
+  /** Of every frame. */
+  readonly outline: Outline;
   /** All of the photo, also what its frame cuts off. */
   wholeBoxOf(photoId: string): ScreenBox | undefined;
   /** Shows a small photo larger and one outside the window in it, until `goBack`. */
@@ -49,7 +51,7 @@ export interface PhotoCropping {
   /** Returns whether the key does something here. The caller makes a held key one undo step. */
   press(key: string): boolean;
   /** Only right after drawing. */
-  showMarks(cornerRadius: number): void;
+  showMarks(): void;
 }
 
 const DIRECTIONS: Record<string, Point> = {
@@ -86,7 +88,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
   }
 
   const fromMiddle = ({ x, y, width, height }: ScreenBox, at: Point): Point => ({ x: at.x - x - width / 2, y: at.y - y - height / 2 });
-  const zoomAt = (factor: number, at: Point) => change((photo, box, view) => zoomPhotoInFrame(photo, box, box.angle, view, factor, fromMiddle(box, at)));
+  const zoomAt = (factor: number, at: Point) => change((photo, box, view) => zoomPhotoInFrame(photo, box, box.angle, view, factor, fromMiddle(box, at), shown.outline));
   const zoomFrom = (value: number) => photoZoomLimits.max ** (value / SLIDER_STEPS);
 
   function endWheel(): void {
@@ -149,14 +151,14 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
     },
     startDrag,
     dragTo(at) {
-      if (drag) change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, at.x - drag!.from.x, at.y - drag!.from.y), drag.photo);
+      if (drag) change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, at.x - drag!.from.x, at.y - drag!.from.y, shown.outline), drag.photo);
     },
     startPinch(at) {
       if (!drag) startDrag(at);
     },
     pinch(dx, dy, factor, at) {
       if (!drag) return; // Undo ended it.
-      change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, dx, dy));
+      change((photo, box, view) => movePhotoInFrame(photo, box, box.angle, view, dx, dy, shown.outline));
       zoomAt(factor, at);
     },
     endDrag,
@@ -177,7 +179,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
       if (direction) {
         change((photo, box, view) => {
           const step = Math.min(box.width, box.height) * KEY_STEP;
-          return movePhotoInFrame(photo, box, box.angle, view, direction.x * step, direction.y * step);
+          return movePhotoInFrame(photo, box, box.angle, view, direction.x * step, direction.y * step, shown.outline);
         });
         if (editing.choices.crops === before) announce("The photo ends here");
       } else if (key === "+" || key === "=" || key === "-") {
@@ -187,7 +189,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
       } else return false;
       return true;
     },
-    showMarks(cornerRadius) {
+    showMarks() {
       const [box, wholeBox] = photoId === undefined ? [] : [shown.boxOf(photoId), shown.wholeBoxOf(photoId)];
       toolbar.hidden = frame.hidden = whole.hidden = note.hidden = !box || !wholeBox;
       if (!box || !wholeBox) return;
@@ -196,7 +198,8 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
         mark.style.width = `${width}px`;
         mark.style.height = `${height}px`;
       }
-      frame.style.borderRadius = `${Math.min(cornerRadius, box.width / 2, box.height / 2)}px`;
+      frame.toggleAttribute("data-is-hexagon", shown.outline === "hexagon");
+      frame.style.borderRadius = `${Math.min(box.cornerRadius, box.width / 2, box.height / 2)}px`;
       const isWholeShown = wholeBox.width < box.width + 1 && wholeBox.height < box.height + 1;
       const text = isWholeShown ? "Zoom in to move the photo" : "Drag the photo to move it";
       if (note.textContent !== text) note.textContent = text;
