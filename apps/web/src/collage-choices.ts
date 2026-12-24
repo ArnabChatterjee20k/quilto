@@ -15,6 +15,7 @@ export interface CollageChoices {
   /**
    * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
    * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
+   * After Make large it can be half a swap: the large one is in its own shape again.
    */
   readonly placesTaken: Readonly<Record<string, string>>;
   /** For each photo that replaced another, by id: that one's width divided by its height. Layouts arrange it in that shape, so no other photo moves. */
