@@ -1416,7 +1416,6 @@ test("spaces follow the number of photos after a reload too, until the person mo
   await expectPhotos(page, 12);
   await expect.poll(margin).toBe(76);
 
-  await section(page, "Layout");
   await setSlider(page, "Space around the edge", 1);
   await expect.poll(margin).toBe(77);
   await page.locator("#undo").click();
