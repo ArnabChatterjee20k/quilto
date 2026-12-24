@@ -237,6 +237,33 @@ for (const width of [390, 320])
     await expect(page.locator("#size-sides")).toBeInViewport({ ratio: 1 });
   });
 
+test("on a phone, the Tab key gets to every section of the settings in the order in which they are seen", async ({ page }) => {
+  const headings = page.locator("aside > details > summary:visible"); // Text has a tab of its own there.
+  const usual = await headings.allTextContents();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.getByRole("radio", { name: "Settings" }).click();
+  for (const summary of await page.locator("aside > details[open] > summary").all()) await summary.click();
+  const seen = await headings.allTextContents();
+  expect(seen[0]).toContain("Size");
+  const tops = await headings.evaluateAll((all) => all.map((heading) => heading.getBoundingClientRect().top));
+  expect(tops).toEqual(tops.toSorted((a, b) => a - b));
+  await headings.first().focus();
+  for (const text of seen) {
+    await expect(page.locator(":focus")).toHaveText(text);
+    if (text !== seen.at(-1)) await page.keyboard.press("Tab");
+  }
+  // From the last one back, because the controls of an open section come after its heading.
+  for (const text of seen.toReversed()) {
+    await expect(page.locator(":focus")).toHaveText(text);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("aside > details[open] > summary")).toHaveText(text);
+    if (text !== seen[0]) await page.keyboard.press("Shift+Tab");
+  }
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(headings).toHaveText(usual);
+  await expect(headings.filter({ hasText: "Size" })).toBeFocused();
+});
+
 async function openLayout(page: Page): Promise<void> {
   await page.locator("aside > details > summary", { hasText: "Layout" }).click();
   await expect(page.locator("#layout")).toBeVisible();
