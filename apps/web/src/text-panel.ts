@@ -192,20 +192,24 @@ export function createTextPanel(
   });
   element("stop-typing").addEventListener("click", () => words.blur());
 
-  /** Chosen, but its file isn't there yet. */
-  let awaitedFont: { readonly id: string; readonly name: TextFont } | undefined;
+  /** By text, the font that was chosen while its file isn't there yet. */
+  const awaitedFonts = new Map<string, { readonly name: TextFont }>();
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
-    const chosen = (awaitedFont = { id, name });
+    const chosen = { name };
+    awaitedFonts.set(id, chosen);
     await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
-    if (awaitedFont !== chosen) return;
-    awaitedFont = undefined;
-    const text = texts.picked;
-    if (text?.id !== id) return;
+    if (awaitedFonts.get(id) !== chosen) return;
+    awaitedFonts.delete(id);
+    const textNow = () => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
+    const text = textNow();
+    if (!text) return;
     const again = () => withFont(text, name, canvasSize());
-    texts.change("Font", changesOf(again()));
-    noteEarlyFit(text, texts.picked!, again);
+    if (text === texts.picked) texts.change("Font", changesOf(again()));
+    // The person let go of it. A drag that is open now goes on.
+    else editing.change(editing.history.gesture?.label ?? "Font", { texts: changeText(editing.choices.texts, id, changesOf(again())) });
+    noteEarlyFit(text, textNow()!, again);
   });
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
   backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
@@ -313,7 +317,7 @@ export function createTextPanel(
       }));
     if (!text) return;
     if (words.value !== text.words) words.value = text.words;
-    const shownFont = awaitedFont?.id === text.id ? awaitedFont.name : text.font;
+    const shownFont = awaitedFonts.get(text.id)?.name ?? text.font;
     if (font.value !== shownFont) font.value = shownFont;
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;

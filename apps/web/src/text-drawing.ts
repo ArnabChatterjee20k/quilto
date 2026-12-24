@@ -33,6 +33,9 @@ const MOST_SHADOW_PIXELS = 500_000;
 /** Kept lines and shadows: one for each text there can be, and some for the shapes that a drag has just left. */
 const MOST_KEPT = textLimits.texts + 10;
 
+const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u;
+/** Emoji next to each other, or letters without any. */
+const WORDS = /(?:[\p{Extended_Pictographic}\p{Regional_Indicator}][\p{Emoji_Modifier}\ufe0f\u200d]*|[\d#*]\ufe0f?\u20e3)+|(?:(?![\d#*]\ufe0f?\u20e3)[^\s\p{Extended_Pictographic}\p{Regional_Indicator}])+/gu;
 const RIGHT_TO_LEFT = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
 
 /** Neither depends on a text's place or turn, or on the view. */
@@ -47,8 +50,13 @@ export function textFrame(text: CollageText, canvas: CanvasSize): TextFrame {
   return frameOf(text, canvas, linesOf(text).length);
 }
 
-/** Where each word's letters are, with their outline. Some reach out of the text's frame, and most of that can be empty. */
-export function wordFrames(text: CollageText, canvas: CanvasSize): readonly TextFrame[] {
+/** Where a word's letters are. Emoji are a word of their own, because they have their own colors. */
+export interface WordFrame extends TextFrame {
+  readonly hasEmoji: boolean;
+}
+
+/** The frames of all words, with the letters' outline. Some reach out of the text's frame, and most of that can be empty. */
+export function wordFrames(text: CollageText, canvas: CanvasSize): readonly WordFrame[] {
   const lines = linesOf(text);
   const frame = frameOf(text, canvas, lines.length);
   const scale = (text.size * canvas.width) / EM;
@@ -60,7 +68,7 @@ export function wordFrames(text: CollageText, canvas: CanvasSize): readonly Text
   return lines.flatMap((line, i) => {
     context.direction = line.rightToLeft ? "rtl" : "ltr";
     // Words that are written from right to left can be in another order than their letters, so such a line counts as one.
-    const words = RIGHT_TO_LEFT.test(line.words) ? [{ word: line.words, index: 0 }] : [...line.words.matchAll(/\S+/g)].map(({ 0: word, index }) => ({ word, index }));
+    const words = RIGHT_TO_LEFT.test(line.words) ? [{ word: line.words, index: 0 }] : [...line.words.matchAll(WORDS)].map(({ 0: word, index }) => ({ word, index }));
     return words.map(({ word, index }) => {
       const letters = context.measureText(word);
       // Up to its end, so that it is as close to the one before as when it is drawn.
@@ -70,7 +78,7 @@ export function wordFrames(text: CollageText, canvas: CanvasSize): readonly Text
       const [x, y] = [((left + right) / 2) * scale, ((top + bottom) / 2) * scale];
       return {
         x: frame.x + x * Math.cos(turn) - y * Math.sin(turn), y: frame.y + x * Math.sin(turn) + y * Math.cos(turn),
-        width: (right - left) * scale, height: (bottom - top) * scale, angle: text.angle,
+        width: (right - left) * scale, height: (bottom - top) * scale, angle: text.angle, hasEmoji: EMOJI.test(word),
       };
     });
   });

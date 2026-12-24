@@ -1,7 +1,7 @@
-import type { Background, CollageText } from "@quilto/engine";
+import type { Background, CollageText, Point } from "@quilto/engine";
 import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import type { Picture } from "./picture.ts";
-import type { TextFrame } from "./text-drawing.ts";
+import type { TextFrame, WordFrame } from "./text-drawing.ts";
 
 /** Points across and down a frame that are looked at. */
 const [ACROSS, DOWN] = [15, 3];
@@ -12,23 +12,31 @@ const MOST_ON_BACKGROUND = 0.25;
  * Whether letters have nearly the color of the background that they are on. `words` is where each word is.
  * Only what is certain counts: not on a photo, not on a background that is a photo, and only when no color of a gradient makes them clear.
  */
-export function isLostOnBackground({ color, backing }: CollageText, words: readonly TextFrame[], { collage, placements, angles }: Pick<Picture, "collage" | "placements" | "angles">): boolean {
-  const { background } = collage;
+export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles }: Pick<Picture, "collage" | "placements" | "angles">): boolean {
+  const { background, canvas } = collage;
   const behind = "kind" in background ? knownColors(background) : [background];
   if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(color, one) >= READABLE_CONTRAST)) return false;
-  const [all, beside] = words.reduce(([all, beside], word) => [all + word.width, beside + word.width * partBesidePhotos(word, placements, angles)], [0, 0]);
-  return beside > all * MOST_ON_BACKGROUND;
+  let [seen, beside] = [0, 0];
+  for (const word of words)
+    for (const { x, y } of word.hasEmoji ? [] : pointsOn(word)) {
+      if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue; // Cut off, which is said by itself.
+      seen += word.width;
+      if (!isOnPhoto(x, y, placements, angles)) beside += word.width;
+    }
+  return beside > seen * MOST_ON_BACKGROUND;
 }
 
 /** Which part of a frame has no photo behind it, from 0 to 1. */
 export function partBesidePhotos(frame: TextFrame, placements: Picture["placements"], angles: Picture["angles"]): number {
-  let count = 0;
-  for (let i = 0; i < ACROSS * DOWN; i++) {
+  return pointsOn(frame).filter(({ x, y }) => !isOnPhoto(x, y, placements, angles)).length / (ACROSS * DOWN);
+}
+
+function pointsOn(frame: TextFrame): readonly Point[] {
+  return Array.from({ length: ACROSS * DOWN }, (_, i) => {
     const [across, down] = [((i % ACROSS) + 0.5) / ACROSS - 0.5, (Math.floor(i / ACROSS) + 0.5) / DOWN - 0.5];
     const from = turned(across * frame.width, down * frame.height, frame.angle);
-    if (!isOnPhoto(frame.x + from.x, frame.y + from.y, placements, angles)) count++;
-  }
-  return count / (ACROSS * DOWN);
+    return { x: frame.x + from.x, y: frame.y + from.y };
+  });
 }
 
 /** None when the background shows a picture, or lets one through. */

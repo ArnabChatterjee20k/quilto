@@ -7,12 +7,12 @@ import { isLostOnBackground, lookWhereItLands, partBesidePhotos } from "../src/u
 const red: Color = [0.42, 0.14, 0.2, 1];
 const solid = (color: Color): Background => ({ kind: "solid", color, grain: 0 });
 /** One photo in the middle of a canvas of 1000 by 1000. */
-const picture = (background: Background, angle = 0) => ({ collage: { background } as Collage, placements: Float32Array.of(200, 200, 600, 600), angles: Float32Array.of(angle) });
+const picture = (background: Background, angle = 0) => ({ collage: { background, canvas: { width: 1000, height: 1000 } } as Collage, placements: Float32Array.of(200, 200, 600, 600), angles: Float32Array.of(angle) });
 const letters = (color: Color, kind: CollageText["backing"]["kind"] = "none") => ({ color, backing: kind === "none" ? { kind } : { kind, color: WHITE } }) as CollageText;
 /** Ten letters in a row of 500, turned around its middle. */
 const at = (y: number, x = 500, angle = 0) => Array.from({ length: 10 }, (_, i) => {
   const [from, turn] = [i * 50 - 225, (angle * Math.PI) / 180];
-  return { x: x + from * Math.cos(turn), y: y + from * Math.sin(turn), width: 40, height: 80, angle };
+  return { x: x + from * Math.cos(turn), y: y + from * Math.sin(turn), width: 40, height: 80, angle, hasEmoji: false };
 });
 
 it("finds dark letters on a dark background, and none that can be read", () => {
@@ -36,6 +36,16 @@ it("says nothing when the background can be clear there", () => {
   expect(isLostOnBackground(letters(INK), at(100), picture(gradient(red, WHITE)))).toBe(false);
   expect(isLostOnBackground(letters(INK), at(100), picture(gradient(red, INK)))).toBe(true);
   expect(isLostOnBackground(letters(WHITE), at(100), picture({ kind: "transparent" } as Background))).toBe(false);
+});
+
+it("leaves out emoji, and what is cut off", () => {
+  const emoji = (words: ReturnType<typeof at>) => words.map((word) => ({ ...word, hasEmoji: true }));
+  expect(isLostOnBackground(letters(INK), emoji(at(100)), picture(solid(red)))).toBe(false);
+  expect(isLostOnBackground(letters(INK), [...emoji(at(100)), ...at(500)], picture(solid(red)))).toBe(false);
+  expect(isLostOnBackground(letters(INK), [...emoji(at(500)), ...at(100)], picture(solid(red)))).toBe(true);
+  const full = { ...picture(solid(red)), placements: Float32Array.of(0, 0, 1000, 1000) };
+  expect(isLostOnBackground(letters(INK), at(500, 0), full)).toBe(false); // Its left half is off the collage.
+  expect(isLostOnBackground(letters(INK), at(-200), full)).toBe(false);
 });
 
 it("knows how much of a frame is beside the photos", () => {
