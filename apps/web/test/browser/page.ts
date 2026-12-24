@@ -537,6 +537,17 @@ checks["shadows and frames are the same whatever the height of the bands"] = asy
     expect(count <= 2000 && most <= 24, `bands of ${rows} rows: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
   }
 };
+checks["a shadow goes on in a band that its photo doesn't reach"] = async () => {
+  // Rows 128 to 192 hold the lower photo and only the shadow of the upper one.
+  const [opaque] = await photos;
+  const collage: Collage = { canvas: { width: 200, height: 256 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 1, cornerRadius: 0, background: [1, 1, 1, 1], photoStyle: { shadow: { strength: 0.8, softness: 40, distance: 8 } } };
+  const picture = { collage, photos: [opaque!, opaque!], placements: Float32Array.of(10, 10, 180, 230, 40, 20, 120, 106) };
+  const [banded, whole] = [await drawn(picture, 1, 200 * 64), await drawn(picture, 1)];
+  const { count, most } = compare(banded, whole, 1);
+  expect(count === 0, `${count} pixels differ, most ${most}`);
+  const greenAt = (y: number) => whole[(y * 200 + 100) * 4 + 1]!;
+  expect(greenAt(130) < greenAt(165) * 0.6, `no shadow at row 130: ${greenAt(130)}, below it ${greenAt(165)}`);
+};
 checks["shadows and frames that don't show change nothing"] = async () => {
   for (const make of [pictureOf, freeformPicture]) {
     const plain = await drawn(await make({ cornerRadius: 20 }), 1);
