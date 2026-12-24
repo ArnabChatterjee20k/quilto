@@ -233,7 +233,7 @@ const exporting = createExporting({
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
     };
   },
-  get sizeName() {
+  get size() {
     return editing.choices.size;
   },
 }, announce, () => askBeforeLosing());

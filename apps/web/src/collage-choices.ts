@@ -1,5 +1,7 @@
 import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
+import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
+import type { OwnSize } from "./own-size.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -26,8 +28,7 @@ export interface CollageChoices {
   readonly arrangement: Arrangement | null;
   /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
   readonly keepLayout: boolean;
-  /** A name in `canvasSizes`. */
-  readonly size: string;
+  readonly size: ChosenSize;
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
   readonly gap: number | "auto";
   readonly margin: number;
@@ -39,6 +40,9 @@ export interface CollageChoices {
   readonly background: Background;
 }
 
+/** A name in `canvasSizes`, or the person's own. */
+export type ChosenSize = string | OwnSize;
+
 export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
   "Square": { width: 2160, height: 2160 },
   "Post 4:5": { width: 1080, height: 1350 },
@@ -49,7 +53,35 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
   "A4 print": { width: 2480, height: 3508 },
   "A3 print": { width: 4961, height: 3508 },
   "Desktop 16:10": { width: 2560, height: 1600 },
+  "20 × 15 cm": { width: 2362, height: 1772 },
+  "40 × 30 cm": { width: 4724, height: 3543 },
+  "80 × 60 cm": { width: 9449, height: 7087 },
 };
+
+/** What the print sizes above measure on paper, in cm. */
+const sheets: Readonly<Record<string, CanvasSize>> = {
+  "A4 print": { width: 21, height: 29.7 },
+  "A3 print": { width: 42, height: 29.7 },
+  "20 × 15 cm": { width: 20, height: 15 },
+  "40 × 30 cm": { width: 40, height: 30 },
+  "80 × 60 cm": { width: 80, height: 60 },
+};
+
+export function canvasOf(size: ChosenSize): CanvasSize {
+  return typeof size === "string" ? canvasSizes[size]! : ownCanvas(size);
+}
+
+/** The paper that a size is made for, in cm. Sizes in pixels have none. */
+export function sheetOf(size: ChosenSize): CanvasSize | undefined {
+  if (typeof size === "string") return sheets[size];
+  if (size.unit === "px") return undefined;
+  const cm = size.unit === "in" ? CM_PER_INCH : 1;
+  return { width: size.width * cm, height: size.height * cm };
+}
+
+export function sizeName(size: ChosenSize): string {
+  return typeof size === "string" ? size : `${size.width} × ${size.height} ${size.unit}`;
+}
 
 export const startingChoices: CollageChoices = {
   photoIds: [],
@@ -78,15 +110,31 @@ export const widestGap = 50;
 export const widestMargin = 140;
 export const roundestCorners = 80;
 
-/** How large the gap and corners can get before more would only shrink the photos to slivers. */
-export function mostSpacing({ size, margin }: CollageChoices, photoCount: number): { gap: number; corners: number } {
-  const canvas = canvasSizes[size]!;
-  const height = (canvas.height / canvas.width) * 1000;
+/** How large the margin, gap and corners can get before more would only shrink the photos to slivers. */
+export function mostSpacing(choices: CollageChoices, photoCount: number): { margin: number; gap: number; corners: number } {
+  const height = heightInThousandths(choices);
+  const margin = marginFor(choices);
   const averageCell = Math.sqrt(((1000 - margin * 2) * (height - margin * 2)) / Math.max(1, photoCount));
   return {
+    margin: mostMargin(choices),
     gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3))),
     corners: Math.max(1, Math.min(roundestCorners, Math.floor(averageCell))),
   };
+}
+
+function heightInThousandths({ size }: CollageChoices): number {
+  const { width, height } = canvasOf(size);
+  return (height / width) * 1000;
+}
+
+/** On a wide and low canvas, two of the widest margins would leave no room between them. */
+function mostMargin(choices: CollageChoices): number {
+  return Math.min(widestMargin, Math.floor(heightInThousandths(choices) * 0.28));
+}
+
+/** The margin that is drawn. */
+export function marginFor(choices: CollageChoices): number {
+  return Math.min(choices.margin, mostMargin(choices));
 }
 
 /** Photos get smaller as there are more of them, so from 24 on, spacing shrinks along with their sides. */
@@ -112,13 +160,13 @@ export function cornersChoice(drawn: number, photoCount: number): number {
 
 /** The choices in canvas pixels, for the engine and the renderer. */
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
-  const canvas = canvasSizes[choices.size]!;
+  const canvas = canvasOf(choices.size);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
   return {
     canvas,
     layout: choices.layout,
     gap: pixels(gapFor(choices, photoCount)),
-    margin: pixels(choices.margin),
+    margin: pixels(marginFor(choices)),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
     photoStyle: styleInCanvasPixels(choices.photoStyle, pixels),
     background: inCanvasPixels(choices.background, canvas),

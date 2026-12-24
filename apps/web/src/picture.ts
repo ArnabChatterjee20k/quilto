@@ -1,4 +1,5 @@
 import type { CanvasSize, Collage, PhotoCrop, Placements } from "@quilto/engine";
+import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
 
 export interface PhotoToDraw {
   readonly file: File;
@@ -40,14 +41,18 @@ export const pictureScales = {
   /** Half, but at least the 1080 pixels that social apps show, and never more than full quality. */
   "quick-share": ({ width, height }: CanvasSize) => Math.min(1, Math.max(0.5, 1080 / Math.min(width, height))),
   "full-quality": () => 1,
-  "large-print": () => 2,
+  /** Double, or as much as a file can have. The largest sheets have about that at full quality, so for them it is the same. */
+  "large-print"({ width, height }: CanvasSize) {
+    const most = Math.sqrt(MOST_PIXELS / (width * height));
+    return most < 1.2 ? 1 : Math.min(2, most);
+  },
 } satisfies Record<string, (canvas: CanvasSize) => number>;
 
 export function pictureSize({ canvas }: Collage, scale: number): PictureSize {
   return { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
 }
 
-/** Print sizes keep their size on paper at every scale. Other pictures print larger when they have more pixels. */
-export function pictureDpi(sizeName: string, scale: number): number {
-  return sizeName.endsWith(" print") ? Math.round(300 * scale) : 300;
+/** A picture for a `sheet`, in cm, keeps its size on paper at every scale. Other pictures print larger when they have more pixels. */
+export function pictureDpi({ canvas }: Collage, scale: number, sheet: CanvasSize | undefined): number {
+  return sheet ? Math.round((canvas.width * scale * CM_PER_INCH) / sheet.width) : PRINT_DPI;
 }

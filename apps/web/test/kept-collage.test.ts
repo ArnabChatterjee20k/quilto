@@ -31,6 +31,14 @@ describe("readCollage", () => {
       expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
+  it("gives back a size of the person's own", () => {
+    for (const size of [{ width: 40, height: 30, unit: "cm" }, { width: 118, height: 29.5, unit: "in" }, { width: 100, height: 400, unit: "px" }] as const) {
+      const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, size } });
+      expect(opened.size).toEqual(size);
+      expect(isRepaired).toBe(false);
+    }
+  });
+
   it("takes every length that a slider can set, with any number of photos", () => {
     for (const photoCount of [1, 24, 25, 40, 1000, 100_000])
       for (const margin of [0, widestMargin]) {
@@ -143,7 +151,7 @@ describe("readCollage", () => {
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
         { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],
       keepLayout: [null],
-      size: ["constructor", "__proto__", 3],
+      size: ["constructor", "__proto__", 3, { width: 40, height: 30 }, { width: 40, height: 30, unit: "m" }, { width: "40", height: 30, unit: "cm" }, { width: 1e6, height: 1e6, unit: "cm" }, { width: 100, height: 20, unit: "cm" }],
       gap: ["wide", -1, NaN, 1e9],
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
