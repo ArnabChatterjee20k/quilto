@@ -770,6 +770,35 @@ test.describe("on a phone that can share files", () => {
       await expectSharedAsNow(page);
     });
 
+  for (const [what, face] of [["moves", [0.5, 0.8, 0.14]], ["doesn't move", [0.5, 0.205, 0.12]]] as const)
+    test(`a face that is found later and ${what} its photo ${what === "moves" ? "ends" : "leaves"} a picture that is ready to share`, async ({ page }) => {
+      test.slow();
+      let bringFaceFinder = () => {};
+      const mayCome = new Promise<void>((resolve) => (bringFaceFinder = resolve));
+      await page.context().route(/quilto_faces.*\.wasm/, async (route) => {
+        await mayCome;
+        await route.continue();
+      });
+      await page.setViewportSize({ width: 1200, height: 800 });
+      await page.getByRole("button", { name: "Start over" }).click();
+      page.on("dialog", (dialog) => void dialog.accept());
+      await page.reload();
+      await choose(page, await generatePhotos(page, [{ name: "face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face }]));
+      await expect(page.locator("#status")).toContainText("Added");
+      await page.getByRole("radio", { name: "Grid" }).click();
+      await prepare(page, "PNG");
+      await expect(page.locator(result)).toContainText("ready to share");
+      const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+      bringFaceFinder();
+      await hasCome;
+      if (what === "moves") {
+        await expect(page.locator(result)).toContainText(outdated);
+        await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
+        await again(page).tap();
+      } else await page.waitForTimeout(2000); // Longer than finding a face takes.
+      await expectSharedAsNow(page);
+    });
+
   test("picking a photo, locking it and moving the view leave the picture ready", async ({ page }) => {
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");

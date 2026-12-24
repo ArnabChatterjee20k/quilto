@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { cornerRadiusOf, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Outline, Photo, PhotoCrop, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -571,6 +571,16 @@ function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | un
   return chosen[photoId] ?? (faces?.length ? { zoom: 1, faces } : undefined);
 }
 
+/** Whether the photo shows another part than it would without its faces. */
+function isMovedByFaces(photoId: string): boolean {
+  const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
+  if (!photo || index === undefined || !crop?.faces) return false;
+  const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;
+  const startWith = (one: PhotoCrop | undefined) => coverCrop(photo.width, photo.height, frameWidth, frameHeight, one, drawn.outline);
+  const [[x, y], [usualX, usualY]] = [startWith(crop), startWith(undefined)];
+  return Math.abs(x - usualX) > photo.width * 1e-6 || Math.abs(y - usualY) > photo.height * 1e-6; // Rounding is less.
+}
+
 function photoWith(photoId: string, chosen = editing.choices.crops): Photo | undefined {
   const [photo, crop] = [photoOf(photoId), cropOf(photoId, chosen)];
   return photo && crop ? { ...photo, crop } : photo;
@@ -632,13 +642,15 @@ function drawFrame(): void {
   if (finished) finishImport(finished);
   showProgress();
   // Photos don't move in their frames while the person works on them.
-  if (!isPressed && !editing.history.gesture && cropping.photoId === undefined && library.takeFaces()) {
+  const withNewFaces = isPressed || editing.history.gesture || cropping.photoId !== undefined ? [] : library.takeFaces();
+  if (withNewFaces.length > 0) {
     cropsChanged = true;
     presetStrip.noteFaces();
   }
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
+  if (withNewFaces.some(isMovedByFaces)) exporting.noteChange();
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);

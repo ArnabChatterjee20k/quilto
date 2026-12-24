@@ -60,8 +60,8 @@ export interface PhotoLibrary {
   findFacesIn(photoId: string, picture: Blob): void;
   /** The largest first. Undefined until they were looked for. */
   facesOf(photoId: string): readonly FaceBox[] | undefined;
-  /** Uses the faces that were found since the last time, so call it when photos may move in their frames. Returns whether there were any. */
-  takeFaces(): boolean;
+  /** Uses the faces that were found since the last time, so call it when photos may move in their frames. Returns the photos that have some now. */
+  takeFaces(): readonly string[];
   readonly progress: { readonly done: number; readonly total: number };
   readonly isImporting: boolean;
   readonly hasArrivals: boolean;
@@ -278,7 +278,7 @@ export function createPhotoLibrary(
     },
     facesOf: (photoId) => library.get(photoId)?.faces,
     takeFaces() {
-      if (foundFaces.length === 0 || !mayTakeFaces()) return false;
+      if (foundFaces.length === 0 || !mayTakeFaces()) return [];
       facesTakenAt = performance.now();
       const taken = foundFaces;
       foundFaces = [];
@@ -286,7 +286,7 @@ export function createPhotoLibrary(
         const entry = library.get(photoId);
         if (entry) entry.faces = faces;
       }
-      return true;
+      return taken.map(({ photoId }) => photoId);
     },
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
