@@ -4,7 +4,11 @@ A window made with [Tauri](https://tauri.app) that shows the built web app. The 
 
 So far the app was only started on Linux. The installers for Mac and Windows were built, but nobody has opened the app on either yet.
 
-The page can do three things more than in a browser: write one picture to the file that the person picked in the system's dialog, ask how much room the disk has for photos, and keep small copies of photos in the app's own folder, so that the same photos open faster. Those take at most 100 MB and can be removed in the app. Quilto leaves 5% of the disk free, but at least 2 GB and at most 10 GB. Its rules don't let it or its workers open another site or reach the network, which `test/window.ts` checks on Linux. The rules are in `src-tauri/capabilities/main.json` and in `csp` in `src-tauri/tauri.conf.json`.
+The page can do four things more than in a browser: write one file, a picture or a collage, where the person picked in the system's dialog, read the one collage file that the person opened with the app, ask how much room the disk has for photos, and keep small copies of photos in the app's own folder, so that the same photos open faster. Those take at most 100 MB and can be removed in the app. Quilto leaves 5% of the disk free, but at least 2 GB and at most 10 GB. Its rules don't let it or its workers open another site or reach the network, which `test/window.ts` checks on Linux. The rules are in `src-tauri/capabilities/main.json` and in `csp` in `src-tauri/tauri.conf.json`.
+
+## Collage files
+
+"Save collage file" in Export writes the whole collage with its photos to one `.quilto` file (`apps/web/src/collage-file.ts`). Opening one copies it among the kept collages, so the file itself is never changed. It opens with a double click, dropped on the window or the app's icon, or with "Open a collage file". The app itself only reads a file that the system handed it, never one that the page names (`src-tauri/src/collage_file.rs`). On Linux, only the `.deb` package tells the system about the ending.
 
 ## Build it
 
