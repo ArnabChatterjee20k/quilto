@@ -1,9 +1,11 @@
 // Draws pictures for saving, and checks them against the preview and the saved files. In Chromium, or in the browser that
 // QUILTO_BROWSER names: firefox or webkit.
 // Usage: npm run check:pictures -w @quilto/web -- [part of a check's name]
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium, firefox, webkit } from "@playwright/test";
-import type { BrowserType } from "@playwright/test";
+import type { BrowserContext, BrowserType } from "@playwright/test";
 import { createServer } from "vite";
 import type { PictureChoices } from "../../src/picture.ts";
 
@@ -12,8 +14,12 @@ await server.listen();
 const { QUILTO_BROWSER } = process.env;
 const kind: BrowserType = QUILTO_BROWSER ? { firefox, webkit }[QUILTO_BROWSER as "firefox" | "webkit"] : chromium;
 const browser = await kind.launch(QUILTO_BROWSER ? {} : { args: ["--enable-unsafe-swiftshader"] });
+const profile = await mkdtemp(join(tmpdir(), "quilto-pictures-"));
+let ownWindow: BrowserContext | undefined;
 try {
-  const page = await browser.newPage();
+  // An ordinary window: WebKit stores no files in a private one.
+  ownWindow = QUILTO_BROWSER ? await kind.launchPersistentContext(profile) : undefined;
+  const page = await (ownWindow ?? browser).newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
@@ -73,6 +79,8 @@ try {
   for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
   if (results.some(({ problem }) => problem)) process.exitCode = 1;
 } finally {
+  await ownWindow?.close();
   await browser.close();
   await server.close();
+  await rm(profile, { recursive: true, force: true });
 }

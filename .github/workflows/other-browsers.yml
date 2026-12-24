@@ -14,28 +14,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Playwright's WebKit is closest to Safari on a Mac.
-        browser: [{ name: firefox, machine: ubuntu-latest }, { name: webkit, machine: macos-latest }]
-        part: [first use, pictures, 1/4, 2/4, 3/4, 4/4]
-    runs-on: ${{ matrix.browser.machine }}
+        browser: [firefox, webkit]
+        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
+    runs-on: macos-latest
     timeout-minutes: 45
-    name: ${{ matrix.browser.name }} (${{ matrix.part }})
+    name: ${{ matrix.browser }} (${{ matrix.part }})
     env:
-      QUILTO_BROWSER: ${{ matrix.browser.name }}
+      QUILTO_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser.name }}
-      - if: matrix.part == 'first use'
-        run: npm run e2e -w @quilto/web -- first-use
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
       - if: contains(matrix.part, '/')
         run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
       - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser.name }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
+        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
       - if: always() && matrix.part != 'pictures'
         uses: actions/upload-artifact@v4

@@ -970,7 +970,8 @@ test("adding the files again completes photos of which only a small copy was kep
   await expectPhotos(page, 6);
 });
 
-test("nothing of the photos is left on the disk after Delete, also when Quilto is closed at once", async ({ playwright, baseURL }) => {
+test("nothing of the photos is left on the disk after Delete, also when Quilto is closed at once", async ({ playwright, baseURL, browserName }) => {
+  test.skip(browserName !== "chromium", "It searches the files of Chromium's profile");
   test.setTimeout(120_000);
   const profile = test.info().outputPath("profile");
   const open = async () => {
