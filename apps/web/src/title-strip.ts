@@ -10,7 +10,7 @@ const MOST_FOR_TITLE = 0.4;
 /** Free above and below the title, as a part of the margin and at least as a share of the canvas's width. */
 const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
-/** What letters that are higher than their lines at least leave free, above and below together. */
+/** What letters that need more than that leave free, above and below together. */
 const LEAST_BESIDE_LETTERS = 0.004;
 
 export interface PlacedTitle {
@@ -53,7 +53,7 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
 function stripFor(text: CollageText, canvas: CanvasSize, beside: number): number {
   const { y, height } = textFrame(text, canvas);
   const reach = Math.max(0, ...wordFrames(text, canvas).map((word) => Math.abs(word.y - y) + word.height / 2));
-  return Math.max(height + beside * 2, reach * 2 + LEAST_BESIDE_LETTERS * canvas.width);
+  return reach * 2 > height + beside * 2 ? reach * 2 + LEAST_BESIDE_LETTERS * canvas.width : height + beside * 2;
 }
 
 const colored = new WeakMap<CollageText, CollageText>();
