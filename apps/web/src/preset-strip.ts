@@ -232,6 +232,9 @@ export function createPresetStrip(
       if (colorsOf !== from) return;
       colors = found;
     }
+    // A frame may have drawn the previews with the old colors meanwhile.
+    isOutdated = true;
+    showBusy();
     requestFrame();
   }
 
