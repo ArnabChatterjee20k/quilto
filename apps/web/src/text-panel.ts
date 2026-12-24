@@ -266,7 +266,7 @@ export function createTextPanel(
     const count = choices.texts.length;
     summarize("text", count === 0 ? "None" : count === 1 ? choices.texts[0]!.words.split("\n")[0]! : `${count} texts`);
     controls.hidden = text === undefined;
-    addButton.hidden = text !== undefined && !choices.texts.includes(text);
+    addButton.hidden = text !== undefined && !choices.texts.some(({ id }) => id === text.id);
     addButton.textContent = count === 0 ? "Add text" : "Add another text";
     addButton.disabled = count >= textLimits.texts;
     const hasTitle = choices.texts.some(({ titleAt }) => titleAt);

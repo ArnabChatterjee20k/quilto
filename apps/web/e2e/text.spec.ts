@@ -538,6 +538,7 @@ test("a title gets a strip of its own from the start, and photos move only when 
   await page.keyboard.type("ira & Jonas");
   expect(await photosOf(page)).toEqual(waiting);
   await expect(page.locator("#add-title")).toBeHidden();
+  await expect(page.locator("#add-text")).toBeVisible();
   const [title, collage] = [await ring(page), await edge(page)];
   expect(title.x).toBeCloseTo(collage.x + collage.width / 2, 0);
   expect(title.y + title.height / 2).toBeLessThan(waiting.top);
