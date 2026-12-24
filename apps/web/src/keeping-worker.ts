@@ -17,7 +17,8 @@ export type KeepingRequest =
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
   /** The page may be gone in a moment. */
-  | { readonly task: "finish" }
+  /** The browser may keep the page in memory, and Back shows it again. Then Undo still needs the files of removed photos. */
+  | { readonly task: "finish"; readonly mayComeBack: boolean }
   /** The program closes, and waits for `isReadyToClose`: everything that Undo could bring back is removed by then. */
   | { readonly task: "prepare to close" }
   | { readonly task: "keep picture"; readonly id: string; readonly picture: Omit<KeptPicture, "fileSize" | "fileDate">; readonly file: File }
@@ -205,7 +206,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       return void open(data.wantedId, data.lastOpenId);
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
-    case "finish": return finish();
+    case "finish": return finish(data.mayComeBack);
     case "prepare to close": return prepareToClose();
     case "keep picture": {
       lost.delete(data.id);
@@ -593,11 +594,11 @@ function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { 
 }
 
 /** Without waiting for an original that is being copied. */
-function finish(): void {
+function finish(mayComeBack: boolean): void {
   if (!database) return;
   if (withoutFaces.size > 0) void writeFaces().catch(() => {});
-  if (waitingChoices) void writeChoices([...removeAt.keys()]).catch(() => {});
-  else void removeUnneeded(Infinity).catch(() => {});
+  if (waitingChoices) void writeChoices(mayComeBack ? [] : [...removeAt.keys()]).catch(() => {});
+  else if (!mayComeBack) void removeUnneeded(Infinity).catch(() => {});
 }
 
 /** What is being written now ends first, so nothing comes after the removing. Originals that wait are not begun any more. */

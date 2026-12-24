@@ -105,10 +105,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? write() : noteOpen()));
   // A tab that is closed doesn't always get `pagehide`, so the last one is known before.
   addEventListener("focus", () => noteOpen());
-  addEventListener("pagehide", () => {
+  addEventListener("pagehide", ({ persisted }) => {
     write();
     noteOpen();
-    ask({ task: "finish" });
+    ask({ task: "finish", mayComeBack: persisted });
   });
 
   async function waitUntilKept(isMoreComing: () => boolean): Promise<void> {
