@@ -137,9 +137,29 @@ test("cropping in a frame works on the photo in it, not on the paper", async ({ 
 });
 
 test("the graphics card is ready for shadows and frames before the first photo", async ({ page }) => {
+  const seen = await watchStyles(page);
+  await expect.poll(async () => (await seen()).drawn).toBe(1);
+  const { made } = await seen();
+  await start(page, 2);
+  await choice(page, "Shadow", "Soft").click();
+  await expect(page.locator("#photo-style-summary")).toHaveText("Soft shadow");
+  expect((await seen()).made).toBe(made);
+});
+
+test("photos that come right away don't wait until the graphics card is ready for shadows", async ({ page }) => {
+  const files = await generatePhotos(page, [{ name: "a.jpg", width: 1200, height: 800, color: "#d02020" }]);
+  const seen = await watchStyles(page);
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await page.waitForTimeout(2500);
+  expect((await seen()).made).toBe(0);
+});
+
+/** Counts the shaders that can draw shadows and frames, and what was drawn since there is one. */
+async function watchStyles(page: Page): Promise<() => Promise<{ made: number; drawn: number }>> {
   await page.addInitScript(() => {
     const { shaderSource, drawArraysInstanced } = WebGL2RenderingContext.prototype;
-    const seen = ((window as unknown as { styledShaders: { made: number; drawn: number } }).styledShaders = { made: 0, drawn: 0 });
+    const seen = ((window as unknown as { styles: { made: number; drawn: number } }).styles = { made: 0, drawn: 0 });
     WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
       if (source.includes("#define STYLED")) seen.made++;
       shaderSource.call(this, shader, source);
@@ -150,14 +170,8 @@ test("the graphics card is ready for shadows and frames before the first photo",
     };
   });
   await page.reload();
-  const seen = () => page.evaluate(() => (window as unknown as { styledShaders: { made: number; drawn: number } }).styledShaders);
-  await expect.poll(async () => (await seen()).drawn).toBe(1);
-  const { made } = await seen();
-  await start(page, 2);
-  await choice(page, "Shadow", "Soft").click();
-  await expect(page.locator("#photo-style-summary")).toHaveText("Soft shadow");
-  expect((await seen()).made).toBe(made);
-});
+  return () => page.evaluate(() => (window as unknown as { styles: { made: number; drawn: number } }).styles);
+}
 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color: `hsl(${i * 70} 50% 50%)` }))));

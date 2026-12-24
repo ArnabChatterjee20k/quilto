@@ -227,7 +227,7 @@ test("arrow keys move over the collage, but typing a color doesn't", async ({ pa
   await expect.poll(() => zoomLevel(page)).toBeGreaterThan(fitted);
   const closer = await zoomLevel(page);
   await openSection(page, "Background");
-  await page.getByText("Your own color").click();
+  await page.locator("#background-color").getByText("Your own color").click();
   await page.getByRole("textbox").focus();
   for (const key of ["-", "+", "0"]) {
     await page.keyboard.press(key);
@@ -1547,7 +1547,7 @@ test("Ctrl+Z in the color field undoes typing, not the collage", async ({ page }
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
   await openSection(page, "Background");
-  await page.getByText("Your own color").click();
+  await page.locator("#background-color").getByText("Your own color").click();
   await page.getByRole("textbox").press("a");
   await page.keyboard.press("Control+z");
   await nextFrame(page);

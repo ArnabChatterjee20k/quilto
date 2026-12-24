@@ -291,7 +291,7 @@ const makeRoomForMessages = () => {
   requestFrame();
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
-setTimeout(prepareStyles, 300); // When the page has been shown.
+setTimeout(prepareStyles, 2000); // Not before photos that are added or come back right away: they would have to wait for it.
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   makeRoomForMessages();
