@@ -1,19 +1,20 @@
 use std::ffi::{CStr, c_char, c_int};
 use std::path::PathBuf;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 
 use gtk::glib;
 use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
-use gtk::{FileChooserAction, FileChooserNative, ResponseType, Window};
-use tauri::{DragDropEvent, WindowEvent};
+use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType, Window};
+use tauri::{DragDropEvent, WebviewWindow, WindowEvent};
 use webkit2gtk::{FileChooserRequest, FileChooserRequestExt, Settings, WebView, WebViewExt};
 
 /// The private storage of the page, which is still off by default in WebKitGTK. WebGL in workers is off too and has to
 /// stay so: in 2.52 it can empty the page's own canvas.
 const NEEDED: [&CStr; 2] = [c"FileSystem", c"StorageAPI"];
 
-pub fn prepare(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
     // WebKitGTK tells the page of dropped files only as links. So a drop opens the page's own chooser for a folder,
     // which gets the dropped files and folders as its answer, without a dialog.
     let dropped = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
@@ -69,6 +70,7 @@ fn choose_folder(webview: &WebView, request: &FileChooserRequest) {
         None,
         None,
     );
+    dialog.set_modal(true);
     let request = request.clone();
     glib::spawn_future_local(async move {
         let response = dialog.run_future().await;
@@ -77,6 +79,29 @@ fn choose_folder(webview: &WebView, request: &FileChooserRequest) {
             None => request.cancel(),
         }
     });
+}
+
+/// The dialog plugin's own has no parent here, so the app's window could cover it.
+pub fn ask_for_file(window: &WebviewWindow, name: &str, ending: &str) -> Option<PathBuf> {
+    let (tell, told) = channel();
+    let (parent, name, ending) = (window.clone(), name.to_owned(), ending.to_owned());
+    // It has to open on the main thread.
+    let _ = window.run_on_main_thread(move || {
+        let parent = parent.gtk_window().ok();
+        let dialog = FileChooserNative::new(Some("Save File"), parent.as_ref(), FileChooserAction::Save, None, None);
+        dialog.set_modal(true);
+        dialog.set_do_overwrite_confirmation(true);
+        dialog.set_current_name(&name);
+        let filter = FileFilter::new();
+        filter.set_name(Some(&ending.to_uppercase()));
+        filter.add_pattern(&format!("*.{ending}"));
+        dialog.add_filter(filter);
+        glib::spawn_future_local(async move {
+            let response = dialog.run_future().await;
+            let _ = tell.send(dialog.filename().filter(|_| response == ResponseType::Accept));
+        });
+    });
+    told.recv().ok().flatten()
 }
 
 fn select(request: &FileChooserRequest, paths: &[PathBuf]) {
