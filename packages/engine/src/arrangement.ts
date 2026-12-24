@@ -1,5 +1,6 @@
 import { usableCanvasSide } from "./canvas-side.ts";
 import type { Arrangement, CanvasSize, Outline, Photo, Placements, Point, Tile, TilePlacements, View } from "./collage.ts";
+import { HEXAGON_HEIGHT } from "./honeycomb.ts";
 import { isInOutline, tilesOverlap } from "./outline.ts";
 import { cellRatio } from "./slices.ts";
 
@@ -98,9 +99,11 @@ export function matchPhotos(arrangement: Arrangement, photos: readonly Photo[]):
   const { width, height } = arrangement;
   // About the size a grid would give them.
   const side = Math.min(Math.sqrt((width / photos.length) * height), Math.min(width, height) / 2);
+  // Hexagons and circles as regular as the ones they join.
+  const shape = arrangement.outline === "hexagon" ? 1 / HEXAGON_HEIGHT : arrangement.outline === "circle" ? 1 : undefined;
   let spot = 0;
   const tiles = added.map((photo): Tile => {
-    const ratio = Math.sqrt(cellRatio(photo, 1 / 3, 3));
+    const ratio = Math.sqrt(shape ?? cellRatio(photo, 1 / 3, 3));
     const tile = { photoId: photo.id, width: side * ratio, height: side / ratio, angle: 0, locked: false };
     for (;;) {
       // A sunflower spiral: spots are evenly spread, and the last one reaches the edge.

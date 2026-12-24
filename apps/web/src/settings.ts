@@ -1,6 +1,6 @@
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import type { FeatureLayout, Layout } from "@quilto/engine";
+import type { FeatureLayout, Layout, Outline } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { cornersChoice, cornersFor, gapFor, mostSpacing } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -22,7 +22,6 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "One large", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
-  // These have no button yet (#296).
   honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
   circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
 };
@@ -45,6 +44,7 @@ export interface DrawnLayout {
   readonly rowsOrColumns: number;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
+  readonly outline: Outline;
 }
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
@@ -115,7 +115,7 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
-    show(choices, { ids: { length: photoCount }, rowsOrColumns: drawnCount, startsInCorner }) {
+    show(choices, { ids: { length: photoCount }, rowsOrColumns: drawnCount, startsInCorner, outline }) {
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
@@ -150,10 +150,16 @@ export function createSettings(
       showWithin(margin, choices.margin, margin.max ?? 140);
       const drawnCorners = cornersFor(choices, photoCount);
       showWithin(corners, drawnCorners, most.corners);
+      // Also in Freeform, where photos keep the shape of the layout it started from.
+      const shape = outline === "hexagon" ? "Hexagons" : outline === "circle" ? "Circles" : undefined;
+      corners.hidden = shape !== undefined;
+      const noCorners = document.querySelector<HTMLElement>("#no-corners")!;
+      noCorners.hidden = shape === undefined;
+      if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
 
       summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, gap ${drawnGap}` : name);
       summarize("size", choices.size);
-      summarize("photo-style", `Corners ${drawnCorners}`);
+      summarize("photo-style", shape ?? `Corners ${drawnCorners}`);
       backgroundPanel.show(choices);
     },
   };
