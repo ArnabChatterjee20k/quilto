@@ -91,17 +91,18 @@ const wide = { width: 1920, height: 1080 };
 const tall = { width: 1080, height: 1920 };
 const extreme = [{ width: 20000, height: 100 }, { width: 100, height: 20000 }];
 const counts = [1, 2, 3, 4, 5, 7, 8, 9, 13, 23, 97, 200, 1000, 5000];
-const autoLayouts: Layout[] = [{ kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 1 }];
+const autoLayouts: Layout[] = [{ kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 1 }, { kind: "feature", at: "corner" }];
 const layouts: Layout[] = [
   ...autoLayouts,
   ...[1, 3, 32, 9999].flatMap((count): Layout[] => [{ kind: "justified", rows: count }, { kind: "masonry", columns: count }]),
   { kind: "mosaic", seed: 2 }, { kind: "mosaic", seed: -7.5 }, { kind: "mosaic", seed: NaN },
+  { kind: "feature", at: "center" },
 ];
 const brokenPhotos: Photo[] = [
   [0, 0], [NaN, 100], [100, NaN], [-4, 3], [Infinity, 10], [10, Infinity], [Infinity, Infinity], [1, 5000], [5000, 1], [1e-300, 1e300], [400, 300],
 ].map(([width, height], i) => ({ id: String(i), width: width!, height: height! }));
 
-describe.each(["justified", "masonry", "mosaic"] as const)("%s", (kind) => {
+describe.each(["justified", "masonry", "mosaic", "feature"] as const)("%s", (kind) => {
   const ofKind = layouts.filter((layout) => layout.kind === kind);
   const auto = autoLayouts.find((layout) => layout.kind === kind)!;
 
@@ -202,7 +203,8 @@ describe.each(["justified", "masonry", "mosaic"] as const)("%s", (kind) => {
     }
   });
 
-  it("follows the photo order roughly from top to bottom", () => {
+  // The others go around the large photo, so no order runs from top to bottom.
+  it.skipIf(kind === "feature")("follows the photo order roughly from top to bottom", () => {
     const rects = place(photos(1000), collage(square, auto));
     const furthest = rects.reduce((most, rect, i) => Math.max(most, Math.abs((rect.y + rect.height / 2) / 2000 - i / 1000)), 0);
     expect(furthest).toBeLessThan(0.15);
