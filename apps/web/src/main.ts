@@ -85,7 +85,17 @@ let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Pla
   ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true,
 };
 
-const { soon: requestFrame, whenFree: requestQuietFrame } = createFramePace(drawFrame);
+/** Whether the next frame draws the collage, and not only a preview. */
+let isCollageDue = false;
+const { soon: requestPreviewFrame, whenFree: startWhenFree } = createFramePace(drawFrame);
+const requestFrame = (): void => {
+  isCollageDue = true;
+  requestPreviewFrame();
+};
+const requestQuietFrame = (): void => {
+  isCollageDue = true;
+  startWhenFree();
+};
 const renderer = startRenderer();
 const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
   if (!library.has(photoId)) return;
@@ -184,7 +194,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
+const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"));
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
@@ -651,6 +661,15 @@ function revealWhole(photoId: string): void {
 
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
+  if (isCollageDue) drawCollageFrame();
+  // Previews wait while the view or a photo moves, so that it moves smoothly.
+  if (viewMoved) presetStrip.wait();
+  else if (!picking.isCarrying && !textPicking.isCarrying) presetStrip.drawNext();
+  viewMoved = false;
+}
+
+function drawCollageFrame(): void {
+  isCollageDue = false;
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
@@ -675,10 +694,6 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
-  // Previews wait while the view or a photo moves, so that it moves smoothly.
-  if (viewMoved && presetStrip.isOutdated) requestFrame();
-  else if (!picking.isCarrying && !textPicking.isCarrying && presetStrip.drawNext()) sendCollage();
-  viewMoved = false;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();

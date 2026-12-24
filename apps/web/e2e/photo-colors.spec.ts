@@ -180,11 +180,12 @@ test("a slider that goes both ways is filled from its middle, and Warmth keeps i
 });
 
 test("every look is shown on the person's own photo", async ({ page }) => {
-  const pictures = await page.locator("#photo-looks canvas").evaluateAll((canvases) =>
+  const middles = () => page.locator("#photo-looks canvas").evaluateAll((canvases) =>
     (canvases as HTMLCanvasElement[]).map((canvas) => [...canvas.getContext("2d")!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data]));
+  // They are drawn just after the section opens. The first photo is red.
+  await expect.poll(async () => { const [red, green, blue] = (await middles())[0]!; return red! - Math.max(green!, blue!); }).toBeGreaterThan(100);
+  const pictures = await middles();
   expect(pictures).toHaveLength(photoLooks.length + 1);
-  const [red, green, blue] = pictures[0]!;
-  expect(red! - Math.max(green!, blue!)).toBeGreaterThan(100); // The first photo is red.
   expect(new Set(pictures.map(String)).size).toBe(pictures.length);
 });
 

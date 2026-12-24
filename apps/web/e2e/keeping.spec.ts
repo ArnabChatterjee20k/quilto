@@ -728,6 +728,8 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     await page.getByRole("radio", { name: background, exact: true }).click();
     if (pick) await page.locator("#background-choices").getByRole("radio", { name: pick }).first().click({ force: true });
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
+    await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
+    await expect(page.locator("#frame-width")).toBeVisible();
     if (layout === "Freeform") {
       await page.locator("#collage").focus();
       await page.keyboard.press("Escape"); // Lets go of the text.
@@ -738,7 +740,9 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.keyboard.press("Escape");
     }
     for (const end of ["End", "Home"]) {
-      for (const slider of await sliders.all()) {
+      const all = await sliders.all();
+      // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
+      for (const slider of end === "Home" ? all.reverse() : all) {
         if (!(await slider.isVisible())) continue;
         const thumb = slider.getByRole("slider");
         if (!(await thumb.isEnabled())) continue;
