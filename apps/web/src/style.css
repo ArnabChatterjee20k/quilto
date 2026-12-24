@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -85,7 +85,8 @@ button {
   cursor: pointer;
 }
 
-button:hover:enabled:not([aria-disabled="true"]) {
+/* With :where, so that it doesn't win over a primary button's own color. */
+button:hover:enabled:where(:not([aria-disabled="true"])) {
   background: #ffffff12;
 }
 
@@ -108,6 +109,8 @@ button.icon {
 }
 
 button.icon svg,
+#show-all-photos svg,
+#back-to-all-photos svg,
 [data-photo="remove"] svg {
   display: block;
   width: 20px;
@@ -245,7 +248,7 @@ header > strong {
   }
 }
 
-#start-over {
+#new-collage {
   color: var(--soft);
   font-weight: 400;
 }
@@ -360,6 +363,11 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 12px;
 }
 
+#leave-text {
+  margin: 0;
+  color: #b9b7b3;
+}
+
 .dialog-buttons {
   display: flex;
   justify-content: flex-end;
@@ -410,6 +418,11 @@ h1 {
   background: var(--stage);
 }
 
+.no-drawing div {
+  display: grid;
+  justify-items: center;
+}
+
 /* They would lie on top of each other, and what these change can't be seen. */
 #stage:has(#graphics-stopped:not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
   display: none;
@@ -420,18 +433,104 @@ h1 {
   text-wrap: balance;
 }
 
-#kept-others:not([hidden]) {
-  display: flex;
-  gap: 0 8px;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  color: #b9b7b3;
+#kept-collages:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: min(560px, 100%);
+  text-align: start;
 }
 
-#kept-others a {
-  padding: 10px 14px;
-  color: var(--accent-text);
+#kept-collages h2 {
+  margin: 0;
+  padding: 0 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+#kept-collages #kept-collages-hint {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+#kept-collages ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#kept-collages li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kept-collage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  text-align: start;
+  white-space: normal;
+}
+
+button.kept-collage {
+  background: none;
+  font-weight: 400;
+}
+
+button.kept-collage:hover {
+  background: var(--tile);
+}
+
+.kept-collage > :last-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.kept-collage strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two by two. Fewer photos fill the square as well. */
+.first-photos {
+  display: grid;
+  flex: none;
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--tile);
+}
+
+.first-photos img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.first-photos img:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
+
+.first-photos img:only-child,
+.first-photos:not(:has(:nth-child(3))) img {
+  grid-row: span 2;
+}
+
+/* The pictures of the list take the place of the drawing. */
+#empty:has(#kept-collages:not([hidden])) #sample-photos {
+  display: none;
 }
 
 /* Messages never cover its buttons. */
@@ -442,12 +541,12 @@ h1 {
 
 /* On a small screen the drawing makes way, so the buttons can be seen as well. */
 @media (height < 760px) {
-  #stage:has(.message:not([hidden]), #empty > :is(#kept-others, .small-copies):not([hidden])) #empty {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #empty {
     gap: 14px;
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden]), #empty > :is(#kept-others, .small-copies):not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos {
     display: none;
   }
 }
@@ -469,7 +568,7 @@ h1 {
 }
 
 @media (height < 420px) {
-  #stage:has(.message:not([hidden]), #empty > :is(#kept-others, .small-copies):not([hidden])) #empty :is(h1, p) {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #empty :is(h1, p) {
     display: none;
   }
 }
@@ -606,6 +705,81 @@ h1 {
 
 #collage:focus-visible {
   outline-offset: -2px;
+}
+
+/* All photos, instead of the collage */
+
+#all-photos,
+#photo-names {
+  position: absolute;
+  inset: 0;
+}
+
+#photo-names {
+  top: 60px;
+  width: 100%;
+  height: calc(100% - 60px);
+  color: var(--soft);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+#all-photos {
+  display: flex;
+  flex-direction: column;
+}
+
+#all-photos-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  height: 60px;
+  padding: 0 14px 0 28px;
+  background: var(--stage);
+
+  & h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  & button {
+    margin-left: auto;
+  }
+}
+
+#photo-order-note {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+#photo-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+#photo-list:focus-visible {
+  outline: none; /* It goes around the current photo. */
+}
+
+[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, #graphics-stopped, .message, #status) {
+  display: none;
+}
+
+#show-all-photos,
+#back-to-all-photos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Then there is no more room beside the zoom buttons than before. */
+:is(.message, #nothing-new-note):not([hidden]) ~ #zoom :is(#show-all-photos span, #zoom-level),
+#stage:has(#photo-toolbar:not([hidden]) #back-to-all-photos:not([hidden])) #show-all-photos {
+  display: none;
 }
 
 [data-empty] #collage-edge {
@@ -924,12 +1098,18 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #added-twice, #kept-note) {
+  display: none;
+}
+
+/* One at a time. These last, so they wait. */
+#stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
+#stage:has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
 }
 
 /* The other messages are about something that just happened. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #kept-note):not([hidden])) #without-room {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #added-twice, #kept-note):not([hidden])) #without-room {
   display: none;
 }
 
@@ -1015,7 +1195,7 @@ ui-progress-indicator {
 }
 
 #skipped,
-#removed,
+#added-twice,
 #kept-note {
   padding: 4px 4px 4px 16px;
 }
@@ -1024,6 +1204,12 @@ ui-progress-indicator {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#added-twice-text {
+  max-height: 4lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 details.names summary {
@@ -2013,7 +2199,7 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:has(.message:not([hidden])) #collage-facts {
+  body:is([data-all-photos], :has(.message:not([hidden]))) #collage-facts {
     display: none;
   }
 
@@ -2130,6 +2316,11 @@ body[data-keyboard] {
 
   #panel-choice ui-segmented-control-item:focus-visible {
     outline-offset: -3px;
+  }
+
+  /* They are for the collage, and the photos need the room. */
+  [data-all-photos] :is(#panel-choice, #presets, aside) {
+    display: none !important;
   }
 
   /* On the narrowest phones, in two lines. */
@@ -2259,7 +2450,7 @@ body[data-keyboard] {
 
 /* With Make large or Bring to front in it, the toolbar needs more room. */
 @container (width < 1280px) {
-  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     column-gap: 0;
 
     & button {
@@ -2273,19 +2464,19 @@ body[data-keyboard] {
 }
 
 @container (width < 1120px) {
-  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 216px);
     margin: 0;
   }
 }
 
 @container (width < 800px) {
-  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
   }
 
-  #photo-toolbar:not([hidden]):has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) ~ #zoom {
+  #photo-toolbar:not([hidden]):has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) ~ #zoom {
     display: none;
   }
 }
@@ -2312,8 +2503,34 @@ body[data-keyboard] {
   }
 }
 
+/* From the list of all photos, there is one button more beside those. */
+#photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])):has(#back-to-all-photos:not([hidden])) {
+  @container (width < 1360px) {
+    column-gap: 0;
+
+    & button {
+      padding: 0 9px;
+    }
+
+    & [data-photo="arrange"] span {
+      display: none;
+    }
+  }
+
+  @container (800px <= width < 1200px) {
+    max-width: calc(100% - 216px);
+    margin: 0;
+  }
+
+  @container (600px <= width < 1000px) {
+    & button {
+      padding: 0 6px;
+    }
+  }
+}
+
 @container (740px <= width < 925px) {
-  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) button {
+  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) button {
     padding: 0 6px;
   }
 }
@@ -2332,6 +2549,20 @@ body[data-keyboard] {
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
+  }
+
+  #show-all-photos span,
+  #zoom-level {
+    display: none;
+  }
+
+  #all-photos-bar {
+    gap: 8px;
+    padding: 0 4px 0 12px;
+
+    & h2 {
+      display: none;
+    }
   }
 
   /* One row that scrolls where it is too narrow, because a second one would shrink the collage. */
@@ -2376,18 +2607,19 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  #saving-result button {
+  :is(#saving-result, #added-twice) button,
+  #added-twice summary {
     padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  #kept-note:not([hidden]) {
+  :is(#kept-note, #added-twice):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  #kept-note > span {
+  :is(#kept-note, #added-twice) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }
@@ -2438,6 +2670,38 @@ body[data-keyboard] {
 
     & [data-photo="done"] {
       right: -4px;
+    }
+  }
+}
+
+/* People who come from the list of all photos mostly remove some. So the way back, Remove and Done are always in sight, and the others scroll between them. */
+@container (width < 600px) {
+  #photo-toolbar:has(#back-to-all-photos:not([hidden])) {
+    padding-inline: 4px;
+    scroll-padding: 0 96px 0 48px;
+
+    & :is(#back-to-all-photos, [data-photo="remove"], [data-photo="done"]) {
+      position: sticky;
+      z-index: 1;
+      width: 44px;
+      min-width: 44px;
+      border-radius: 0;
+      background: var(--floating);
+    }
+
+    & #back-to-all-photos {
+      left: -4px;
+      box-shadow: 4px 0 4px var(--floating);
+    }
+
+    & [data-photo="remove"] {
+      right: 40px;
+      box-shadow: -4px 0 4px var(--floating);
+    }
+
+    & [data-photo="done"] {
+      right: -4px;
+      box-shadow: none;
     }
   }
 }

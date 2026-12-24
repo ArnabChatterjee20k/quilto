@@ -31,6 +31,8 @@ export interface BackgroundPictures {
   show(background: Background): void;
   /** Gives it again and draws all swatches again, after the graphics stopped. */
   showAgain(): void;
+  /** Gives what arrived while the renderer drew something else than the collage. */
+  showMissed(): void;
   findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
   /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
   drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
@@ -55,6 +57,7 @@ export function createBackgroundPictures(
   let shownKey = "";
   /** The renderer's number for the picture it needs now. */
   let request: number | undefined;
+  let isMissed = false;
   const waitingSwatches = new Map<HTMLCanvasElement, { background: Background; canvas: CanvasSize }>();
   /** The last call for each swatch, so a late drawing doesn't cover a newer one. */
   const swatchCalls = new WeakMap<HTMLCanvasElement, { readonly background: Background; readonly canvas: CanvasSize }>();
@@ -109,7 +112,8 @@ export function createBackgroundPictures(
     // Before reading anything, so a photo that is removed meanwhile can't come back.
     const asked = request = renderer.requestBackgroundPicture();
     const give = (bitmap: ImageBitmap, { width, height }: { width: number; height: number }) => {
-      renderer.setBackgroundPicture({ request: asked, kind, id, bitmap, width, height });
+      const isTaken = renderer.setBackgroundPicture({ request: asked, kind, id, bitmap, width, height });
+      if (asked === request) isMissed = !isTaken;
       bitmap.close();
       requestFrame();
     };
@@ -217,6 +221,7 @@ export function createBackgroundPictures(
       if (key === shownKey) return;
       shownKey = key;
       request = undefined;
+      isMissed = false;
       if (key !== `image ${justRead?.id}`) {
         justRead?.decoded.bitmap.close();
         justRead = undefined;
@@ -230,6 +235,10 @@ export function createBackgroundPictures(
         const last = swatchCalls.get(swatch);
         if (last) drawSwatch(swatch, last.background, last.canvas);
       }
+    },
+    showMissed() {
+      if (isMissed) void load(shown);
+      isMissed = false;
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
     drawWhole: (background, canvas, size) => draw({ background, canvas, size, picture: pictureOf(background) }),

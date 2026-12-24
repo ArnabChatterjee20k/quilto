@@ -172,6 +172,8 @@ try {
   });
   await new Promise((done) => setTimeout(done, 2000));
   expect(!titles().includes("Save File"), "a finished picture asks for its file while the app asks whether to close");
+  const saveNow = (name: string) => inPage((name) => window.saveFile!(new File(["picture"], name), name, new AbortController().signal).then(() => "saved", (error: DOMException) => error.name), name);
+  expect(await saveNow("second.png") === "UnknownError", "a second picture is not refused while the first waits for its file");
   closeTopmost("Quilto"); // The question, which keeps the app open.
   await until(async () => titles().includes("Save File"), "the picture doesn't ask for its file after the app stays open");
   closeTopmost("Quilto");
@@ -179,6 +181,7 @@ try {
   expect(!isAsked(), "the app asks whether to close while the picture asks for its file");
   closeTopmost("Save File");
   await until(() => inPage(() => window.folderChosen === "none"), "the picture's dialog doesn't close");
+  for (const name of ["", "a\0b.png"]) expect(await saveNow(name) === "UnknownError", `${JSON.stringify(name)} is not refused as a file name`);
   await inPage(() => {
     window.onbeforeunload = null;
   });
@@ -190,11 +193,15 @@ try {
 
   // Undo ends when the window closes, so nothing of the photos stays on the disk, and there is nothing to ask.
   expect((await filesWith(marks)).length >= paths.length, "the photos are not found on the disk while they are kept");
-  await inPage(() => document.querySelector<HTMLElement>("#start-over")!.click());
+  await inPage(() => document.querySelector<HTMLElement>("#new-collage")!.click());
+  const listed = () => inPage(() => document.querySelector("#kept-collages li")?.textContent ?? "").catch(() => ""); // The page starts again.
+  await until(async () => (await listed()).includes("6 photos"), "New doesn't lead to the earlier collage");
+  await inPage(() => document.querySelector<HTMLElement>("#kept-collages li button:last-child")!.click());
+  await until(async () => (await listed()).includes("Deleted"), "the collage can't be deleted");
   closeTopmost("Quilto");
-  await until(() => inPage(() => false).catch(() => true), "the window asks after Start over, or doesn't close");
+  await until(() => inPage(() => false).catch(() => true), "the window asks after deleting the collage, or doesn't close");
   const left = await filesWith(marks);
-  expect(left.length === 0, `after Start over and closing, photos are still in ${left}`);
+  expect(left.length === 0, `after deleting the collage and closing, photos are still in ${left}`);
 
   // With graphics from before WebGL2, a message comes instead of the start screen.
   await ask("DELETE", session).catch(() => {}); // Its window is closed already.

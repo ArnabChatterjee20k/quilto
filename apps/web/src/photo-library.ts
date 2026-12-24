@@ -58,6 +58,8 @@ export interface PhotoLibrary {
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
+  /** The same for two photos that most likely come from one file. The browser may have to ask the disk. */
+  likenessOf(photoId: string): string;
   /** Or it can't have one, because the graphics memory is full. */
   hasThumbnail(photoId: string): boolean;
   /** Call it when the renderer lost all thumbnails. They come again beside everything else, those of the shown photos first. */
@@ -237,6 +239,11 @@ export function createPhotoLibrary(
     withThumbnail.delete(photoId);
   }
 
+  const likenessOfPhoto = (photoId: string) => {
+    const { file, likeness } = library.get(photoId)!;
+    return isStandIn(file) ? likeness! : likenessOf(file);
+  };
+
   return {
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
@@ -264,8 +271,7 @@ export function createPhotoLibrary(
       const waiting = new Map<string, string[]>();
       const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
       for (const id of photoIds) {
-        const { file, likeness } = library.get(id)!;
-        const key = isStandIn(file) ? likeness! : likenessOf(file);
+        const key = likenessOfPhoto(id);
         waiting.set(key, [...(waiting.get(key) ?? []), id]);
       }
       const completedIds: string[] = [];
@@ -343,6 +349,7 @@ export function createPhotoLibrary(
       const entry = library.get(photoId);
       return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
     },
+    likenessOf: likenessOfPhoto,
     hasThumbnail: (photoId) => withThumbnail.has(photoId) || withoutRoom.has(photoId),
     bringBackThumbnails() {
       const lost = new Set([...withThumbnail, ...withoutRoom, ...bringingBack]);

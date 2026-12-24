@@ -215,12 +215,12 @@ export function createRenderer(
   let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
 
-  const plainResources = createResources(gl, false, false);
+  const plainResources = createResources(gl, "plain");
   warmUp(gl, plainResources);
-  /** With and without a style and adjustments, each built when it is first drawn. Plain photos are always first. */
-  let resources = new Map([["plain", plainResources]]);
-  /** Linked ahead of time by `prepareAdjustments`. */
-  const startedPrograms = new Map<string, StartedProgram>();
+  /** Each is built when it is first drawn. Plain photos are always first. */
+  let resources = new Map<PhotoProgram, Resources>([["plain", plainResources]]);
+  /** Linked ahead of time by `prepareAdjustments`, until something is drawn with it. */
+  let startedAdjusted: StartedProgram | undefined;
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
@@ -401,7 +401,7 @@ export function createRenderer(
   }
 
   /** The lowest first. Each level's shadows come before its photos, so all can be drawn at once. */
-  function instancesToDraw(photoCount: number, isStyled: boolean): Instance[] {
+  function instancesToDraw(photoCount: number, hasStyle: boolean): Instance[] {
     const { shadow, frame } = photoStyle;
     const levels = shadow || levelToDraw !== undefined
       ? stackLevels(placements.subarray(0, photoCount * 4), angles, outline) : new Uint32Array(photoCount);
@@ -417,7 +417,7 @@ export function createRenderer(
     const instances = levelToDraw === undefined ? byLevel.flatMap(instancesOf) : instancesOf(byLevel[levelToDraw]);
     tileInstanceCount = instances.length;
     if (wholeIndex() === undefined) return instances;
-    return [...instances, { photo: wholeIndex()!, part: "whole" }, ...(isStyled ? instancesOf([wholeIndex()!]) : [])];
+    return [...instances, { photo: wholeIndex()!, part: "whole" }, ...(hasStyle ? instancesOf([wholeIndex()!]) : [])];
   }
 
   /** A saved picture has none. */
@@ -525,36 +525,22 @@ export function createRenderer(
     drawMs = performance.now() - startedAt;
   }
 
-  function resourcesFor(isStyled: boolean, isAdjusted: boolean): Resources {
-    const name = nameOfResources(isStyled, isAdjusted);
-    let found = resources.get(name);
-    if (!found) resources.set(name, (found = createResources(gl!, isStyled, isAdjusted, startedPrograms.get(name))));
-    startedPrograms.delete(name);
+  function resourcesFor(kind: PhotoProgram): Resources {
+    let found = resources.get(kind);
+    if (found) return found;
+    found = createResources(gl!, kind, kind === "adjusted" ? startedAdjusted : undefined);
+    if (kind === "adjusted") startedAdjusted = undefined;
+    resources.set(kind, found);
     return found;
   }
 
-  /**
-   * First the program that a change would need now. The previews of the presets need the other one right after the first
-   * change, but with both under way a quick change would wait for both. So that one follows only while nothing changes.
-   */
-  async function prepareAdjustments(): Promise<void> {
-    const isStyled = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
-    const shown = collage;
-    await prepareResources(isStyled, true);
-    await new Promise((resolve) => setTimeout(resolve, PAUSE_BEFORE_NEXT_MS));
-    if (collage === shown) await prepareResources(!isStyled, true);
-  }
-
   /** Outside the element: the browser then has nothing to put on the screen, and doesn't wait for the graphics. */
-  async function prepareResources(isStyled: boolean, isAdjusted: boolean): Promise<void> {
-    if (disposed || gl!.isContextLost()) return;
-    const name = nameOfResources(isStyled, isAdjusted);
-    if (resources.has(name) || startedPrograms.has(name)) return;
-    const started = startPhotoProgram(gl!, isStyled, isAdjusted);
-    startedPrograms.set(name, started);
+  async function prepareAdjustments(): Promise<void> {
+    if (disposed || gl!.isContextLost() || resources.has("adjusted") || startedAdjusted) return;
+    const started = (startedAdjusted = startPhotoProgram(gl!, "adjusted"));
     const parallel = gl!.getExtension("KHR_parallel_shader_compile");
     // A change that comes first takes it over, and a lost context ends it.
-    const isStillNeeded = () => startedPrograms.get(name) === started && !disposed && !gl!.isContextLost();
+    const isStillNeeded = () => startedAdjusted === started && !disposed && !gl!.isContextLost();
     while (parallel && isStillNeeded() && !gl!.getProgramParameter(started.program, parallel.COMPLETION_STATUS_KHR)) await pause();
     if (!isStillNeeded()) return;
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
@@ -564,7 +550,7 @@ export function createRenderer(
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     gl!.viewport(0, 0, WARM_UP_SIZE, WARM_UP_SIZE);
     gl!.disable(gl!.SCISSOR_TEST);
-    warmUp(gl!, resourcesFor(isStyled, isAdjusted));
+    warmUp(gl!, resourcesFor("adjusted"));
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.deleteFramebuffer(framebuffer);
     gl!.deleteRenderbuffer(pixels);
@@ -585,19 +571,18 @@ export function createRenderer(
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
   function preparePhotos({ canvas, gap }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): Resources | undefined {
     const { shadow, frame } = photoStyle;
-    const isStyled = shadow !== undefined || frame !== undefined;
-    if (!isStyled && levelToDraw !== undefined) return undefined;
+    const hasStyle = shadow !== undefined || frame !== undefined;
+    if (!hasStyle && levelToDraw !== undefined) return undefined;
     // Without the photos themselves there is nothing to adjust.
-    const used = resourcesFor(isStyled, adjustments !== undefined && levelToDraw === undefined);
-    const { program, uniforms, placementBuffer, cropBuffer, adjustmentBuffer } = used;
-    if (isStyled || whole) {
-      if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(used, instancesToDraw(photoCount, isStyled));
+    const used = resourcesFor(adjustments && levelToDraw === undefined ? "adjusted" : hasStyle ? "styled" : "plain");
+    const { program, uniforms, placementBuffer, cropBuffer, stylingBuffer } = used;
+    if (stylingBuffer || whole) {
+      if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(used, instancesToDraw(photoCount, hasStyle));
       uploadedLevel = levelToDraw;
       if (instanceCount === 0) return undefined;
     } else {
       if (placementsChanged) upload(placementBuffer, placements);
       if (cropsChanged) upload(cropBuffer, cropsOfPhotos());
-      if (cropsChanged && adjustmentBuffer) upload(adjustmentBuffer, adjustments!);
       tileInstanceCount = instanceCount = photoCount;
     }
     placementsChanged = cropsChanged = false;
@@ -609,7 +594,7 @@ export function createRenderer(
     // Two antialiased edges that touch would let the background through as a thin line.
     gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
     gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
-    if (isStyled) {
+    if (stylingBuffer) {
       const strength = shadow?.strength ?? 0;
       gl!.uniform1f(uniforms.shadowStrength, strength);
       // Further out it changes a color by less than half a step.
@@ -678,8 +663,8 @@ export function createRenderer(
   }
 
   function onContextRestored(): void {
-    resources = new Map([["plain", createResources(gl!, false, false)]]);
-    startedPrograms.clear();
+    resources = new Map([["plain", createResources(gl!, "plain")]]);
+    startedAdjusted = undefined;
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunks = [];
     isFull = false;
@@ -965,8 +950,6 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
 }
 
 const WARM_UP_SIZE = 8;
-/** Between two programs that are prepared, to see whether something changes. */
-const PAUSE_BEFORE_NEXT_MS = 300;
 
 /**
  * Draws one small placeholder and clears it. Graphics drivers finish compiling at the first draw, and the first frame
@@ -998,15 +981,19 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 4));
 
 type StartedProgram = ReturnType<typeof startProgram>;
 
-const startPhotoProgram = (gl: WebGL2RenderingContext, isStyled: boolean, isAdjusted: boolean): StartedProgram =>
-  startProgram(gl, vertexShader(isStyled, isAdjusted), fragmentShader(isStyled, isAdjusted));
+/**
+ * Compiling a program can take a second, so there is only one for adjusted photos. It can draw shadows and frames too,
+ * which makes it slower than one without them would be.
+ */
+type PhotoProgram = "plain" | "styled" | "adjusted";
 
-const nameOfResources = (isStyled: boolean, isAdjusted: boolean) => (isStyled ? "styled" : "plain") + (isAdjusted ? " adjusted" : "");
+const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>
+  startProgram(gl, vertexShader(kind !== "plain", kind === "adjusted"), fragmentShader(kind !== "plain", kind === "adjusted"));
 
 /** Everything on the GPU except the thumbnails. */
 type Resources = ReturnType<typeof createResources>;
 
-function createResources(gl: WebGL2RenderingContext, isStyled: boolean, isAdjusted: boolean, { program, check } = startPhotoProgram(gl, isStyled, isAdjusted)) {
+function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { program, check } = startPhotoProgram(gl, kind)) {
   check();
   const uniforms = {
     elementPx: gl.getUniformLocation(program, "elementPx"),
@@ -1049,13 +1036,13 @@ function createResources(gl: WebGL2RenderingContext, isStyled: boolean, isAdjust
   perPhotoAttribute(cropBuffer, 5, 2, FLOATS_PER_CROP, 14);
 
   let stylingBuffer: WebGLBuffer | undefined;
-  if (isStyled) {
+  if (kind !== "plain") {
     stylingBuffer = gl.createBuffer();
     perPhotoAttribute(stylingBuffer, 6, 4, FLOATS_PER_STYLING, 0);
     perPhotoAttribute(stylingBuffer, 7, 3, FLOATS_PER_STYLING, 4);
   }
   let adjustmentBuffer: WebGLBuffer | undefined;
-  if (isAdjusted) {
+  if (kind === "adjusted") {
     adjustmentBuffer = gl.createBuffer();
     perPhotoAttribute(adjustmentBuffer, 8, 4, FLOATS_PER_ADJUSTMENT, 0);
     perPhotoAttribute(adjustmentBuffer, 9, 1, FLOATS_PER_ADJUSTMENT, 4);

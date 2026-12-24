@@ -464,6 +464,8 @@ export function createTextPicking(
       const reach = reachOf(source);
       const handle = handleOfPicked(at, reach);
       const id = handle ? pickedId : photos.needsPress || photos.hasHandleAt(at, source) ? undefined : idAt(at);
+      // Like a tap, a rest elsewhere can only end typing. That is known when the finger is lifted.
+      if (source === "rested finger" && wasTyping && pickedId !== undefined && id !== pickedId) return "moves view";
       if (id === undefined) {
         const use = photos.pickUp(at, source);
         if (use !== "moves view") pick(undefined);
