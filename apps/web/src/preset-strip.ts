@@ -29,6 +29,8 @@ export interface PresetStrip {
   drawNext(): boolean;
   /** Whether `drawNext` may have something to draw. */
   readonly isOutdated: boolean;
+  /** The main colors of the photos, also for texts. The same list until they change. */
+  readonly photoColors: readonly PhotoColor[];
 }
 
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
@@ -62,6 +64,7 @@ export function createPresetStrip(
   let sample: readonly Photo[] = [];
   let colors: readonly PhotoColor[] = [];
   let colorsOf: ReadonlySet<string> = new Set();
+  let colorsFoundFor: readonly string[] | undefined;
   let isOutdated = false;
   /** Runs while changes follow each other. */
   let pause: number | undefined;
@@ -137,7 +140,10 @@ export function createPresetStrip(
     // With Keep layout on, previews follow the sliders, but only once they are let go.
     if (!isOutdated || editing.history.gesture) return false;
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
-    if (!strip.checkVisibility()) return false;
+    if (!strip.checkVisibility()) {
+      findColorsForTexts();
+      return false;
+    }
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return false;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
@@ -148,10 +154,7 @@ export function createPresetStrip(
     if (keepsPlaces) sample = photos;
     else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return false;
-    const samples = new Map(photos.flatMap(({ id }) => {
-      const picture = library.pictureOf(id);
-      return picture ? [[id, picture.sample]] : [];
-    }));
+    const samples = samplesOf(photos);
     // While photos are still arriving, the first ones have to do.
     const hasColors = isImporting ? [...samples.keys()].some((id) => colorsOf.has(id)) : samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id));
     if (!hasColors) {
@@ -211,6 +214,21 @@ export function createPresetStrip(
     });
   }
 
+  function samplesOf(photos: readonly Photo[]): Map<string, Thumbnail> {
+    return new Map(photos.flatMap(({ id }) => {
+      const picture = library.pictureOf(id);
+      return picture ? [[id, picture.sample]] : [];
+    }));
+  }
+
+  /** Texts offer them also while the previews don't show. Once for each list of photos, after an import. */
+  function findColorsForTexts(): void {
+    if (library.progress.total > 0 || shown.photoIds === colorsFoundFor || shown.photoIds.length === 0) return;
+    colorsFoundFor = shown.photoIds;
+    const samples = samplesOf(library.photosOf(shown.photoIds));
+    if (samples.size !== colorsOf.size || [...samples.keys()].some((id) => !colorsOf.has(id))) void findColors(samples);
+  }
+
   async function findColors(samples: ReadonlyMap<string, Thumbnail>): Promise<void> {
     const from = (colorsOf = new Set(samples.keys()));
     if (samples.size > 0) {
@@ -241,6 +259,9 @@ export function createPresetStrip(
     drawNext,
     get isOutdated() {
       return isOutdated;
+    },
+    get photoColors() {
+      return colors;
     },
   };
 }

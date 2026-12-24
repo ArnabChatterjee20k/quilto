@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { EditHistory, EditStep, Tile } from "@quilto/engine";
-import { withoutPhotos } from "./collage-choices.ts";
+import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
+import { withoutPersonalThings, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
@@ -18,6 +18,8 @@ export interface Editing {
   redo(): void;
   /** Starts from these choices, with nothing to undo. */
   startFrom(choices: CollageChoices): void;
+  /** Corrects texts in every step, so it is no step of its own. The same text if there is nothing to correct. */
+  correctTexts(correct: (text: CollageText) => CollageText): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -63,6 +65,18 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     startFrom: (choices) => moveTo(startHistory(choices)),
     undo: () => moveTo(undo(history)),
     redo: () => moveTo(redo(history)),
+    correctTexts(correct) {
+      const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
+      const corrected = (choices: CollageChoices) => {
+        const texts = choices.texts.map(correct);
+        if (texts.every((text, i) => text === choices.texts[i])) return choices;
+        if (!known.has(choices)) known.set(choices, { ...choices, texts });
+        return known.get(choices)!;
+      };
+      const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });
+      const { current, undoSteps, redoSteps, gesture } = history;
+      moveTo({ ...history, current: corrected(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
+    },
     forgetPhotos(photoIds) {
       if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));
     },
@@ -74,7 +88,10 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
   const known = new Map<CollageChoices, CollageChoices>();
   const without = (choices: CollageChoices) => {
     if (!choices.photoIds.some((id) => goneIds.has(id))) return choices;
-    if (!known.has(choices)) known.set(choices, withoutPhotos(choices, goneIds));
+    if (!known.has(choices)) {
+      const left = withoutPhotos(choices, goneIds);
+      known.set(choices, left.photoIds.length > 0 ? left : { ...left, ...withoutPersonalThings(left) });
+    }
     return known.get(choices)!;
   };
   /** `nextTo` is what is current just before undoing or redoing the last step. */
@@ -90,8 +107,9 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
       .map((step) => ({ ...step, state: without(step.state) }));
   const lastBeforeDrag = gesture?.state ?? current;
   const beforeDrag = without(lastBeforeDrag);
+  const now = without(current);
   return {
-    current: without(current),
+    current: gesture && isSameChoices(now, beforeDrag) ? beforeDrag : now, // Then the drag leaves no step.
     undoSteps: thatStillDoSomething(undoSteps, lastBeforeDrag),
     redoSteps: thatStillDoSomething(redoSteps, lastBeforeDrag),
     gesture: gesture && { ...gesture, state: beforeDrag },
@@ -118,7 +136,8 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && first.background === second.background;
+    && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && first.background === second.background
+    && first.texts === second.texts;
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
@@ -146,6 +165,11 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
 /** Such a change needs no new layout, so it can follow a slider with any number of photos. */
 export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
   return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
+}
+
+/** Texts are drawn on their own, so they can follow typing and drags with any number of photos. */
+export function differsOnlyInTexts(one: CollageChoices, other: CollageChoices): boolean {
+  return one.texts !== other.texts && isSameChoices({ ...one, texts: other.texts }, other);
 }
 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */

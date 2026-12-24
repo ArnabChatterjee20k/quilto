@@ -1,5 +1,5 @@
 import type { Outline, Point, View } from "@quilto/engine";
-import { backgroundWithoutPhotos, photoMadeLarge, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { photoMadeLarge, photosSwapped, withoutPersonalThings, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -17,8 +17,9 @@ const CARRY_DISTANCE = 12;
 /** Longest side of the copy that travels with the pointer, in CSS pixels. */
 const CARRIED_SIZE = 112;
 /** CSS pixels from a handle's middle that still count as on it. A finger is less exact. */
-const HANDLE_REACH = 14;
+export const HANDLE_REACH = 14;
 const FINGER_REACH = 22;
+export const reachOf = (source: DragSource) => (source === "mouse" ? HANDLE_REACH : FINGER_REACH);
 
 /** A photo's place on screen before it is turned, in CSS pixels from the canvas area's top left. */
 export interface ScreenBox {
@@ -52,6 +53,10 @@ export interface ShownPhotos {
 export interface PhotoPicking extends PhotoCommands {
   readonly pickedId: string | undefined;
   readonly isCarrying: boolean;
+  /** The next press is for a photo: one is being cropped or swapped. */
+  readonly needsPress: boolean;
+  /** Whether a drag that starts here is for a handle of the picked photo. */
+  hasHandleAt(point: Point, source: DragSource): boolean;
   unpick(): void;
   /** The photo stays picked. */
   stopCropping(): void;
@@ -63,7 +68,7 @@ export interface PhotoPicking extends PhotoCommands {
   showMarks(cornerRadius: number, outline: Outline, view: View): void;
 }
 
-const DIRECTIONS: Record<string, Point> = {
+export const DIRECTIONS: Record<string, Point> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
   ArrowUp: { x: 0, y: -1 },
@@ -151,7 +156,7 @@ export function createPhotoPicking(
 
   /** Dragging in Freeform. A finger that didn't rest moves the view, except from the picked photo. */
   function pickUpTile(at: Point, source: DragSource): ReturnType<PhotoCommands["pickUp"]> {
-    const handle = handleOfPicked(at, source === "mouse" ? HANDLE_REACH : FINGER_REACH);
+    const handle = handleOfPicked(at, reachOf(source));
     const id = handle ? picked : shown.idAt(at);
     if (!id || (source === "finger" && (id !== picked || isLocked(id)))) return "moves view";
     if (!handle && isForView(id, source)) return "moves view";
@@ -241,7 +246,7 @@ export function createPhotoPicking(
     const id = picked!;
     show(undefined);
     const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
-    editing.change("Remove photo", left.photoIds.length > 0 ? left : { ...left, background: backgroundWithoutPhotos(left) });
+    editing.change("Remove photo", left.photoIds.length > 0 ? left : { ...left, ...withoutPersonalThings(left) });
     announce("Photo removed");
     shown.onRemoved();
     canvas.focus({ preventScroll: true });
@@ -341,7 +346,7 @@ export function createPhotoPicking(
   // Also with the focus on the slider or a button. Before the view's own keys, which leave alone what was used here.
   addEventListener("keydown", (event) => {
     if (!cropping.photoId || isCarrying || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!/^[+=-]$/.test(event.key) || (event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return;
+    if (!/^[+=-]$/.test(event.key) || (event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio])")) return;
     if (pressToCrop(event.key)) event.preventDefault();
   });
 
@@ -404,6 +409,10 @@ export function createPhotoPicking(
     get isCarrying() {
       return isCarrying;
     },
+    get needsPress() {
+      return isSwapping || cropping.photoId !== undefined;
+    },
+    hasHandleAt: (at, source) => handleOfPicked(at, reachOf(source)) !== undefined,
     unpick() {
       freeform.drop();
       show(undefined);

@@ -8,6 +8,7 @@ import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-worker.ts";
 import { download, pictureFile, savePicture } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
+import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
@@ -15,6 +16,8 @@ export interface ExportedCollage {
   picture(): Picture | undefined;
   /** A name in `canvasSizes`. */
   readonly sizeName: string;
+  /** Tries again to load the fonts of the texts that are missing. */
+  loadFonts(): void;
 }
 
 export interface Exporting {
@@ -36,6 +39,8 @@ interface PictureReady {
   readonly isDownloaded: boolean;
   /** The device didn't take it. */
   readonly sharingFailed: boolean;
+  /** Otherwise a text is in the device's font, because ours could not be loaded. */
+  readonly hasFonts: boolean;
 }
 
 /** It could be shared, but the collage changed since. */
@@ -106,6 +111,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const picture = detail.value ? collage.picture() : undefined;
     if (!picture) return;
     content.removeAttribute("final-focus");
+    collage.loadFonts();
     Object.values(pictureScales).forEach((scaleFor, i) => {
       const { width, height } = pictureSize(picture.collage, scaleFor(picture.collage.canvas));
       scale.querySelectorAll(".note")[i]!.textContent = `${width} × ${height}`;
@@ -163,6 +169,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       return;
     }
     const factor = pictureScales[choices.scale](picture.collage.canvas);
+    const hasFonts = hasTextFonts(picture.texts);
     const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(collage.sizeName, factor), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
@@ -186,7 +193,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }
     stop();
     if (outcome.kind === "finished" && hasChanged && canShare(outcome.file)) showResult({ kind: "outdated", isDownloaded: true });
-    else showResult(outcome.kind === "finished" ? { kind: "ready", picture: outcome, isDownloaded: !forSharing, sharingFailed: false } : outcome);
+    else showResult(outcome.kind === "finished" ? { kind: "ready", picture: outcome, isDownloaded: !forSharing, sharingFailed: false, hasFonts } : outcome);
   }
 
   async function share(outcome: PictureReady): Promise<void> {
@@ -203,9 +210,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     announce("Shared");
   }
 
-  function downloadInstead({ picture }: PictureReady): void {
-    download(picture.file);
-    showResult({ kind: "ready", picture, isDownloaded: true, sharingFailed: false });
+  function downloadInstead(outcome: PictureReady): void {
+    download(outcome.picture.file);
+    showResult({ ...outcome, isDownloaded: true, sharingFailed: false });
   }
 
   const verb = () => (choices.forSharing ? "Preparing" : "Saving");
@@ -252,8 +259,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     dismissLater(outcome);
   }
 
-  function newsOf({ isDownloaded, sharingFailed }: PictureReady): string {
+  function newsOf({ isDownloaded, sharingFailed, hasFonts }: PictureReady): string {
     if (sharingFailed) return isDownloaded ? "Sharing didn’t work, but it is in Downloads." : "Sharing didn’t work. Save it, or try a smaller size.";
+    if (!hasFonts && !isOfEarlierCollage) return `${isDownloaded ? "Now in Downloads" : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
     return `${isOfEarlierCollage ? "The earlier" : "Your"} collage is ${isDownloaded ? "now in Downloads" : "ready to share"}`;
   }
 
@@ -265,7 +273,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   /** A problem stays, and so does a picture that is nowhere else yet. */
   function dismissLater(outcome: Outcome): void {
     clearTimeout(resultTimer);
-    const isDone = "isDownloaded" in outcome && outcome.isDownloaded;
+    const isDone = "isDownloaded" in outcome && outcome.isDownloaded && (isOfEarlierCollage || outcome.kind === "outdated" || outcome.hasFonts);
     if (isDone || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS);
   }
 
@@ -322,6 +330,7 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated>
     }
     case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return "There isn’t enough free space on this device. Free some space or pick a smaller size.";
+    case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
     case "unknown": return "Something went wrong. Try again, or pick a smaller size.";
   }
 }
