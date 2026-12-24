@@ -1,5 +1,5 @@
 import { clamp, turned } from "./arrangement.ts";
-import type { FaceBox, Photo, PhotoCrop, Point, View } from "./collage.ts";
+import type { FaceBox, Outline, Photo, PhotoCrop, Point, View } from "./collage.ts";
 
 /** Most of the photo's details are gone at 8 times: a 12 MP photo then shows a part of about 500 x 380 pixels. */
 export const photoZoomLimits = { min: 1, max: 8 };
@@ -9,10 +9,14 @@ export const photoZoomLimits = { min: 1, max: 8 };
  * in the upper part. The sides lose the same on both.
  */
 const TOP_LOSS = 1 / 3;
+/** The curve of a circle and the slanted sides of a hexagon cut into heads that are close to the top, so they stay lower. */
+const TOP_LOSS_IN_OUTLINE = 1 / 8;
 /** The most of a photo's height that comes off the top. An upright photo loses a lot in a wide frame, and a third of that can be the whole head. */
 const MOST_OFF_TOP = 0.08;
 /** Room for hair above a face, and a little on its other sides, as parts of the face. */
 const [ROOM_ABOVE, ROOM_AROUND] = [0.35, 0.1];
+/** More room on every side, where a circle or hexagon cuts corners off. */
+const ROOM_IN_OUTLINE = 0.25;
 /** The part of a face with the eyes and the mouth. When the whole face doesn't fit, this has to do. */
 const [EYES_START, MOUTH_END] = [0.25, 0.9];
 
@@ -27,7 +31,7 @@ export function usablePhotoZoom(crop: PhotoCrop | undefined): number {
  * The photo's size can be that of the original or of any smaller copy; the answer is in the same pixels.
  */
 export function coverCrop(
-  photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number, crop?: PhotoCrop,
+  photoWidth: number, photoHeight: number, cellWidth: number, cellHeight: number, crop: PhotoCrop | undefined, outline: Outline,
 ): [number, number, number, number] {
   const zoom = usablePhotoZoom(crop);
   const unzoomedWidth = Math.min(photoWidth, photoHeight * cellWidth / cellHeight);
@@ -36,13 +40,14 @@ export function coverCrop(
   const [lostWidth, lostHeight] = [photoWidth - unzoomedWidth, photoHeight - unzoomedHeight];
   // The same part of the loss at every zoom, so zooming in never jumps.
   let leftLoss = 1 / 2;
-  let topLoss = Math.min(TOP_LOSS, (MOST_OFF_TOP * photoHeight) / lostHeight);
+  let topLoss = Math.min(outline === "rectangle" ? TOP_LOSS : TOP_LOSS_IN_OUTLINE, (MOST_OFF_TOP * photoHeight) / lostHeight);
   if (crop?.faces?.length) {
+    const more = outline === "rectangle" ? 0 : ROOM_IN_OUTLINE;
     // One of the two is 0, or almost after rounding.
     if (lostWidth > photoWidth * 1e-9)
-      leftLoss = startWithFaces(photoWidth, unzoomedWidth, lostWidth * leftLoss, crop.faces.map((face) => faceSpans(face.x, face.width, photoWidth, [-ROOM_AROUND, 1 + ROOM_AROUND], [ROOM_AROUND, 1 - ROOM_AROUND]))) / lostWidth;
+      leftLoss = startWithFaces(photoWidth, unzoomedWidth, lostWidth * leftLoss, crop.faces.map((face) => faceSpans(face.x, face.width, photoWidth, [-ROOM_AROUND - more, 1 + ROOM_AROUND + more], [ROOM_AROUND, 1 - ROOM_AROUND]))) / lostWidth;
     if (lostHeight > photoHeight * 1e-9)
-      topLoss = startWithFaces(photoHeight, unzoomedHeight, lostHeight * topLoss, crop.faces.map((face) => faceSpans(face.y, face.height, photoHeight, [-ROOM_ABOVE, 1 + ROOM_AROUND], [EYES_START, MOUTH_END]))) / lostHeight;
+      topLoss = startWithFaces(photoHeight, unzoomedHeight, lostHeight * topLoss, crop.faces.map((face) => faceSpans(face.y, face.height, photoHeight, [-ROOM_ABOVE - more, 1 + ROOM_AROUND + more], [EYES_START, MOUTH_END]))) / lostHeight;
   }
   return [partStart(photoWidth, width, leftLoss, crop?.x), partStart(photoHeight, height, topLoss, crop?.y), width, height];
 }
@@ -88,9 +93,9 @@ function partStart(whole: number, part: number, usualLoss: number, point: number
  * It gives a crop also when nothing moved, so don't store the answer for a click: that would be an undo step without a change.
  */
 export function movePhotoInFrame(
-  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, dx: number, dy: number,
+  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, dx: number, dy: number, outline: Outline,
 ): PhotoCrop {
-  const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop);
+  const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop, outline);
   // The photo's own directions, in the photo's pixels.
   const move = turned(dx, dy, -angle || 0);
   const perPixel = width / (frame.width * view.scale);
@@ -117,12 +122,12 @@ export function movePhotoInFrame(
  * It gives a crop also when nothing changed, like `movePhotoInFrame`.
  */
 export function zoomPhotoInFrame(
-  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, factor: number, at: Point,
+  photo: Photo, frame: { readonly width: number; readonly height: number }, angle: number, view: View, factor: number, at: Point, outline: Outline,
 ): PhotoCrop {
   const zoom = usablePhotoZoom({ zoom: usablePhotoZoom(photo.crop) * factor });
-  const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop);
+  const [x, y, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop, outline);
   const zoomed: Photo = { ...photo, crop: { ...photo.crop, zoom } };
-  const [zoomedX, zoomedY, zoomedWidth, zoomedHeight] = coverCrop(photo.width, photo.height, frame.width, frame.height, zoomed.crop);
+  const [zoomedX, zoomedY, zoomedWidth, zoomedHeight] = coverCrop(photo.width, photo.height, frame.width, frame.height, zoomed.crop, outline);
   // How far the zoom alone takes that place away, along the photo's own directions. Moving the photo takes it back.
   const perPixel = (frame.width * view.scale) / zoomedWidth;
   const place = turned(at.x, at.y, -angle || 0);
@@ -131,13 +136,13 @@ export function zoomPhotoInFrame(
     (zoomedX + partX * zoomedWidth - (x + partX * width)) * perPixel,
     (zoomedY + partY * zoomedHeight - (y + partY * height)) * perPixel, angle,
   );
-  return movePhotoInFrame(zoomed, frame, angle, view, back.x, back.y);
+  return movePhotoInFrame(zoomed, frame, angle, view, back.x, back.y, outline);
 }
 
 /** Where all of the photo is, also what the frame at `placement` cuts off, before turning around its own center. */
-export function wholePhotoPlacement(photo: Photo, placement: ArrayLike<number>, angle: number): [number, number, number, number] {
+export function wholePhotoPlacement(photo: Photo, placement: ArrayLike<number>, angle: number, outline: Outline): [number, number, number, number] {
   const [frameX, frameY, frameWidth, frameHeight] = Array.from(placement) as [number, number, number, number];
-  const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, frameWidth, frameHeight, photo.crop);
+  const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, frameWidth, frameHeight, photo.crop, outline);
   const scale = frameWidth / partWidth;
   const [width, height] = [photo.width * scale, photo.height * scale];
   const fromFrame = turned((photo.width / 2 - x - partWidth / 2) * scale, (photo.height / 2 - y - partHeight / 2) * scale, angle);

@@ -53,6 +53,14 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     await expect(page.locator("#saving")).toBeHidden();
   });
 
+// A pattern has many more edges.
+for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005]] as const)
+  test(`a collage saved with the preset ${name} is what is on screen`, async ({ page }) => {
+    await choose(page, await generatePhotos(page, photos));
+    await page.locator("#preset-strip").getByRole("radio", { name }).click();
+    await expectSavedAsShown(page, edges);
+  });
+
 test("a saved picture shows the faces that the screen shows", async ({ page }) => {
   const [topColor, color] = ["#d02020", "#2050d0"];
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
@@ -110,6 +118,22 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expect(ring).toBeHidden();
   await expectSavedAsShown(page);
 });
+
+// Every edge is slanted or round, so more pixels lie on one.
+for (const layout of ["Honeycomb", "Circles"])
+  test(`${layout} is saved as it is on screen, also with a crop and in Freeform`, async ({ page }) => {
+    await choose(page, await generatePhotos(page, photos));
+    await page.getByRole("radio", { name: layout }).click();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowUp");
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+    await expectSavedAsShown(page, 0.002);
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await expectSavedAsShown(page, 0.002);
+  });
 
 test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
@@ -350,8 +374,12 @@ test.describe("on a touch screen", () => {
 
   test("the collage keeps its size until the last finger is up", async ({ page }) => {
     await choose(page, await generatePhotos(page, photos));
+    // A tall collage, because a wide one has room to spare above and below it.
+    await page.locator("#panel-choice [value=settings]").click();
+    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
-    await exportPicture(page, "PNG", "Quick share");
+    await exportPicture(page, "PNG", "Full quality");
     await expect(page.locator("#saving-result")).toBeVisible();
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const smaller = await zoom.textContent();
@@ -424,7 +452,7 @@ test.describe("on a touch screen", () => {
           await page.setViewportSize({ width, height });
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           // Without scrolling, which a click would do first.
-          const covered = await page.locator("#empty button").evaluateAll((buttons) =>
+          const covered = await page.locator("#empty button:visible").evaluateAll((buttons) =>
             buttons.filter((button) => {
               const { left, right, top, bottom } = button.getBoundingClientRect();
               return [[left + 9, top + 9], [right - 9, bottom - 9]].some(([x, y]) => !button.contains(document.elementFromPoint(x!, y!)));
@@ -503,7 +531,7 @@ test("photos whose files are gone or changed are named, and nothing is saved", a
     await expect(page.locator("#unreadable-names li")).toHaveText(["a.jpg", "<b>b.jpg"]);
     expect(await storedPictures(page)).toBe(0);
     expect(downloads).toBe(0);
-    await page.getByRole("button", { name: "Dismiss" }).click();
+    await page.locator("#dismiss-saving-result").click();
     await expect(page.locator("#saving-result")).toBeHidden();
     await expect(page.getByRole("button", { name: "Export" })).toBeFocused();
   } finally {
@@ -572,11 +600,15 @@ test("a browser without private storage still saves", async ({ page }) => {
   expect(await storedPictures(page)).toBe(0);
 });
 
-test("several exports keep at most four files and no worker", async ({ page }) => {
+test("several exports keep no worker, and their files go after a minute", async ({ page }) => {
+  await page.clock.install();
+  await page.reload(); // So the page never has the real clock.
   await choose(page, await generatePhotos(page, photos));
   for (let i = 0; i < 5; i++) await exportPicture(page, "PNG", "Quick share");
-  expect(await storedPictures(page)).toBe(4);
+  expect(await storedPictures(page)).toBe(5);
   expect(page.workers().filter((worker) => worker.url().includes("picture-worker"))).toEqual([]);
+  await page.clock.runFor(60_000);
+  await expect.poll(() => storedPictures(page)).toBe(0);
 });
 
 test("on a phone everything fits", async ({ page }) => {
@@ -594,7 +626,7 @@ test("on a phone everything fits", async ({ page }) => {
 });
 
 /** Saves a picture and compares it with the fitted collage in the window. */
-async function expectSavedAsShown(page: Page): Promise<void> {
+async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
@@ -622,7 +654,7 @@ async function expectSavedAsShown(page: Page): Promise<void> {
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
     return different / (width * height);
   }, { screen, saved, place });
-  expect(share).toBeLessThan(0.001); // Edges only.
+  expect(share).toBeLessThan(edges);
 }
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {

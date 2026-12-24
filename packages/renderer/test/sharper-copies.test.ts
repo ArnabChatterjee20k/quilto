@@ -86,7 +86,7 @@ test("copies fit their square and the photo, are never enlarged, and are sharp e
           expect(copy.x + copy.width, problem).toBeLessThanOrEqual(photo.photo.width);
           expect(copy.y + copy.height, problem).toBeLessThanOrEqual(photo.photo.height);
           // It holds what the photo shows, or else a blurry edge would remain.
-          const [x, y, width, height] = coverCrop(photo.photo.width, photo.photo.height, photo.shownWidth, photo.shownHeight);
+          const [x, y, width, height] = coverCrop(photo.photo.width, photo.photo.height, photo.shownWidth, photo.shownHeight, undefined, "rectangle");
           expect(Math.max(copy.x - x, copy.y - y), problem).toBeLessThan(0.01);
           expect(Math.min(copy.x + copy.width - x - width, copy.y + copy.height - y - height), problem).toBeGreaterThan(-0.01);
           // Rounding a side up to a multiple of 16 is the only enlarging.
