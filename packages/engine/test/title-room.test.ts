@@ -80,3 +80,43 @@ it("however high the title is, photos keep some of the canvas", () => {
     for (let i = 0; i < 9; i++) expect(Math.min(placements[i * 4 + 2]!, placements[i * 4 + 3]!), layout.kind).toBeGreaterThan(30);
   }
 });
+
+/** In rows, a photo and the one to its right begin and end at the same height. In columns, that goes for the sides of the one below it. */
+function areRows(placements: ArrayLike<number>, large: number): boolean {
+  const key = (...lengths: number[]) => lengths.map((length) => Math.round(length * 10)).join(" ");
+  const tiles = Array.from({ length: placements.length / 4 - large }, (_, i) => [0, 1, 2, 3].map((side) => placements[(i + large) * 4 + side]!) as [number, number, number, number]);
+  const [starts, tops] = [new Set(tiles.map(([x, y, , height]) => key(x, y, height))), new Set(tiles.map(([x, y, width]) => key(x, y, width)))];
+  const hasNear = (known: ReadonlySet<string>, first: number, second: number, third: number, moves: "first" | "second") =>
+    [-0.1, 0, 0.1].some((off) => known.has(key(first + (moves === "first" ? off : 0), second + (moves === "second" ? off : 0), third)));
+  const beside = tiles.filter(([x, y, width, height]) => hasNear(starts, x + width, y, height, "first")).length;
+  const below = tiles.filter(([x, y, width, height]) => hasNear(tops, x, y + height, width, "second")).length;
+  return beside > below;
+}
+
+it.each([45, 191, 1000])("neither a title nor the margin turns rows around %i photos' large ones into columns, or columns into rows", (count) => {
+  const seen = new Set<boolean>();
+  for (const canvas of [...canvases, { width: 6000, height: 4000 }, { width: 2160, height: 2160 }, { width: 2400, height: 3000 }])
+    for (const at of ["corner", "center"] as const)
+      for (const large of [1, 2, 5])
+        for (const [mix, shapes] of Object.entries({ mixed: [4 / 3, 3 / 4, 3 / 2, 2 / 3], upright: [3 / 4, 3 / 4, 2 / 3, 4 / 3], wide: [3 / 2, 4 / 3, 16 / 9, 3 / 4] })) {
+          const photos = Array.from({ length: count }, (_, i): Photo => ({ id: `${i}`, width: 1000 * shapes[(i * i + (i >> 2)) % 4]!, height: 1000 }));
+          const rowsWith = (part: number, margin: number) =>
+            areRows(placeLayout(photos, { ...collage(canvas, { kind: "feature", at, large }, part > 0 ? { side: "top", height: canvas.height * part } : undefined), margin, gap: 0 }).placements, large);
+          const plain = rowsWith(0, 0);
+          seen.add(plain);
+          for (const [part, margin] of [[0, 150], [0.05, 60], [0.12, 0], [0.25, 60], [0.4, 0]] as const)
+            expect(rowsWith(part, margin), `${canvas.width} x ${canvas.height}, ${at}, ${large} large, ${mix}, title ${part}, margin ${margin}`).toBe(plain);
+        }
+  expect(seen.size).toBe(2);
+}, 120_000);
+
+it("a title in Large photos takes about its own part of each wide photo, and no more", () => {
+  const photos = Array.from({ length: 191 }, (_, i): Photo => ({ id: `${i}`, width: [900, 1600, 1200, 900][i % 4]!, height: [1200, 1200, 900, 1200][i % 4]! }));
+  for (const canvas of [{ width: 7087, height: 4724 }, ...canvases]) {
+    const areaOfWide = (part: number) => {
+      const { placements } = placeLayout(photos, collage(canvas, { kind: "feature", at: "corner", large: 2 }, part > 0 ? { side: "top", height: canvas.height * part } : undefined));
+      return photos.reduce((sum, { width, height }, i) => sum + (i > 1 && width > height ? placements[i * 4 + 2]! * placements[i * 4 + 3]! : 0), 0);
+    };
+    for (const part of [0.05, 0.1, 0.2]) expect(areaOfWide(part) / areaOfWide(0), `${canvas.width} x ${canvas.height}, ${part}`).toBeGreaterThan((1 - part) * 0.75);
+  }
+});
