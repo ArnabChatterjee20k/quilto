@@ -34,7 +34,10 @@ export function parseTexts(value: unknown): ParsedTexts {
         const read = text(value[i], `texts[${i}]`);
         if (ids.has(read.id)) throw new InvalidValue(`texts[${i}].id is used by another text.`);
         ids.add(read.id);
-        texts.push(read);
+        const { titleAt, ...untitled } = read;
+        const isSecondTitle = titleAt !== undefined && texts.some((other) => other.titleAt);
+        if (isSecondTitle) problems.push(`texts[${i}] is a second title.`);
+        texts.push(isSecondTitle ? untitled : read);
       });
     }
     if (length > limits.texts) problems.push(`Only the first ${limits.texts} texts can be kept.`);
@@ -60,6 +63,8 @@ function text(value: unknown, name: string): CollageText {
     color: opaqueColor(from.color, `${name}.color`),
     align: oneOf(from.align, `${name}.align`, ["left", "center", "right"]),
     backing: backing(from.backing, `${name}.backing`),
+    ...(from.titleAt !== undefined && { titleAt: oneOf(from.titleAt, `${name}.titleAt`, ["top", "bottom"]) }),
+    ...(from.followsBackground === true && { followsBackground: true }),
   };
 }
 

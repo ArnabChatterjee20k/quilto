@@ -318,7 +318,7 @@ const checks: Record<string, () => Promise<void>> = {
     const picture = await pictureOf();
     for (let i = 0; i < 5; i++) {
       await new Promise<void>((resolve) => {
-        const saving = savePicture(picture, { format: "jpeg", scale: 0.5 }, 300, (part) => {
+        const saving = savePicture(picture, { format: "jpeg", scale: 0.5 }, 300, "test", (part) => {
           if (part < 1) return;
           saving.cancel();
           resolve();
@@ -347,7 +347,7 @@ const checks: Record<string, () => Promise<void>> = {
     try {
       for (const wait of [0, 30, 60, 100, 200, 400]) {
         refusals = 6;
-        const saving = savePicture({ ...picture, photos: Array(200).fill(picture.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, () => {});
+        const saving = savePicture({ ...picture, photos: Array(200).fill(picture.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, "test", () => {});
         await new Promise((resolve) => setTimeout(resolve, wait));
         saving.cancel();
       }
@@ -367,10 +367,10 @@ const checks: Record<string, () => Promise<void>> = {
     };
     for (const name of await names()) await folder.removeEntry(name);
     const long = await pictureOf({ cornerRadius: 20 });
-    const canceled = savePicture({ ...long, photos: Array(200).fill(long.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, () => {});
+    const canceled = savePicture({ ...long, photos: Array(200).fill(long.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, "test", () => {});
     while ((await names()).length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
     const [first] = await names();
-    expect((await savePicture(long, { format: "jpeg", scale: 0.5 }, 300, () => {}).result).kind === "finished", "the other picture was not saved");
+    expect((await savePicture(long, { format: "jpeg", scale: 0.5 }, 300, "test", () => {}).result).kind === "finished", "the other picture was not saved");
     expect((await names()).length === 2, `there are ${await names()} before Cancel`);
     canceled.cancel();
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -706,7 +706,7 @@ window.runChecks = async (only) => {
 const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoLooks[4]!.adjustments })), crops: chosenCrops });
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });
 async function saveAndDownload(picture: Picture, choices: PictureChoices): Promise<"saved" | PictureProblem> {
-  const outcome = await savePicture(picture, choices, 300, () => {}).result;
+  const outcome = await savePicture(picture, choices, 300, "test", () => {}).result;
   if (outcome.kind !== "finished") return outcome;
   const place = await saveToFolder(outcome.file, new AbortController().signal);
   outcome.release();

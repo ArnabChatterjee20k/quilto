@@ -18,7 +18,7 @@
       <button type="button" id="redo" class="icon" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>
         <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m13 4 4 4-4 4" /><path d="M17 8H8.5a4.5 4.5 0 0 0 0 9H12" /></svg>
       </button>
-      <span id="photo-count" hidden><span></span><span></span></span>
+      <div id="collage-facts" hidden><span id="photo-count"><span></span><span></span></span><button type="button" id="show-size"></button></div>
       <span class="spacer"></span>
       <span id="keeping"></span>
       <button type="button" id="start-over" class="quiet">Start over</button>
@@ -33,12 +33,14 @@
             <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
           </ui-segmented-control>
           <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
-            <ui-segmented-control-item value="quick-share"><span>Quick share</span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="full-quality"><span>Full quality</span><span class="note"></span></ui-segmented-control-item>
-            <ui-segmented-control-item value="large-print"><span>Large print</span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
           <p id="print-note" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
+          <p id="cut-note" aria-live="polite"></p>
+          <button type="button" id="show-cut-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -401,22 +403,9 @@
         </div>
       </details>
 
-      <details name="settings">
+      <details name="settings" id="size-section">
         <summary><span>Size</span><span class="summary"><span id="size-summary"></span></span></summary>
         <div class="controls">
-          <div id="size-sides">
-            <span aria-hidden="true">Width</span>
-            <span aria-hidden="true">Height</span>
-            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
-            <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
-            <button type="button" id="turn-size">Turn</button>
-          </div>
-          <ui-segmented-control id="size-unit" class="tabs" aria-label="Unit" default-value="px">
-            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
-            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
-          </ui-segmented-control>
-          <p id="size-hint" role="status"></p>
           <ui-segmented-control id="size" class="tiles" aria-label="Size" default-value="Photo 3:2">
             <ui-segmented-control-item value="Square"><i style="width: 40px; height: 40px"></i>Square</ui-segmented-control-item>
             <ui-segmented-control-item value="Post 4:5"><i style="width: 32px; height: 40px"></i>Post 4:5</ui-segmented-control-item>
@@ -432,6 +421,19 @@
             <ui-segmented-control-item value="80 × 60 cm"><i style="width: 40px; height: 30px"></i>80 × 60 cm</ui-segmented-control-item>
             <ui-segmented-control-item value="own"><i id="own-shape"></i>Your own</ui-segmented-control-item>
           </ui-segmented-control>
+          <div id="size-sides">
+            <span aria-hidden="true">Width</span>
+            <span aria-hidden="true">Height</span>
+            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+            <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+            <button type="button" id="turn-size">Turn</button>
+          </div>
+          <ui-segmented-control id="size-unit" class="tabs" aria-label="Unit" default-value="px">
+            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
+            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="size-hint" role="status"></p>
         </div>
       </details>
 
@@ -669,6 +671,11 @@
               <textarea id="text-words" dir="auto" rows="2" maxlength="500" placeholder="Type your text" aria-label="Words" enterkeyhint="enter"></textarea>
               <button type="button" id="stop-typing" class="primary">Done</button>
             </div>
+            <ui-segmented-control id="title-place" class="tabs" aria-label="Place" default-value="photos">
+              <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom">Bottom</ui-segmented-control-item>
+              <ui-segmented-control-item value="photos">On the photos</ui-segmented-control-item>
+            </ui-segmented-control>
             <ui-segmented-control id="text-font" class="tiles" aria-label="Font" default-value="montserrat"></ui-segmented-control>
             <ui-slider id="text-size" min="2" max="30" step="0.5" default-value="9">
               <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
@@ -713,6 +720,7 @@
               </ui-slider-control>
             </ui-slider>
           </div>
+          <button type="button" id="add-title">Add title</button>
           <button type="button" id="add-text">Add text</button>
         </div>
       </details>
