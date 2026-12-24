@@ -26,8 +26,21 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run check:pixels -w @quilto/renderer
       - run: npm run check:pictures -w @quilto/web
-      - run: npm run e2e -w @quilto/web
       - run: npm run bench -w @quilto/web
+  # The browser tests, split over machines so that they stay well within the time limit.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/3
   imaging:
     runs-on: ubuntu-latest
     timeout-minutes: 15
