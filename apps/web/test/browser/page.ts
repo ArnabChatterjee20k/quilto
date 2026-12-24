@@ -1,4 +1,5 @@
 import { adjustmentAmounts, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
+import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture } from "../../src/picture-drawing.ts";
@@ -184,11 +185,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   }
   renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
-    const canvas = new OffscreenCanvas(copy.copyWidth, copy.copyHeight);
-    const part = canvas.getContext("2d")!;
-    part.imageSmoothingQuality = "high";
-    part.drawImage(originals[Number(copy.photoId)]!, copy.x, copy.y, copy.width, copy.height, 0, 0, copy.copyWidth, copy.copyHeight);
-    renderer.setSharperCopy(copy, canvas.transferToImageBitmap());
+    renderer.setSharperCopy(copy, await copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight));
   }
   renderer.draw();
   for (const original of originals) original.close();

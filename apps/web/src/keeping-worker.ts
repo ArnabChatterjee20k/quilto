@@ -599,9 +599,7 @@ async function doNext(): Promise<boolean> {
   const smallOnes = [...needed].filter((id) => !storedPictures.has(id) && known.has(id)).slice(0, SMALL_COPIES_PER_WRITE);
   if (smallOnes.length > 0) {
     for (const id of smallOnes) withoutFaces.delete(id);
-    await write(["pictures"], (stores) => {
-      for (const id of smallOnes) stores("pictures").put(packPicture(known.get(id)!.picture), [collageId, id]);
-    });
+    await keep("pictures", smallOnes.map((id) => [[collageId, id], packPicture(known.get(id)!.picture)]));
     for (const id of smallOnes) storedPictures.add(id);
     removeLaterIfUnneeded(smallOnes);
     return true;
@@ -653,11 +651,8 @@ function* waitingOriginals(): Generator<string, undefined> {
 
 async function writeChoices(): Promise<void> {
   const writing = waitingChoices!;
-  await write(["collages"], (stores) => {
-    // An empty collage is nothing to come back to.
-    if (writing.choices.photoIds.length > 0) stores("collages").put(packCollage(writing), collageId);
-    else stores("collages").delete(collageId);
-  });
+  if (writing.choices.photoIds.length > 0) await keep("collages", [[collageId, packCollage(writing)]]);
+  else await write(["collages"], (stores) => void stores("collages").delete(collageId)); // Nothing to come back to.
   if (waitingChoices === writing) waitingChoices = undefined;
 }
 
@@ -678,7 +673,7 @@ async function keepOriginal(id: string): Promise<void> {
   try {
     // Without its name, which would stay on the disk after the photo is gone: the database only deletes it at some later time.
     const original = new File([file], "", { type: file.type, lastModified: file.lastModified });
-    await write(["originals"], (stores) => void stores("originals").put(original, [collageId, id]));
+    await keep("originals", [[[collageId, id], original]]);
     if (owner === collageId) storedOriginals.add(id);
   } catch {
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
@@ -785,6 +780,28 @@ function stored<Value>(name: StoreName, ask: (store: IDBObjectStore) => IDBReque
     request.onsuccess = () => resolve(request.result as Value);
     request.onerror = () => reject(request.error);
   });
+}
+
+/**
+ * Also makes sure that it can be read back. Some private windows take everything and keep nothing, and say nothing about
+ * it. Then the rest of the visit does without the database. Looking at one value is enough, because all are written or none.
+ */
+async function keep(name: StoreName, values: readonly (readonly [IDBValidKey, Blob | PackedCollage])[]): Promise<void> {
+  const written = write([name], (stores) => {
+    for (const [key, value] of values) stores(name).put(value, key);
+  });
+  const [key, value] = values.at(-1)!;
+  // Asked for now, so nothing that is deleted later can come in between.
+  const [found] = await Promise.all([stored<unknown>(name, (all) => all.get(key)).catch(() => undefined), written]);
+  if (await isSame(found, value)) return;
+  database?.close();
+  database = undefined;
+  throw new Error("What was written can’t be read back");
+}
+
+async function isSame(found: unknown, value: Blob | PackedCollage): Promise<boolean> {
+  const [there, given] = [found, value].map((one) => (one instanceof Blob ? one : (one as PackedCollage | undefined)?.data));
+  return there instanceof Blob && there.size === given!.size && (await there.slice(-1).arrayBuffer().then(() => true, () => false));
 }
 
 /** All of it or nothing. */

@@ -55,7 +55,7 @@ async function decode(file: File): Promise<DecodedPicture> {
     const { width, height } = original;
     const scale = Math.min(1, BACKGROUND_PICTURE_SIZE / Math.max(width, height));
     const sideOf = (side: number) => Math.max(1, Math.round(side * scale));
-    const bitmap = copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
+    const bitmap = await copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
     return { bitmap, width, height, sample: sampleOf(bitmap) };
   } finally {
     original.close();
