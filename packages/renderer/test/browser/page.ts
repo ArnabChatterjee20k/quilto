@@ -1,4 +1,4 @@
-import { fitView, placePhotos, type Collage } from "@quilto/engine";
+import { fitView, placePhotos, type Collage, type PhotoCrop } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE, type RendererStats, type SharperCopy } from "../../src/index.ts";
 import { backgroundChecks } from "./backgrounds.ts";
 import {
@@ -23,6 +23,9 @@ export interface Measurement extends RendererStats {
   /** One turned tile moves: a new `setCollage` with angles, and a draw. */
   readonly medianDragFrameMs: number;
   readonly slowestDragFrameMs: number;
+  /** One photo is zoomed and moved in its frame: a new `setCollage` with crops, and a draw. */
+  readonly medianCropFrameMs: number;
+  readonly slowestCropFrameMs: number;
   readonly restoreMs: number;
   /** `updateSharperCopies` with every photo needing more pixels than its thumbnail has. */
   readonly slowestSharperUpdateMs: number;
@@ -766,6 +769,122 @@ const checks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a zoomed and moved photo shows the chosen part and fills its frame, also turned, moved past its sharper copy or at the limits"() {
+    // Red grows along the photo and blue down it. Green never shows, so an empty edge would.
+    const originals = [smoothOriginal(1600, 1200), smoothOriginal(1200, 1600), smoothOriginal(3000, 500), smoothOriginal(500, 3000)];
+    const originalOf = (photoId: string) => originals[Number(photoId.split("-")[1]) % 4]!;
+    const crops: (PhotoCrop | undefined)[] = [
+      { zoom: 2 }, { zoom: 3, x: 0.3, y: 0.7 }, { zoom: 1, x: 0.1 }, { zoom: 1, y: 0.9 },
+      { zoom: 8, x: 0, y: 1 }, { zoom: 1000, x: 0.62, y: 0.5 }, { zoom: 1.4, x: 9, y: -9 }, undefined,
+      { zoom: 5, x: 0.5, y: 0.2 }, { zoom: NaN, x: NaN }, { zoom: 0.1, x: 0.8, y: 0.2 }, { zoom: 2.2, x: 1, y: 0.4 },
+    ];
+    const placements = grid(12, 4, 90, 80, 30).map((value, i) => i % 4 === 3 && i % 8 === 3 ? 60 : i % 4 < 2 ? value + 15 : value);
+    const turns = Float32Array.from(crops, (_, i) => [0, 25, 90, -140][(i + (i >> 2)) % 4]!);
+    for (const [pixelRatio, angles] of [[1, undefined], [2, undefined], [2, turns]] as const) {
+      const stage = openStage(500, 350, pixelRatio);
+      const photoIds = ids(12);
+      for (const id of photoIds) await setOriginal(stage, id, originalOf(id));
+      const show = (shown: typeof crops) =>
+        stage.renderer.setCollage(collageOf(500, 350, { gap: 1, background: [0, 1, 0, 1] }), photoIds, placements, angles, shown);
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      const compare = (shown: typeof crops) => {
+        show(shown);
+        const pixels = stage.pixels();
+        for (let i = 0; i < 12; i++) {
+          const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+          const { width: photoWidth, height: photoHeight } = originalOf(photoIds[i]!);
+          const crop = shown[i];
+          const zoom = Math.min(8, Math.max(1, crop?.zoom || 1));
+          const scale = Math.max(width / photoWidth, height / photoHeight) * zoom;
+          const centerOf = (whole: number, part: number, loss: number, point: number | undefined) =>
+            point === undefined || Number.isNaN(point) ? (whole - part) * loss + part / 2 : Math.min(whole - part / 2, Math.max(part / 2, point * whole));
+          const centerX = centerOf(photoWidth, width / scale, 1 / 2, crop?.x), centerY = centerOf(photoHeight, height / scale, 1 / 3, crop?.y);
+          const angle = (angles?.[i] ?? 0) * Math.PI / 180;
+          const range = (side: number) => 255 * Math.min(1, side * 2 / Math.max(photoWidth, photoHeight));
+          for (let y = -height / 2 + 1.25; y < height / 2 - 1; y += 3.5) {
+            for (let x = -width / 2 + 1.25; x < width / 2 - 1; x += 3.5) {
+              const pixelX = Math.floor((left + width / 2 + x * Math.cos(angle) - y * Math.sin(angle)) * pixelRatio);
+              const pixelY = Math.floor((top + height / 2 + x * Math.sin(angle) + y * Math.cos(angle)) * pixelRatio);
+              const color: Color = [
+                range(photoWidth) * (centerX + x / scale) / photoWidth, 0, range(photoHeight) * (centerY + y / scale) / photoHeight, 255];
+              try {
+                expectPixel(stage, pixels, pixelX, pixelY, color, 5);
+              } catch (error) {
+                throw new Error(`photo ${i}, ${JSON.stringify(crop)}, turned ${angles?.[i]}, ratio ${pixelRatio}: ${error}`);
+              }
+            }
+          }
+        }
+      };
+      compare(crops);
+      if (await sharpen(stage, originalOf) < 8) throw new Error("zoomed photos need sharper copies");
+      compare(crops);
+      // Dragged with the old copies still there: some show partly, some not at all.
+      const calls = countCalls(stage.gl, ["texSubImage2D", "texSubImage3D"]);
+      for (const by of [0.03, -0.05, 0.12, -0.4, 0.5]) {
+        compare(crops.map((crop) => crop && { ...crop, x: (crop.x || 0.5) + by, y: (crop.y || 0.5) - by * 0.7 }));
+      }
+      expectEqual(calls.texSubImage2D! + calls.texSubImage3D!, 0, "uploads while dragging");
+    }
+  },
+
+  async "a zoomed photo is sharp once its copy arrives, and a small drag keeps it sharp"() {
+    const large = detailedOriginal(4000, 3000, 210);
+    const stage = openStage(600, 400, 2);
+    await setOriginal(stage, "a", large);
+    stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+    const differenceAt = (x: number) => {
+      const [zoom, y] = [4, 0.45];
+      stage.renderer.setCollage(collageOf(600, 400), ["a"], Float32Array.of(0, 0, 600, 400), undefined, [{ zoom, x, y }]);
+      const reference = new OffscreenCanvas(1200, 800).getContext("2d")!;
+      reference.imageSmoothingQuality = "high";
+      reference.drawImage(large, x * 4000 - 500, y * 3000 - 1000 / 3, 1000, 2000 / 3, 0, 0, 1200, 800);
+      return meanDifference(stage.pixels(), reference.getImageData(0, 0, 1200, 800).data);
+    };
+    const blurry = differenceAt(0.4);
+    expectEqual(await sharpen(stage, () => large), 1, "copies made");
+    const sharp = differenceAt(0.4), moved = differenceAt(0.415), movedFar = differenceAt(0.5);
+    sharpness.push(`zoomed 4 times: ${[blurry, sharp, moved, movedFar].map((value) => value.toFixed(2)).join(", then ")}`);
+    if (!(sharp < blurry / 4 && moved < blurry / 4)) throw new Error(`thumbnail ${blurry}, copy ${sharp}, after a small drag ${moved}`);
+    if (!(movedFar < blurry)) throw new Error(`the copy should still help where it reaches: ${movedFar}`);
+    differenceAt(0.402);
+    expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for within the spare edge");
+    differenceAt(0.5);
+    expectEqual(await sharpen(stage, () => large), 1, "copies made after a large drag");
+    if (!(differenceAt(0.5) < blurry / 4)) throw new Error("the new copy should show the new part");
+  },
+
+  async "a photo dragged past its sharper copy turns blurry little by little, not a wide strip at once"() {
+    const large = detailedOriginal(4000, 3000, 210);
+    for (const zoom of [1.5, 4]) {
+      const stage = openStage(400, 300);
+      await setOriginal(stage, "a", large);
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      const show = (dragged: number) => stage.renderer.setCollage(collageOf(400, 300), ["a"], Float32Array.of(0, 0, 400, 300), undefined,
+        [{ zoom, x: 0.45 + dragged / (400 * zoom), y: 0.45 }]);
+      const reference = new OffscreenCanvas(400, 300).getContext("2d", { willReadFrequently: true })!;
+      reference.imageSmoothingQuality = "high";
+      /** How far the 80 pixels at the right are from the original. */
+      const blurAt = (dragged: number) => {
+        show(dragged);
+        const width = 4000 / zoom, height = 3000 / zoom;
+        reference.drawImage(large, (0.45 + dragged / (400 * zoom)) * 4000 - width / 2, 0.45 * 3000 - height / 2, width, height, 0, 0, 400, 300);
+        const expected = reference.getImageData(0, 0, 400, 300).data;
+        const pixels = stage.pixels();
+        let total = 0;
+        for (let i = 0; i < pixels.length; i++) if (i % 1600 >= 1280) total += Math.abs(pixels[i]! - expected[i]!);
+        return total / (80 * 300 * 4);
+      };
+      show(0);
+      await sharpen(stage, () => large);
+      const blur = Array.from({ length: 60 }, (_, i) => blurAt(i * 2));
+      sharpness.push(`dragged at zoom ${zoom}, blur per 12 px: ${blur.filter((_, i) => i % 6 === 0).map((value) => value.toFixed(1)).join(", ")}`);
+      const largestStep = Math.max(...blur.slice(1).map((value, i) => value - blur[i]!));
+      if (!(blur[59]! > blur[0]! + 5)) throw new Error("the drag should run past the copy");
+      if (largestStep > (blur[59]! - blur[0]!) / 5) throw new Error(`zoom ${zoom}: one step adds ${largestStep} of ${blur[59]! - blur[0]!}`);
+    }
+  },
+
   async "turned tiles have smooth edges and keep their size, also without a gap"() {
     const stage = openStage(200, 200);
     await stage.set("a", photo(64, 64, () => WHITE));
@@ -1052,7 +1171,7 @@ const checks: Record<string, () => Promise<void>> = {
 
   async "dispose frees every GPU object"() {
     const getContext = HTMLCanvasElement.prototype.getContext;
-    const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer"];
+    const kinds = ["Texture", "Buffer", "VertexArray", "Program", "Shader", "Framebuffer", "Query"];
     let calls: Record<string, number> | undefined;
     disposeStage();
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: never) {
@@ -1162,6 +1281,16 @@ async function measure(photos: number): Promise<Measurement> {
     dragTimes.push(performance.now() - frameStartedAt);
   }
   dragTimes.sort((a, b) => a - b);
+  const cropTimes: number[] = [];
+  for (let i = 0; i < 120; i++) {
+    await new Promise(requestAnimationFrame);
+    const crops = photoIds.map((_, photo) => photo === 0 ? { zoom: 1 + i / 40, x: i / 120, y: 0.4 } : photo % 3 ? undefined : { zoom: 2, x: 0.3, y: 0.6 });
+    const frameStartedAt = performance.now();
+    stage.renderer.setCollage(dragCollage, photoIds, dragged, angles, crops);
+    stage.renderer.draw();
+    cropTimes.push(performance.now() - frameStartedAt);
+  }
+  cropTimes.sort((a, b) => a - b);
   let slowestSharperUpdateMs = 0;
   for (const scale of [0.5, 4, 8, 16]) {
     stage.renderer.setView({ scale, offsetX: 0, offsetY: 0 });
@@ -1173,7 +1302,8 @@ async function measure(photos: number): Promise<Measurement> {
   return {
     photos, setThumbnailMs, medianImportFrameMs: importTimes[30]!, slowestImportFrameMs: importTimes[59]!,
     medianPanDrawMs: drawTimes[30]!, slowestPanDrawMs: drawTimes[59]!,
-    medianDragFrameMs: dragTimes[60]!, slowestDragFrameMs: dragTimes[119]!, restoreMs, slowestSharperUpdateMs, ...stats,
+    medianDragFrameMs: dragTimes[60]!, slowestDragFrameMs: dragTimes[119]!,
+    medianCropFrameMs: cropTimes[60]!, slowestCropFrameMs: cropTimes[119]!, restoreMs, slowestSharperUpdateMs, ...stats,
   };
 }
 

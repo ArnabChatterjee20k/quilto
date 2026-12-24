@@ -1,9 +1,9 @@
-import type { Collage, Placements, View } from "@quilto/engine";
+import { coverCrop, usablePhotoZoom, type Collage, type PhotoCrop, type Placements, type View } from "@quilto/engine";
 import { turnOf } from "./turn.ts";
-import { coverCrop, SLOT_SIZE, TOP_LOSS } from "./thumbnail-atlas.ts";
+import { SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 /**
- * A larger copy of the middle of one photo, for a photo shown bigger than its thumbnail can cover.
+ * A larger copy of the shown part of one photo, for a photo shown bigger than its thumbnail can cover.
  * x, y, width and height are the part of the upright original to copy, in its pixels.
  */
 export interface SharperCopy {
@@ -38,7 +38,9 @@ export interface ShownPhoto {
   readonly photo: PhotoSize;
   /** Device pixels per pixel of the original. */
   readonly scale: number;
-  /** The part of the original inside the cell. */
+  /** The part of the original inside the cell, in its pixels. */
+  readonly shownX: number;
+  readonly shownY: number;
   readonly shownWidth: number;
   readonly shownHeight: number;
   /** How much of the canvas on screen it covers, in square canvas pixels. 0 when it is off screen. */
@@ -49,6 +51,7 @@ export interface ShownPhoto {
 export function photosNeedingMore(
   collage: Collage, photoIds: readonly string[], placements: Placements, view: View, pixelRatio: number,
   element: PhotoSize, sizeOf: (photoId: string) => PhotoSize | undefined, angles?: Float32Array,
+  crops?: readonly (PhotoCrop | undefined)[],
 ): Map<string, ShownPhoto> {
   const found = new Map<string, ShownPhoto>();
   const canvasScale = view.scale * pixelRatio;
@@ -65,9 +68,9 @@ export function photosNeedingMore(
     const photo = sizeOf(photoIds[i]!);
     if (!photo) continue;
     const longestSide = Math.max(photo.width, photo.height);
-    const scale = Math.max(width / photo.width, height / photo.height) * canvasScale;
+    const scale = Math.max(width / photo.width, height / photo.height) * usablePhotoZoom(crops?.[i]) * canvasScale;
     if (longestSide <= SLOT_SIZE || !(longestSide * scale > SLOT_SIZE * THUMBNAIL_STRETCH)) continue;
-    const [, , shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height);
+    const [shownX, shownY, shownWidth, shownHeight] = coverCrop(photo.width, photo.height, width, height, crops?.[i]);
     // How much of the box around the turned tile is on screen stands for how much of the tile is.
     const [cos, sin] = turnOf(angles?.[i]).map(Math.abs) as [number, number];
     const reachX = (width * cos + height * sin) / 2, reachY = (width * sin + height * cos) / 2;
@@ -75,13 +78,16 @@ export function photosNeedingMore(
     const visibleX = Math.max(0, Math.min(right, centerX + reachX) - Math.max(left, centerX - reachX));
     const visibleY = Math.max(0, Math.min(bottom, centerY + reachY) - Math.max(top, centerY - reachY));
     const visibleArea = width * height * (visibleX * visibleY) / (reachX * reachY * 4);
-    // A photo can be in the collage more than once.
+    // A photo can be in the collage more than once. One copy then holds every part shown.
     const other = found.get(photoIds[i]!);
+    const firstX = Math.min(shownX, other?.shownX ?? Infinity), firstY = Math.min(shownY, other?.shownY ?? Infinity);
     found.set(photoIds[i]!, {
       photo,
       scale: Math.max(scale, other?.scale ?? 0),
-      shownWidth: Math.max(shownWidth, other?.shownWidth ?? 0),
-      shownHeight: Math.max(shownHeight, other?.shownHeight ?? 0),
+      shownX: firstX,
+      shownY: firstY,
+      shownWidth: Math.max(shownX + shownWidth, other ? other.shownX + other.shownWidth : 0) - firstX,
+      shownHeight: Math.max(shownY + shownHeight, other ? other.shownY + other.shownHeight : 0) - firstY,
       visibleArea: visibleArea + (other?.visibleArea ?? 0),
     });
   }
@@ -124,17 +130,19 @@ export function shareTexture(shown: ReadonlyMap<string, ShownPhoto>, textureSize
 }
 
 /** The copy that fills a square of `side` pixels as well as the photo needs. */
-export function copyToMake(request: number, photoId: string, { photo, scale, shownWidth, shownHeight }: ShownPhoto, side: number): SharperCopy {
+export function copyToMake(request: number, photoId: string, shownPhoto: ShownPhoto, side: number): SharperCopy {
+  const { photo, scale, shownX, shownY, shownWidth, shownHeight } = shownPhoto;
   const copyScale = Math.min(1, scale * SPARE, side / Math.max(shownWidth, shownHeight));
-  // Cropped like coverCrop, so it contains every smaller crop of the photo.
-  const crop = (whole: number, shown: number, startLoss: number) => {
+  // What is cut off is shared by the two sides as in the cell, so the copy holds all that shows, and usually some more all around.
+  const crop = (whole: number, shownStart: number, shown: number) => {
     const part = Math.min(whole, shown * SPARE, side / copyScale);
     const loss = whole - part;
-    const start = Math.floor(loss * startLoss);
-    return [start, whole - Math.floor(loss * (1 - startLoss)) - start] as const;
+    const startLoss = whole > shown ? shownStart / (whole - shown) : 0;
+    const start = Math.floor(loss * startLoss + 1e-6);
+    return [start, whole - Math.floor(loss * (1 - startLoss) + 1e-6) - start] as const;
   };
-  const [x, width] = crop(photo.width, shownWidth, 1 / 2);
-  const [y, height] = crop(photo.height, shownHeight, TOP_LOSS);
+  const [x, width] = crop(photo.width, shownX, shownWidth);
+  const [y, height] = crop(photo.height, shownY, shownHeight);
   const copySide = (part: number) => Math.min(side, Math.ceil(part * copyScale / SIDE_STEP) * SIDE_STEP);
   return { request, photoId, x, y, width, height, copyWidth: copySide(width), copyHeight: copySide(height) };
 }
@@ -145,9 +153,12 @@ export function squareFor({ copyWidth, copyHeight }: SharperCopy): number {
 }
 
 /** Whether a copy shows everything in the cell as sharply as a new one in a square of `side` would. */
-export function isSharpEnough(copy: SharperCopy, { scale, shownWidth, shownHeight }: ShownPhoto, side: number): boolean {
+export function isSharpEnough(copy: SharperCopy, shown: ShownPhoto, side: number): boolean {
+  const { scale, shownX, shownY, shownWidth, shownHeight } = shown;
+  const holds = (start: number, length: number, shownStart: number, shownLength: number) =>
+    start <= shownStart + 0.5 && start + length >= shownStart + shownLength - 0.5 && length >= shownLength - 0.5;
   const scaleNeeded = Math.min(1, scale, side / Math.max(shownWidth, shownHeight));
-  return copy.width >= shownWidth - 0.5 && copy.height >= shownHeight - 0.5
+  return holds(copy.x, copy.width, shownX, shownWidth) && holds(copy.y, copy.height, shownY, shownHeight)
     && Math.min(copy.copyWidth / copy.width, copy.copyHeight / copy.height) >= scaleNeeded * 0.95;
 }
 

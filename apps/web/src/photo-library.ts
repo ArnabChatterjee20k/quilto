@@ -27,8 +27,11 @@ export interface PhotoLibrary {
   show(photoIds: readonly string[], backgroundPhotoId?: string): void;
   /** Drops every photo that is not in here. */
   keepOnly(photoIds: ReadonlySet<string>): void;
-  /** The photos that can be shown: all but the ones that could not be opened. Until its shape is known, a photo is square. */
-  photosOf(photoIds: readonly string[]): Photo[];
+  /**
+   * The photos that can be shown: all but the ones that could not be opened. Until its shape is known, a photo is square.
+   * It is the same list every time until something changes.
+   */
+  photosOf(photoIds: readonly string[]): readonly Photo[];
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
@@ -58,6 +61,8 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
   /** Decoded, waiting to be copied to the GPU. */
   const arrivals: DecodedPhoto[] = [];
   let importIds: string[] = [];
+  /** The last answer of `photosOf`. */
+  let listed: { photoIds: readonly string[]; photos: readonly Photo[] } | undefined;
   let everAdded = 0;
 
   function receive(decoded: DecodedPhoto): void {
@@ -70,6 +75,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
   let isReadingShapes = false;
   const shapeWorker = new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" });
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
+    listed = undefined;
     for (const { photoId, width, height } of data) {
       const entry = library.get(photoId);
       if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
@@ -130,7 +136,11 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         library.delete(id);
       }
     },
-    photosOf: (photoIds) => photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo),
+    photosOf(photoIds) {
+      if (listed?.photoIds !== photoIds)
+        listed = { photoIds, photos: photoIds.map((id) => library.get(id)!).filter((entry) => !entry.unreadable).map((entry) => entry.photo) };
+      return listed.photos;
+    },
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
       const entry = library.get(photoId);
@@ -149,6 +159,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     takeArrivals() {
       const started = performance.now();
       let taken = 0;
+      if (arrivals.length > 0) listed = undefined;
       while (taken < arrivals.length && (taken === 0 || performance.now() - started < UPLOAD_BUDGET_MS)) {
         const result = arrivals[taken++]!;
         const entry = library.get(result.photoId);

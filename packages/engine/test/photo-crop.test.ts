@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom } from "../src/index.ts";
+import type { Photo, PhotoCrop } from "../src/index.ts";
+
+const sizes = [[4000, 3000], [3000, 4000], [1, 5000], [5000, 1], [12000, 2000], [100, 100]] as const;
+const frames = [[300, 200], [200, 300], [250, 250], [2000, 3], [3, 2000]] as const;
+const bad = [NaN, Infinity, -Infinity, -3, 0, 1e39];
+const view = { scale: 0.7, offsetX: 40, offsetY: -9 };
+
+describe("coverCrop", () => {
+  it("shows the usual part without a crop, and at zoom 1 without a point", () => {
+    for (const [width, height] of sizes)
+      for (const [frameWidth, frameHeight] of frames) {
+        const usual = coverCrop(width, height, frameWidth, frameHeight);
+        expect(coverCrop(width, height, frameWidth, frameHeight, { zoom: 1 })).toEqual(usual);
+        expect(usual[0]).toBe((width - usual[2]) / 2);
+        expect(usual[1]).toBeCloseTo((height - usual[3]) / 3, 9);
+      }
+  });
+
+  it("always fills the frame without stretching, whatever is asked for", () => {
+    const points = [undefined, 0, 0.1, 0.5, 0.9, 1, ...bad];
+    for (const [width, height] of sizes)
+      for (const [frameWidth, frameHeight] of frames)
+        for (const zoom of [1, 1.3, 4, 8, 1000, ...bad])
+          for (const x of points) for (const y of points) {
+            const [left, top, shownWidth, shownHeight] = coverCrop(width, height, frameWidth, frameHeight, { zoom, x, y } as PhotoCrop);
+            const problem = `${width}x${height} in ${frameWidth}x${frameHeight}, zoom ${zoom} at ${x}, ${y}: ${[left, top, shownWidth, shownHeight]}`;
+            if (!(left >= 0 && top >= 0 && shownWidth > 0 && shownHeight > 0)) expect.fail(problem);
+            if (left + shownWidth > width * (1 + 1e-12) || top + shownHeight > height * (1 + 1e-12)) expect.fail(problem);
+            if (Math.abs(shownWidth / shownHeight / (frameWidth / frameHeight) - 1) > 1e-9) expect.fail(problem);
+          }
+  });
+
+  it("keeps the chosen point in the middle, or in view near the photo's edge, in every frame", () => {
+    for (const [frameWidth, frameHeight] of frames)
+      for (const x of [0, 0.2, 0.5, 0.97]) for (const y of [0.03, 0.4, 1]) {
+        const [left, top, width, height] = coverCrop(4000, 3000, frameWidth, frameHeight, { zoom: 2, x, y });
+        expect(x * 4000).toBeGreaterThanOrEqual(left - 1e-9);
+        expect(x * 4000).toBeLessThanOrEqual(left + width + 1e-9);
+        expect(y * 3000).toBeGreaterThanOrEqual(top - 1e-9);
+        expect(y * 3000).toBeLessThanOrEqual(top + height + 1e-9);
+      }
+    const [left, top, width, height] = coverCrop(4000, 3000, 200, 200, { zoom: 2, x: 0.4, y: 0.6 });
+    expect(left + width / 2).toBeCloseTo(1600, 9);
+    expect(top + height / 2).toBeCloseTo(1800, 9);
+  });
+
+  it("gives the same part of any copy of the photo", () => {
+    const crop = { zoom: 2.5, x: 0.3, y: 0.8 };
+    coverCrop(4000, 3000, 210, 160, crop).forEach((value, i) => expect(coverCrop(400, 300, 210, 160, crop)[i]! * 10).toBeCloseTo(value, 8));
+  });
+
+  it("limits the zoom", () => {
+    expect([undefined, 0, NaN, 0.5, 3, 99, Infinity].map((zoom) => usablePhotoZoom(zoom === undefined ? undefined : { zoom })))
+      .toEqual([1, 1, 1, 1, 3, photoZoomLimits.max, photoZoomLimits.max]);
+  });
+});
+
+describe("movePhotoInFrame", () => {
+  /** Where a point of the photo is on screen, relative to the frame's center. */
+  function onScreen(photo: Photo, frame: { width: number; height: number }, angle: number, scale: number, x: number, y: number) {
+    const [left, top, width, height] = coverCrop(photo.width, photo.height, frame.width, frame.height, photo.crop);
+    const across = ((x * photo.width - left) / width - 0.5) * frame.width * scale;
+    const down = ((y * photo.height - top) / height - 0.5) * frame.height * scale;
+    const radians = angle * Math.PI / 180;
+    return { x: across * Math.cos(radians) - down * Math.sin(radians), y: across * Math.sin(radians) + down * Math.cos(radians) };
+  }
+
+  it("keeps the photo under the pointer, turned and at any view zoom", () => {
+    const frame = { width: 300, height: 200 };
+    for (const crop of [{ zoom: 3 }, { zoom: 4, x: 0.5, y: 0.5 }])
+      for (const angle of [0, 30, 90, -135, 180])
+        for (const scale of [0.05, 1, 12]) {
+          const photo = { id: "a", width: 4000, height: 3000, crop };
+          const [dx, dy] = [17 * scale, -11 * scale];
+          const before = onScreen(photo, frame, angle, scale, 0.45, 0.4);
+          const moved = movePhotoInFrame(photo, frame, angle, { ...view, scale }, dx, dy);
+          const after = onScreen({ ...photo, crop: moved }, frame, angle, scale, 0.45, 0.4);
+          expect(after.x - before.x).toBeCloseTo(dx, 6);
+          expect(after.y - before.y).toBeCloseTo(dy, 6);
+          expect(moved.zoom).toBe(crop.zoom);
+        }
+  });
+
+  it("stops at the photo's edge, and comes back from there in the next drag", () => {
+    const photo = { id: "a", width: 4000, height: 3000, crop: { zoom: 2 } };
+    const frame = { width: 400, height: 300 };
+    const atEdge = movePhotoInFrame(photo, frame, 0, view, 1e6, 1e6);
+    expect(coverCrop(4000, 3000, 400, 300, atEdge).slice(0, 2)).toEqual([0, 0]);
+    const back = movePhotoInFrame({ ...photo, crop: atEdge }, frame, 0, view, -7, 0);
+    expect(coverCrop(4000, 3000, 400, 300, back)[0]).toBeCloseTo(7 / view.scale * 5, 9);
+  });
+
+  it("keeps the edge it was dragged to in every other frame shape and at every higher zoom", () => {
+    for (const [width, height] of sizes)
+      for (const [frameWidth, frameHeight] of frames)
+        for (const zoom of [1, 1.5, 3])
+          for (const side of [1, -1]) {
+            const photo = { id: "a", width, height, crop: { zoom } };
+            const [, , shownWidth, shownHeight] = coverCrop(width, height, frameWidth, frameHeight, photo.crop);
+            // Far enough to reach the edge, and far beyond it.
+            for (const far of [1.01, 50]) {
+              const moved = movePhotoInFrame(photo, { width: frameWidth, height: frameHeight }, 0, { ...view, scale: 1 },
+                side * far * width * frameWidth / shownWidth, side * far * height * frameHeight / shownHeight);
+              for (const [otherWidth, otherHeight] of frames) for (const more of [1, 2, 8]) {
+                const [left, top, partWidth, partHeight] = coverCrop(width, height, otherWidth, otherHeight, { ...moved, zoom: more });
+                const problem = JSON.stringify({ width, height, frameWidth, frameHeight, zoom, side, moved, otherWidth, otherHeight, more });
+                if (shownWidth < width) expect(side > 0 ? left : width - left - partWidth, problem).toBeCloseTo(0, 6);
+                if (shownHeight < height) expect(side > 0 ? top : height - top - partHeight, problem).toBeCloseTo(0, 6);
+              }
+            }
+          }
+  });
+
+  it("takes null for unset, as a saved collage can have it", () => {
+    const saved = JSON.parse('{ "zoom": 1.5, "x": null, "y": null }') as PhotoCrop;
+    expect(coverCrop(4000, 3000, 200, 200, saved)).toEqual(coverCrop(4000, 3000, 200, 200, { zoom: 1.5 }));
+    expect(movePhotoInFrame({ id: "a", width: 4000, height: 3000, crop: saved }, { width: 200, height: 200 }, 0, view, 0, 0)).toEqual({ zoom: 1.5 });
+  });
+
+  it("leaves a direction alone that has nothing to move, so another frame shape still shows heads", () => {
+    const photo = { id: "a", width: 4000, height: 3000 };
+    const moved = movePhotoInFrame(photo, { width: 200, height: 200 }, 0, view, 20, 15);
+    expect(moved.x).toBeLessThan(0.5);
+    expect("y" in moved).toBe(false);
+    expect(coverCrop(4000, 3000, 400, 100, moved)[1]).toBe(coverCrop(4000, 3000, 400, 100)[1]);
+    const upright = movePhotoInFrame({ id: "a", width: 3000, height: 4000, crop: { zoom: 1, x: 0.9 } }, { width: 200, height: 200 }, 90, view, 20, 15);
+    expect(upright.x).toBe(0.9);
+    expect(upright.y).toBeGreaterThan(0);
+  });
+
+  it("changes nothing without a movement, and stays usable with broken input", () => {
+    const crop = { zoom: 2, x: 0.01 };
+    expect(movePhotoInFrame({ id: "a", width: 400, height: 300, crop }, { width: 40, height: 30 }, 45, view, 0, 0)).toEqual(crop);
+    for (const value of bad) {
+      for (const [size, frame, angle, scale, move] of [
+        [value, 30, 0, 1, 5], [300, value, 0, 1, 5], [300, 30, value, 1, 5], [300, 30, 0, value, 5], [300, 30, 0, 1, value],
+      ] as const) {
+        const moved = movePhotoInFrame({ id: "a", width: size, height: 300, crop: { zoom: 2 } }, { width: frame, height: 30 }, angle, { ...view, scale }, move, move);
+        const shown = coverCrop(400, 300, 50, 40, moved);
+        expect(shown.every(Number.isFinite) && shown[0] >= 0 && shown[0] + shown[2] <= 400, JSON.stringify([size, frame, angle, scale, move, moved])).toBe(true);
+      }
+    }
+  });
+});

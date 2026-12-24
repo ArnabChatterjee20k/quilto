@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #presets, aside, #zoom, #start-over, #add-photos, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -148,7 +148,7 @@ header {
   border-bottom: 1px solid var(--line);
 }
 
-header strong {
+header > strong {
   margin-right: 8px;
   font-size: 19px;
   font-weight: 700;
@@ -166,6 +166,111 @@ header strong {
 #start-over {
   color: var(--soft);
   font-weight: 400;
+}
+
+/* Export dialog */
+
+ui-dialog {
+  display: contents;
+}
+
+ui-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(10 10 11 / 66%);
+}
+
+ui-dialog-content {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(460px, calc(100% - 32px));
+  height: fit-content;
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 26px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 18px;
+  background: var(--tile);
+  color: var(--text);
+}
+
+ui-dialog-title {
+  display: block;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+ui-dialog-content ui-segmented-control {
+  display: grid;
+  gap: 8px;
+}
+
+#export-format {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+ui-dialog-content ui-segmented-control-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#export-format ui-segmented-control-item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 64px;
+  padding: 10px 14px;
+}
+
+#export-format strong {
+  font-weight: 600;
+}
+
+ui-dialog-content ui-segmented-control-item[data-checked] {
+  border-color: var(--accent);
+}
+
+.note {
+  color: #b9b7b3;
+  font-size: 14px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+#jpeg-credit {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dialog-buttons button {
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 12px;
+}
+
+.dialog-buttons .primary {
+  padding: 0 24px;
 }
 
 /* Start screen */
@@ -356,6 +461,82 @@ h1 {
   outline-style: dashed;
 }
 
+/* The handles that resize and turn the picked photo in Freeform. The canvas gets their presses. */
+.ring i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  border: 2px solid var(--accent);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.ring:not([data-has-handles]) i {
+  display: none;
+}
+
+.ring i[data-handle^="n"] {
+  top: 0;
+}
+
+.ring i[data-handle^="s"] {
+  top: 100%;
+}
+
+.ring i[data-handle$="w"] {
+  left: 0;
+}
+
+.ring i[data-handle$="e"] {
+  left: 100%;
+}
+
+.ring i:is([data-handle="n"], [data-handle="s"]) {
+  width: 22px;
+  height: 8px;
+  margin: -4px -11px;
+}
+
+.ring i:is([data-handle="e"], [data-handle="w"]) {
+  width: 8px;
+  height: 22px;
+  margin: -11px -4px;
+}
+
+.ring i[data-handle="turn"] {
+  top: -30px;
+  width: 16px;
+  height: 16px;
+  margin: -8px;
+  border-radius: 8px;
+}
+
+.ring i[data-handle="turn"]::after {
+  position: absolute;
+  top: 14px;
+  left: 5px;
+  width: 2px;
+  height: 14px;
+  background: var(--accent);
+  content: "";
+}
+
+.ring[data-turns-from-below] i[data-handle="turn"] {
+  top: calc(100% + 30px);
+  rotate: 180deg;
+}
+
+.guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #ff4f8b;
+  pointer-events: none;
+}
+
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -384,6 +565,11 @@ h1 {
   box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
   white-space: nowrap;
   pointer-events: none;
+}
+
+#photo-toolbar {
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 /* Messages and the photo toolbar float in the space that a fitted collage leaves free. */
@@ -424,7 +610,8 @@ h1 {
   color: #b9b7b3;
 }
 
-#import-count {
+#import-count,
+#saving-percent {
   color: #c9c7c3;
 }
 
@@ -442,6 +629,31 @@ ui-progress-indicator {
   background: var(--accent);
 }
 
+/* Above any other message, so it can always be canceled and read. */
+#stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
+  bottom: 84px;
+}
+
+#saving {
+  width: min(480px, calc(100% - 24px));
+  padding: 8px 4px 8px 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+#saving ui-progress {
+  display: grid;
+  flex: 1;
+  gap: 10px;
+}
+
+#saving-result {
+  padding: 4px 4px 4px 16px;
+}
+
+#saving-result-text {
+  padding: 8px 0;
+}
+
 #skipped,
 #removed {
   padding: 4px 4px 4px 16px;
@@ -453,7 +665,7 @@ ui-progress-indicator {
   white-space: nowrap;
 }
 
-#skipped-list summary {
+details.names summary {
   padding: 11px 14px;
   border-radius: 10px;
   font-weight: 500;
@@ -462,7 +674,7 @@ ui-progress-indicator {
 }
 
 /* Opens upward, over the collage, only when asked for. */
-#skipped-list ul {
+details.names ul {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
@@ -689,6 +901,66 @@ aside > details > summary:focus-visible {
   display: grid;
   gap: 18px;
   padding: 4px 20px 22px;
+}
+
+#freeform-settings,
+#tile-shape {
+  display: grid;
+  gap: 18px;
+}
+
+#freeform-settings p {
+  margin: 0;
+  color: var(--quiet);
+}
+
+/* One is over the other, so nothing moves under a click that takes the focus from the collage. */
+#freeform-hints {
+  display: grid;
+}
+
+#freeform-hints p {
+  grid-area: 1 / 1;
+}
+
+/* Only for people who use the keyboard. */
+body:not(:has(#collage:focus-visible)) #key-hint,
+body:has(#collage:focus-visible) #freeform-hints:not(:has(+ #tile-shape[hidden])) p:first-child {
+  visibility: hidden;
+}
+
+#freeform-hints:has(+ #tile-shape[hidden]) #key-hint {
+  display: none;
+}
+
+#freeform-settings label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+ui-checkbox {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid #6b6b6e;
+  border-radius: 6px;
+}
+
+ui-checkbox[data-checked] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+ui-checkbox svg {
+  display: block;
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tiles {
@@ -1013,7 +1285,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     padding: 8px 12px;
   }
 
-  body:not([data-empty]) header strong,
+  body:not([data-empty]) header > strong,
   #photo-count .unit {
     display: none;
   }
@@ -1036,6 +1308,16 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   #preset-strip {
     --preview-height: 60px;
     padding-left: 12px;
+  }
+
+  header button:not(.icon) {
+    padding: 0 12px;
+  }
+}
+
+@media (width < 420px) {
+  #photo-count {
+    display: none;
   }
 }
 
@@ -1134,10 +1416,24 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 }
 
 /* Next to the zoom buttons there is less room for messages, and on a phone none. */
-@container (width < 880px) {
+@container (width < 1000px) {
   .message {
     max-width: calc(100% - 216px);
     margin: 0;
+  }
+}
+
+@container (width < 800px) {
+  #photo-toolbar {
+    column-gap: 0;
+  }
+
+  #photo-toolbar button {
+    padding: 0 9px;
+  }
+
+  [data-photo="arrange"] span {
+    display: none;
   }
 }
 

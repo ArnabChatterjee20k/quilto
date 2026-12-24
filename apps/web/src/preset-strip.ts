@@ -1,12 +1,13 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, lookOf, placePhotos, shuffledLook, shuffledPhotos } from "@quilto/engine";
-import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Placements, Thumbnail } from "@quilto/engine";
+import { collagePresets, lookOf, placePhotos, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { collageFrom, gapFor } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import type { Freeform } from "./freeform.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import type { JoinDrags } from "./settings.ts";
 
@@ -31,7 +32,7 @@ export interface PresetStrip {
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
-  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
+  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
   requestFrame: () => void, onBackground: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -64,8 +65,8 @@ export function createPresetStrip(
   const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), colors });
 
   /** The look without what stays as it is. */
-  function chosenPart({ layout, gap, margin, corners, background }: CollageLook): Partial<CollageLook> {
-    return { corners, ...(keepLayout.checked ? {} : { layout, gap, margin }), ...(keepBackground.checked ? {} : { background }) };
+  function chosenPart({ layout, gap, margin, corners, background }: CollageLook): Partial<CollageChoices> {
+    return { corners, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(keepBackground.checked ? {} : { background }) };
   }
 
   function choose(presetId: string): void {
@@ -89,15 +90,19 @@ export function createPresetStrip(
   element("shuffle").addEventListener("click", () => {
     const { choices } = editing;
     const photos = library.photosOf(choices.photoIds);
-    const keep = { layout: keepLayout.checked === true, background: keepBackground.checked === true };
+    const keep = { layout: choices.keepLayout, background: keepBackground.checked === true };
+    const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
+    // The space between photos means nothing then, so it mustn't keep them from getting round corners.
+    const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
     editing.change("Shuffle", {
-      ...chosenPart(shuffledLook({ ...choices, gap: gapFor(choices, photos.length) }, photosToSuit(photos), keep, Math.random)),
-      photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random),
+      ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
+      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random) }),
     });
     if (!keep.background) onBackground();
     announce("Shuffled");
   });
-  for (const keep of [keepLayout, keepBackground]) keep.addEventListener("checkedchange", () => queueMicrotask(() => show(editing.choices)));
+  keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
+  keepBackground.addEventListener("checkedchange", () => queueMicrotask(() => show(editing.choices)));
   // A mouse wheel only turns up and down.
   strip.addEventListener("wheel", (event) => {
     if (event.deltaX === 0 && !event.ctrlKey) strip.scrollLeft += event.deltaY;
@@ -107,6 +112,7 @@ export function createPresetStrip(
     const name = presetOf.get(shown);
     if (name && !presetOf.has(choices) && hasSameLook(choices, shown)) presetOf.set(choices, name);
     shown = choices;
+    if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
     const current = previews.find(({ preset }) => preset.id === presetOf.get(choices));
     if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
@@ -123,8 +129,10 @@ export function createPresetStrip(
     const photos = library.photosOf(shown.photoIds);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return false;
+    const keepsPlaces = shown.isFreeform && shown.keepLayout;
     // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
-    if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
+    if (keepsPlaces) sample = photos;
+    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
     if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return false;
     const samples = new Map(photos.flatMap(({ id }) => {
       const picture = library.pictureOf(id);
@@ -136,15 +144,16 @@ export function createPresetStrip(
       void findColors(samples);
       return false;
     }
-    const shownPhotos = sample;
+    const places = JSON.stringify(keepsPlaces ? freeform.arrangement : sample);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       const collage = collageFrom(choices, sample.length);
-      const drawnFor = JSON.stringify([collage, sample, devicePixelRatio]);
+      const drawnFor = JSON.stringify([collage, devicePixelRatio]) + places;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      drawAndRead(collage, sample, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
+      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : { photoIds: sample.map(({ id }) => id), placements: placePhotos(sample, collage) };
+      drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
           preview.drawnFor = "";
@@ -158,7 +167,7 @@ export function createPresetStrip(
         preview.picture.width = image.width;
         preview.picture.height = image.height;
         preview.picture.getContext("2d")!.putImageData(image, 0, 0);
-        if (behind) drawAround(preview.picture, behind, placePhotos(shownPhotos, collage), collage);
+        if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
       });
       requestFrame();
@@ -173,9 +182,9 @@ export function createPresetStrip(
    * Draws in the corner of the collage's own canvas and reads that back, so it takes no decoding and no thumbnails of its
    * own. The picture is smaller than asked when the canvas is.
    */
-  function drawAndRead(collage: Collage, photos: readonly Photo[], width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
+  function drawAndRead(collage: Collage, { photoIds, placements, angles }: PlacedPhotos, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     const fit = Math.min(1, canvas.width / width, canvas.height / height);
-    renderer.setCollage(collage, photos.map(({ id }) => id), placePhotos(photos, collage));
+    renderer.setCollage(collage, photoIds, placements, angles);
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
     underway++;
@@ -216,19 +225,27 @@ export function createPresetStrip(
   };
 }
 
+type PlacedPhotos = Omit<TilePlacements, "angles"> & Partial<TilePlacements>;
 type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
 
-/** Puts the background everywhere but where the photos are. */
-function drawAround(picture: HTMLCanvasElement, background: ImageBitmap, placements: Placements, { canvas, cornerRadius }: Collage): void {
-  const scale = picture.width / canvas.width;
-  const around = new Path2D();
-  around.rect(0, 0, picture.width, picture.height);
-  for (let i = 0; i < placements.length; i += 4)
-    around.roundRect(placements[i]! * scale, placements[i + 1]! * scale, placements[i + 2]! * scale, placements[i + 3]! * scale, cornerRadius * scale);
+/** Puts the background behind the photos in the picture. */
+function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: PlacedPhotos, { canvas, cornerRadius }: Collage): void {
+  const { width, height } = picture;
   const context = picture.getContext("2d")!;
+  const front = new OffscreenCanvas(width, height);
+  front.getContext("2d")!.drawImage(picture, 0, 0);
   context.save();
-  context.clip(around, "evenodd");
   context.drawImage(background, 0, 0);
+  const photos = new Path2D();
+  const scale = width / canvas.width;
+  for (let i = 0; i < placements.length; i += 4) {
+    const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
+    const photo = new Path2D();
+    photo.roundRect(-photoWidth / 2, -photoHeight / 2, photoWidth, photoHeight, Math.min(cornerRadius, photoWidth / 2, photoHeight / 2));
+    photos.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles?.[i / 4] ?? 0));
+  }
+  context.clip(photos);
+  context.drawImage(front, 0, 0);
   context.restore();
 }
 
@@ -240,5 +257,5 @@ function isInOrder(some: readonly Photo[], photos: readonly Photo[]): boolean {
 }
 
 function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
-  return one.layout === other.layout && one.gap === other.gap && one.margin === other.margin && one.corners === other.corners && one.background === other.background;
+  return one.layout === other.layout && one.isFreeform === other.isFreeform && one.gap === other.gap && one.margin === other.margin && one.corners === other.corners && one.background === other.background;
 }
