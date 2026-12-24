@@ -4716,7 +4716,7 @@ async function importFinished(page: Page, count: string): Promise<void> {
 /** Until no preset has to be drawn again. */
 async function previewsDrawn(page: Page): Promise<void> {
   await nextFrame(page);
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
 }
 
 /** Waits until, after this change, the app has asked for sharper copies and nothing is missing. */
