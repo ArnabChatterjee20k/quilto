@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createPhotoRounds } from "../src/photo-rounds.ts";
 
 /** Stand in for the note's elements, new for each test, because the buttons keep their listeners. */
-const newElements = () => ({ "photo-round": note(), "next-in-round": note(), "dismiss-round": note() });
+const newElements = () => ({ "photo-round": note(), "next-in-round": note(), "solve-round": note(), "dismiss-round": note() });
 let elements = newElements();
 function note() {
   return Object.assign(new EventTarget(), { hidden: true, textContent: "", ariaLabel: "" });
@@ -45,6 +45,19 @@ it("goes around, and leaves out what is solved", () => {
   expect(shownNote()).toBeUndefined(); // All were solved, so it is over.
 });
 
+it("comes back when only the shown photo was left and others have the problem again", () => {
+  const { picked, found, rounds, small } = start();
+  small.start();
+  found.small = ["b"];
+  rounds.follow();
+  expect(shownNote()).toBeUndefined();
+  found.small = ["a", "b", "c", "d"];
+  rounds.follow();
+  expect(shownNote()).toBe("Next small photo, 3 of 4");
+  press("next-in-round");
+  expect(picked).toEqual(["b", "c"]);
+});
+
 it("shows one note at a time: the one that was added first, whichever started first", () => {
   const { picked, people, small } = start();
   small.start();
@@ -73,4 +86,27 @@ it("a single photo is picked without a note", () => {
   found.small = ["c"];
   small.start();
   expect([picked, shownNote()]).toEqual([["c"], undefined]);
+});
+
+it("offers one step for all of them, also for the only photo that is left", () => {
+  const picked: string[] = [];
+  let [found, isPossible, runs] = [["a", "b"], true, 0];
+  const rounds = createPhotoRounds((id) => picked.push(id), (change) => change());
+  const solve = { text: "Solve all", get isPossible() { return isPossible; }, run: () => void runs++ };
+  const round = rounds.add({ label: "People", next: "Next photo", find: () => found, solve });
+  const solveShown = () => !elements["photo-round"].hidden && !elements["solve-round"].hidden;
+  expect(solveShown()).toBe(false);
+  round.start();
+  expect([shownNote(), solveShown(), elements["solve-round"].textContent]).toEqual(["Next photo, 2 of 2", true, "Solve all"]);
+  found = ["a"];
+  rounds.follow();
+  expect([elements["next-in-round"].hidden, solveShown()]).toEqual([true, true]);
+  isPossible = false;
+  rounds.follow();
+  expect(solveShown()).toBe(false);
+  isPossible = true;
+  found = ["a", "b"];
+  round.start();
+  press("solve-round");
+  expect([runs, shownNote()]).toEqual([1, undefined]);
 });

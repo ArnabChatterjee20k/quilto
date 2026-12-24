@@ -14,6 +14,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0", "#e06090", "#505050", "#a06030", "#90c030", "#3080f0", "#f07020"];
 
@@ -510,7 +511,7 @@ test.describe("on a phone", () => {
       expect(right, `${width} wide`).toBeLessThanOrEqual(width - 12);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
-    await page.setViewportSize({ width: 390, height: 844 });
+    await resizeWindow(page, { width: 390, height: 844 });
     await expect(page.getByRole("button", { name: "Add photos" })).toHaveText("Add photos");
     const [{ x, y }] = (await photoMiddles(page, 24)) as [Point];
     await page.touchscreen.tap(x, y);
@@ -564,7 +565,7 @@ test.describe("on a phone", () => {
   test("the row of buttons begins with Swap for the next photo, also after it was scrolled", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
     await importFinished(page, "4 photos");
-    await page.setViewportSize({ width: 320, height: 568 });
+    await resizeWindow(page, { width: 320, height: 568 });
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await nextFrame(page);
@@ -591,7 +592,7 @@ test.describe("on a phone", () => {
     await importFinished(page, "4 photos");
     await showSettings(page);
     await page.getByRole("radio", { name: "Freeform" }).click();
-    await page.setViewportSize({ width: 320, height: 568 });
+    await resizeWindow(page, { width: 320, height: 568 });
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await nextFrame(page);
@@ -616,13 +617,15 @@ test.describe("on a phone", () => {
   test("all of the photo's buttons fit on a usual phone", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(5).fill([400, 400])));
     await importFinished(page, "5 photos");
-    await page.setViewportSize({ width: 390, height: 664 });
+    await resizeWindow(page, { width: 390, height: 664 });
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#photo-toolbar")).toBeVisible();
-    for (const layout of ["Rows", "Freeform"]) {
-      if (layout === "Freeform") await page.getByRole("button", { name: "Move and resize" }).click();
-      for (const width of [320, 346, 360, 375, 390, 412, 430, 440]) {
+    await page.addStyleTag({ content: "#photo-toolbar button { letter-spacing: 0.012em }" }); // Letters are about 2% wider on some devices.
+    for (const layout of ["Rows", "Rows, locked", "Freeform, locked"]) {
+      if (layout === "Rows, locked") await page.getByRole("button", { name: "Lock place" }).click(); // Unlock is longer.
+      if (layout === "Freeform, locked") await page.getByRole("button", { name: "Move and resize" }).click();
+      for (const width of [320, 346, 359, 360, 375, 384, 389, 390, 399, 400, 412, 430, 440, 459, 460]) {
         await page.setViewportSize({ width, height: 664 });
         await nextFrame(page);
         const { hiddenPart, count, left, right } = await page.locator("#photo-toolbar").evaluate((bar) => {
@@ -633,6 +636,11 @@ test.describe("on a phone", () => {
         if (width >= 346) expect(hiddenPart, `${layout} at ${width}`).toBe(0);
         else expect(hiddenPart).toBeGreaterThan(45); // The button before Remove is cut off, which shows that there is more.
         expect(Math.abs(left - right), `${layout} at ${width}`).toBeLessThan(1); // In the middle.
+        if (width >= 346) {
+          const [bin, done] = await Promise.all(["remove", "done"].map(async (name) => (await page.locator(`[data-photo=${name}]`).boundingBox())!));
+          expect(bin!.x + bin!.width, `${layout} at ${width}`).toBeLessThanOrEqual(done!.x + 0.5);
+        }
+        if (width === 430) expect(right).toBeLessThanOrEqual(6);
         expect(left).toBeGreaterThanOrEqual(6);
       }
     }
@@ -2624,7 +2632,7 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
   await importFinished(page, "4 photos");
   await page.getByRole("radio", { name: "Large photos" }).click();
   await expect(page.locator("#preset-name")).toHaveText("Your own mix");
-  for (const [width, height] of [[320, 568], [568, 320], [599, 340], [600, 340], [619, 340], [620, 340], [667, 375], [739, 360], [740, 360], [932, 430], [680, 900], [768, 1024], [880, 800], [881, 800], [900, 800], [960, 700], [1024, 768]] as const) {
+  for (const [width, height] of [[320, 568], [480, 320], [520, 320], [533, 320], [551, 320], [552, 320], [568, 320], [599, 340], [600, 340], [619, 340], [620, 340], [667, 375], [739, 360], [740, 360], [932, 430], [680, 900], [768, 1024], [880, 800], [881, 800], [900, 800], [960, 700], [1024, 768]] as const) {
     await page.setViewportSize({ width, height });
     const isOnTop = () => page.locator("#shuffle").evaluate((button) => {
       const { left, right, top, height } = button.getBoundingClientRect();
