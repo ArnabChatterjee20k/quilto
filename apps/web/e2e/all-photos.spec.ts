@@ -567,6 +567,18 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("button", { name: "Remove 1 photo" })).toBeVisible();
     await page.touchscreen.tap(190, 400); // A tap still ticks.
     await expect(page.locator("#ticked-photos")).toBeHidden();
+
+    // Where Remove comes under the finger, letting go doesn't press it.
+    await touch("touchStart", 240, 748);
+    await expect(look).toBeVisible();
+    const remove = (await look.getByRole("button", { name: "Remove" }).boundingBox())!;
+    expect(240 > remove.x && 240 < remove.x + remove.width && 748 > remove.y && 748 < remove.y + remove.height).toBe(true);
+    await page.waitForTimeout(300);
+    await touch("touchEnd");
+    await page.waitForTimeout(500);
+    await expect(page.locator("#photo-count")).toHaveText("60 photos");
+    await look.getByRole("button", { name: "Remove" }).tap();
+    await expect(page.locator("#photo-count")).toHaveText("59 photos");
   });
 });
 

@@ -55,6 +55,7 @@ export function createAllPhotos(
 ): AllPhotos {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [section, scroller, names] = [element("all-photos"), element("photo-list"), element<HTMLCanvasElement>("photo-names")];
+  const stage = element("stage");
   const order = element<HTMLElementTagNameMap["ui-segmented-control"]>("photo-order");
   const inScroller = scroller.firstElementChild as HTMLElement;
   const dateText = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
@@ -64,7 +65,7 @@ export function createAllPhotos(
     // At once, so that the number that is said is the new one.
     if (isByDate() && !placePhotos()) return;
     if (saidWithoutDate !== undefined && saidWithoutDate === currentId) {
-      bringIntoSight(indexOf(currentId));
+      if (!look.isOpen) bringIntoSight(indexOf(currentId));
       say(currentId, saidBefore); // It may still be read out.
     } else if (isByDate()) announce("Photos are in the order of their dates");
     hasScrolled = true;
@@ -179,6 +180,7 @@ export function createAllPhotos(
     stopHolding();
     look.close();
     scroller.inert = false;
+    gatherStage();
     keptScroll = scroller.scrollTop;
     isOpen = false;
     dates.stop();
@@ -312,6 +314,18 @@ export function createAllPhotos(
     return [`${numbers.format(index + 1)} of ${numbers.format(photos.length)}`, listed.fileOf(id).name, locked.has(id) && "locked"].filter(Boolean).join(" · ");
   }
 
+  /** A large photo gets all of the page below the header. The list under it keeps its size, so that it stays at its place. */
+  function spreadStage(): void {
+    gatherStage();
+    const { width, height, right, bottom } = stage.getBoundingClientRect();
+    [section.style.width, section.style.height] = [`${width}px`, `${height}px`];
+    stage.style.margin = `0 ${right - innerWidth}px ${bottom - innerHeight}px 0`;
+  }
+
+  function gatherStage(): void {
+    section.style.width = section.style.height = stage.style.margin = "";
+  }
+
   function lookAt(photoId: string): void {
     if (isDue) placePhotos();
     const index = indexOf(photoId);
@@ -320,6 +334,7 @@ export function createAllPhotos(
     range = undefined;
     removedFromLook = undefined;
     scroller.inert = true;
+    spreadStage();
     look.show(photoId, photos[index - 1]?.id, photos[index + 1]?.id, titleOf(index), ticked.has(photoId));
     say(photoId);
   }
@@ -329,6 +344,8 @@ export function createAllPhotos(
     if (isDue) placePhotos();
     look.close();
     scroller.inert = false;
+    gatherStage();
+    placePhotos(); // The window can have another size now.
     marked = currentId;
     if (currentId !== undefined) bringIntoSight(indexOf(currentId));
     scroller.focus({ preventScroll: true });
@@ -406,7 +423,7 @@ export function createAllPhotos(
   });
   scroller.addEventListener("pointerdown", (event) => {
     stopHolding();
-    wasHeld = usesKeys = false;
+    usesKeys = false;
     requestFrame();
     if (event.pointerType === "mouse" || !event.isPrimary) return;
     const id = photoAt(event)?.id;
@@ -419,9 +436,19 @@ export function createAllPhotos(
     hold = { timer, x: event.clientX, y: event.clientY };
   });
   for (const type of ["pointerup", "pointercancel"] as const) scroller.addEventListener(type, stopHolding);
-  scroller.addEventListener("contextmenu", (event) => {
+  addEventListener("contextmenu", (event) => {
     if (hold || wasHeld) event.preventDefault(); // A resting finger opens it on some phones.
   });
+  addEventListener("pointerdown", () => {
+    wasHeld = false;
+  }, { capture: true });
+  // Letting go would press the button that came under the finger, such as Remove.
+  addEventListener("click", (event) => {
+    if (!wasHeld) return;
+    wasHeld = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true });
   scroller.addEventListener("pointerleave", () => {
     hoveredId = undefined;
     requestFrame();
@@ -432,7 +459,7 @@ export function createAllPhotos(
   });
   scroller.addEventListener("click", (event) => {
     const photo = photoAt(event);
-    if (!photo || wasHeld) return;
+    if (!photo) return;
     if (event.shiftKey && ticked.size > 0) tickUpTo(photo.index, lastTicked !== undefined && ticked.has(lastTicked) ? lastTicked : currentId!);
     else if (photo.isOnTick || event.shiftKey || event.ctrlKey || event.metaKey || ticked.size > 0) tick(photo.index); // Once one is ticked, all of a photo is the target.
     else close(marked = currentId = photo.id);
@@ -494,6 +521,9 @@ export function createAllPhotos(
     usesKeys = false;
     dates.stop();
     placeAnew();
+  });
+  addEventListener("resize", () => {
+    if (look.isOpen) spreadStage();
   });
   element("all-photos-done").addEventListener("click", () => close());
   element("remove-ticked").addEventListener("click", () => {

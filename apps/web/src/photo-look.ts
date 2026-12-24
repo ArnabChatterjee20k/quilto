@@ -58,6 +58,12 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     delete slot.canvas.dataset.photo;
   }
 
+  function fill({ canvas, context }: Slot, bitmap: ImageBitmap, kind: "small" | "large"): void {
+    [canvas.width, canvas.height] = [bitmap.width, bitmap.height]; // Its shape on the page comes from these.
+    context.transferFromImageBitmap(bitmap);
+    canvas.dataset.photo = kind; // For the tests.
+  }
+
   const slotOf = (photoId: string) => slots.find((slot) => slot.photoId === photoId);
   const areaSize = () => [area.clientWidth, area.clientHeight].map((side) => Math.round(side * devicePixelRatio)) as [number, number];
 
@@ -93,8 +99,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     const slot = slotOf(photoId);
     if (!slot) bitmap?.close(); // The person went on.
     else if (bitmap) {
-      slot.context.transferFromImageBitmap(bitmap);
-      slot.canvas.dataset.photo = "large"; // For the tests.
+      fill(slot, bitmap, "large");
       [slot.width, slot.height] = [width, height];
     } else {
       slot.isUnreadable = true;
@@ -114,8 +119,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     if (!image || !isWaiting()) return;
     const bitmap = await createImageBitmap(image);
     if (!isWaiting()) return bitmap.close();
-    slot.context.transferFromImageBitmap(bitmap);
-    slot.canvas.dataset.photo = "small";
+    fill(slot, bitmap, "small");
   }
 
   function drag(dx: number): void {

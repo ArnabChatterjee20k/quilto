@@ -890,6 +890,16 @@ button.kept-collage:hover {
   font-size: 14px;
 }
 
+/* It takes the place of all below the header, over the settings and the presets. */
+[data-photo-look] #stage {
+  z-index: 2;
+}
+
+/* They keep their size and place under it. */
+[data-photo-look] :is(#presets, #panel-choice, aside) {
+  visibility: hidden;
+}
+
 /* A message lies above the buttons. */
 [data-photo-look] .message {
   bottom: 72px;
@@ -3035,6 +3045,14 @@ body[data-keyboard] {
 
     & .more {
       display: none;
+    }
+
+    & .more + span {
+      display: inline-block;
+    }
+
+    & .more + span::first-letter {
+      text-transform: uppercase;
     }
   }
 
