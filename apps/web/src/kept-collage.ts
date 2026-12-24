@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -23,6 +23,8 @@ export interface KeptCollage {
 /** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
 export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "margin"> {
   readonly canvas: CanvasSize;
+  /** Missing without a title. */
+  readonly titleRoom?: TitleRoom;
   /** Width over height of each photo, or of the one whose place it took. */
   readonly shapes: readonly number[];
   /** Four for each photo, like the engine's. */
@@ -80,6 +82,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
+  keepsLayoutForFreeform: yesOrNo,
   keepBackground: yesOrNo,
   size: (value) => {
     if (typeof value !== "string") return ownSize(value);
@@ -360,7 +363,7 @@ function arrangement(value: unknown): Arrangement {
 }
 
 function keptPlaces(value: unknown): KeptPlaces {
-  const { canvas, layout: chosen, gap, margin, shapes, placements, angles } = fieldsOf(value) ?? {};
+  const { canvas, layout: chosen, gap, margin, titleRoom, shapes, placements, angles } = fieldsOf(value) ?? {};
   const { width, height } = fieldsOf(canvas) ?? {};
   if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
   const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
@@ -370,10 +373,17 @@ function keptPlaces(value: unknown): KeptPlaces {
   return {
     canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
     layout: layout(chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
+    ...(titleRoom !== undefined && { titleRoom: keptTitleRoom(titleRoom) }),
     shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
     placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
     ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),
   };
+}
+
+function keptTitleRoom(value: unknown): TitleRoom {
+  const { side, height } = fieldsOf(value) ?? {};
+  if (side !== "top" && side !== "bottom") throw new Unreadable();
+  return { side, height: number(height, 0, LARGEST_NUMBER) };
 }
 
 function outlineFrom(value: unknown): Outline | undefined {

@@ -160,8 +160,27 @@ header > strong {
   flex: 1;
 }
 
+#collage-facts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+#collage-facts[hidden] {
+  display: none;
+}
+
 #photo-count {
   color: var(--quiet);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#show-size {
+  min-width: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -313,13 +332,24 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-variant-numeric: tabular-nums;
 }
 
-#print-note {
+#export-scale .note {
+  white-space: nowrap;
+}
+
+#print-note:empty,
+#cut-note:empty {
+  display: none;
+}
+
+#print-note,
+#cut-note {
   margin: 0;
   color: #b9b7b3;
   font-size: 14px;
 }
 
-#show-soft-photo {
+#show-soft-photo,
+#show-cut-text {
   align-self: start;
 }
 
@@ -347,7 +377,8 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 /* Start screen */
 
-#empty {
+#empty,
+#no-graphics:not([hidden]) {
   position: absolute;
   inset: 0;
   display: flex;
@@ -367,10 +398,15 @@ h1 {
   line-height: 1.1;
 }
 
-#empty p {
+:is(#empty, #no-graphics) p {
   margin: 0;
   color: #b9b7b3;
   font-size: 17px;
+}
+
+#no-graphics p {
+  max-width: 520px;
+  text-wrap: balance;
 }
 
 #kept-others:not([hidden]) {
@@ -595,6 +631,7 @@ h1 {
 }
 
 #swap-target-ring[data-takes-drop] {
+  z-index: 1; /* Over what dims the other photos while one is cropped. */
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
@@ -649,6 +686,10 @@ h1 {
   width: 8px;
   height: 22px;
   margin: -11px -4px;
+}
+
+#text-ring[data-title] i:is([data-handle="e"], [data-handle="w"], [data-handle="turn"]) {
+  display: none;
 }
 
 .ring i[data-handle="turn"] {
@@ -1793,7 +1834,7 @@ body[data-keyboard] {
   height: var(--visible-height);
 
   & > :is(header, #panel-choice, #presets),
-  & :is(#text-toolbar, #zoom, #photo-count),
+  & :is(#text-toolbar, #zoom, #collage-facts),
   & aside > details:not(#text-section),
   & #text-section > summary,
   & #text-section .controls > :not(#text-controls),
@@ -1861,24 +1902,59 @@ body[data-keyboard] {
     display: none;
   }
 
-  /* The header has no room for it, so it goes beside the zoom buttons: below the collage and above the settings. */
-  #photo-count {
+  /* The header has no room for them, so they go beside the zoom buttons: below the collage and above the settings. All of it is the button. */
+  #collage-facts {
     position: absolute;
     bottom: calc(var(--below-stage) + 8px);
     left: 8px;
     z-index: 1;
-    padding: 13px 14px;
+    display: grid;
+    max-width: calc(100% - 198px);
     border-radius: 14px;
     background: var(--floating); /* Zoomed in, there are photos behind it. */
+  }
+
+  #photo-count,
+  header #show-size {
+    grid-area: 1 / 1;
+    padding: 0 12px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  #photo-count {
+    align-self: start;
+    padding-top: 4px;
     pointer-events: none;
   }
 
-  body:has(.message:not([hidden])) #photo-count {
+  header #show-size {
+    min-height: 48px;
+    padding-top: 22px;
+    border: 0;
+    background: none;
+    text-align: start;
+  }
+
+  #show-size::after {
+    content: " ›" / "";
+    color: var(--quiet);
+  }
+
+  body:has(.message:not([hidden])) #collage-facts {
     display: none;
   }
 
   h1 {
     font-size: 34px;
+  }
+}
+
+@media (width < 480px) {
+  #export-scale ui-segmented-control-item {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
   }
 }
 
@@ -1889,6 +1965,17 @@ body[data-keyboard] {
 }
 
 @media (width < 360px) {
+  /* So that the longest name fits. */
+  #photo-count,
+  header #show-size {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  #show-size::after {
+    content: none;
+  }
+
   .message .row > :first-child {
     height: auto; /* The text can need two lines. */
   }
@@ -1920,6 +2007,7 @@ body[data-keyboard] {
 }
 
 /* Presets or settings, so that the collage stays large enough to judge a look by */
+/* size-settings.ts knows this width, too. */
 @media (width < 480px), (width < 600px) and (height > 520px) {
   body:not([data-empty]) {
     grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
@@ -2153,7 +2241,7 @@ body[data-keyboard] {
     bottom: 8px;
   }
 
-  #empty {
+  :is(#empty, #no-graphics:not([hidden])) {
     gap: 20px;
     padding: 24px 20px;
   }

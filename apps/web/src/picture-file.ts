@@ -80,6 +80,19 @@ export async function removePicture(name: string): Promise<void> {
   }
 }
 
+/** For a program that saves by itself, so nothing needs them once it closes. Tries as long as `removePicture`. */
+export async function removeOwnPictures(): Promise<void> {
+  const folder = (await privateFolder()) as (FileSystemDirectoryHandle & { keys(): AsyncIterable<string> }) | undefined;
+  if (!folder || pictureCount === 0) return;
+  for (let i = 0; i < REMOVE_TRIES; i++) {
+    const names: string[] = [];
+    for await (const name of folder.keys()) if (name.split("_")[1] === page) names.push(name);
+    if (names.length === 0) return;
+    await Promise.all(names.map((name) => folder.removeEntry(name).catch(() => {})));
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, REMOVE_EVERY_MS));
+  }
+}
+
 /** A complete picture, for a download or for sharing. */
 export async function takePicture(name: string, type: string): Promise<TakenPicture> {
   const folder = (await privateFolder())!;

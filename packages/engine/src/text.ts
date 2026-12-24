@@ -1,5 +1,6 @@
 import { clamp, usualAngle } from "./arrangement.ts";
 import type { Color } from "./background.ts";
+import type { TitleRoom } from "./collage.ts";
 import { isSame } from "./edit-history.ts";
 
 /** The fonts that come with the app, in the order they are offered. */
@@ -44,6 +45,10 @@ export interface CollageText {
   readonly color: Color;
   readonly align: TextAlign;
   readonly backing: TextBacking;
+  /** It is the collage's title, in a strip of its own that no photo is under. One text at most. Its place follows from the strip. */
+  readonly titleAt?: TitleRoom["side"];
+  /** Its color is chosen to be readable on the background, until the person chooses one. */
+  readonly followsBackground?: true;
 }
 
 /** What `parseTexts` accepts, and what `addText` and `changeText` keep a text within. */
@@ -90,7 +95,7 @@ export function addText(texts: readonly CollageText[], text: CollageText): reado
   return isFull || !hasUsableId ? texts : [...texts, withinLimits(text, { ...text, ...startingPlace })];
 }
 
-/** Changes one text and keeps it within the limits. What is not a number stays as it was. Gives the same list when nothing changes. */
+/** Changes one text and keeps it within the limits. What is not a number stays as it was, and `undefined` takes away what a text can be without. Gives the same list when nothing changes. */
 export function changeText(
   texts: readonly CollageText[], textId: string, changes: Partial<Omit<CollageText, "id">>,
 ): readonly CollageText[] {
@@ -98,7 +103,11 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const changed = withinLimits({ ...text, ...asked, id: textId }, text);
+  const { titleAt, followsBackground, ...always } = text;
+  const kept = {
+    ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground }),
+  };
+  const changed = withinLimits({ ...kept, ...asked, id: textId }, text);
   return isSame(text, changed) ? texts : texts.with(index, changed);
 }
 

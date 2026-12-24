@@ -226,6 +226,93 @@ test("a photo that is removed while the new one opens stays away", async ({ page
   await expectColors(page, before);
 });
 
+test("during an import, the new photo is read before the ones that still wait", async ({ page }) => {
+  await holdNewPhotos(page);
+  await addPhotos(page, 6, true);
+  const more = Array.from({ length: 80 }, (_, i) => ({ name: `more-${i}.jpg`, width: 300, height: 200, color: colors[i % 5]! }));
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, more));
+  await expect(page.locator("#photo-count")).toHaveText("86 photos");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowRight"); // To one that is still on its way itself.
+  const ring = await ringBox(page);
+  await replaceWith(page, await photo(page, white, 200, 500));
+  await expect(page.locator("#status")).toHaveText("Replacing the photo");
+  // First come those that were being read already. No more than six are at once.
+  for (let come = 0; come < 2; come++) {
+    await expect.poll(() => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length)).toBeGreaterThan(0);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500))); // For the others that are read with them.
+    await page.evaluate(() => {
+      for (const receive of (window as unknown as { held: (() => void)[] }).held.splice(0)) receive();
+    });
+  }
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect(page.locator("#export")).toBeDisabled(); // Most are still on their way.
+  await expect.poll(() => page.locator("#picked-ring").boundingBox()).toEqual(ring);
+  await letPhotosCome(page);
+  await expect(page.locator("#export")).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator("#photo-count")).toHaveText("86 photos");
+});
+
+test("a photo is replaced while a text is typed, and typing goes on in a step of its own", async ({ page }) => {
+  const before = await addPhotos(page, 6);
+  const places = await middles(page, 6);
+  const files = await onDisk([await photo(page, white, 300, 200), await photo(page, "#101010", 300, 200)]);
+  await page.locator("#add-text").evaluate((button: HTMLElement) => button.click());
+  await page.keyboard.type("Mia");
+  await dragFiles(page, files.slice(0, 1), places[0]!, ["dragEnter", "dragOver", "drop"]);
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  const words = page.locator("#text-words");
+  await expect(words).toBeFocused();
+  await page.keyboard.type(" is 7");
+  await expect(words).toHaveValue("Mia is 7");
+
+  // An empty text is gone when typing ends, so a photo waits for the next word.
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Backspace");
+  await dragFiles(page, files.slice(1), places[5]!, ["dragEnter", "dragOver", "drop"]);
+  await expect(page.locator("#status")).toHaveText("Replacing the photo");
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#status")).toHaveText("Replacing the photo");
+  await expect(words).toBeFocused();
+  await page.keyboard.type("Leo");
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect(words).toHaveValue("Leo");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expectColors(page, before.with(0, white).with(5, "#101010"));
+
+  const undo = page.locator("#undo");
+  const steps: string[] = [];
+  while ((await undo.getAttribute("title")) !== "Undo: Add 6 photos") {
+    steps.push((await undo.getAttribute("title"))!);
+    await undo.click();
+  }
+  expect(steps.filter((step, i) => step !== steps[i - 1])).toEqual(["Undo: Edit text", "Undo: Replace photo", "Undo: Edit text", "Undo: Replace photo", "Undo: Add text"]);
+  await expectColors(page, before);
+});
+
+test("while a photo is cropped, another one that a file is dropped on lights up before it is replaced", async ({ page }) => {
+  const before = await addPhotos(page, 6);
+  const places = await middles(page, 6);
+  const files = await onDisk([await photo(page, white, 300, 200)]);
+  await pick(page, 0);
+  await page.getByRole("button", { name: "Crop" }).click();
+  await expect(page.locator("#crop-frame")).toBeVisible();
+  const target = page.locator("#swap-target-ring");
+  await expect(target).toBeHidden();
+  const colorBefore = await colorAt(page, places[5]!); // Dimmed, because another photo is cropped.
+  await dragFiles(page, files, places[5]!, ["dragEnter", "dragOver"]);
+  await expect(target).toBeVisible();
+  await expect(page.locator("#picked-ring")).toBeHidden();
+  await expect.poll(async () => (await colorAt(page, places[5]!)).reduce((sum, channel, i) => sum + Math.abs(channel - colorBefore[i]!), 0)).toBeGreaterThan(60);
+  await dragFiles(page, files, places[5]!, ["drop"]);
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect(target).toBeHidden();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expectColors(page, before.with(5, white));
+});
+
 test("the buttons for a photo are in one row, and Replace is in sight at every width", async ({ page }) => {
   test.slow();
   await addPhotos(page, 6);

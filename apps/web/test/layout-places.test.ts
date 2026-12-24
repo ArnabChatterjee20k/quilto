@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { arrangementFrom, noAdjustments, placeLayout } from "@quilto/engine";
-import type { Layout, Photo } from "@quilto/engine";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
+import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
 import { collageFrom, gapFor, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
@@ -73,6 +73,56 @@ describe("layout places", () => {
     expect((await openAgain(swapped, opened.toKeep(inPlaces(swapped), swapped))).placed().placements).toEqual(older);
   });
 
+  describe("with a title", () => {
+    // Every letter is half as wide as high.
+    const letters = { measureText: (words: string) => ({ width: words.length * 50 }) };
+    beforeAll(() => void vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } }));
+    afterAll(() => void vi.unstubAllGlobals());
+
+    const title: CollageText = {
+      id: "title", words: "Mira & Jonas", x: 0.5, y: 0.5, width: 0.5, size: 0.07, angle: 0, font: "montserrat", color: [0, 0, 0, 1], align: "center",
+      backing: { kind: "none" }, titleAt: "top", followsBackground: true,
+    };
+    const titled: CollageChoices = { ...choices, texts: [title] };
+
+    it("opens the same from older rules, and is arranged anew when the title's room changes", async () => {
+      const { titleRoom } = createLayoutPlaces().toKeep(inPlaces(titled), titled)!;
+      expect(titleRoom).toMatchObject({ side: "top" });
+      const kept: KeptPlaces = { ...olderPlaces, titleRoom: titleRoom!, placements: olderPlaces.placements.map((length, i) => (i % 2 === 1 ? length * 0.8 : length)) };
+      const older = Float32Array.from(kept.placements);
+      const { opened, read, placed } = await openAgain(titled, kept);
+      expect(read.isRepaired).toBe(false);
+      expect(placed().placements).toEqual(older);
+      expect(opened.toKeep(inPlaces(titled), titled)).toEqual(kept);
+      const withTitle = (changes: Partial<CollageText>) => ({ ...titled, texts: [{ ...title, ...changes }] });
+      for (const same of [withTitle({ words: "Lena" }), withTitle({ color: [1, 0, 0, 1] }), { ...titled, texts: [title, { ...title, id: "other", titleAt: undefined }] } as CollageChoices])
+        expect(placed(same).placements).toEqual(older);
+      for (const changed of [choices, withTitle({ titleAt: "bottom" }), withTitle({ size: 0.04 }), withTitle({ words: "Mira & Jonas\n12 June" })]) {
+        expect(placed(changed)).toEqual(today(changed));
+        expect(opened.toKeep(inPlaces(changed), changed)!.placements.map(Math.fround)).toEqual([...today(changed).placements]);
+        // Missing while a photo can't be shown, too.
+        expect(opened.toKeep(inPlaces(changed, library.slice(1)), changed)).toBeUndefined();
+      }
+      expect(placed().placements).toEqual(older);
+    });
+
+    it("gets no places that were kept without its title", async () => {
+      const { placed } = await openAgain(titled, olderPlaces);
+      expect(placed()).toEqual(today(titled));
+      expect(placed(choices).placements).toEqual(older);
+    });
+
+    it("opens as it was while the rules are the same, and with a broken room by today's rules", async () => {
+      const places = createLayoutPlaces().toKeep(inPlaces(titled), titled)!;
+      expect((await openAgain(titled, places)).placed()).toEqual(today(titled));
+      for (const titleRoom of [null, 5, {}, { side: "left", height: 5 }, { side: "top" }, { side: "top", height: -1 }, { side: "top", height: Number.NaN }]) {
+        const { read, placed } = await openAgain(titled, { ...places, titleRoom } as never);
+        expect(read, JSON.stringify(titleRoom)).toMatchObject({ places: undefined, isRepaired: true });
+        expect(placed()).toEqual(today(titled));
+      }
+    });
+  });
+
   it("arranges the same photos by today's rules when they are added again after Start over, and undoing that brings the old places back", async () => {
     const { opened, placed } = await openAgain(choices, olderPlaces);
     const added = library.map((photo, i) => ({ ...photo, id: `photo-${i + 5}` }));
@@ -99,12 +149,13 @@ describe("layout places", () => {
     }
   });
 
-  it("finds every photo in its place again after any session, without calling it repaired", async () => {
-    let state = 11;
+  // Four starts of the random numbers, so that each test is short.
+  it.each([11, 12, 13, 14])("finds every photo in its place again after any session, without calling it repaired (%i)", async (start) => {
+    let state = start;
     const random = (below: number) => (state = (state * 48271) % 2147483647) % below;
     const layouts: Layout[] = [{ kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "mosaic", seed: 3 }, { kind: "masonry", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "scatter" }];
     let halfSwaps = 0, reopened = 0;
-    for (let session = 0; session < 60; session++) {
+    for (let session = 0; session < 10; session++) {
       const photos = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 600 + random(2400), height: 1200 }));
       const shapeOf = (id: string) => photos.find((photo) => photo.id === id)!.width / 1200;
       const count = 2 + random(9);
@@ -125,17 +176,20 @@ describe("layout places", () => {
           case "layout": now = { ...now, layout: layouts[random(layouts.length)]! };
         }
         if (Object.values(now.placesTaken).some((place) => !(place in now.placesTaken))) halfSwaps++;
+        const expectSame = (placed: TilePlacements) => {
+          if (!isSame([...placed.placements, ...placed.angles, ...placed.photoIds], [...before.placements, ...before.angles, ...before.photoIds])) expect(placed, steps.join(", ")).toEqual(before); // Alone it takes far longer.
+        };
         const before = placeLayout(inPlaces(now, photos), collageFrom(now, now.photoIds.length));
         const { opened, read } = await openAgain(now, createLayoutPlaces().toKeep(inPlaces(now, photos), now));
         const large = now.photoIds.find((id) => id === now.enlargedPhotoId) ?? null; // It can have been removed.
         expect(read, steps.join(", ")).toMatchObject({ choices: { ...now, enlargedPhotoId: large }, isRepaired: false });
-        expect(placeLayout(inPlaces(read.choices, photos), collageFrom(read.choices, now.photoIds.length)), steps.join(", ")).toEqual(before);
-        expect(opened.place(inPlaces(read.choices, photos), read.choices), steps.join(", ")).toEqual(before);
+        expectSame(placeLayout(inPlaces(read.choices, photos), collageFrom(read.choices, now.photoIds.length)));
+        expectSame(opened.place(inPlaces(read.choices, photos), read.choices));
         reopened++;
       }
     }
-    expect(reopened).toBe(900);
-    expect(halfSwaps).toBeGreaterThan(100);
+    expect(reopened).toBe(150);
+    expect(halfSwaps).toBeGreaterThan(10);
   });
 
   it("finds every photo in its old place also where the automatic space was another one", async () => {

@@ -77,6 +77,7 @@ export function createSettings(
   });
   largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: largeIn(event.detail.value) }));
   const sizeSettings = createSizeSettings(editing, joinDrags);
+  const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
@@ -164,6 +165,8 @@ export function createSettings(
 
       summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, gap ${drawnGap}` : name);
       summarize("size", sizeName(choices.size));
+      showSizeButton.textContent = sizeName(choices.size);
+      showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
       summarize("photo-style", styleInWords(shape ?? drawnCorners, choices.photoStyle));
       photoStylePanel.show(choices, placements);
       backgroundPanel.show(choices);
