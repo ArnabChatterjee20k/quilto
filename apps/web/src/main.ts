@@ -818,7 +818,7 @@ function keepPictureOfCollage(): Promise<void> {
     if (library.isImporting || editing.history.gesture || layoutChanged || cropsChanged) return undefined;
     const { ids, placements, angles } = drawn;
     const collage = collageNow();
-    return collagePicture(collage, textsOf(editing.choices), (width, height) =>
+    return collagePicture({ ...captionsNow(), collage, placements, angles }, textsOf(editing.choices), (width, height) =>
       renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf)));
   });
 }

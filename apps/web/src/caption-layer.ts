@@ -1,6 +1,6 @@
 import { outlineOf } from "@quilto/engine";
 import type { PlacedTile, View } from "@quilto/engine";
-import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions } from "./captions.ts";
+import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
 import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 
@@ -8,8 +8,6 @@ import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 const STILL_MS = 200;
 /** Until then they are only drawn when some that weren't in sight come into view, and once in this many frames, so that a slow device doesn't draw them all the time. */
 const MOVING_FRAMES = 15;
-/** CSS pixels. */
-const SMALLEST_LETTERS = 5;
 
 /** A photo in Freeform while it is dragged. */
 export interface DraggedPhoto {

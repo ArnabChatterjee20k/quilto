@@ -33,11 +33,15 @@ export interface PlacedCaption extends CaptionPlace {
   readonly coveredBy: readonly number[];
 }
 
+/** Smaller letters can't be read on a screen. In CSS pixels. */
+export const SMALLEST_LETTERS = 5;
 /** Lines are measured at this font size, as in `text-drawing.ts`. */
 const EM = 100;
 /** Beside the letters, on each side. */
 const PADDING = 0.45 * EM;
 const RADIUS = 0.24 * EM;
+/** How thick the line is that stands for letters. */
+const LINE = 0.25 * EM;
 /** The smallest that a long line gets before its end is left out. */
 const SMALLEST = 0.7;
 const [INK, WHITE] = ["#1b1b1c", "#ffffff"];
@@ -210,7 +214,7 @@ const MOST_LINES = 5000;
 
 /**
  * Draws captions on a context that has nothing else on it. `view` maps canvas pixels to the context's own pixels.
- * Letters smaller than `least` of those can't be read, so then there is only the box, which shows where a caption is.
+ * Letters smaller than `least` of those can't be read, so then a line as long as they are stands for them.
  */
 export function drawCaptions(context: Context, captions: readonly PlacedCaption[], photos: PhotosWithCaptions, view: View, least = 0): void {
   const { collage, placements, angles, captionFont: font } = photos;
@@ -243,15 +247,15 @@ export function drawCaptions(context: Context, captions: readonly PlacedCaption[
   context.restore();
 }
 
-/** Draws them over a picture, at the size of its file. */
-export function drawCaptionsOver(context: Context, captions: readonly PlacedCaption[], photos: PhotosWithCaptions, view: View): void {
-  drawCaptions(context, captions.filter(({ coveredBy }) => coveredBy.length === 0), photos, view);
+/** Draws them over a picture, at the size of its file. `least` is as for `drawCaptions`, and a saved picture has none. */
+export function drawCaptionsOver(context: Context, captions: readonly PlacedCaption[], photos: PhotosWithCaptions, view: View, least = 0): void {
+  drawCaptions(context, captions.filter(({ coveredBy }) => coveredBy.length === 0), photos, view, least);
   for (const caption of captions) {
     if (caption.coveredBy.length === 0 || !isInSight(caption, context.canvas, view)) continue;
     const reach = Math.ceil((Math.hypot(caption.width, caption.height) / 2) * view.scale) + 1;
     const [left, top] = [Math.floor(caption.x * view.scale + view.offsetX) - reach, Math.floor(caption.y * view.scale + view.offsetY) - reach];
     const own = new OffscreenCanvas(reach * 2, reach * 2).getContext("2d", { willReadFrequently: true })!;
-    drawCaptions(own, [caption], photos, { ...view, offsetX: view.offsetX - left, offsetY: view.offsetY - top });
+    drawCaptions(own, [caption], photos, { ...view, offsetX: view.offsetX - left, offsetY: view.offsetY - top }, least);
     context.drawImage(own.canvas, left, top);
   }
 }
@@ -276,6 +280,13 @@ function drawAll(context: Context, captions: readonly PlacedCaption[], font: Tex
   }
   context.fill();
   context.fillStyle = INK;
+  context.beginPath();
+  for (const caption of captions) {
+    if (caption.size * view.scale >= least) continue;
+    moveTo(context, caption, caption.size / EM, view);
+    context.rect(-caption.line.width / 2, -LINE / 2, caption.line.width, LINE);
+  }
+  context.fill();
   for (const caption of captions) {
     if (caption.size * view.scale < least) continue;
     const { words, width, rightToLeft } = caption.line;

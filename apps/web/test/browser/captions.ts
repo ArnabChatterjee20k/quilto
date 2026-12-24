@@ -25,11 +25,15 @@ async function drawn(photos: CaptionsOfPhotos, least = 0, scale = 1) {
   const { data } = context.getImageData(0, 0, CANVAS.width, CANVAS.height);
   const at = (x: number, y: number) => (Math.floor(y) * CANVAS.width + Math.floor(x)) * 4;
   let [count, dark] = [0, 0];
+  let [left, right, top, bottom] = [Infinity, -1, Infinity, -1];
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3]! > 128) count++;
-    if (data[i + 3]! > 128 && data[i]! < 100) dark++;
+    if (data[i + 3]! <= 128 || data[i]! >= 100) continue;
+    dark++;
+    const [x, y] = [(i / 4) % CANVAS.width, Math.floor(i / 4 / CANVAS.width)];
+    [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x + 1), Math.min(top, y), Math.max(bottom, y + 1)];
   }
-  return { count, dark, isDrawn: (x: number, y: number) => data[at(x, y) + 3]! > 128 };
+  return { count, dark, darkWidth: right - left, darkHeight: bottom - top, isDrawn: (x: number, y: number) => data[at(x, y) + 3]! > 128 };
 }
 
 function expect(holds: boolean, what: string): void {
@@ -151,11 +155,22 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     const different = a.reduce((sum, value, i) => sum + (Math.abs(value - b[i]!) > 24 ? 1 : 0), 0);
     expect(different < 100, `${different} values differ`); // Some at edges that are blended twice.
   },
-  "captions: letters too small to read are left out, and their box stays": async () => {
-    const [caption] = await placed(captioned());
-    const least = caption!.size * 0.2 + 0.1;
-    const [tiny, readable] = [await drawn(captioned(), least, 0.2), await drawn(captioned(), least - 0.2, 0.2)];
-    expect(tiny.count > 0 && tiny.dark === 0 && readable.dark > 0, `${tiny.count} pixels with ${tiny.dark} dark ones, then ${readable.dark}`);
+  "captions: instead of letters too small to read there is a line as long as they are": async () => {
+    for (const frame of [undefined, { kind: "paper", width: 30 }] as const)
+      for (const angle of [0, 90]) {
+        const photos = captioned({ collage: { ...collage, photoStyle: { frame } }, captions: ["Grandma & Mia"], angles: Float32Array.of(angle) });
+        const [caption] = await placed(photos);
+        const least = caption!.size + 1;
+        const [line, letters, saved] = [await drawn(photos, least), await drawn(photos, least - 2), await drawn(photos)];
+        const [long, high] = angle === 0 ? [line.darkWidth, line.darkHeight] : [line.darkHeight, line.darkWidth];
+        const lettersLong = angle === 0 ? letters.darkWidth : letters.darkHeight;
+        const what = `${frame?.kind} at ${angle}: a line of ${long} x ${high} for ${lettersLong} of letters`;
+        expect(Math.abs(long - lettersLong) <= caption!.size * 0.3 && high >= 1 && high <= caption!.size * 0.4, what);
+        expect(line.dark > long * high * 0.9, `${what} with gaps`);
+        expect(line.isDrawn(caption!.x, caption!.y), `${what} is somewhere else`);
+        expect(saved.dark === letters.dark, "a saved picture has something else than letters");
+        expect((line.count > line.dark) === (frame === undefined), `${what}, with ${line.count - line.dark} pixels of a box`);
+      }
   },
   "captions: on paper there is no box": async () => {
     const paper: Collage = { ...collage, photoStyle: { frame: { kind: "paper", width: 30 } } };

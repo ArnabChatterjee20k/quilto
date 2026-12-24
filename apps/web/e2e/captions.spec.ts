@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { FaceBox } from "@quilto/engine";
+import { captionInk as ink } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
@@ -206,6 +207,27 @@ test("a caption that has to go up goes past a face", async ({ page }) => {
   await expect.poll(async () => { const at = (await ink(page))!; return (at.y + at.height / 2 - (photo.y - photo.height / 2)) / photo.height; }).toBeLessThan(face.y + 0.02);
 });
 
+test("the picture in Your collages shows captions as well", async ({ page }) => {
+  /** Nothing else in it is dark, apart from a pixel or two that packing it changed. */
+  const darkIn = () => page.locator("#kept-collages .collage-picture img").evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    const context = new OffscreenCanvas(image.naturalWidth, image.naturalHeight).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.naturalWidth, image.naturalHeight);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 140) count++;
+    return count;
+  });
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.locator("#new-collage").click();
+  expect(await darkIn()).toBeLessThan(5);
+  await page.locator("#kept-collages .kept-collage").click();
+  await openWithCaption(page, 2, "Grandma and Mia");
+  await page.locator("#new-collage").click();
+  await expect.poll(darkIn).toBeGreaterThan(12);
+});
+
 test("a photo dragged under another leaves the caption of that one in sight", async ({ page }) => {
   await openWithCaption(page, 5, "Tom");
   await page.getByRole("radio", { name: "Freeform", exact: true }).click();
@@ -299,25 +321,6 @@ async function openWithCaption(page: Page, index: number, words: string, face?: 
   }, { index, words, face });
   await page.reload();
   await expect(page.locator("#captions")).toBeVisible();
-}
-
-/** The middle and size of everything drawn for captions, in CSS pixels of the page. */
-function ink(page: Page): Promise<{ x: number; y: number; width: number; height: number } | undefined> {
-  return page.evaluate(async () => {
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    const canvas = document.querySelector<HTMLCanvasElement>("#captions")!;
-    const { data, width, height } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-    let [left, right, top, bottom] = [width, -1, height, -1];
-    for (let i = 3, at = 0; i < data.length; i += 4, at++) {
-      if (data[i]! < 128) continue;
-      [left, right] = [Math.min(left, at % width), Math.max(right, (at % width) + 1)];
-      [top, bottom] = [Math.min(top, Math.floor(at / width)), Math.floor(at / width) + 1];
-    }
-    if (right < 0) return undefined;
-    const { x, y, width: shown } = canvas.getBoundingClientRect(); // Also when it is moved along.
-    const scale = shown / width;
-    return { x: x + ((left + right) / 2) * scale, y: y + ((top + bottom) / 2) * scale, width: (right - left) * scale, height: (bottom - top) * scale };
-  });
 }
 
 /** The photo on all sides of the caption has this color. */

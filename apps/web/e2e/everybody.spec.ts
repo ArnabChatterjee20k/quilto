@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { captionInk } from "./caption-ink.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
@@ -40,6 +41,24 @@ async function choosePreset(page: Page, name: string): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
 }
+
+test("Show everybody takes a caption along with its photo", async ({ page }) => {
+  await start(page, "Snapshots");
+  await page.locator("#text-section > summary").click();
+  await note(page).getByRole("button", { name: "Look at them" }).click(FACE_WAIT);
+  const status = page.locator("#status");
+  await expect(status).toHaveText(/^Photo \d+ of 12: \d+\.jpg$/);
+  const [, name] = (await status.textContent())!.split(": ");
+  await page.getByLabel("Caption of this photo").fill("Lena");
+  await page.keyboard.press("Enter");
+  const before = (await captionInk(page))!;
+  await round(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Show everybody");
+  const caption = (await captionInk(page))!;
+  expect(Math.hypot(caption.x - before.x, caption.y - before.y)).toBeGreaterThan(5);
+  await page.mouse.click(caption.x, caption.y);
+  await expect(status).toHaveText(new RegExp(`: ${name}, “Lena”$`));
+});
 
 test("a note says who is missing, leads there, and one undo step shows everybody", async ({ page }) => {
   await start(page, "Snapshots");
