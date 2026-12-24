@@ -486,7 +486,9 @@ test("all photos that are too small for the print are found one after the other"
   const isSmall = [false, true, false, true, true];
   await choose(page, await generatePhotos(page, isSmall.map((small, i) => ({ name: `${i + 1}.jpg`, width: small ? 320 : 2400, height: small ? 240 : 1800, color: `hsl(${i * 70} 60% 50%)` }))));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
   const [status, note] = [page.locator("#status"), page.locator("#photo-round")];
   const next = note.getByRole("button", { name: "Next small photo" });
   const showFirst = async () => {
@@ -545,7 +547,9 @@ test("all photos that are too small for the print are found one after the other"
 test("Export doesn't promise a sharp print when the picture in the background is too small, unless it is blurred", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2400, color: "#2050d0" }]));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.locator("#background-tab").getByRole("radio", { name: "Image" }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "small.jpg", width: 320, height: 320, color: "#d02020" }]))[0]!);
