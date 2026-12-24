@@ -1,6 +1,7 @@
+import { photoArea, visiblePhotoStyle } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import type { PhotoCrop } from "@quilto/engine";
-import { createPictureBackground } from "./picture-background.ts";
+import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 
 /** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
@@ -49,16 +50,25 @@ export async function drawPicture(
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
   });
+  const { levels } = background;
+  const highestLevel = levels.reduce((highest, level) => Math.max(highest, level), 0);
   try {
     for (const { top, bottom, indexes } of bands) {
-      context.resetTransform();
-      background.draw(context, top);
-      // Whole rows only, so a photo comes out the same in every band.
-      context.translate(0, -top);
+      background.draw(context, top, 0);
+      let level = 0;
+      const drawUpTo = (nextLevel: number) => {
+        while (level < nextLevel) background.draw(context, top, ++level);
+      };
+      indexes.sort((a, b) => levels[a]! - levels[b]! || a - b);
       await inOrder(indexes.map((i) => picture.photos[i]!), (bitmap, at) => {
+        drawUpTo(levels[indexes[at]!]!);
+        // Whole rows only, so a photo comes out the same in every band.
+        context.setTransform(1, 0, 0, 1, 0, -top);
         drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], top, bottom);
+        context.resetTransform();
         advance(photoSteps);
       });
+      drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
@@ -70,7 +80,7 @@ export async function drawPicture(
   }
 }
 
-/** Where one photo goes in the file, in its pixels. */
+/** Where one photo goes in the file, in its pixels, without its frame. */
 interface PhotoBox {
   readonly x: number;
   readonly y: number;
@@ -88,8 +98,10 @@ interface PhotoBox {
 
 function boxOf({ collage, placements, angles }: Picture, index: number, size: PictureSize): PhotoBox | undefined {
   // The sides are rounded to whole pixels, so each has its own scale. They differ by under half a pixel over the whole side.
-  const scaleX = size.width / collage.canvas.width;
-  const scaleY = size.height / collage.canvas.height;
+  // Shadows and frames have one scale, and the photo has to fit them.
+  const { shadow, frame } = visiblePhotoStyle(collage.photoStyle);
+  const scaleX = shadow || frame ? drawnScale(collage, size) : size.width / collage.canvas.width;
+  const scaleY = shadow || frame ? scaleX : size.height / collage.canvas.height;
   const turn = turnOf(angles?.[index]);
   const [cos, sin] = [Math.abs(turn[0]), Math.abs(turn[1])];
   const isStraight = cos === 0 || sin === 0;
@@ -98,8 +110,16 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   let middleX = placements[index * 4]! * scaleX + width / 2;
   let middleY = placements[index * 4 + 1]! * scaleY + height / 2;
   if (!(width > 0 && height > 0)) return undefined;
+  let cornerRadius = collage.cornerRadius;
+  if (frame) {
+    const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame);
+    const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
+    middleX += fromMiddleX * turn[0] - fromMiddleY * turn[1];
+    middleY += fromMiddleX * turn[1] + fromMiddleY * turn[0];
+    [width, height, cornerRadius] = [area.width * scaleX, area.height * scaleY, area.cornerRadius];
+  }
   // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
-  if (collage.gap <= 0 && isStraight) {
+  if (collage.gap <= 0 && isStraight && !frame) {
     const [across, down] = [width * cos + height * sin, width * sin + height * cos];
     const [left, top] = [Math.round(middleX - across / 2), Math.round(middleY - down / 2)];
     // The next photo starts here, stored as a slightly different number. Rounded up a little early, they overlap instead of leaving a line.
@@ -111,7 +131,7 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
   return {
     x: middleX - width / 2, y: middleY - height / 2, width, height, turn,
-    radius: Math.max(0, Math.min(collage.cornerRadius * scaleX, width / 2, height / 2)),
+    radius: Math.max(0, Math.min(cornerRadius * scaleX, width / 2, height / 2)),
     left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
   };
 }

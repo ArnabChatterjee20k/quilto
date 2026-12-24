@@ -1,5 +1,6 @@
 import {
-  frameMaterial, photoArea, photoShadow, stackLevels, type Background, type Collage, type PhotoCrop, type PhotoStyle, type Placements, type View,
+  frameMaterial, photoArea, photoInTile, photoShadow, stackLevels, visiblePhotoStyle,
+  type Background, type Collage, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { buildProgram, premultiplied } from "./program.ts";
@@ -583,8 +584,8 @@ export function createRenderer(
       angles = nextAngles;
       photoCrops = nextCrops;
       whole = nextWhole;
-      photoStyle = visibleStyle(nextCollage.photoStyle);
-      photoPlacements = placementsOfPhotos(nextPlacements, nextCollage.cornerRadius, photoStyle.frame);
+      photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
+      photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, nextCollage.cornerRadius, photoStyle.frame);
       placementsChanged = cropsChanged = true;
     },
 
@@ -769,18 +770,12 @@ function uprightImage(bottomUp: Uint8Array, width: number, height: number): Imag
   return image;
 }
 
-/** Leaves out what would not show, so that it costs nothing. */
-function visibleStyle({ shadow, frame }: PhotoStyle = {}): PhotoStyle {
-  return { ...(shadow && shadow.strength > 0 ? { shadow } : {}), ...(frame && frame.width > 0 ? { frame } : {}) };
-}
-
 /** Each photo's size without its frame. The middle hardly differs from the tile's, and only the size decides what is cropped. */
-function placementsOfPhotos(placements: Placements, cornerRadius: number, frame: PhotoStyle["frame"]): Placements {
+function placementsOfPhotos(placements: Placements, angles: Float32Array | undefined, cornerRadius: number, frame: PhotoStyle["frame"]): Placements {
   if (!frame) return placements;
   const inside = Float32Array.from(placements);
   for (let i = 0; i + 3 < inside.length; i += 4) {
-    const { x, y, width, height } = photoArea(inside[i + 2]!, inside[i + 3]!, cornerRadius, frame);
-    inside.set([inside[i]! + x, inside[i + 1]! + y, width, height], i);
+    inside.set(photoInTile(placements.subarray(i, i + 4), angles?.[i / 4] ?? 0, cornerRadius, frame), i);
   }
   return inside;
 }
