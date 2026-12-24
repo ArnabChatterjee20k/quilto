@@ -354,7 +354,12 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, 
     for (const name of ["Square", "Photo 3:2", "Story 9:16"]) {
       await page.locator("#size").locator("xpath=ancestor::details").evaluate((section: HTMLDetailsElement) => (section.open = true));
       await page.getByRole("radio", { name }).click();
-      await previewsDrawn(page); // Every frame until then hides the progress again.
+      // Every frame until then hides the progress again. On a phone the settings hide the strip, so only the frame after the pause comes.
+      if (await page.locator("#preset-strip").isVisible()) await previewsDrawn(page);
+      else {
+        await page.waitForTimeout(400);
+        await nextFrame(page);
+      }
       for (const box of ["skipped", "import-progress", "photo-toolbar", "removed"]) {
         // Two of these are never shown together, so each is checked on its own.
         const { stage, zoom, message } = await shownBoxes(page, box);
@@ -3238,11 +3243,11 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
   // The hidden rest is seen too, but dimmed.
   expect(whole.height).toBeGreaterThan(frame.height * 3);
 
-  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y - 250 });
   await nextFrame(page);
-  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+  await expectColors(page, [[{ x: middleOf(frame).x, y: frame.y + frame.height * 0.9 }, BOTTOM]]); // The middle is close to where the colors meet.
   const moved = await boxOf(page, "#crop-whole");
-  expect(moved.y).toBeCloseTo(whole.y - frame.height + 10, 0);
+  expect(moved.y).toBeCloseTo(whole.y - frame.height - 245, 0);
   await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
 
   // The wheel keeps what is under the pointer in place.
@@ -3336,7 +3341,7 @@ test("a crop goes with its photo through swaps, layouts and Freeform, also when 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Lock place" }).click();
   const { frame } = await startCropping(page);
-  await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 });
+  for (let i = 0; i < 2; i++) await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 }); // The photo is far taller than its frame.
   await page.getByRole("button", { name: "Done" }).click();
   await nextFrame(page);
   const middles = async () => {
