@@ -385,6 +385,20 @@ describe("mosaic of two to five photos", () => {
     expect(tiny).toBeLessThan(12); // Without evening out, more than one in four.
   });
 
+  it("cuts off more than half of swapped photos only seldom", () => {
+    let state = 5;
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    let over = 0;
+    for (let i = 0; i < 300; i++) {
+      const input = photosWith(Array.from({ length: 2 + (i % 4) }, () => usual[Math.floor(random() * 10)]!));
+      const [first, last] = [input[0]!, input.at(-1)!];
+      const swapped = [{ ...last, placeShape: first.width / 3000 }, ...input.slice(1, -1), { ...first, placeShape: last.width / 3000 }];
+      if (extremes(swapped, canvases[Math.floor(random() * 6)]!, i).mostLost > 0.5) over++;
+    }
+    // It is 6. Without the closer fit it is 18, and with only that one 10.
+    expect(over).toBeLessThan(8);
+  });
+
   it("copes with broken photo sizes and extreme canvases", () => {
     for (let start = 0; start + 5 <= brokenPhotos.length; start++)
       for (const canvas of [square, ...extreme]) expect(extremes(brokenPhotos.slice(start, start + 5), canvas, start).smallest).toBeGreaterThan(0);
