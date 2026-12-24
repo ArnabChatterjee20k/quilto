@@ -14,6 +14,8 @@ import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 const UPLOAD_BUDGET_MS = 4;
 /** While a collage comes back, nothing else is going on, and people wait for it. */
 const COMING_BACK_BUDGET_MS = 12;
+/** Between frames, while the collage has holes and nobody does anything. */
+const BRINGING_BACK_BUDGET_MS = 25;
 /** Thumbnails kept for photos that were removed, so undo brings them back at once. More are decoded again. */
 const MOST_SPARE_THUMBNAILS = 1000;
 /** The page waits for the browser whenever it hands over a file, longer on a busy machine. After this time, input can come between. */
@@ -379,7 +381,7 @@ export function createPhotoLibrary(
       return arrivals.length > 0;
     },
     takeArrivals(isComingBack) {
-      const budget = isComingBack || (bringingBack.size > 0 && !isInUse()) ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
+      const budget = bringingBack.size > 0 && !isInUse() ? BRINGING_BACK_BUDGET_MS : isComingBack ? COMING_BACK_BUDGET_MS : UPLOAD_BUDGET_MS;
       const started = performance.now();
       let taken = 0;
       if (arrivals.length > 0) listed = undefined;
