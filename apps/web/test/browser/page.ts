@@ -13,6 +13,7 @@ import type { PictureProblem } from "../../src/picture-problem.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 import { captionChecks } from "./captions.ts";
+import { stickerChecks } from "./stickers.ts";
 import { mixedTexts, textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -221,7 +222,7 @@ function expect(holds: boolean, what: string): void {
 }
 
 const checks: Record<string, () => Promise<void>> = {
-  ...textChecks,
+  ...stickerChecks, ...textChecks,
   ...captionChecks,
   "never lets the background through between photos that touch": async () => {
     for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 3 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 5 }] as const) {
