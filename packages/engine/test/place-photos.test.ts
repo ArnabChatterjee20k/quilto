@@ -173,41 +173,53 @@ describe("placePhotos", () => {
     expect(rowLengths(repeated(8, [4 / 3, 3 / 2]), collage({ width: 3000, height: 2000 }, "auto", 10, 20))).toEqual([4, 4]);
   });
 
-  it("makes a full grid of 9 and 16 photos of mixed shapes at every usual canvas size, also inside a margin", () => {
-    // Up to half of them upright. On 16:9, three rows of three would cut far more off those.
-    for (const canvas of [{ width: 2400, height: 1600 }, { width: 2160, height: 2160 }, { width: 1080, height: 1350 }, { width: 2480, height: 3508 }, { width: 4961, height: 3508 }])
-      for (const shapes of [[4 / 3], [4 / 3, 3 / 2, 3 / 4], [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1], [3 / 2, 3 / 4]])
-        for (const spacing of [0, 0.03, 0.06])
-          for (const side of [3, 4]) {
-            const settings = collage(canvas, "auto", canvas.width * spacing * 0.3, canvas.width * spacing);
-            expect(rowLengths(repeated(side * side, shapes), settings), `${JSON.stringify(canvas)} ${shapes} ${spacing}`).toEqual(Array(side).fill(side));
-          }
+  it("makes a full grid of 9 and 16 photos where that cuts off no more than 40% of any of them", () => {
+    const wide = { width: 2400, height: 1600 }, square = { width: 2160, height: 2160 }, tall = { width: 1080, height: 1350 };
+    for (const [canvas, shapes] of [
+      [wide, [4 / 3]], [wide, [4 / 3, 3 / 2, 16 / 9]], [{ width: 1920, height: 1080 }, [4 / 3, 3 / 2]],
+      [square, [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1]], [square, [2 / 3]], [tall, [4 / 3, 3 / 4, 1]], [{ width: 2480, height: 3508 }, [2 / 3, 1]],
+    ] as const)
+      for (const spacing of [0, 0.03])
+        for (const side of [3, 4]) {
+          const settings = collage(canvas, "auto", canvas.width * spacing * 0.3, canvas.width * spacing);
+          expect(rowLengths(repeated(side * side, shapes), settings), `${JSON.stringify(canvas)} ${shapes} ${spacing}`).toEqual(Array(side).fill(side));
+        }
   });
 
-  it("gives up a full grid only when it would cut off clearly more", () => {
+  it("keeps uneven rows rather than cutting off half of the upright photos among 9 or 16", () => {
+    const canvas = { width: 2400, height: 1600 };
+    for (const shapes of [[4 / 3, 3 / 4], [3 / 2, 4 / 3, 2 / 3], [3 / 4]]) {
+      expect(rowLengths(repeated(9, shapes), collage(canvas, "auto"))).toEqual([5, 4]);
+      expect(rowLengths(repeated(16, shapes), collage(canvas, "auto"))).toEqual([6, 5, 5]);
+    }
+  });
+
+  it("gives up full rows only where they would cut off more than 40%", () => {
+    const lost = (photos: readonly Photo[], input: Collage) => {
+      const placements = placePhotos(photos, input);
+      return photos.map(({ width, height }, i) => {
+        const stretch = placements[i * 4 + 2]! / placements[i * 4 + 3]! / (width / height);
+        return 1 - Math.min(stretch, 1 / stretch);
+      });
+    };
     let state = 7;
     const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    let refused = 0;
     for (let i = 0; i < 1500; i++) {
       // Photos of one shape, so it doesn't matter which one is in the shorter row.
       const photos = repeated(4 + Math.floor(random() * 13), [Math.exp(random() * 1.6 - 0.8)]);
       const canvas = { width: 2000 * Math.exp(random() * 2 - 1), height: 2000 };
-      const lostWith = (columns: number | "auto") => {
-        const placements = placePhotos(photos, collage(canvas, columns));
-        const stretches = photos.map(({ width, height }, k) => placements[k * 4 + 2]! / placements[k * 4 + 3]! / (width / height));
-        return stretches.reduce((sum, stretch) => sum + 1 - Math.min(stretch, 1 / stretch), 0) / photos.length;
-      };
+      const full = Array.from({ length: photos.length - 2 }, (_, k) => k + 2).filter((columns) => columns < photos.length && photos.length % columns === 0);
       const rows = rowLengths(photos, collage(canvas, "auto"));
+      const now = lost(photos, collage(canvas, "auto"));
       if (new Set(rows).size === 1) continue;
-      const most = lostWith("auto") + 0.12;
-      for (let columns = 2; columns < photos.length; columns++)
-        if (photos.length % columns === 0 && lostWith(columns) < most - 1e-3) expect.fail(`${photos.length} photos in ${rows}, not ${columns} columns`);
+      for (const columns of full) {
+        refused++;
+        const most = lost(photos, collage(canvas, columns))[0]!;
+        if (most < 0.399 || most < Math.min(...now) - 1e-3) expect.fail(`${photos.length} photos in ${rows}, not ${columns} columns, which cut off ${most}`);
+      }
     }
-  });
-
-  it("keeps the height of upright photos rather than making a full grid", () => {
-    const canvas = { width: 2400, height: 1600 };
-    expect(rowLengths(repeated(9, [3 / 4]), collage(canvas, "auto"))).toEqual([5, 4]);
-    expect(rowLengths(repeated(16, [3 / 4]), collage(canvas, "auto"))).toEqual([6, 5, 5]);
+    expect(refused).toBeGreaterThan(100);
   });
 
   it("does not stretch the last row of landscape photos until it cuts off their tops", () => {
@@ -274,8 +286,8 @@ describe("placePhotos", () => {
           if (count > 1 && columns !== columnsAt(count - 1, 20) && columnsAt(count + 1, 20) === columnsAt(count - 1, 20)) backAtOnce++;
         }
       }
-    // 708 photos added. Square cells for every photo did it 75 times. 9 and 16 photos often make a full grid that 8, 10 or 17 don't.
-    expect(backAtOnce).toBeLessThan(45);
+    // 708 photos added. Square cells for every photo did it 75 times.
+    expect(backAtOnce).toBeLessThan(40);
   });
 
   it("counts photos without a usable size as square when it picks auto columns", () => {

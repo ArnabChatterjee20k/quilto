@@ -4,7 +4,7 @@ import { featureSlices } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
-import { mosaicBlocks, withoutTinyCells } from "./mosaic.ts";
+import { mosaicInPlaces } from "./mosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
@@ -39,10 +39,8 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   if (layout.kind !== "grid") {
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
     if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
-    const slices = arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
-    // Fitting the cells to swapped photos can make some of them tiny again.
-    const evened = layout.kind === "mosaic" ? withoutTinyCells(slices, count) : slices;
-    return { placements: placeSlices(evened, count, margin, margin, width, height, requestedGap) };
+    const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape) : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
+    return { placements: placeSlices(slices, count, margin, margin, width, height, requestedGap) };
   }
 
   const requested = layout.columns;
@@ -71,12 +69,11 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   return { placements };
 }
 
-function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "scatter" | "honeycomb" | "circles" }>, shape: number): Slice {
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "scatter" | "honeycomb" | "circles" }>, shape: number): Slice {
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);
     case "feature": return featureSlices(photos, layout, shape);
-    case "mosaic": return mosaicBlocks(photos, layout, shape);
   }
 }
 
@@ -113,8 +110,8 @@ function photosInRow(row: number, rows: number, columns: number, count: number):
 
 /** With more photos than this, a shorter last row hardly stands out. */
 const MOST_FOR_FULL_ROWS = 16;
-/** How much more may be cut off so that all rows have the same number and the lines between photos go through. */
-const MOST_LOST_FOR_FULL_ROWS: Losses = { average: 0.12, worst: 0.25 };
+/** Of one photo's height or width. Where full rows would cut off more, uneven ones are better than cut off people. */
+const MOST_LOST_FOR_FULL_ROWS = 0.4;
 
 /**
  * Weighs how far cells are from the photos' own shapes against how much the last row is stretched.
@@ -153,39 +150,25 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
   }
   if (best === 0) return 1;
   if (count > MOST_FOR_FULL_ROWS || count % best === 0) return best;
-  const least = lossesWith(photos, best, width, height, requestedGap);
-  return full.sort((one, other) => one.cost - other.cost).find(({ columns }) => {
-    const { average, worst } = lossesWith(photos, columns, width, height, requestedGap);
-    return average <= least.average + MOST_LOST_FOR_FULL_ROWS.average && worst <= least.worst + MOST_LOST_FOR_FULL_ROWS.worst;
-  })?.columns ?? best;
+  const uneven = lossesWith(photos, best, width, height, requestedGap);
+  return full.sort((one, other) => one.cost - other.cost).find(({ columns }) =>
+    lossesWith(photos, columns, width, height, requestedGap).every((lost, i) => lost <= Math.max(MOST_LOST_FOR_FULL_ROWS, uneven[i]!)),
+  )?.columns ?? best;
 }
 
-/** The part of a photo that is cut off: on average, and of the one that loses most. */
-interface Losses { readonly average: number; readonly worst: number }
-
-/** Every photo is weighed against every row here too. */
-function lossesWith(photos: readonly Photo[], columns: number, width: number, height: number, requestedGap: number): Losses {
-  const count = photos.length;
-  const rows = Math.ceil(count / columns);
+/** The part that is cut off each photo, in the row where that is least. So here too, every photo is weighed against every row. */
+function lossesWith(photos: readonly Photo[], columns: number, width: number, height: number, requestedGap: number): number[] {
+  const rows = Math.ceil(photos.length / columns);
   const gap = fittingGap(requestedGap, width, height, columns, rows);
   const cellHeight = (height - gap * (rows - 1)) / rows;
-  const cells = new Map<number, number>(); // How many photos are in rows of each length.
-  for (let row = 0; row < rows; row++) {
-    const across = photosInRow(row, rows, columns, count);
-    cells.set(across, (cells.get(across) ?? 0) + across);
-  }
-  let [sum, worst] = [0, 0];
-  for (const photo of photos) {
+  const shapes = Array.from({ length: rows }, (_, row) => {
+    const across = photosInRow(row, rows, columns, photos.length);
+    return (width - gap * (across - 1)) / across / cellHeight;
+  });
+  return photos.map((photo) => {
     const ratio = cellRatio(photo, 1 / 3, 3);
-    let lost = 0;
-    for (const [across, cellCount] of cells) {
-      const kept = (ratio * cellHeight * across) / (width - gap * (across - 1));
-      lost += (cellCount / count) * (1 - Math.min(kept, 1 / kept));
-    }
-    sum += lost;
-    worst = Math.max(worst, lost);
-  }
-  return { average: sum / count, worst };
+    return Math.min(...shapes.map((shape) => 1 - Math.min(ratio / shape, shape / ratio)));
+  });
 }
 
 function between(from: number, to: number, part: number): number {
