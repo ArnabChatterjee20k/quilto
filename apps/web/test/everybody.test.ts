@@ -25,6 +25,7 @@ function start(photoIds: readonly string[]) {
     get photos() {
       return photosOf(editing.choices.photoIds);
     },
+    photosOf: ({ photoIds }) => photosOf(photoIds),
     get collage() {
       return collageFrom(editing.choices, editing.choices.photoIds.length);
     },
