@@ -462,7 +462,7 @@ test.describe("on a phone", () => {
   test("a long message about saving stays above the two rows of buttons in Freeform, and off the collage", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
     await importFinished(page, "4 photos");
-    await page.getByRole("radio", { name: "Freeform" }).click();
+    await startFreeformLayout(page);
     await page.evaluate(() => {
       document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed. Put it back or remove the photo, then export again.`;
       document.getElementById("saving-result")!.hidden = false;
@@ -1775,7 +1775,7 @@ test("Shuffle changes the order and the look in one undo step, except for a lock
   expect(await undoTitle(page)).toBe("Undo: Shuffle");
   await page.keyboard.press("Control+z");
   await expectPhotoColors(page, colors.slice(0, 3));
-  expect(await undoTitle(page)).toBe("Undo: Lock photo");
+  expect(await undoTitle(page)).toBe("Undo: Keep layout");
 });
 
 test("presets work with the keyboard, and wait while the view moves", async ({ page }) => {
@@ -1957,7 +1957,7 @@ test("in Freeform the photo itself moves, not a copy, also after a swap in anoth
   await page.mouse.move(first.x + 20, first.y + 90, { steps: 4 });
   await nextFrame(page);
   await expect(page.locator("#carried-photo")).toBeHidden();
-  await expectColors(page, [[{ x: first.x + 20, y: first.y + 90 }, colors[1]!]]);
+  await expectColors(page, [[{ x: first.x + 20, y: first.y + 78 }, colors[1]!]]); // Beside the line it snaps to.
   await page.mouse.up();
 });
 
@@ -2107,7 +2107,7 @@ test("a turned photo is drawn, clicked, framed and marked where it is", async ({
   await dragHandle(page, "turn", { x: height / 2 + 30, y: height / 2 + 28 });
   await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("90°");
   const onlyTurned = { x, y: y + width / 2 - 20 };
-  const onlyUnturned = { x: x + width / 2 - 20, y };
+  const onlyUnturned = { x: x + width / 2 - 20, y: y + 45 }; // Below the handle that turns it.
   await expectColors(page, [[onlyTurned, colors[0]!], [onlyUnturned, "#ffffff"]]);
   await page.mouse.click(onlyUnturned.x, onlyUnturned.y);
   await expect(ring).toBeHidden();
@@ -2602,7 +2602,7 @@ test.describe("on a phone", () => {
   test("a finger moves the picked photo and the view from anywhere else", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
     await importFinished(page, "4 photos");
-    await page.getByRole("radio", { name: "Freeform" }).click();
+    await startFreeformLayout(page);
     await nextFrame(page);
     const box = (await page.locator("#collage").boundingBox())!;
     const session = await page.context().newCDPSession(page);
@@ -2676,10 +2676,17 @@ async function drag(page: Page, from: Point, to: Point, button: "left" | "middle
 }
 
 /** Opens square photos, switches to Freeform and tells where their middles are. */
+/** On a phone the layouts are in the settings, which the presets hide. */
+async function startFreeformLayout(page: Page): Promise<void> {
+  const settings = page.locator("#panel-choice [value=settings]");
+  if (await settings.isVisible()) await settings.click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+}
+
 async function startFreeform(page: Page, count: number): Promise<[Point, Point, ...Point[]]> {
   await choose(page, await solidPhotos(page, Array(count).fill([200, 200])));
   await importFinished(page, `${count} photos`);
-  await page.getByRole("radio", { name: "Freeform" }).click();
+  await startFreeformLayout(page);
   await nextFrame(page);
   return (await photoMiddles(page, count)) as [Point, Point, ...Point[]];
 }
