@@ -23,6 +23,8 @@ describe("dateTaken", () => {
     expect(dateOf(start, exif(6), size4000x3000)).toBeUndefined();
     expect(dateOf(start, dated("0000:00:00 00:00:00"), size4000x3000)).toBeUndefined();
     expect(dateOf(start, dated("yesterday, at noon."), size4000x3000)).toBeUndefined();
+    for (const broken of ["2024:13:45 99:99:99", "2024:02:31 10:00:00", "2023:02:29 10:00:00", "0024:01:01 00:00:00"]) expect(dateOf(start, dated(broken), size4000x3000), broken).toBeUndefined();
+    expect(dateOf(start, dated("2024:02:29 10:00:00"), size4000x3000)).toBe(new Date(2024, 1, 29, 10).getTime());
     expect(dateOf("89504e47")).toBeUndefined();
     const whole = [start, dated("2024:05:12 17:30:45")].join("").replaceAll(" ", "");
     for (let length = 0; length < whole.length - 2; length += 2) expect(dateOf(whole.slice(0, length))).toBeUndefined();

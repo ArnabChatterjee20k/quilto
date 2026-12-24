@@ -8,6 +8,8 @@ const FILES_UNDERWAY = 16;
 export interface PhotoDates {
   /** Reads the dates that are missing. `onDates` runs once all are there. */
   find(photoIds: readonly string[]): void;
+  /** What was not read yet waits for the next `find`. */
+  stop(): void;
   readonly isReading: boolean;
   /** Undefined until it is read, and null for a photo without its original. */
   of(photoId: string): PhotoDate | null | undefined;
@@ -50,6 +52,10 @@ export function createPhotoDates(fileOf: (photoId: string) => File, onDates: () 
         if (!isMissing) unread.push({ photoId, file });
       }
       readNext();
+    },
+    stop() {
+      for (const { photoId } of unread) dates.delete(photoId);
+      unread.length = 0;
     },
     get isReading() {
       return unread.length + underway > 0;

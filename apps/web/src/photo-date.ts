@@ -25,7 +25,9 @@ function exifDate(exif: DataView): number | undefined {
   const text = Array.from({ length: 19 }, (_, i) => String.fromCharCode(exif.getUint8(date + i))).join("");
   const [, year, month, day, hour, minute, second] = (/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/.exec(text) ?? []).map(Number);
   if (!year || !month || !day) return undefined; // Cameras without a clock write zeros.
-  return new Date(year, month - 1, day, hour, minute, second).getTime();
+  const taken = new Date(year, month - 1, day, hour, minute, second);
+  // A day that doesn't exist would become another one.
+  return taken.getFullYear() === year && taken.getMonth() === month - 1 && taken.getDate() === day ? taken.getTime() : undefined;
 }
 
 /** What a tag in a list of tags says: for these two, where to go on. */

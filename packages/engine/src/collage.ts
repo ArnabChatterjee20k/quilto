@@ -84,6 +84,8 @@ export interface FeatureLayout {
    * 5 photos, and up to 12 it is only used if it does not cut the others much more. With fewer it is the same as the corner.
    */
   readonly at: "corner" | "center";
+  /** How many of the first photos are large. They are put together in one block. At most 6 and a third of all photos, and 1 if it is missing. */
+  readonly large?: number;
 }
 
 /**
