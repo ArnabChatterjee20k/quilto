@@ -31,5 +31,5 @@ export { addText, changeText, textFonts, textLimits, usableWords } from "./text.
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";
 export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
-export { breakLines } from "./text-lines.ts";
+export { breakLines, widthsNeeded } from "./text-lines.ts";
 export type { TextLine } from "./text-lines.ts";
