@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { removeAllPhotos } from "./removing-photos.ts";
 
 let pageErrors: Error[];
 
@@ -271,7 +272,7 @@ test("the field for Hebrew words goes from right to left", async ({ page }) => {
   expect(await direction("#text-list button")).toBe("rtl");
   // The list keeps its focus while the view moves.
   await page.locator("#text-list button").focus();
-  await page.locator("#zoom button").first().evaluate((button: HTMLElement) => button.click());
+  await page.getByRole("button", { name: "Zoom in" }).evaluate((button: HTMLElement) => button.click());
   await nextFrame(page);
   await expect(page.locator("#text-list button")).toBeFocused();
   await addText(page, "Kraków");
@@ -412,7 +413,7 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
   });
 
 test("a text goes when none of the first photos can be opened", async ({ page }) => {
-  await page.getByRole("button", { name: "Start over" }).click();
+  await removeAllPhotos(page);
   // Reading the file waits until there is a text.
   await page.evaluate(() => {
     const { postMessage } = Worker.prototype;
@@ -446,12 +447,12 @@ test("a text is no part of the look: the preset stays marked and still changes n
   await expect(page.locator("#undo")).toHaveAttribute("title", /text/i); // The preset made no step.
 });
 
-test("starting over takes texts away with the photos, and undo brings both back", async ({ page }) => {
+test("texts go with the last photo, and undo brings both back", async ({ page }) => {
   await addText(page, "For Grandma");
-  await page.locator("#start-over").click();
+  const bringBack = await removeAllPhotos(page);
   await expect(page.locator("#texts")).toBeHidden();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await page.locator("#undo-removal").click();
+  await bringBack();
   await expect(page.locator("#text-summary")).toHaveText("For Grandma");
   expect(await ink(page)).toBeTruthy();
 });
@@ -480,7 +481,7 @@ test.describe("on a phone", () => {
 
   test("colors from the photos follow them while the presets are hidden", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
-    await page.locator("#start-over").tap();
+    await removeAllPhotos(page);
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "new.jpg", width: 640, height: 480, color: "#10c0c0" }]));
     await expect(page.locator("#photo-count")).toHaveText("1 photo");
     await page.locator("#add-text").tap();

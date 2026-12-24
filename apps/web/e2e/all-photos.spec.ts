@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
@@ -159,11 +160,12 @@ test("photos are ticked with the keyboard, and stay ticked while one is looked a
   await expect(list(page)).toBeFocused();
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Delete");
-  await expect(page.locator("#removed")).toContainText("30 photos removed");
   await expect(list(page)).toBeHidden();
-  await page.locator("#undo-removal").click();
-  await expect(page.locator("#photo-count")).toHaveText("30 photos");
+  await expect(status(page)).toHaveText("30 photos removed");
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
   await expect(page.locator("#removed")).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("30 photos");
 });
 
 for (const width of [390, 320])
@@ -188,8 +190,10 @@ for (const width of [390, 320])
         expect(box.x + box.width).toBeLessThanOrEqual(width);
         expect(box.height).toBeLessThanOrEqual(48);
       }
-      await remove.tap();
-      await expect(page.locator("#removed")).toContainText("60 photos removed");
+      await list(page).evaluate((element) => element.scrollTo(0, 0));
+      await page.touchscreen.tap(x + 30, y + 40); // The first stays.
+      await page.getByRole("button", { name: "Remove 59 photos" }).tap();
+      await expect(page.locator("#removed")).toContainText("59 photos removed");
       await expect(page.locator("#undo-removal")).toBeInViewport({ ratio: 1 });
     });
   });
@@ -248,6 +252,7 @@ test("when an undo takes the photo away, Delete does nothing before the nearest 
   });
   await expect(status(page)).toHaveText(/^That photo is gone\. Photo 3 of 3: photo-2\.jpg/);
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled(); // Nothing else was done.
   await page.keyboard.press("Delete");
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
 });
@@ -266,6 +271,31 @@ test("the list says that a photo is locked", async ({ page }) => {
   await expect(status(page)).toHaveText(/^Photo 2 of 5: photo-1\.jpg, File: .+, locked$/);
 });
 
+test("a button in a message below the list leaves the keyboard at the photo that is named", async ({ page }) => {
+  await mkdir(test.info().outputPath(), { recursive: true });
+  const photos = await Promise.all((await photosOf(page, 5)).map(async ({ name, buffer }) => {
+    const path = test.info().outputPath(name); // Only a file on the disk keeps its date, which tells that it is the same.
+    await writeFile(path, buffer);
+    return path;
+  }));
+  const add = async (files: string[], count: number) => {
+    await page.locator("#choose-photos").setInputFiles(files);
+    await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+    await expect(page.locator("#import-progress")).toBeHidden();
+  };
+  await add(photos, 5);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200))); // Imports that follow at once are told of as one.
+  await add(photos.slice(0, 2), 7);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("End");
+  await expect(status(page)).toHaveText(/^Photo 7 of 7/);
+  await page.getByRole("button", { name: "Take them out" }).press("Enter");
+  await expect(status(page)).toHaveText(/Photo 5 of 5: photo-4\.jpg/);
+  await expect(list(page)).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(status(page)).toHaveText(/Photo 4 of 4: photo-3\.jpg/);
+});
+
 test("removing the last photo in the list leads to the start screen", async ({ page }) => {
   await addPhotos(page, 1);
   await page.getByRole("button", { name: "All photos" }).click();
@@ -274,7 +304,7 @@ test("removing the last photo in the list leads to the start screen", async ({ p
   await page.keyboard.press("Delete");
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
   await expect(list(page)).toBeHidden();
-  await page.locator("#undo-removal").click();
+  await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("#collage")).toBeVisible();
 });
 
