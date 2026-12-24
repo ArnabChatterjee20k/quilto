@@ -378,7 +378,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 /* Start screen */
 
 #empty,
-#no-graphics:not([hidden]) {
+.no-drawing:not([hidden]) {
   position: absolute;
   inset: 0;
   display: flex;
@@ -398,13 +398,18 @@ h1 {
   line-height: 1.1;
 }
 
-:is(#empty, #no-graphics) p {
+:is(#empty, .no-drawing) p {
   margin: 0;
   color: #b9b7b3;
   font-size: 17px;
 }
 
-#no-graphics p {
+/* It covers the collage that was drawn last. */
+.no-drawing {
+  background: var(--stage);
+}
+
+.no-drawing p {
   max-width: 520px;
   text-wrap: balance;
 }
@@ -2230,7 +2235,7 @@ body[data-keyboard] {
     bottom: 8px;
   }
 
-  :is(#empty, #no-graphics:not([hidden])) {
+  :is(#empty, .no-drawing:not([hidden])) {
     gap: 20px;
     padding: 24px 20px;
   }

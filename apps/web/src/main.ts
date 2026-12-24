@@ -43,6 +43,8 @@ import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
+/** Most devices bring their graphics back sooner, and then there is nothing to say. */
+const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
 const SAY_CLOSING_AFTER_MS = 1000;
@@ -122,7 +124,9 @@ const requestQuietFrame = (): void => {
   isCollageDue = true;
   startWhenFree();
 };
+for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
 const renderer = startRenderer();
+watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
 const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
@@ -417,6 +421,7 @@ if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { r
 const keepingNotes = createKeepingNotes((others) => keeping.removeOthers(others), keepFocus);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, (others, leftCount) => keepFocus(() => keepingNotes.showOthers(others, leftCount)), (state) => {
   keepingNotes.showState(state);
+  showKeptWithoutGraphics();
   askBeforeLosing();
 });
 const comeBack = bringBack();
@@ -474,6 +479,28 @@ function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof kee
   }
 }
 
+/** The graphics can stop at any time, as when the driver fails. The renderer draws again once they are back. */
+function watchGraphics(): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  canvas.addEventListener("webglcontextlost", () => {
+    timer ??= setTimeout(() => {
+      showKeptWithoutGraphics();
+      element("graphics-stopped").hidden = false;
+    }, GRAPHICS_COME_BACK_WITHIN_MS);
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    clearTimeout(timer);
+    timer = undefined;
+    element("graphics-stopped").hidden = true;
+  });
+}
+
+function showKeptWithoutGraphics(): void {
+  element("kept-without-graphics").textContent = keeping.isUnkept
+    ? "Not everything about your collage is kept yet, so trying again now can lose a part of it."
+    : "Your collage is kept, and trying again usually helps.";
+}
+
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
@@ -489,7 +516,6 @@ function startRenderer(): Renderer {
     // In the desktop app, another browser or its settings are no help.
     for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
     element("no-graphics").hidden = false;
-    element("try-graphics-again").addEventListener("click", () => location.reload());
     throw error;
   }
 }
