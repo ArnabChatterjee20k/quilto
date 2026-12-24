@@ -60,8 +60,8 @@ test("ways to read back, alone", async ({ page }) => {
   }));
 });
 
-for (const way of ["as it is", "100 ms after the fence", "as it is", "100 ms after the fence", "directly"])
-  test(`in the app, ${way}`, async ({ page }) => {
+for (const [round, way] of ["as it is", "100 ms after the fence", "as it is", "100 ms after the fence", "directly"].entries())
+  test(`in the app, ${way}, ${round}`, async ({ page }) => {
     test.setTimeout(240_000);
     await page.addInitScript((way) => {
       const w = window as any;
@@ -111,12 +111,12 @@ for (const way of ["as it is", "100 ms after the fence", "as it is", "100 ms aft
     await expect(page.locator("#export")).toBeEnabled();
     await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
     await report("import");
-    for (const round of [1, 2, 3]) {
+    for (const turn of [1, 2, 3]) {
       await page.locator("#shuffle").click({ timeout: 60_000 });
       const started = Date.now();
       await page.locator("summary", { hasText: "Layout" }).click({ timeout: 60_000 });
       const click = Date.now() - started;
       await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
-      await report(`shuffle ${round}, click after ${click} ms`);
+      await report(`shuffle ${turn}, click after ${click} ms`);
     }
   });
