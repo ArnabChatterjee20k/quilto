@@ -3,11 +3,15 @@ export interface FramePace {
   /** Draws in the next frame. For everything a person does. */
   soon(): void;
   /**
-   * Draws once the page has been free for as long as the last frame took. For photos that arrive by themselves: where
-   * drawing is slow, a frame for each would leave no time for decoding the next ones, and a person would wait for them.
+   * Draws once the page has been free for as long as the last frame took, half a second at most. For photos that arrive
+   * by themselves: where drawing is slow, a frame for each would leave no time for decoding the next ones, and a person
+   * would wait for them.
    */
   whenFree(): void;
 }
+
+/** A frame can last long for other reasons too, such as a question of the browser that is open. */
+const LONGEST_WAIT_MS = 500;
 
 export function createFramePace(draw: () => void): FramePace {
   let isRequested = false;
@@ -22,7 +26,7 @@ export function createFramePace(draw: () => void): FramePace {
   afterFrame.port1.onmessage = () => {
     isDrawing = false;
     const now = performance.now();
-    freeAt = now + (now - startedAt);
+    freeAt = now + Math.min(now - startedAt, LONGEST_WAIT_MS);
     if (isWanted) wait();
   };
 

@@ -43,6 +43,17 @@ test("arriving photos wait as long as the last frame took, also when they came d
   expect(draw).toHaveBeenCalledTimes(2);
 });
 
+test("after a frame that was held up, arriving photos wait half a second and no longer", () => {
+  const pace = createFramePace(() => {});
+  pace.soon();
+  browserFrame(60_000);
+  pace.whenFree();
+  vi.advanceTimersByTime(499);
+  expect(frames).toHaveLength(0);
+  vi.advanceTimersByTime(1);
+  expect(frames).toHaveLength(1);
+});
+
 test("what a person does never waits, and takes the photos along", () => {
   const draw = vi.fn();
   const pace = createFramePace(draw);
