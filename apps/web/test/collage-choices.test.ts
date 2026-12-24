@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, placePhotos } from "@quilto/engine";
+import { collagePresets, lookOf, placeLayout, placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -90,6 +90,35 @@ describe("gapFor", () => {
   });
 });
 
+describe("photoMadeLarge", () => {
+  const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"], layout: { kind: "feature", at: "corner" } };
+
+  it("trades the places, and forgets only which ones these two took before", () => {
+    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {} });
+    const chained = { ...choices, placesTaken: { a: "b", b: "c", c: "a" } };
+    expect(photoMadeLarge(chained, "c", "a").placesTaken).toEqual({ b: "c" });
+    expect(withoutPhotos({ ...chained, ...photoMadeLarge(chained, "c", "a") }, new Set(["c"])).placesTaken).toEqual({});
+  });
+
+  it("changes nothing if one of them is locked", () => {
+    for (const locked of ["a", "c"]) expect(photoMadeLarge({ ...choices, lockedPhotoIds: [locked] }, "c", "a")).toMatchObject({ photoIds: choices.photoIds, placesTaken: {} });
+  });
+
+  it("shows nearly all of a portrait among wide photos, also when it was swapped before", () => {
+    const photos = Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, width: i === 7 ? 200 : 300, height: i === 7 ? 300 : 200 }));
+    const byId = new Map(photos.map((photo) => [photo.id, photo]));
+    const start = { ...choices, photoIds: photos.map(({ id }) => id) };
+    for (const now of [start, { ...start, ...photosSwapped(start, "7", "3") }])
+      for (const at of ["corner", "center"] as const) {
+        const after = { ...now, layout: { kind: "feature", at } as const, ...photoMadeLarge(now, "7", "0") };
+        const { photoIds, placements } = placeLayout(photosInPlaces(after.photoIds.map((id) => byId.get(id)!), after), collageFrom(after, 12));
+        expect(photoIds[0]).toBe("7");
+        const shape = placements[2]! / placements[3]! / (200 / 300);
+        expect(Math.min(shape, 1 / shape)).toBeGreaterThan(0.85); // The part of it that shows.
+      }
+  });
+});
+
 describe("photosSwapped", () => {
   const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"] };
   const swap = (now: CollageChoices, first: string, second: string) => ({ ...now, ...photosSwapped(now, first, second) });
@@ -145,7 +174,30 @@ describe("photosInPlaces", () => {
   });
 });
 
+describe("withCrop", () => {
+  const crops = { a: { zoom: 2, x: 0.3, y: 0.4 }, b: { zoom: 3 } };
+
+  it("changes one photo's crop and keeps the others", () => {
+    expect(withCrop(crops, "a", { zoom: 4 })).toEqual({ a: { zoom: 4 }, b: { zoom: 3 } });
+    expect(withCrop(crops, "c", { zoom: 2 })).toEqual({ ...crops, c: { zoom: 2 } });
+    expect(withCrop(crops, "b", undefined)).toEqual({ a: crops.a });
+    expect(crops).toEqual({ a: { zoom: 2, x: 0.3, y: 0.4 }, b: { zoom: 3 } });
+  });
+
+  it("returns the same crops when nothing changes, so a click is no undo step", () => {
+    expect(withCrop(crops, "a", { ...crops.a })).toBe(crops);
+    expect(withCrop(crops, "c", undefined)).toBe(crops);
+  });
+});
+
 describe("withoutPhotos", () => {
+  it("forgets the crops of photos that are gone", () => {
+    const crops = { a: { zoom: 2 }, b: { zoom: 3 } };
+    const from = { ...startingChoices, photoIds: ["a", "b", "c"], crops };
+    expect(withoutPhotos(from, new Set(["a"])).crops).toEqual({ b: { zoom: 3 } });
+    expect(withoutPhotos(from, new Set(["c"])).crops ?? crops).toBe(crops);
+  });
+
   const without = (photoIds: string, lockedPhotoIds: string, gone: string) =>
     withoutPhotos({ ...startingChoices, photoIds: [...photoIds], lockedPhotoIds: [...lockedPhotoIds] }, new Set(gone)).photoIds.join("");
 

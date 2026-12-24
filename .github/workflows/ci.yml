@@ -5,6 +5,10 @@ on:
     branches: [main]
 permissions:
   contents: read
+# A newer push to a pull request stops the run of the older one. Every push to main is checked to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -40,7 +44,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/3
+      - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
   imaging:
     runs-on: ubuntu-latest
     timeout-minutes: 15

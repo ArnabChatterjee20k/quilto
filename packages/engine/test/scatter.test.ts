@@ -90,6 +90,18 @@ it("turns every photo a little, both ways", () => {
   }
 });
 
+it("turns two to four photos clearly, and not all the same way", () => {
+  for (const canvas of canvases.slice(0, 3))
+    for (const count of [2, 3, 4])
+      for (const shapes of [usualShapes, [3 / 2, 4 / 3], [3 / 4, 2 / 3]])
+        for (let seed = 1; seed <= 5; seed++) {
+          const angles = [...placeLayout(photos(count, seed, shapes), scatter(canvas)).angles];
+          const label = `${count} photos, seed ${seed}, ${canvas.width}x${canvas.height}`;
+          expect(Math.min(...angles.map(Math.abs)), label).toBeGreaterThan(1.99);
+          expect(Math.min(...angles) < 0 && Math.max(...angles) > 0, label).toBe(true);
+        }
+});
+
 it("lets only corners hang over the area", () => {
   for (const canvas of canvases)
     for (const count of [2, 9, 40]) {
