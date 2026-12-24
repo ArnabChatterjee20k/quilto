@@ -357,6 +357,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #show-soft-photo,
+#blur-background,
 #show-cut-faces,
 #show-text {
   align-self: start;
@@ -437,6 +438,11 @@ h1 {
 .no-drawing div {
   display: grid;
   justify-items: center;
+}
+
+/* Out of sight, because it would be white with the browser's sad face. The background stays. */
+canvas[data-is-lost] {
+  object-position: 0 200vh;
 }
 
 /* They would lie on top of each other, and what these change can't be seen. */
@@ -1152,6 +1158,8 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+#captions,
+#upper-captions,
 #texts,
 #lock-marks {
   position: absolute;
@@ -1159,6 +1167,20 @@ button.kept-collage:hover {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+#dragged-caption {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+#captions,
+#upper-captions {
+  transform-origin: 0 0;
+  will-change: transform;
 }
 
 #carried-photo {
@@ -1410,7 +1432,7 @@ ui-progress-indicator {
 }
 
 /* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #photo-round) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #photo-round, #removed) {
   bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
 }
 
@@ -1698,6 +1720,7 @@ aside > details > summary {
   min-height: 54px;
   padding: 0 20px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1709,8 +1732,14 @@ aside > details > summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   color: var(--quiet);
   font-weight: 400;
+}
+
+.summary > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #background-swatch {
@@ -2256,13 +2285,21 @@ ui-color-picker-input input {
   white-space: nowrap;
 }
 
-#text-typing {
+#caption-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+#text-typing,
+#caption-typing {
   display: flex;
   align-items: stretch;
   gap: 8px;
 }
 
-#text-words {
+#text-words,
+#caption-words {
   flex: 1;
   min-width: 0;
   padding: 10px 12px;
@@ -2273,6 +2310,11 @@ ui-color-picker-input input {
   font: inherit;
   font-size: 16px; /* A smaller one makes phones zoom in. */
   resize: none;
+}
+
+#next-caption {
+  padding-inline: 12px;
+  white-space: nowrap;
 }
 
 /* Only beside a phone's keyboard, which hides everything else. */
@@ -2368,7 +2410,8 @@ body[data-keyboard] {
   & :is(#text-toolbar, #photo-round, #zoom, #collage-facts),
   & aside > details:not(#text-section),
   & #text-section > summary,
-  & #text-section .controls > :not(#text-controls),
+  & #text-section .controls > :not(#text-controls, #caption-part),
+  & #caption-part > :not(#caption-typing, #caption-hidden),
   & #text-controls > :not(#text-typing) {
     display: none;
   }
@@ -2637,8 +2680,8 @@ body[data-keyboard] {
   }
 }
 
-/* A message about saving, or the way to the next small photo, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
-/* The photo gets all of the height that there is. */
+/* A message about saving, one about missing people, or the way through photos, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
+/* A large photo gets all of the height that there is. */
 @media (width >= 480px) and (height <= 520px) {
   #photo-look {
     grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr) auto;
@@ -2670,7 +2713,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round, #everybody-note):not([hidden]))) #presets {
     display: none;
   }
 
@@ -2765,13 +2808,13 @@ body[data-keyboard] {
 }
 
 /* So that Done doesn't get a row of its own. */
-@container (width < 1400px) {
+@container (width < 1470px) {
   [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
     display: none; /* The text is longer while the person picks the other photo. */
   }
 }
 
-@container (width < 1160px) {
+@container (width < 1230px) {
   #photo-toolbar {
     column-gap: 0;
   }
@@ -2781,7 +2824,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 1040px) {
+@container (width < 1110px) {
   #photo-toolbar {
     max-width: calc(100% - 216px);
     margin: 0;
@@ -2789,7 +2832,7 @@ body[data-keyboard] {
 }
 
 /* With Make large or Bring to front in it, the toolbar needs more room. */
-@container (width < 1280px) {
+@container (width < 1350px) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     column-gap: 0;
 
@@ -2803,14 +2846,14 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 1120px) {
+@container (width < 1190px) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 216px);
     margin: 0;
   }
 }
 
-@container (width < 800px) {
+@container (width < 870px) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -2822,7 +2865,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons are in one row. */
-@container (width < 740px) {
+@container (width < 810px) {
   #photo-toolbar {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -2833,7 +2876,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 925px) {
+@container (width < 995px) {
   :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
@@ -2845,7 +2888,7 @@ body[data-keyboard] {
 
 /* From the list of all photos, there is one button more beside those. */
 #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])):has(#back-to-all-photos:not([hidden])) {
-  @container (width < 1360px) {
+  @container (width < 1430px) {
     column-gap: 0;
 
     & button {
@@ -2857,21 +2900,28 @@ body[data-keyboard] {
     }
   }
 
-  @container (800px <= width < 1200px) {
+  @container (870px <= width < 1270px) {
     max-width: calc(100% - 216px);
     margin: 0;
   }
 
-  @container (600px <= width < 1000px) {
+  @container (600px <= width < 1070px) {
     & button {
       padding: 0 6px;
     }
   }
 }
 
-@container (740px <= width < 925px) {
+@container (810px <= width < 995px) {
   #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) button {
     padding: 0 6px;
+  }
+}
+
+/* Letters are a few percent wider on some devices, so each of these rows has some room to spare. */
+@container (600px <= width < 720px) {
+  #photo-toolbar button {
+    padding: 0 4px;
   }
 }
 
@@ -2977,6 +3027,18 @@ body[data-keyboard] {
   }
 }
 
+/* Beside the settings of a phone held sideways. All buttons in one line. */
+@container (width < 340px) and (height < 400px) {
+  #everybody-note {
+    column-gap: 0;
+  }
+
+  :is(#everybody-note, #photo-round) button {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+}
+
 @container (width < 600px) {
   #photo-toolbar button {
     min-width: 42px;
@@ -2993,21 +3055,36 @@ body[data-keyboard] {
   }
 }
 
-/* So that all buttons fit from 346 pixels on. On narrower phones the row scrolls, and shows it by a button that is cut off. */
-@container (width < 460px) {
+/* So that all buttons fit from 390 pixels on. On narrower phones the others scroll below Remove and Done, and show it by one that is cut off. */
+@container (width < 520px) {
   #photo-toolbar {
     right: 6px;
     left: 6px;
     width: auto;
     max-width: none;
     padding-inline: 4px;
+    scroll-padding-right: 74px;
   }
 
   /* They share the room that is left. */
   #photo-toolbar button {
     flex: 1 0 auto;
-    min-width: 36px;
-    padding: 0 2px;
+    min-width: 34px;
+    padding: 0 1px;
+    font-size: 12px;
+  }
+
+  #photo-toolbar :is([data-photo="remove"], [data-photo="done"]) {
+    position: sticky;
+    flex: none;
+    width: 34px;
+    border-radius: 0;
+    background: var(--floating);
+    box-shadow: -4px 0 4px var(--floating);
+  }
+
+  #photo-toolbar [data-photo="remove"] {
+    right: 30px;
   }
 
   #photo-toolbar [data-photo="done"] {
@@ -3015,25 +3092,31 @@ body[data-keyboard] {
   }
 }
 
-/* Up to where Unlock, which is longer than Lock, fits too, with some room because letters are a little wider on some devices. */
-@container (345px <= width < 390px) {
+/* With room for Unlock, which is longer than Lock. */
+@container (388px <= width < 410px) {
   #photo-toolbar button {
-    min-width: 34px;
-    padding: 0 1px;
-    font-size: 12px;
+    min-width: 32px;
+    font-size: 11.25px;
   }
 }
 
-@container (390px <= width < 400px) {
-  #photo-toolbar button {
-    padding: 0 1px;
+/* Here the row scrolls anyway, so nothing is gained by narrow buttons. */
+@container (width < 388px) {
+  #photo-toolbar {
+    scroll-padding-right: 78px;
   }
-}
 
-@container (345px <= width < 360px) {
   #photo-toolbar button {
-    min-width: 33px;
-    padding: 0;
+    min-width: 36px;
+    padding: 0 2px;
+  }
+
+  #photo-toolbar :is([data-photo="remove"], [data-photo="done"]) {
+    width: 36px;
+  }
+
+  #photo-toolbar [data-photo="remove"] {
+    right: 32px;
   }
 }
 

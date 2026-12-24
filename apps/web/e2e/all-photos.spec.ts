@@ -589,6 +589,27 @@ test("each removal from a photo shown large needs its own press, and Undo shows 
     await page.keyboard.press("Control+z");
     await expect(title).toContainText(`· ${name}`);
   }
+
+  // After Undo and Redo at the top, the keys go on too.
+  await page.keyboard.press("Delete");
+  await expect(title).toContainText("1 of 19 · photo-1.jpg");
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+  await expect(title).toContainText("1 of 20 · photo-0.jpg");
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("2 of 20 · photo-1.jpg");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(title).toContainText("1 of 19 · photo-1.jpg");
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("2 of 19 · photo-2.jpg");
+
+  // A held Escape goes back one step.
+  await page.keyboard.press("Space");
+  await page.keyboard.down("Escape");
+  for (let i = 0; i < 5; i++) await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await expect(look).toBeHidden();
+  await expect(list(page)).toBeFocused();
+  await expect(page.locator("#ticked-photos")).toBeVisible();
 });
 
 test("a photo shown large leaves nothing under it to press, and Size in the header leads to its panel", async ({ page }) => {
