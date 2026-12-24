@@ -270,6 +270,29 @@ test("an arrow key right after an undo goes by the photos that are there again",
   await expect(status(page)).toHaveText(/^Photo 5 of 5: photo-4\.jpg/);
 });
 
+test("a photo that undo just took away can't be locked, and the next removal works", async ({ page }) => {
+  await addPhotos(page, 5);
+  await expect(status(page)).toHaveText("Added 5 photos");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "sixth.jpg", width: 300, height: 200, color: "#123456" }]));
+  await expect(status(page)).toHaveText("Added 1 photo");
+  await page.getByRole("button", { name: "All photos" }).click();
+  await clickPhoto(page, 5, "middle");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  // Before the next frame, which hides the buttons.
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#undo")!.click();
+    document.querySelector<HTMLElement>("[data-photo=lock]")!.click();
+  });
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await expect(page.locator("#collage")).toBeFocused();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 5 photos");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))); // Until then, Enter goes by the photos before the undo.
+  await page.keyboard.press("Enter");
+  await expect(status(page)).toHaveText(/^Photo \d of 5/);
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+});
+
 test("the list says that a photo is locked", async ({ page }) => {
   await addPhotos(page, 5);
   await page.locator("#collage").focus();
