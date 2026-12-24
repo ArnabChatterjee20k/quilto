@@ -1,4 +1,4 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -7,6 +7,8 @@ export interface CollageChoices {
   readonly photoIds: readonly string[];
   /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
+  /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
+  readonly crops: Readonly<Record<string, PhotoCrop>>;
   /**
    * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
    * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
@@ -27,6 +29,7 @@ export interface CollageChoices {
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
   readonly gap: number | "auto";
   readonly margin: number;
+  /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
   readonly corners: number;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
@@ -47,6 +50,7 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
 export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
+  crops: {},
   placesTaken: {},
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
@@ -78,24 +82,37 @@ export function mostSpacing({ size, margin }: CollageChoices, photoCount: number
   };
 }
 
+/** Photos get smaller as there are more of them, so from 24 on, spacing shrinks along with their sides. */
+function shrinkFor(photoCount: number): number {
+  return Math.min(1, Math.sqrt(24 / photoCount));
+}
+
 /** The space between photos that is drawn. */
 export function gapFor(choices: CollageChoices, photoCount: number): number {
-  // Photos get smaller as there are more of them, so from 24 on the space shrinks along with their sides.
-  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * Math.min(1, Math.sqrt(24 / photoCount)))) : choices.gap;
+  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * shrinkFor(photoCount))) : choices.gap;
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
+}
+
+/** How round the corners are drawn. */
+export function cornersFor(choices: CollageChoices, photoCount: number): number {
+  return Math.min(Math.round(choices.corners * shrinkFor(photoCount)), mostSpacing(choices, photoCount).corners);
+}
+
+/** The choice that draws corners this round with this many photos. */
+export function cornersChoice(drawn: number, photoCount: number): number {
+  return drawn / shrinkFor(photoCount);
 }
 
 /** The choices in canvas pixels, for the engine and the renderer. */
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = canvasSizes[choices.size]!;
-  const most = mostSpacing(choices, photoCount);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
   return {
     canvas,
     layout: choices.layout,
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
-    cornerRadius: pixels(Math.min(choices.corners, most.corners)),
+    cornerRadius: pixels(cornersFor(choices, photoCount)),
     background: inCanvasPixels(choices.background, canvas),
   };
 }
@@ -116,7 +133,21 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  return { ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds) };
+  const crops = Object.entries(choices.crops);
+  const leftCrops = crops.filter(([id]) => !goneIds.has(id));
+  return {
+    ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    crops: leftCrops.length < crops.length ? Object.fromEntries(leftCrops) : choices.crops,
+  };
+}
+
+/** The crops with this one, or without the photo's own when it shows the usual part. The same object if nothing changes. */
+export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: PhotoCrop | undefined): CollageChoices["crops"] {
+  const before = crops[photoId];
+  const isUsual = !crop || (crop.zoom <= 1 && crop.x == null && crop.y == null);
+  if (isUsual ? !before : before?.zoom === crop.zoom && before.x === crop.x && before.y === crop.y) return crops;
+  const { [photoId]: _, ...others } = crops;
+  return isUsual ? others : { ...others, [photoId]: crop };
 }
 
 /** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own. */
