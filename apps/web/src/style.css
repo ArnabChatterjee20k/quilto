@@ -1251,6 +1251,22 @@ ui-checkbox svg {
   gap: 12px;
 }
 
+#photo-looks {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+#photo-looks ui-segmented-control-item {
+  justify-content: flex-start;
+  text-align: center;
+}
+
+#photo-looks canvas {
+  width: 100%;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
 /* A small photo on a light sheet, because a shadow and white paper need one to show. */
 .styles {
   grid-template-columns: repeat(4, minmax(0, 1fr));

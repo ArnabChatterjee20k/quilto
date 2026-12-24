@@ -143,6 +143,7 @@ test("cropping in a frame works on the photo in it, not on the paper", async ({ 
 async function start(page: Page, count: number): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${i}.jpg`, width: 1200, height: 800, color: `hsl(${i * 70} 50% 50%)` }))));
   await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until all previews are drawn (#409).
   await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
 }
 

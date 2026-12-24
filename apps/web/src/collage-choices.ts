@@ -1,5 +1,5 @@
-import { isSame } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { isSame, noAdjustments } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -37,6 +37,8 @@ export interface CollageChoices {
   readonly corners: number;
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
+  /** The colors of all photos. Presets and Shuffle leave them alone. */
+  readonly adjustments: PhotoAdjustments;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -73,6 +75,7 @@ export const startingChoices: CollageChoices = {
   margin: 56,
   corners: 0,
   photoStyle: {},
+  adjustments: noAdjustments,
   background: solid("#ffffff"),
   texts: [],
   presetId: "gallery",
@@ -136,6 +139,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     margin: pixels(choices.margin),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
     photoStyle: styleInCanvasPixels(choices.photoStyle, pixels),
+    adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvas),
   };
 }

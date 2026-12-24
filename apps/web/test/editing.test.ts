@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
@@ -114,6 +115,14 @@ describe("forgetPhotos", () => {
     editing.change("Frame", { photoStyle: { frame: { kind: "print", width: 9 } } });
     editing.forgetPhotos(["a"]);
     expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Shadow", "Frame"]);
+  });
+
+  test("keeps the steps that changed the colors of the photos", () => {
+    const editing = startEditing();
+    editing.change("Photo colors", { adjustments: { ...noAdjustments, warmth: 20 } });
+    editing.change("Fade", { adjustments: { ...noAdjustments, warmth: 20, fade: 5 } });
+    editing.forgetPhotos(["a"]);
+    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade"]);
   });
 
   test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {

@@ -1,4 +1,4 @@
-import { collagePresets, parseBackground, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
+import { collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
 import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -70,6 +70,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     const parsed = parsePhotoStyle(value);
     if (!parsed.ok) throw new Unreadable();
     return parsed.photoStyle;
+  },
+  adjustments: (value) => {
+    const adjustments = parsePhotoAdjustments(value);
+    if (!adjustments) throw new Unreadable();
+    return adjustments;
   },
   background: (value): Background => {
     const parsed = parseBackground(value);

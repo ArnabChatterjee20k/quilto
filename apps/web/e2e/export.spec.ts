@@ -69,6 +69,17 @@ test("a collage with a shadow and paper frames is saved as it is on screen", asy
   await expectSavedAsShown(page);
 });
 
+test("a collage saved with a frame, a shadow and other colors is what is on screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click();
+  await expectSavedAsShown(page, 0.002);
+});
+
 for (const [name, words] of [["Snapshots", "turned photos in paper frames"], ["Centerpiece", "the large photo in the middle"], ["Backdrop", "shadows on a blurred photo"]] as const)
   test(`the preview of ${name} shows ${words} as the collage does, with a cropped one`, async ({ page }) => {
     test.slow(); // All previews are drawn first.
