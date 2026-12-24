@@ -22,7 +22,7 @@ describe("pictureScales", () => {
 it.each<[ChosenSize, string, string]>([
   ["20 × 15 cm", "For printing, 20 × 15 cm", "For a larger print, 40 × 30 cm"],
   ["80 × 60 cm", "For printing, 80 × 60 cm", "For a larger print, 97.8 × 73.3 cm"],
-  ["A4 print", "For printing, A4", "For a larger print, 42 × 59.4 cm"],
+  ["A4 print", "For printing, A4 portrait", "For a larger print, 42 × 59.4 cm"],
   [{ width: 8.25, height: 6, unit: "in" }, "For printing, 8.25 × 6 in", "For a larger print, 16.5 × 12 in"],
   ["Story 9:16", "Full quality, to post or keep", "Large print"],
   [{ width: 1000, height: 1000, unit: "px" }, "Full quality, to post or keep", "Large print"],
@@ -60,6 +60,13 @@ describe("pictureDpi", () => {
   it("doesn't promise a sharp print of photos that are too small", () => {
     expect(printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm", 1)).toBe("Prints 40 × 30 cm at 300 dpi. 1 photo is too small to look sharp at this size.");
     expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2", 1000)).toBe("Prints 40 × 27 cm at 300 dpi. 1,000 photos are too small to look sharp at this size.");
+  });
+
+  it("says the same about the picture in the background", () => {
+    const noteFor = (count: number) => printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm", count, true);
+    expect(noteFor(0)).toBe("Prints 40 × 30 cm at 300 dpi. The picture in the background is too small to look sharp at this size.");
+    expect(noteFor(1)).toBe("Prints 40 × 30 cm at 300 dpi. 1 photo and the picture in the background are too small to look sharp at this size.");
+    expect(noteFor(3)).toBe("Prints 40 × 30 cm at 300 dpi. 3 photos and the picture in the background are too small to look sharp at this size.");
   });
 
   it("never makes a file larger than the largest", () => {
