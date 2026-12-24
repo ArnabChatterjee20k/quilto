@@ -1,6 +1,6 @@
 import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
 import type { Collage, Layout, Photo, Placements, TilePlacements } from "./collage.ts";
-import { featureSlices } from "./feature.ts";
+import { featureInPlaces } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
@@ -50,7 +50,9 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
       const within = (inset: number) => scatterPhotos(photos, shape, margin, titleRoom?.side === "top" ? top + inset : top, width, height - inset);
       return titleHeight > 0 && titleRoom!.keepsCornersOut ? withoutCornersIn(titleRoom!.side, titleRoom!.side === "top" ? top : top + height, within) : within(0);
     }
-    const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape) : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
+    const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)
+      : layout.kind === "feature" ? featureInPlaces(photos, layout, shape)
+      : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
@@ -107,11 +109,10 @@ function hangingOver({ placements, angles }: TurnedPlacements, side: "top" | "bo
   return most;
 }
 
-function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "scatter" | "honeycomb" | "circles" }>, shape: number): Slice {
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "feature" | "scatter" | "honeycomb" | "circles" }>, shape: number): Slice {
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);
-    case "feature": return featureSlices(photos, layout, shape);
   }
 }
 

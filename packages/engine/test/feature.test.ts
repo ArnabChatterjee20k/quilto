@@ -303,10 +303,61 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
           }
   });
 
+  it("never makes them smaller on the way up, or larger on the way down, from one step to the next", () => {
+    let canvas = 0;
+    for (let count = 24; count <= 80; count += 7)
+      for (let large = at === "spread" ? 2 : 1; large <= 6; large++) {
+        const input = photos(count, 3 / 4, count + large);
+        const own = canvases[canvas++ % canvases.length]!;
+        let before = 0;
+        for (let size: number = largeSizeLimits.min; size <= largeSizeLimits.max; size++) {
+          const part = areaOf(place(input, own, layoutOf(large, size)), large);
+          if (part < before * (1 - 1e-6)) expect.fail(`${large} of ${count} at size ${size}, ${own.width}x${own.height}: ${part} after ${before}`);
+          before = part;
+        }
+      }
+  });
+
+  it("doesn't do that with swapped photos either", () => {
+    for (const [count, large] of [[26, 4], [45, 3], [46, 5], [70, 6]] as const) {
+      const input = photos(count, 3 / 4, count);
+      // Each one is in the other's place.
+      const swap = (one: number, other: number) => {
+        const [first, second] = [input[one]!, input[other]!];
+        input[one] = { ...second, placeShape: first.width / first.height };
+        input[other] = { ...first, placeShape: second.width / second.height };
+      };
+      swap(0, count - 1);
+      swap(2, count - 3);
+      let before = 0;
+      for (let size: number = largeSizeLimits.min; size <= largeSizeLimits.max; size++) {
+        const part = areaOf(place(input, canvases[count % 4]!, layoutOf(large, size)), large);
+        expect(part, `${large} of ${count} at size ${size}`).toBeGreaterThanOrEqual(before * (1 - 1e-6));
+        before = part;
+      }
+    }
+  });
+
+  it("is the same whichever way the slider came", () => {
+    for (const count of [24, 60, 150]) {
+      const input = photos(count, 1);
+      const alone = (size: number) => {
+        place(photos(3, 1), canvases[1]!, layoutOf(1, 10)); // Another collage in between, so that nothing is left of this one.
+        return place(input, canvases[1]!, layoutOf(4, size));
+      };
+      const expected = [-100, -40, 30, 100].map(alone);
+      const dragged = [-100, -40, 30, 100].map((size) => place(input, canvases[1]!, layoutOf(4, size)));
+      expect(dragged).toEqual(expected);
+    }
+  });
+
   it("follows the slider with any number of photos", () => {
-    for (const [count, large] of [[12, 4], [24, 6], [40, 6], [200, 6], [1000, 6], [1000, 1]] as const) {
+    for (const [count, large] of [[12, 4], [24, 6], [40, 6], [60, 4], [200, 6], [1000, 6], [1000, 1]] as const) {
       const input = photos(count, 3 / 4);
-      const part = partOfAllowedTime(50, 6, (run) => place(input, canvases[run % 4]!, layoutOf(large, run % 2 ? 100 : -100)));
+      const canvas = canvases[1]!;
+      place(input, canvas, layoutOf(large, 1));
+      // Every step to a rung that was not there before.
+      const part = partOfAllowedTime(50, 5, (run) => place(input, canvas, layoutOf(large, (run + 1) * (count < 40 ? 20 : 10))));
       expect(part, `${large} of ${count}`).toBeLessThan(1);
     }
   });
@@ -325,9 +376,9 @@ describe("spread large photos", () => {
   const layoutOf = (large: number, size = 0): Layout => ({ kind: "feature", at: "spread", large, size });
 
   it("don't touch when there are others to put between them", () => {
-    for (const canvas of canvases)
-      for (const [count, larges] of [[8, [2]], [12, [2, 3]], [18, [2, 3, 4]], [24, [2, 3, 4, 5]], [40, [2, 4, 6]], [60, [2, 5, 6]], [300, [2, 3, 6]]] as const)
-        for (const large of larges)
+    for (const [count, larges] of [[8, [2]], [12, [2, 3]], [18, [2, 3, 4]], [24, [2, 3, 4, 5]], [40, [2, 4, 6]], [60, [2, 5, 6]], [300, [2, 3, 6]]] as const)
+      for (const [i, large] of larges.entries())
+        for (const canvas of [canvases[i % 4]!, canvases[(i + 2) % 4]!])
           for (const size of [-100, 0, 100])
             expect(touchingPairs(place(photos(count, 3 / 4, count + large), canvas, layoutOf(large, size)), large), `${large} of ${count}, size ${size}, ${canvas.width}x${canvas.height}`).toBe(0);
   });

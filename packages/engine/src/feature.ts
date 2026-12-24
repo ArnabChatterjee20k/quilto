@@ -1,7 +1,7 @@
 import type { FeatureLayout, Photo } from "./collage.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
-import { cellRatio, cut } from "./slices.ts";
+import { cellRatio, cut, photosInPlaces } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 import { evenGroups, MOST_AMONG_FEW, spreadAmongFew } from "./spread-among-few.ts";
 import { waysToCut } from "./uncropped-ways.ts";
@@ -23,8 +23,6 @@ interface Around extends Arranged {
   readonly place: Place;
   /** Where the heart is. */
   readonly box: Box;
-  /** The area of the largest of the others. */
-  readonly largest: number;
 }
 
 interface Box {
@@ -95,58 +93,118 @@ const MOST_SHARE_SPREAD = 0.5;
 const CUT_BY_A_THIRD = 0.24;
 
 /** `shape` is the canvas width over its height. The first photos are the large ones. */
-export function featureSlices(photos: readonly Photo[], layout: FeatureLayout, shape: number): Slice {
+export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout, shape: number): Slice {
   if (photos.length === 1) return 0;
   const count = largeCount(layout, photos.length);
   const { min, max } = largeSizeLimits;
   const size = Math.max(min, Math.min(max, layout.size || 0));
-  return (layout.at === "spread" && count > 1 ? spreadOut(photos, count, size, shape) : undefined)
-    ?? inOnePlace(photos, count, layout.at !== "corner", size, shape)
-    ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
+  const at = layout.at === "spread" && count === 1 ? "center" : layout.at;
+  const { inPlaces, fitted } = photosInPlaces(photos);
+  const sizes = (): Sizes => {
+    const arrangedAt = at === "spread" ? spreadOut(inPlaces, count, shape) : inOnePlace(inPlaces, count, at !== "corner", shape);
+    return (size) => {
+      const slice = arrangedAt(size);
+      return slice === undefined ? undefined : fitted(slice);
+    };
+  };
+  return (size === 0 ? sizes()(0) : atSize(photos, count, at, size, shape, sizes)) ?? fitted(justifiedRows(inPlaces, { kind: "justified", rows: "auto" }, shape));
 }
 
+/** The arrangement for a size of the large photos, or nothing if there is no good one. */
+type Sizes = (size: number) => Slice | undefined;
+
 /** Their place and how they are put together come from the usual size, so that another size only makes them larger or smaller. */
-function inOnePlace(photos: readonly Photo[], count: number, centered: boolean, size: number, shape: number): Slice | undefined {
+function inOnePlace(photos: readonly Photo[], count: number, centered: boolean, shape: number): Sizes {
   const heart = heartOfOne(photos);
   const usual = count > 1
     ? aroundSeveral(photos, heartsOf(photos.slice(0, count), shape), centered, shape)
     : bestAround(photos, heart, centered && middleWorks(photos, heart, shape) ? MIDDLE : CORNER, shape);
-  if (!usual) return undefined;
+  if (!usual) return () => undefined;
   const usualPart = (usual.box.width * usual.box.height) / shape;
-  return nearestClear(size, () => finished([usual], usual.slice), (size) => {
-    const around = bestAround(photos, usual.heart, usual.place, shape, { share: shareOf(size, count, photos.length, usualPart, MOST_SHARE) });
-    return around && finished([around], around.slice);
-  })?.slice;
+  return (size) => size === 0 ? usual.slice
+    : bestAround(photos, usual.heart, usual.place, shape, { share: shareOf(size, count, photos.length, usualPart, MOST_SHARE) })?.slice;
 }
 
-interface Finished {
-  readonly slice: Slice;
+/** What the large photos look like next to the others. */
+interface Look {
+  /** The part of the canvas they have together. */
+  readonly part: number;
   /** How many times as large as the largest other photo the smallest large one is. */
   readonly contrast: number;
-  /** How many pairs of large photos touch, where they shouldn't. */
+  /** How many pairs of them touch. */
   readonly touching: number;
 }
 
-/**
- * Arranged at the size, or at the nearest one to the usual where the large photos stand out and don't touch. Few photos
- * leave little to choose from. There it is enough if they do so as well as at the usual size.
- */
-function nearestClear(size: number, atUsual: () => Finished | undefined, arrangedAt: (size: number) => Finished | undefined): Finished | undefined {
-  let usual: Finished | undefined;
-  for (; Math.abs(size) > 30; size /= 2) {
-    const arranged = arrangedAt(size);
-    if (!arranged) continue;
-    if (arranged.contrast >= CLEARLY_LARGER && arranged.touching === 0) return arranged;
-    usual ??= atUsual();
-    if (usual && arranged.contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && arranged.touching <= usual.touching) return arranged;
-  }
-  return usual ?? atUsual();
+/** Another size has to change the large photos by this much, or a new arrangement would only be a flicker. */
+const LEAST_CHANGE = 1.005;
+
+/** How far the slider moves from one rung to the next. Few photos have few arrangements to choose from, and finding them takes longer. */
+const rungOf = (photoCount: number): number => (photoCount < 40 ? 20 : photoCount < 100 ? 10 : 5);
+
+/** What the slider found so far for one collage: from the usual size on, an arrangement for each rung up or down. */
+interface FoundSizes {
+  readonly collage: string;
+  readonly arrangedAt: Sizes;
+  readonly smaller: { readonly slice: Slice; readonly look: Look }[];
+  readonly larger: { readonly slice: Slice; readonly look: Look }[];
 }
 
-/** `scales` has each one's area. */
-function finished(arounds: readonly Around[], slice: Slice, scales: readonly number[] = [1], touching = 0): Finished {
-  const large = arounds.map(({ box, heart }, i) => box.width * box.height * heart.smallest * scales[i]!);
-  return { slice, contrast: Math.min(...large) / Math.max(...arounds.map(({ largest }, i) => largest * scales[i]!)), touching };
+/** Only saves time while the slider is dragged: the result is the same without it. */
+let lastFound: FoundSizes | undefined;
+
+/**
+ * Goes from the usual size to this one in rungs. Each keeps the arrangement of the one before unless its own makes the
+ * large photos larger, or smaller on the way down, and they still stand out and don't touch. So the slider never goes
+ * the wrong way. Few photos leave little to choose from: there it is enough if they do so as well as at the usual size.
+ */
+function atSize(photos: readonly Photo[], count: number, at: FeatureLayout["at"], size: number, shape: number, sizes: () => Sizes): Slice | undefined {
+  const collage = [at, count, shape, ...photos.map(({ width, height, placeShape }) => `${width}x${height} ${placeShape}`)].join();
+  if (lastFound?.collage !== collage) {
+    const arrangedAt = sizes();
+    const slice = arrangedAt(0);
+    if (slice === undefined) return undefined;
+    const usual = { slice, look: lookOf(slice, count, shape) };
+    lastFound = { collage, arrangedAt, smaller: [usual], larger: [usual] };
+  }
+  const { arrangedAt } = lastFound;
+  const found = size < 0 ? lastFound.smaller : lastFound.larger;
+  const usual = found[0]!.look;
+  const rung = rungOf(photos.length);
+  const wanted = Math.round(Math.abs(size) / rung);
+  while (found.length <= wanted) {
+    const before = found.at(-1)!;
+    const slice = arrangedAt(Math.sign(size) * found.length * rung);
+    const look = slice === undefined ? undefined : lookOf(slice, count, shape);
+    const isRightWay = look && (size < 0 ? look.part * LEAST_CHANGE < before.look.part : look.part > before.look.part * LEAST_CHANGE);
+    const isClear = look && look.contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && (at !== "spread" || look.touching <= usual.touching);
+    found.push(isRightWay && isClear ? { slice: slice!, look } : before);
+  }
+  return found[wanted]!.slice;
+}
+
+function lookOf(slice: Slice, count: number, shape: number): Look {
+  const large: Box[] = [];
+  let largestOther = 0;
+  const visit = (slice: Slice, box: Box): void => {
+    if (typeof slice === "number") {
+      if (slice < count) large.push(box);
+      else largestOther = Math.max(largestOther, box.width * box.height);
+      return;
+    }
+    let { x, y } = box;
+    slice.parts.forEach((part, i) => {
+      const width = slice.across ? box.width * slice.shares[i]! : box.width, height = slice.across ? box.height : box.height * slice.shares[i]!;
+      visit(part, { x, y, width, height });
+      if (slice.across) x += width;
+      else y += height;
+    });
+  };
+  visit(slice, { x: 0, y: 0, width: shape, height: 1 });
+  const areas = large.map(({ width, height }) => width * height);
+  return {
+    part: areas.reduce((sum, area) => sum + area, 0) / shape, contrast: Math.min(...areas) / largestOther,
+    touching: large.reduce((sum, one, i) => sum + large.slice(0, i).filter((other) => isTouching(one, other)).length, 0),
+  };
 }
 
 /** The part of the canvas that this many large photos have at the usual size. */
@@ -208,22 +266,19 @@ const TOUCHING = 1;
 const MOST_UNEQUAL = 1.3;
 
 /** Each large photo in a field of its own. The fields cover the canvas evenly. */
-function spreadOut(photos: readonly Photo[], count: number, size: number, shape: number): Slice | undefined {
+function spreadOut(photos: readonly Photo[], count: number, shape: number): Sizes {
   const others = photos.length - count;
-  const timesAt = (size: number): number => {
+  return (size) => {
     const share = shareOf(size, count, photos.length, usualShareSpread(count, photos.length), MOST_SHARE_SPREAD);
-    return (share * others) / (1 - share) / count;
-  };
-  if (others <= count * MOST_AMONG_FEW) return spreadAmongFew(photos, count, timesAt(size), shape);
-  const arrangedAt = (size: number) => {
-    let best: (Finished & Arranged) | undefined;
-    for (const fielding of fieldings(photos, count, timesAt(size), shape).slice(0, others < 60 ? 4 : 1)) {
-      const spread = inFields(photos, fielding, timesAt(size));
+    const times = (share * others) / (1 - share) / count;
+    if (others <= count * MOST_AMONG_FEW) return spreadAmongFew(photos, count, times, shape);
+    let best: Arranged | undefined;
+    for (const fielding of fieldings(photos, count, times, shape).slice(0, others < 60 ? 4 : 1)) {
+      const spread = inFields(photos, fielding, times, shape);
       if (spread && spread.cost < (best?.cost ?? Infinity)) best = spread;
     }
-    return best;
+    return best?.slice;
   };
-  return nearestClear(size, () => arrangedAt(0), arrangedAt)?.slice;
 }
 
 /** The ways to divide the canvas into fields for these photos, those with the best shapes first. A large photo is `times` as large as another one. */
@@ -260,7 +315,7 @@ function fieldings(photos: readonly Photo[], count: number, times: number, shape
 }
 
 /** Arranges every field, with the large photos where they don't touch if there is room for that. */
-function inFields(photos: readonly Photo[], { across, groups, cost }: Fielding, times: number): (Finished & Arranged) | undefined {
+function inFields(photos: readonly Photo[], { across, groups, cost }: Fielding, times: number, shape: number): Arranged | undefined {
   const fields = groups.flat();
   const surrounded = photos.length / fields.length > 40;
   // Where a large photo's shape doesn't fit its field well, the others shrink with it, or it would look like a small one.
@@ -284,20 +339,20 @@ function inFields(photos: readonly Photo[], { across, groups, cost }: Fielding, 
     }).sort((one, other) => one.around.cost - other.around.cost).slice(0, fields.length > 4 ? 6 : 9);
   });
   type Option = (typeof options)[number][number];
-  let best: { readonly options: readonly Option[]; readonly cost: number; readonly touching: number } | undefined;
+  let best: { readonly options: readonly Option[]; readonly cost: number } | undefined;
   const leastFrom = options.map((_, i) => options.slice(i).reduce((sum, [first]) => sum + (first?.around.cost ?? Infinity), 0));
-  const choose = (before: readonly Option[], cost: number, touching: number): void => {
+  const choose = (before: readonly Option[], cost: number): void => {
     if (before.length === options.length) {
-      best = { options: before, cost, touching };
+      best = { options: before, cost };
       return;
     }
     for (const option of options[before.length]!) {
-      const touchingNow = before.filter(({ box }) => isTouching(box, option.box)).length;
-      const costNow = cost + option.around.cost + touchingNow * TOUCHING * fields.length;
-      if (costNow + (leastFrom[before.length + 1] ?? 0) < (best?.cost ?? Infinity)) choose([...before, option], costNow, touching + touchingNow);
+      const touching = before.filter(({ box }) => isTouching(box, option.box)).length;
+      const costNow = cost + option.around.cost + touching * TOUCHING * fields.length;
+      if (costNow + (leastFrom[before.length + 1] ?? 0) < (best?.cost ?? Infinity)) choose([...before, option], costNow);
     }
   };
-  choose([], 0, 0);
+  choose([], 0);
   if (!best) return undefined;
   const found = best.options;
   const slices = found.map(({ around }, i) => withIds(around.slice, fields[i]!.photos));
@@ -305,8 +360,8 @@ function inFields(photos: readonly Photo[], { across, groups, cost }: Fielding, 
   const lengthsOf = (group: readonly Field[]) => group.map(({ width, height }) => (across ? width : height));
   const slice = cut(!across, groups.map((group) => cut(across, group.map(() => slices[next++]!), lengthsOf(group))),
     groups.map(([field]) => (across ? field!.height : field!.width)));
-  const done = finished(found.map(({ around }) => around), slice, fields.map(({ height }) => height ** 2), best.touching);
-  return { ...done, cost: best.cost / fields.length + Math.max(...found.map(({ around }) => around.cost)) + cost * 0.1 + tooSmall + Math.max(0, Math.log(CLEARLY_LARGER / done.contrast)) * 2 };
+  const { contrast } = lookOf(slice, fields.length, shape);
+  return { slice, cost: best.cost / fields.length + Math.max(...found.map(({ around }) => around.cost)) + cost * 0.1 + tooSmall + Math.max(0, Math.log(CLEARLY_LARGER / contrast)) * 2 };
 }
 
 /** Whether they share a part of an edge, and not only a corner. */
@@ -439,7 +494,7 @@ function surroundings(width: number, height: number, shape: number, place: Place
   return (across > 0 && down > 0 ? [true, false] : [true]).map((bands) => ({ left, right, top, bottom, bands }));
 }
 
-function arrange(photos: readonly Photo[], heart: Heart, { left, right, top, bottom, bands }: Surroundings, width: number, height: number, shape: number, styles: readonly Style[], worstCost: number, rivalCost: number, mustStandOut: boolean): Arranged & { largest: number } | undefined {
+function arrange(photos: readonly Photo[], heart: Heart, { left, right, top, bottom, bands }: Surroundings, width: number, height: number, shape: number, styles: readonly Style[], worstCost: number, rivalCost: number, mustStandOut: boolean): Arranged | undefined {
   const sides: Side[] = bands
     ? [{ width: shape, height: top }, { width: left, height }, { width: right, height }, { width: shape, height: bottom }]
     : [{ width: left, height: 1 }, { width, height: top }, { width, height: bottom }, { width: right, height: 1 }];
@@ -472,7 +527,7 @@ function arrange(photos: readonly Photo[], heart: Heart, { left, right, top, bot
   const doubt = heart.count === 1 && !mustStandOut ? 0 : Math.max(0, Math.log(largest / (width * height * heart.smallest * 0.67)));
   // Among many photos there is nearly always an arrangement that cuts none by more than about a third.
   if (photos.length >= ALWAYS_MIDDLE) worst += Math.max(0, worst - CUT_BY_A_THIRD) * 0.6;
-  return { slice, largest, cost: cost / (photos.length - heart.count) + rivalry * rivalry * 0.5 + doubt * (mustStandOut ? 3 : 1.5) + worst * worstCost };
+  return { slice, cost: cost / (photos.length - heart.count) + rivalry * rivalry * 0.5 + doubt * (mustStandOut ? 3 : 1.5) + worst * worstCost };
 }
 /** Photos by area. Every side gets at least one, or else the sides are of no use. */
 function shareOut(count: number, sides: readonly Side[]): number[] | undefined {
