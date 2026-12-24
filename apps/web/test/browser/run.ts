@@ -11,14 +11,17 @@ const server = await createServer({ root: `${import.meta.dirname}/../..`, logLev
 await server.listen();
 const { QUILTO_BROWSER } = process.env;
 const kind: BrowserType = QUILTO_BROWSER ? { firefox, webkit }[QUILTO_BROWSER as "firefox" | "webkit"] : chromium;
-const browser = await kind.launch(QUILTO_BROWSER ? {} : { args: ["--enable-unsafe-swiftshader"] });
+const browser = await kind.launch(QUILTO_BROWSER ? { firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.enable-webgl2": true } } : { args: ["--enable-unsafe-swiftshader"] });
 try {
-  const page = await browser.newPage();
+  const { mkdtemp } = await import("node:fs/promises");
+  const page = QUILTO_BROWSER ? await (await kind.launchPersistentContext(await mkdtemp("/tmp/quilto-"), { firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.enable-webgl2": true } })).newPage() : await browser.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);
+  console.log(await page.evaluate(() => { const gl = document.createElement("canvas").getContext("webgl2"); return gl ? String(gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)) : "no WebGL2"; }));
   const results = await page.evaluate((only) => window.runChecks(only), process.argv[2] ?? "");
+  for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
   for (const { isStyled, ...choices } of [
     { format: "png", scale: 1 }, { format: "jpeg", scale: 2 }, { format: "png", scale: 0.5 }, { format: "png", scale: 1, isStyled: true }, { format: "jpeg", scale: 2, isStyled: true },
   ] as (PictureChoices & { isStyled?: boolean })[]) {

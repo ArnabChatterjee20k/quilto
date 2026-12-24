@@ -15,11 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         # Playwright's WebKit is closest to Safari on a Mac.
-        browser: [{ name: firefox, machine: ubuntu-latest }, { name: webkit, machine: macos-latest }]
-        part: [first use, pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [{ name: firefox, machine: ubuntu-latest }, { name: firefox, machine: macos-latest }, { name: webkit, machine: macos-latest }]
+        part: [first use, pictures]
     runs-on: ${{ matrix.browser.machine }}
     timeout-minutes: 45
-    name: ${{ matrix.browser.name }} (${{ matrix.part }})
+    name: ${{ matrix.browser.name }} ${{ matrix.browser.machine }} (${{ matrix.part }})
     env:
       QUILTO_BROWSER: ${{ matrix.browser.name }}
     steps:

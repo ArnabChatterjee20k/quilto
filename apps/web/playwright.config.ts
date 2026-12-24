@@ -16,7 +16,7 @@ export default defineConfig({
     actionTimeout: 5_000,
     baseURL: `http://localhost:${port}`,
     viewport: { width: 1200, height: 800 },
-    ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure" } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),
+    ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure", ...(QUILTO_BROWSER === "firefox" && { launchOptions: { firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.enable-webgl2": true } } }) } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),
   },
   // The built app, so the worker is tested the way it ships.
   webServer: {
