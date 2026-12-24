@@ -146,6 +146,19 @@ describe("forgetPhotos", () => {
     expect(canUndo(editing.history)).toBe(false);
   });
 
+  test("a length counts as the person's own, unless the look it came with is said", () => {
+    const editing = startEditing();
+    editing.change("Space", { margin: startingChoices.margin });
+    expect(editing.choices).toMatchObject({ spacesFrom: null, cornersFrom: "gallery" });
+    editing.undo();
+    expect(editing.choices.spacesFrom).toBe("gallery");
+    editing.change("Corners", { corners: 9 });
+    expect(editing.choices).toMatchObject({ spacesFrom: "gallery", cornersFrom: null });
+    editing.change("Preset", { gap: 14, margin: 44, corners: 0, spacesFrom: "blush", cornersFrom: "blush" });
+    editing.change("Rows", { layout: { kind: "justified", rows: 3 } });
+    expect(editing.choices).toMatchObject({ spacesFrom: "blush", cornersFrom: "blush" });
+  });
+
   test("leaves an open drag open, with or without a change so far", () => {
     for (const gap of [14, 20]) {
       const editing = startEditing();

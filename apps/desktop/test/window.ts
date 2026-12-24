@@ -54,6 +54,7 @@ try {
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
   const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
+  await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk");
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
 
   // The face finder comes with the app. What it found is kept with the photo.
@@ -156,6 +157,8 @@ try {
   const { width, news } = await save();
   expect(news === "Your collage is now in Pictures", `after a restart it says: ${news}`);
   console.log(`after a restart: saved ${width} pixels wide`);
+  await inPage(() => [...document.querySelectorAll<HTMLElement>("[data-small-copies] button")].at(-1)!.click());
+  await until(() => inPage(async () => (await window.smallCopies!.size()).count === 0), "the small copies are still there");
 
   // Undo ends when the window closes, so nothing of the photos stays on the disk, and there is nothing to ask.
   expect((await filesWith(marks)).length >= paths.length, "the photos are not found on the disk while they are kept");

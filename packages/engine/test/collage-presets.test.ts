@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, shuffledLook, shuffledPhotos } from "../src/index.ts";
+import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
 import { planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 
@@ -37,7 +37,43 @@ describe("collagePresets", () => {
       const few = lookOf(preset, photos(24));
       const many = lookOf(preset, photos(1000));
       expect(few).toMatchObject({ gap: preset.gap, corners: preset.corners });
-      expect(many.gap).toBe(few.gap === 0 ? 0 : Math.max(1, Math.round(few.gap * Math.sqrt(24 / 1000))));
+      expect(few.margin).toBe(preset.margin);
+      expect(many.gap === 0).toBe(few.gap === 0);
+      expect(many.gap).toBeLessThanOrEqual(Math.max(1, Math.round(few.gap * Math.sqrt(24 / 1000))));
+      expect(many.margin).toBeLessThanOrEqual(few.margin);
+      expect(many.margin === 0).toBe(few.margin === 0);
+    }
+  });
+
+  it("leave about a quarter of the canvas empty at most with 40 photos or more, also on a wide one", () => {
+    const shapes = [[4, 3], [3, 2], [3, 4], [2, 3], [4, 3], [16, 9], [9, 16], [1, 1]] as const;
+    for (const [canvas, most] of [[{ width: 3000, height: 2000 }, 0.275], [{ width: 3000, height: 1500 }, 0.34], [{ width: 1080, height: 1920 }, 0.25]] as const)
+      for (const count of [40, 100, 200, 1000])
+        for (const preset of collagePresets.filter(({ layout }) => layout.kind !== "scatter")) { // There, photos overlap and always cover the inside.
+          const { layout, gap, margin, corners } = lookOf(preset, photos(count));
+          const pixels = (length: number) => (length * canvas.width) / 1000;
+          const collage = { canvas, layout, gap: pixels(gap), margin: pixels(margin), cornerRadius: pixels(corners * Math.sqrt(24 / count)), background: [0, 0, 0, 1] as const };
+          const mixed = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: shapes[(i * 5 + (i >> 3)) % 8]![0], height: shapes[(i * 5 + (i >> 3)) % 8]![1] }));
+          const { placements } = placeLayout(mixed, collage);
+          let covered = 0;
+          for (let i = 0; i < placements.length; i += 4) {
+            const [width, height] = [placements[i + 2]!, placements[i + 3]!];
+            covered += outlineOf(collage) === "hexagon" ? width * height * 0.75 : width * height - (4 - Math.PI) * Math.min(cornerRadiusOf(collage), width / 2, height / 2) ** 2;
+          }
+          expect(1 - covered / (canvas.width * canvas.height), `${preset.name}, ${count} photos, ${canvas.width}x${canvas.height}`).toBeLessThan(most + (layout.kind === "honeycomb" ? 0.05 : 0)); // Its rows can't always fill the shape.
+        }
+  });
+
+  it("have their spaces for all photos, also while only some are read", () => {
+    expect(lookOf(collagePresets[0]!, { ...photos(3), count: 200 })).toEqual(lookOf(collagePresets[0]!, photos(200)));
+  });
+
+  it("get tighter step by step from 24 photos on", () => {
+    for (const preset of collagePresets) {
+      const margins = Array.from({ length: 60 }, (_, count) => spacesOf(preset, count).margin);
+      expect(margins.slice(0, 25)).toEqual(Array(25).fill(preset.margin));
+      margins.forEach((margin, count) => count > 0 && expect(margins[count - 1]! - margin, `${preset.name} with ${count} photos`).toBeGreaterThanOrEqual(0));
+      expect(Math.max(...margins.map((margin, count) => (margins[count - 1] ?? margin) - margin))).toBeLessThan(9);
     }
   });
 
@@ -214,7 +250,7 @@ describe("shuffledLook", () => {
 
   it("changes a mosaic of one to three photos", () => {
     for (const count of [1, 2, 3]) {
-      const mosaic: CollageLook = { layout: { kind: "mosaic", seed: 3 }, gap: 14, margin: 56, corners: 0, photoStyle: {}, background: { kind: "solid", color: [1, 1, 1, 1], grain: 0 } };
+      const mosaic: CollageLook = { layout: { kind: "mosaic", seed: 3 }, gap: 14, margin: 56, corners: 0, spacesFrom: null, cornersFrom: null, photoStyle: {}, background: { kind: "solid", color: [1, 1, 1, 1], grain: 0 } };
       for (let seed = 1; seed <= 40; seed++) {
         const { margin, corners, photoStyle, background } = shuffledLook(mosaic, photos(count), { layout: false, background: false }, randomFrom(seed));
         expect({ margin, corners, photoStyle, background }).not.toEqual({ margin: 56, corners: 0, photoStyle: {}, background: mosaic.background });
