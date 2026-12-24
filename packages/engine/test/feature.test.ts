@@ -422,11 +422,11 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
 
       const input = photos(count, 3 / 4);
       const expected = largeSizes(input, collage);
-      const atEnd = place(input, collage.canvas, layoutOf(large, expected.max));
+      const atEnd = place(input, collage.canvas, layoutOf(large, largeSizeLimits.max));
       largeSizes(photos(3, 1), collage); // So that nothing is left of this one.
       const search = largeSizesFor(input, collage);
       for (let parts = 0; parts < 3; parts++) expect(search.next().done).toBe(false);
-      expect(place(input, collage.canvas, layoutOf(large, expected.max))).toEqual(atEnd);
+      expect(place(input, collage.canvas, layoutOf(large, largeSizeLimits.max))).toEqual(atEnd);
       expect(search.next()).toEqual({ done: true, value: expected });
     }
   });

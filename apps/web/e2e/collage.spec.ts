@@ -3019,6 +3019,24 @@ test("the large photos spread over the collage and get larger and smaller, also 
   await expect(shownSize).toHaveText(smallest);
 });
 
+test("the slider for the large photos finds its ends only while it is in sight", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array.from({ length: 9 }, (_, i) => (i % 3 ? [300, 200] : [200, 300]))));
+  await importFinished(page, "9 photos");
+  await showSettings(page);
+  // At once, before it starts to look for them.
+  await page.getByRole("radio", { name: "Large photos" }).evaluate((radio: HTMLElement) => {
+    radio.click();
+    document.querySelector<HTMLElement>("summary:has(#layout-summary)")!.click();
+  });
+  await expect(page.locator("#layout-summary")).toContainText("Large photos");
+  const size = page.locator("#large-size");
+  await expect(size).toBeHidden();
+  await page.waitForTimeout(1500);
+  await expect(size).toHaveJSProperty("min", -100);
+  await page.locator("summary:has(#layout-summary)").click();
+  await expect.poll(() => size.evaluate(({ min }: HTMLElementTagNameMap["ui-slider"]) => min)).toBeGreaterThan(-100);
+});
+
 test("with three photos, the panel says that a spread one stays in the corner, and with more that it is in the middle", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(3).fill([300, 200])));
   await importFinished(page, "3 photos");
