@@ -8,7 +8,8 @@ import type { Color } from "./background.ts";
 
 /**
  * A black shadow with the shape of the whole tile, straight below it on the canvas however the tile is turned.
- * It falls on the background and on tiles further down in the stack, never on tiles that only touch: see `stackLevels`.
+ * It falls on the background and on every tile near it on a lower level: see `stackLevels`. So tiles that only touch
+ * don't shade each other, unless one of them is raised by lying on another tile.
  */
 export interface PhotoShadow {
   /** Opacity where nothing is faded: 0 (none) to 1 (black). */

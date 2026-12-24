@@ -98,7 +98,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
   },
 
-  async "a shadow falls on photos further down and on the background, never on photos that only touch"() {
+  async "a shadow falls on photos further down and on the background, never on photos on the same level"() {
     const stage = openStage(200, 120);
     for (const [i, color] of [RED, GREEN, BLUE, YELLOW].entries()) await stage.set(`photo-${i}`, plain(color));
     for (const gap of [0, 1]) {
@@ -119,6 +119,34 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     for (const [x, y] of [[65, 65], [90, 20], [100, 90], [185, 100]] as const) {
       const at = (y * 200 + x) * 4;
       expectPixel(stage, piled, x, y, [bare[at]!, bare[at + 1]!, bare[at + 2]!, 255]);
+    }
+  },
+
+  async "a raised photo shades lower photos next to it, also when they only touch, and they never shade it"() {
+    const stage = openStage(400, 300);
+    for (const [i, color] of [RED, GREEN, BLUE].entries()) await stage.set(`photo-${i}`, plain(color));
+    const [under, beside, raised] = [[40, 40, 120, 120], [160, 100, 120, 120], [40, 100, 120, 120]];
+    const style = { shadow: { strength: 0.5, softness: 40, distance: 14 } };
+    const shadeOfGreen = (tiles: number[][], photoIds: string[]) => {
+      const pixels = show(stage, style, tiles.flat(), {}, undefined, photoIds);
+      expectPixel(stage, pixels, 155, 170, BLUE);
+      return pixels[(170 * 400 + 163) * 4 + 1]!;
+    };
+    // Blue lies on red. Green is on the canvas, before or after blue in the stack.
+    for (const shade of [
+      shadeOfGreen([under!, beside!, raised!], ids(3)), shadeOfGreen([under!, raised!, beside!], ["photo-0", "photo-2", "photo-1"]),
+    ]) expectNear(shade, 255 * 0.77, 12, "green next to the raised blue");
+    expectEqual(shadeOfGreen([beside!, raised!], ["photo-1", "photo-2"]), 255, "green next to blue on the same level");
+  },
+
+  async "white paper has a darker rim that shows on white"() {
+    const stage = openStage(200, 160);
+    await stage.set("photo-0", plain(RED));
+    for (const frame of [PRINT, PAPER]) {
+      const pixels = show(stage, { frame }, [20, 20, 160, 120]);
+      const [edge, middle] = [pixels[(80 * 200 + 20) * 4]!, pixels[(80 * 200 + 22) * 4]!];
+      if (edge > 240 || edge < 215) throw new Error(`${frame.kind}: the rim is ${edge}`);
+      if (middle < 250) throw new Error(`${frame.kind}: the paper is ${middle}`);
     }
   },
 

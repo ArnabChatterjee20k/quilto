@@ -84,6 +84,15 @@ describe("stackLevels", () => {
     expect(levels(grid, grid.map(() => 90))).toEqual(grid.map(() => 0));
   });
 
+  it("takes an overlap by a rounding error for touching", () => {
+    for (const angle of [0, 90, 30]) {
+      const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+      const beside = (overlap: number) => levels([[0, 0, 100, 100], [(100 - overlap) * cos, (100 - overlap) * sin, 100, 100]], [angle, angle]);
+      expect(beside(0.1)).toEqual([0, 0]);
+      expect(beside(1)).toEqual([0, 1]);
+    }
+  });
+
   it("puts a tile above everything it covers a part of", () => {
     expect(levels([[0, 0, 100, 100], [50, 50, 100, 100], [120, 0, 40, 40], [140, 20, 40, 40]])).toEqual([0, 1, 0, 2]);
     expect(levels([[0, 0, 0, 0], [0, 0, 100, 100], [NaN, 0, 100, 100], [10, 10, 10, 10]])).toEqual([0, 0, 0, 1]);
