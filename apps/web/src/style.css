@@ -933,6 +933,7 @@ button.kept-collage:hover {
 }
 
 #captions,
+#upper-captions,
 #texts,
 #lock-marks {
   position: absolute;
@@ -942,7 +943,16 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
-#captions {
+#dragged-caption {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+#captions,
+#upper-captions {
   transform-origin: 0 0;
   will-change: transform;
 }
@@ -1997,13 +2007,21 @@ ui-color-picker-input input {
   white-space: nowrap;
 }
 
-#text-typing {
+#caption-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+#text-typing,
+#caption-typing {
   display: flex;
   align-items: stretch;
   gap: 8px;
 }
 
-#text-words {
+#text-words,
+#caption-words {
   flex: 1;
   min-width: 0;
   padding: 10px 12px;
@@ -2014,6 +2032,11 @@ ui-color-picker-input input {
   font: inherit;
   font-size: 16px; /* A smaller one makes phones zoom in. */
   resize: none;
+}
+
+#next-caption {
+  padding-inline: 12px;
+  white-space: nowrap;
 }
 
 /* Only beside a phone's keyboard, which hides everything else. */
@@ -2109,7 +2132,8 @@ body[data-keyboard] {
   & :is(#text-toolbar, #zoom, #collage-facts),
   & aside > details:not(#text-section),
   & #text-section > summary,
-  & #text-section .controls > :not(#text-controls),
+  & #text-section .controls > :not(#text-controls, #caption-part),
+  & #caption-part > label,
   & #text-controls > :not(#text-typing) {
     display: none;
   }

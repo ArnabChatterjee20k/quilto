@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionLimits, captionPlace, isInOutline, photoArea, usableCaption } from "@quilto/engine";
+import { captionLimits, captionPlace, higherCaptionPlaces, isInOutline, photoArea, usableCaption } from "@quilto/engine";
 import type { CanvasSize, CaptionPlace, Outline, PhotoFrame } from "@quilto/engine";
 
 const canvas: CanvasSize = { width: 2400, height: 1600 };
@@ -14,6 +14,43 @@ function cornersIn([x, y, width, height]: readonly number[], angle: number, plac
   const [across, down] = [dx * Math.cos(radians) - dy * Math.sin(radians), dx * Math.sin(radians) + dy * Math.cos(radians)];
   return [-1, 1].flatMap((side) => [-1, 1].map((end): [number, number] => [across + (side * place.width) / 2, down + (end * place.height) / 2]));
 }
+
+describe("higherCaptionPlaces", () => {
+  it("go from the usual place up to the upper edge, all inside the photo and never on paper", () => {
+    for (const outline of outlines)
+      for (const [width, height] of [[600, 400], [400, 600], [60, 900], [1600, 90]] as const)
+        for (const frame of [undefined, paper])
+          for (const angle of [0, 7, 180]) {
+            const label = JSON.stringify([outline, width, height, frame?.kind, angle]);
+            const tile = [300, 200, width, height];
+            const radius = outline === "circle" ? ROUND : 0;
+            const places = higherCaptionPlaces(tile, angle, radius, frame, outline, canvas);
+            const area = photoArea(width, height, radius, frame, outline);
+            const [left, top] = [area.x - width / 2, area.y - height / 2];
+            let before = Infinity;
+            for (const place of places) {
+              expect(place.isOnPaper, label).toBe(false);
+              const corners = cornersIn(tile, angle, place);
+              for (const [x, y] of corners) {
+                expect(x, label).toBeGreaterThanOrEqual(left - 1e-6);
+                expect(x, label).toBeLessThanOrEqual(left + area.width + 1e-6);
+                expect(y, label).toBeGreaterThanOrEqual(top - 1e-6);
+                expect(isInOutline(x - left - area.width / 2, y - top - area.height / 2, area.width, area.height, outline), label).toBe(true);
+              }
+              const lowerEdge = Math.max(...corners.map(([, y]) => y));
+              expect(lowerEdge, label).toBeLessThan(before);
+              before = lowerEdge;
+            }
+            if (!frame) expect(places[0], label).toEqual(captionPlace(tile, angle, radius, frame, outline, canvas));
+            if (outline === "rectangle") expect(Math.min(...cornersIn(tile, angle, places.at(-1)!).map(([, y]) => y)), label).toBeLessThan(top + area.height * 0.2);
+          }
+  });
+
+  it("are none for a tile without a size", () => {
+    for (const tile of [[0, 0, 0, 100], [0, 0, 100, -1], [NaN, 0, 100, 100], [0, 0, Infinity, 100]])
+      expect(higherCaptionPlaces(tile, 0, 0, undefined, "rectangle", canvas)).toEqual([]);
+  });
+});
 
 describe("captionPlace", () => {
   it("is in the middle, just above the lower edge of the photo", () => {

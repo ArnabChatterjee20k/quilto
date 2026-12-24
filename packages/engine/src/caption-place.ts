@@ -29,11 +29,41 @@ const LEAST_IN_BORDER = 0.75;
 const [BOX_HEIGHT, SPACE] = [1.5, 0.5];
 /** What a shape may have lost of its width on each side where the caption is. In a circle or hexagon it goes up until then, and very round paper has no room for it. */
 const MOST_LOST = 0.15;
+/** How far apart the higher places are, as a part of the box's height. */
+const STEP = 0.25;
 
 /** `tile`, `angle` and `tileCornerRadius` are as for `photoInTile`. Undefined when the tile has no size. */
 export function captionPlace(
   tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize,
 ): CaptionPlace | undefined {
+  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas);
+  if (!captioned) return undefined;
+  const { tileWidth, tileHeight, area, usualSize, placed } = captioned;
+  const border = tileHeight - area.y - area.height;
+  if (frame?.kind === "paper") { // Around circles and hexagons it is too thin.
+    const size = Math.min(usualSize, border * PART_OF_BORDER);
+    const y = (tileHeight - border) / 2;
+    const radius = Math.min(tileCornerRadius || 0, tileWidth / 2, tileHeight / 2);
+    const width = Math.min(area.width, widthAt(y + (size * BOX_HEIGHT) / 2, tileWidth, tileHeight, radius, outline));
+    if (size >= usualSize * LEAST_IN_BORDER && width >= area.width * (1 - MOST_LOST * 2)) return placed(0, y, width, size, true);
+  }
+  return onPhoto(captioned, outline, 0);
+}
+
+/** Other places for when something lies on the usual one, all on the photo, from its lower edge up. */
+export function higherCaptionPlaces(
+  tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize,
+): readonly CaptionPlace[] {
+  const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas);
+  if (!captioned) return [];
+  const step = captioned.usualSize * BOX_HEIGHT * STEP;
+  const count = Math.ceil(captioned.area.height / step);
+  return Array.from({ length: count }, (_, i) => onPhoto(captioned, outline, i * step)).filter((place) => place !== undefined);
+}
+
+type CaptionedPhoto = NonNullable<ReturnType<typeof captionedPhoto>>;
+
+function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize) {
   const [tileX, tileY, tileWidth, tileHeight] = Array.from(tile) as [number, number, number, number];
   if (!(tileWidth > 0 && tileHeight > 0 && Number.isFinite(tileX + tileY + tileWidth + tileHeight))) return undefined;
   const area = photoArea(tileWidth, tileHeight, tileCornerRadius || 0, frame, outline);
@@ -43,19 +73,18 @@ export function captionPlace(
     const fromMiddle = turned(x, y, angle || 0);
     return { x: tileX + tileWidth / 2 + fromMiddle.x, y: tileY + tileHeight / 2 + fromMiddle.y, width, height: size * BOX_HEIGHT, size, isOnPaper };
   };
+  return { tileWidth, tileHeight, area, usualSize, placed };
+}
 
-  const border = tileHeight - area.y - area.height;
-  if (frame?.kind === "paper") { // Around circles and hexagons it is too thin.
-    const size = Math.min(usualSize, border * PART_OF_BORDER);
-    const y = (tileHeight - border) / 2;
-    const radius = Math.min(tileCornerRadius || 0, tileWidth / 2, tileHeight / 2);
-    const width = Math.min(area.width, widthAt(y + (size * BOX_HEIGHT) / 2, tileWidth, tileHeight, radius, outline));
-    if (size >= usualSize * LEAST_IN_BORDER && width >= area.width * (1 - MOST_LOST * 2)) return placed(0, y, width, size, true);
-  }
-  const space = usualSize * SPACE;
-  const lowerEdge = Math.min(area.height / 2 - space, lowestWideEnough(area.width, area.height, area.cornerRadius, outline));
-  const width = widthAt(lowerEdge, area.width, area.height, area.cornerRadius, outline) - space * 2;
-  return placed(area.x + (area.width - tileWidth) / 2, area.y + (area.height - tileHeight) / 2 + lowerEdge - (usualSize * BOX_HEIGHT) / 2, width, usualSize, false);
+/** `up` is how far above the lowest place. Undefined where it would reach out of the photo at the top. */
+function onPhoto({ tileWidth, tileHeight, area, usualSize, placed }: CaptionedPhoto, outline: Outline, up: number): CaptionPlace | undefined {
+  const [space, height] = [usualSize * SPACE, usualSize * BOX_HEIGHT];
+  const lowerEdge = Math.min(area.height / 2 - space, lowestWideEnough(area.width, area.height, area.cornerRadius, outline)) - up;
+  if (up > 0 && lowerEdge - height < space - area.height / 2) return undefined;
+  // A shape is as wide above its middle as below.
+  const width = Math.min(...[lowerEdge, height - lowerEdge].map((y) => widthAt(y, area.width, area.height, area.cornerRadius, outline))) - space * 2;
+  if (up > 0 && width <= 0) return undefined;
+  return placed(area.x + (area.width - tileWidth) / 2, area.y + (area.height - tileHeight) / 2 + lowerEdge - height / 2, width, usualSize, false);
 }
 
 /** How wide a shape is at a height below its middle. */

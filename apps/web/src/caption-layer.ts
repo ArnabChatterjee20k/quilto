@@ -1,5 +1,6 @@
-import type { View } from "@quilto/engine";
-import { captionsAsText, drawCaptions, placeCaptions } from "./captions.ts";
+import { outlineOf } from "@quilto/engine";
+import type { PlacedTile, View } from "@quilto/engine";
+import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
 import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 
@@ -10,10 +11,27 @@ const MOVING_FRAMES = 15;
 /** CSS pixels. */
 const SMALLEST_LETTERS = 5;
 
+/** A photo in Freeform while it is dragged. */
+export interface DraggedPhoto {
+  /** In the photos with captions. */
+  readonly index: number;
+  readonly tile: PlacedTile;
+}
+
+export interface CaptionCanvases {
+  readonly canvas: HTMLCanvasElement;
+  /** Only as large as the caption of the dragged photo. */
+  readonly draggedCanvas: HTMLCanvasElement;
+  /** For the captions of photos above the dragged one. */
+  readonly upperCanvas: HTMLCanvasElement;
+}
+
 /** The captions over the photos on screen. */
 export interface CaptionLayer {
-  /** Call it in every frame. `shown` is the same object until something about it changes. Undefined when there are none, or while they would be in the way. */
-  show(shown: CaptionsOfPhotos | undefined, view: View): void;
+  /** While a photo is dragged, only its own caption moves, and the others stay as they were before. Call it in every frame. `shown` is the same object until something about it changes. Undefined when there are none, or while they would be in the way. */
+  show(shown: CaptionsOfPhotos | undefined, view: View, dragged?: DraggedPhoto): void;
+  /** Whether another photo lies on the caption, and there is no place where all of it can be seen. */
+  isCovered(index: number): boolean;
   /** The window has another size or pixel ratio. */
   noteResized(): void;
   /** Tries again to load the font. */
@@ -21,7 +39,7 @@ export interface CaptionLayer {
 }
 
 /** `onFontArrived` runs when captions look different now, although nothing about them changed. */
-export function createCaptionLayer(canvas: HTMLCanvasElement, collage: HTMLElement, requestFrame: () => void, onFontArrived: () => void): CaptionLayer {
+export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: CaptionCanvases, collage: HTMLElement, requestFrame: () => void, onFontArrived: () => void): CaptionLayer {
   let shown: CaptionsOfPhotos | undefined;
   let placed: readonly PlacedCaption[] = [];
   /** The font files that were there. */
@@ -29,6 +47,11 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, collage: HTMLEleme
   let drawnView: View = { scale: 1, offsetX: 0, offsetY: 0 };
   let framesSince = 0;
   let isStill = false;
+  let draggedIndex: number | undefined;
+  /** Fitted for a tile of this size, so it can move without fitting it again. */
+  let fitted: { readonly from: PlacedCaption; readonly tile: PlacedTile; readonly caption: PlacedCaption | undefined } | undefined;
+  /** What the dragged caption was drawn for. */
+  let draggedLook = "";
   /** In CSS pixels. Kept, because reading it in every frame can make the browser lay out the page again. */
   let room: { readonly width: number; readonly height: number } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,15 +61,72 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, collage: HTMLEleme
   function draw(view: View): void {
     room ??= { width: collage.clientWidth, height: collage.clientHeight };
     const [width, height] = [Math.round(room.width * devicePixelRatio), Math.round(room.height * devicePixelRatio)];
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    const context = canvas.getContext("2d")!;
-    context.clearRect(0, 0, width, height);
     const inPixels = { scale: view.scale * devicePixelRatio, offsetX: view.offsetX * devicePixelRatio, offsetY: view.offsetY * devicePixelRatio };
-    drawCaptions(context, placed, shown!, inPixels, SMALLEST_LETTERS * devicePixelRatio);
-    canvas.style.transform = "";
+    const drawOn = (layer: HTMLCanvasElement, captions: readonly PlacedCaption[]) => {
+      if (layer.width !== width) layer.width = width;
+      if (layer.height !== height) layer.height = height;
+      const context = layer.getContext("2d")!;
+      context.clearRect(0, 0, width, height);
+      drawCaptions(context, captions, shown!, inPixels, SMALLEST_LETTERS * devicePixelRatio);
+      layer.style.transform = "";
+    };
+    const dragged = draggedIndex ?? Infinity;
+    drawOn(canvas, placed.filter(({ index }) => index < dragged));
+    const upper = placed.filter(({ index }) => index > dragged);
+    upperCanvas.hidden = upper.length === 0;
+    if (upper.length > 0) drawOn(upperCanvas, upper);
     [drawnView, framesSince, isStill] = [view, 0, false];
     clearTimeout(timer);
+  }
+
+  /** Without drawing them again, if that can wait. */
+  function moveAlong(view: View): void {
+    const { scale, offsetX, offsetY } = drawnView;
+    if (view.scale === scale && view.offsetX === offsetX && view.offsetY === offsetY && canvas.style.transform === "") return;
+    if (isStill || (++framesSince >= MOVING_FRAMES && isMoreInSight(view))) return draw(view);
+    const zoomed = view.scale / scale;
+    const transform = `matrix(${zoomed}, 0, 0, ${zoomed}, ${view.offsetX - offsetX * zoomed}, ${view.offsetY - offsetY * zoomed})`;
+    if (canvas.style.transform === transform) return;
+    for (const layer of [canvas, upperCanvas]) layer.style.transform = transform;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      isStill = true;
+      requestFrame();
+    }, STILL_MS);
+  }
+
+  function draggedCaption({ index, tile }: DraggedPhoto): PlacedCaption | undefined {
+    const from = placed.find((caption) => caption.index === index);
+    if (!from) return undefined;
+    if (fitted?.from !== from || fitted.tile.width !== tile.width || fitted.tile.height !== tile.height || fitted.tile.angle !== tile.angle)
+      fitted = { from, tile, caption: captionInDrag(shown!, from, tile) };
+    const { tile: before, caption } = fitted;
+    return caption && { ...caption, x: caption.x + tile.x - before.x, y: caption.y + tile.y - before.y };
+  }
+
+  function showDragged(dragged: DraggedPhoto | undefined, view: View): void {
+    const caption = dragged && draggedCaption(dragged);
+    const { width: canvasWidth, height: canvasHeight } = shown!.collage.canvas;
+    // Where the collage ends, its photos end too.
+    draggedCanvas.hidden = !caption || caption.x < 0 || caption.y < 0 || caption.x > canvasWidth || caption.y > canvasHeight;
+    if (dragged && placed.some((lower) => lower.index < dragged.index && mayLieOn(dragged.tile, lower))) {
+      const { width, height } = room!;
+      const corners = cornersOf(dragged.tile, outlineOf(shown!.collage)).map(([x, y]) => `${x * drawnView.scale + drawnView.offsetX} ${y * drawnView.scale + drawnView.offsetY}`);
+      canvas.style.clipPath = `path(evenodd, "M0 0H${width}V${height}H0ZM${corners.join("L")}Z")`; // It lies on the lower captions there.
+    } else if (canvas.style.clipPath) canvas.style.clipPath = "";
+    if (!caption || draggedCanvas.hidden) return;
+    const [width, height] = [caption.width, caption.height].map((side) => Math.ceil(side * view.scale) + 2) as [number, number];
+    const look = JSON.stringify([caption.line.words, caption.size, caption.width, caption.isOnPaper, shown!.captionFont, view.scale, devicePixelRatio, loadedFileCount()]);
+    if (look !== draggedLook) {
+      draggedLook = look;
+      draggedCanvas.width = Math.round(width * devicePixelRatio);
+      draggedCanvas.height = Math.round(height * devicePixelRatio);
+      draggedCanvas.style.width = `${width}px`;
+      draggedCanvas.style.height = `${height}px`;
+      drawCaptionAlone(draggedCanvas.getContext("2d")!, caption, shown!.captionFont, view.scale * devicePixelRatio, SMALLEST_LETTERS * devicePixelRatio);
+    }
+    const [x, y] = [caption.x * view.scale + view.offsetX, caption.y * view.scale + view.offsetY];
+    draggedCanvas.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${caption.angle}deg)`;
   }
 
   /** Whether there is a part of the collage in the window now that was outside of it when the captions were drawn. */
@@ -69,9 +149,10 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, collage: HTMLEleme
   addEventListener("online", () => loadFont(true));
 
   return {
-    show(next, view) {
+    show(next, view, dragged) {
       canvas.hidden = next === undefined;
       if (!next) {
+        for (const layer of [draggedCanvas, upperCanvas]) layer.hidden = true;
         [shown, drawnFor, fontFor] = [undefined, -1, undefined];
         return clearTimeout(timer);
       }
@@ -81,25 +162,23 @@ export function createCaptionLayer(canvas: HTMLCanvasElement, collage: HTMLEleme
         shown = next;
         if (fontFor !== JSON.stringify(captionsAsText(next))) loadFont();
       }
+      const isOtherDragged = dragged?.index !== draggedIndex;
+      draggedIndex = dragged?.index;
       if (isOther) placed = placeCaptions(next);
       drawnFor = fileCount;
-      if (isOther || !room) return draw(view);
-      const { scale, offsetX, offsetY } = drawnView;
-      if (view.scale === scale && view.offsetX === offsetX && view.offsetY === offsetY && canvas.style.transform === "") return;
-      if (isStill || (++framesSince >= MOVING_FRAMES && isMoreInSight(view))) return draw(view);
-      const zoomed = view.scale / scale;
-      const transform = `matrix(${zoomed}, 0, 0, ${zoomed}, ${view.offsetX - offsetX * zoomed}, ${view.offsetY - offsetY * zoomed})`;
-      if (canvas.style.transform === transform) return;
-      canvas.style.transform = transform;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        isStill = true;
-        requestFrame();
-      }, STILL_MS);
+      if (isOther || isOtherDragged || !room) draw(view);
+      else moveAlong(view);
+      showDragged(dragged, view);
     },
+    isCovered: (index) => placed.some((caption) => caption.index === index && caption.coveredBy.length > 0),
     noteResized() {
       room = undefined;
     },
     loadFont: () => loadFont(true),
   };
+}
+
+/** Whether the circles around both touch. */
+function mayLieOn(tile: PlacedTile, caption: PlacedCaption): boolean {
+  return Math.hypot(tile.x - caption.x, tile.y - caption.y) < (Math.hypot(tile.width, tile.height) + Math.hypot(caption.width, caption.height)) / 2;
 }

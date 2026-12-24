@@ -1,4 +1,5 @@
-import { captionLimits } from "@quilto/engine";
+import { captionLimits, collagePresets, placeLayout } from "@quilto/engine";
+import { collageFrom, startingChoices } from "../../src/collage-choices.ts";
 import type { Collage } from "@quilto/engine";
 import { drawCaptions, drawCaptionsOver, placeCaptions } from "../../src/captions.ts";
 import type { CaptionsOfPhotos } from "../../src/captions.ts";
@@ -9,7 +10,7 @@ const collage: Collage = { canvas: CANVAS, layout: { kind: "grid", columns: 2 },
 const big = [100, 100, 600, 600];
 
 const captioned = (changes: Partial<CaptionsOfPhotos> = {}): CaptionsOfPhotos => ({
-  collage, placements: Float32Array.from(big), angles: undefined, captions: ["Grandma"], captionFont: "montserrat", ...changes,
+  collage, placements: Float32Array.from(big), angles: undefined, captions: ["Grandma"], captionFont: "montserrat", faces: [], ...changes,
 });
 
 async function placed(photos: CaptionsOfPhotos) {
@@ -59,18 +60,55 @@ export const captionChecks: Record<string, () => Promise<void>> = {
   },
   "captions: a photo that lies on another also covers its caption": async () => {
     const [caption] = await placed(captioned());
-    const over = [caption!.x, caption!.y - 100, 300, 200];
+    const over = [caption!.x, 90, 310, 620]; // The left half of the photo is too narrow for the words.
     const { isDrawn } = await drawn(captioned({ placements: Float32Array.from([...big, ...over]) }));
     const { x, y, width } = caption!;
     expect(isDrawn(x - width / 2 + 3, y) && !isDrawn(x + width / 2 - 3, y) && !isDrawn(x + 3, y - 5), "the upper photo is under it");
     const under = await drawn(captioned({ placements: Float32Array.from([...over, ...big]), captions: [undefined, "Grandma"] }));
     expect(under.isDrawn(x + width / 2 - 3, y), "a photo below it covers it");
   },
+  "captions: one that would be covered goes up, just far enough and past faces": async () => {
+    const [usual] = await placed(captioned());
+    const over = [0, 600, 1200, 200];
+    const photos = captioned({ placements: Float32Array.from([...big, ...over]) });
+    const [moved] = await placed(photos);
+    const below = (caption: typeof moved) => caption!.y + caption!.height / 2;
+    expect(moved!.coveredBy.length === 0 && moved!.x === usual!.x && below(moved) <= 600 && below(moved) > 600 - moved!.height / 2, `it ends at ${below(moved)}`);
+    const face = { left: 350, right: 450, top: 400, bottom: 590 };
+    const [pastFace] = await placed({ ...photos, faces: [[face]] });
+    expect(below(pastFace) <= 400 && below(pastFace) > 400 - moved!.height / 2, `with a face down to 400 it ends at ${below(pastFace)}`);
+    const [onFace] = await placed({ ...photos, faces: [[{ left: 0, right: 1200, top: 0, bottom: 800 }]] });
+    expect(onFace!.y === moved!.y, "with faces everywhere it isn't at the lowest place");
+    const [atEdge] = await placed(captioned({ faces: [[{ left: 0, right: 1200, top: 0, bottom: 800 }]] }));
+    expect(atEdge!.y === usual!.y, "a face alone moves it");
+    const [alone] = await placed(captioned({ placements: Float32Array.from([...big, 0, 0, 1200, 800]) }));
+    expect(alone!.y === usual!.y && alone!.coveredBy.length === 1, "without a place it isn't at the edge");
+    // On paper it leaves the border.
+    const [onPhoto] = await placed({ ...photos, collage: { ...collage, photoStyle: { frame: { kind: "paper", width: 30 } } } });
+    expect(!onPhoto!.isOnPaper && onPhoto!.coveredBy.length === 0, "it stays on the covered paper");
+  },
+  "captions: in Snapshots nearly all can be read whole": async () => {
+    const words = ["Grandma", "Mia & Tom", "Two weeks by the sea with everyone we love, and the dog", "שלום 2026", "海辺"];
+    const { layout, photoStyle, margin } = collagePresets.find(({ id }) => id === "snapshots")!;
+    const [outcomes, readable]: [string[], number[]] = [[], []];
+    for (const count of [6, 9, 14, 30, 60]) {
+      const photos = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: i % 3 ? 640 : 480, height: 480 + (i % 12) * 20 }));
+      const snapshots = collageFrom({ ...startingChoices, layout, photoStyle, margin } as never, count);
+      const { placements, angles } = placeLayout(photos, snapshots);
+      const captions = await placed(captioned({ collage: snapshots, placements, angles, captions: photos.map((_, i) => words[i % 5]) }));
+      const whole = captions.filter(({ coveredBy }) => coveredBy.length === 0).length;
+      readable.push(whole / count);
+      outcomes.push(`${whole} of ${count}`);
+    }
+    expect(readable.every((part) => part > 0.85), outcomes.join("; "));
+  },
   "captions: turned, round and six-sided photos cover only what they lie on": async () => {
     const [caption] = await placed(captioned());
     const { x, y } = caption!;
+    /** Leaves no place above a caption. */
+    const lidOver = ({ x, y, height }: { x: number; y: number; height: number }) => [x - 800, y - height / 2 - 601, 1600, 600];
     const besideDiamond = async (left: number) => {
-      const { isDrawn } = await drawn(captioned({ placements: Float32Array.from([...big, x + left - 50, y - 110, 100, 100]), angles: Float32Array.from([0, 45]) }));
+      const { isDrawn } = await drawn(captioned({ placements: Float32Array.from([...big, x + left - 50, y - 110, 100, 100, ...lidOver(caption!)]), angles: Float32Array.from([0, 45, 0]) }));
       return isDrawn(x, y);
     };
     expect(!(await besideDiamond(0)), "the corner of a turned photo doesn't cover it");
@@ -79,7 +117,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       const shaped = { ...collage, outline };
       const [here] = await placed(captioned({ collage: shaped }));
       const isSeenUnder = async (left: number, top: number) => {
-        const { isDrawn } = await drawn(captioned({ collage: shaped, placements: Float32Array.from([...big, here!.x + left, here!.y + top, 200, 200]) }));
+        const { isDrawn } = await drawn(captioned({ collage: shaped, placements: Float32Array.from([...big, here!.x + left, here!.y + top, 200, 200, ...lidOver(here!)]) }));
         return isDrawn(here!.x, here!.y);
       };
       expect(await isSeenUnder(-5, -195), `a ${outline} covers more than itself`);
