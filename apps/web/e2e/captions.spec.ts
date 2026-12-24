@@ -101,6 +101,7 @@ test("a caption is typed as one undo step, and Next photo goes on in the order o
   await expect(field).toBeHidden();
   await pickFirst(page);
   await expect(page.getByText("Pick a photo to give it a caption.")).toBeHidden();
+  expect(await page.locator("aside").evaluate((aside) => aside.scrollWidth - aside.clientWidth)).toBe(0);
   await field.click();
   await page.keyboard.type("Grandma and ");
   await expect(field).toHaveValue("Grandma and ");
@@ -122,13 +123,18 @@ test("a caption is typed as one undo step, and Next photo goes on in the order o
   await page.keyboard.press("ArrowLeft");
   await expect(status).toHaveText("Photo 2 of 6: 1.jpg, “Tom”");
   await expect(field).toHaveValue("Tom");
+  await page.keyboard.press("Escape");
+  await expect(field).toBeHidden();
   await page.locator("#undo").click();
-  await expect(field).toHaveValue("");
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add caption");
   await page.locator("#undo").click();
-  await expect(page.locator("#captions")).toBeHidden();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 6 photos");
-  for (let i = 0; i < 4; i++) await next.click();
+  await expect(page.locator("#captions")).toBeHidden();
+  await page.locator("#redo").click();
+  const caption = (await ink(page))!;
+  await page.mouse.click(caption.x, caption.y);
+  await expect(field).toHaveValue("Grandma and Mia"); // Its photo is picked.
+  for (let i = 0; i < 5; i++) await next.click();
   await expect(status).toHaveText("Photo 6 of 6: 5.jpg");
   await expect(next).toBeDisabled();
   await expect(field).toBeFocused();

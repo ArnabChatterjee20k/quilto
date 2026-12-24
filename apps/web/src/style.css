@@ -2009,6 +2009,7 @@ ui-color-picker-input input {
 
 #caption-part {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -2031,6 +2032,11 @@ ui-color-picker-input input {
   font: inherit;
   font-size: 16px; /* A smaller one makes phones zoom in. */
   resize: none;
+}
+
+#next-caption {
+  padding-inline: 12px;
+  white-space: nowrap;
 }
 
 /* Only beside a phone's keyboard, which hides everything else. */
