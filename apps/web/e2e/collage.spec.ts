@@ -4299,7 +4299,6 @@ test("a photo's width and height count in cm or inches when the collage does, an
   await openSection("Layout");
   const canvasBox = await wholeCanvas(page, { size: "40 × 30 cm" });
   await page.mouse.click(first.x, first.y);
-  await page.getByRole("button", { name: "Keep shape" }).click();
   const ring = page.locator("#picked-ring");
   const [width, height] = ["Photo width in cm", "Photo height in cm"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator];
   const typeIn = async (field: Locator, text: string) => {
@@ -4308,6 +4307,17 @@ test("a photo's width and height count in cm or inches when the collage does, an
     await page.keyboard.type(text);
     await page.keyboard.press("Enter");
   };
+  // While the shape is kept, the other side follows in the same unit.
+  const cmIn = async (field: Locator) => parseFloat(await field.inputValue());
+  const shape = (await cmIn(width)) / (await cmIn(height));
+  await typeIn(width, "12 cm");
+  await expect(width).toHaveValue("12 cm");
+  await expect.poll(async () => Math.abs((await cmIn(height)) - 12 / shape)).toBeLessThan(0.15);
+  await expect(height).toHaveValue(/^[\d.]+ cm$/);
+  await typeIn(height, "4 in");
+  await expect(height).toHaveValue("10.2 cm");
+  await expect.poll(async () => Math.abs((await cmIn(width)) - 10.16 * shape)).toBeLessThan(0.15);
+  await page.getByRole("button", { name: "Keep shape" }).click();
   await typeIn(width, "10 cm");
   await expect(width).toHaveValue("10 cm");
   await expect.poll(async () => (await ring.boundingBox())!.width).toBeCloseTo(canvasBox.width / 4, 0);
