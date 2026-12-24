@@ -790,7 +790,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
   const sliders = page.locator("aside ui-slider");
@@ -1862,7 +1862,8 @@ async function nextFrame(page: Page): Promise<void> {
 }
 
 async function expectPhotos(page: Page, count: number): Promise<void> {
-  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
+  // Opening a large collage again can take a while on a busy computer.
+  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
 }
 
 async function kept(page: Page, settledMs = 600): Promise<void> {

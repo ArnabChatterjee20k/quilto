@@ -168,6 +168,7 @@
         <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
         <button type="button" class="quiet" data-photo="crop">Crop</button>
         <button type="button" class="quiet" data-photo="replace" aria-label="Replace with another photo">Replace</button>
+        <button type="button" class="quiet" data-photo="colors">Colors</button>
         <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
         <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
         <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
@@ -612,7 +613,13 @@
       <details name="settings" id="photo-colors-section">
         <summary><span>Photo colors</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
         <div class="controls">
+          <ui-segmented-control id="colors-for" class="tabs" aria-label="Whose colors to change" default-value="all" hidden>
+            <ui-segmented-control-item value="all">All photos</ui-segmented-control-item>
+            <ui-segmented-control-item value="one">This photo</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="own-colors-note" hidden></p>
           <ui-segmented-control id="photo-looks" class="tiles" aria-label="Photo colors" default-value="original"></ui-segmented-control>
+          <button type="button" id="same-colors" hidden>Same as the collage</button>
           <ui-slider id="brightness" min="-100" max="100" default-value="0">
             <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
             <ui-slider-control>
