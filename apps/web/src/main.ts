@@ -30,11 +30,12 @@ import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
+import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
-import { createSettings } from "./settings.ts";
+import { createSettings, layoutWithLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
@@ -154,6 +155,7 @@ const editing = createEditing(startingChoices, (before) => {
 });
 
 function showChange(before: CollageChoices): void {
+  photosAddedTwice.noteChange(before, picking.pickedId);
   const { choices } = editing;
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
@@ -284,9 +286,9 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
+  onRemoved: sayIfOthersAreHidden,
   onReplace: replacePhoto,
-}, announce, requestFrame);
+}, layoutWithLarge, announce, requestFrame);
 const textPicking = createTextPicking(canvas, editing, picking, {
   get canvas() {
     return collageNow().canvas;
@@ -396,7 +398,7 @@ const makeRoomForMessages = () => {
   const height = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
   savingRoomChanged ||= height !== savingRowHeight;
   savingRowHeight = height;
-  keptNoteHeight = element("kept-note").offsetHeight;
+  keptNoteHeight = Math.max(element("kept-note").offsetHeight, element("added-twice").offsetHeight);
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
@@ -406,12 +408,13 @@ listenForPress((nowPressed) => {
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
   makeRoomForMessages();
 });
-for (const message of [...savingMessages, element("kept-note")]) messageSizes.observe(message);
+for (const message of [...savingMessages, element("kept-note"), element("added-twice")]) messageSizes.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
+const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce);
 const keepingNotes = createKeepingNotes(keepFocus);
 const leave = createLeaving({ whenKept: () => keeping.whenKept(isMoreComing), whatIsLost }, announce);
 const showCollages = createCollageList({
@@ -457,6 +460,10 @@ function setAsideHidden(problem: string): boolean {
   if (photoIds.length === 0 || library.isImporting || library.photosOf(photoIds).length > 0) return false;
   void setAside(problem);
   return true;
+}
+
+function sayIfOthersAreHidden(): void {
+  setAsideHidden("The other photos of this collage can’t be shown now.");
 }
 
 /** The collage stays stored, and the page starts another one. */
@@ -505,7 +512,9 @@ function addPhotos(files: readonly File[]): void {
   keepingNotes.hideOpened();
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...library.add(files)]), arrangement: freeform.kept });
+  const newIds = library.add(files);
+  photosAddedTwice.noteAdding(newIds);
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...newIds]), arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -653,7 +662,7 @@ function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
 function roomForMessages(): number {
   if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
   const { clientWidth: width, clientHeight: height } = stage;
-  // On a phone the message about the kept collage takes several lines.
+  // On a phone some messages take several lines.
   return width < 600 ? Math.max(72, Math.min(keptNoteHeight + 16, height / 2)) : 88;
 }
 
@@ -956,6 +965,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   isComingBack = false;
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
+  photosAddedTwice.noteImported(news.join(". "));
 }
 
 function placeAll(): void {
