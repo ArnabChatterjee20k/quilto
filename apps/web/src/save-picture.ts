@@ -21,8 +21,8 @@ export interface FinishedPicture extends TakenPicture {
 
 const areFilesHeld = holdPictureFiles();
 
-/** Draws the picture in a worker. Call `release` when nobody needs its file any more. */
-export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, onProgress: (part: number) => void): PictureSaving {
+/** Draws the picture in a worker, for a file with this name. Call `release` when nobody needs its file any more. */
+export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, name: string, onProgress: (part: number) => void): PictureSaving {
   /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
   const stopping = new AbortController();
   const fileName = newPictureName();
@@ -55,7 +55,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
   });
   const take = async (inMemory: Blob | undefined): Promise<FinishedPicture> => {
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
-    return { kind: "finished", file: pictureFile(choices.format, [file]), release };
+    return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
   const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles(picture.texts) };
   void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
@@ -69,9 +69,9 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
   };
 }
 
-/** Under the name that the person sees. */
-export function pictureFile(format: PictureFormat, parts: BlobPart[]): File {
-  return new File(parts, `collage.${format === "png" ? "png" : "jpg"}`, { type: `image/${format}` });
+/** `name` is without the ending. */
+export function pictureFile(name: string, format: PictureFormat, parts: BlobPart[]): File {
+  return new File(parts, `${name}.${format === "png" ? "png" : "jpg"}`, { type: `image/${format}` });
 }
 
 /** Where the picture is now, or why it isn't. "canceled" is when the person didn't pick a place for it. */

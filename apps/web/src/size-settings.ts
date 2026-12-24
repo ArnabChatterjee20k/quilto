@@ -44,6 +44,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     const after = name === "own" ? lastOwn ?? inOwnNumbers(size) : name;
     if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
     resize("Size", after);
+    if (name === "own") element("size-sides").scrollIntoView({ block: "nearest" });
   });
   unit.addEventListener("valuechange", ({ detail }) => {
     looked = { size: editing.choices.size, unit: detail.value as SizeUnit };
