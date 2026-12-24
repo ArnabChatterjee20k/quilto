@@ -1608,6 +1608,23 @@ test("another photo becomes the large one, which can be in the middle", async ({
   await expect(page.locator("#large-photo")).toBeHidden();
 });
 
+test("a portrait made large among wide photos gets a frame of its own shape", async ({ page }) => {
+  const sizes = Array.from({ length: 12 }, (_, i) => (i === 7 ? [200, 300] : [300, 200]));
+  const oneLarge = { layout: { kind: "feature", at: "corner" } } as const;
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "12 photos");
+  await page.getByRole("radio", { name: "One large" }).click();
+  await expectPhotoColors(page, colors.slice(0, 12), oneLarge, sizes);
+  const portrait = (await photoMiddles(page, 12, oneLarge, sizes))[7]!;
+  await page.mouse.click(portrait.x, portrait.y);
+  await expect(page.locator("#status")).toContainText("Photo 8 of 12");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await expect.poll(async () => {
+    const { width, height } = (await page.locator("#picked-ring").boundingBox())!;
+    return width > 150 ? width / height : 0;
+  }).toBeLessThan(0.8);
+});
+
 test("it says so when the large photo stays in the corner", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(2).fill([200, 200])));
   await importFinished(page, "2 photos");

@@ -1,5 +1,5 @@
 import type { Point, View } from "@quilto/engine";
-import { backgroundWithoutPhotos, photosSwapped, withoutPhotos } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, photoMadeLarge, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -158,11 +158,11 @@ export function createPhotoPicking(
   /** Zoomed in, photos fill the window, so only a picked one is meant to be carried. */
   const isForView = (id: string, source: DragSource) => shown.isZoomedIn && source !== "rested finger" && (id !== picked || isLocked(id));
 
-  function swap(first: string, second: string): void {
+  function swap(first: string, second: string, trade = photosSwapped): void {
     isSwapping = false;
     if (isLocked(second)) sayLocked(second);
     else {
-      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : photosSwapped(editing.choices, first, second));
+      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : trade(editing.choices, first, second));
       announce("Swapped");
     }
     show(first);
@@ -238,7 +238,7 @@ export function createPhotoPicking(
     show(id);
   });
   enlargeButton.addEventListener("click", () => {
-    swap(picked!, shown.ids[0]!); // The first photo is the large one.
+    swap(picked!, shown.ids[0]!, photoMadeLarge); // The first photo is the large one.
     canvas.focus({ preventScroll: true });
   });
   function crop(): void {
