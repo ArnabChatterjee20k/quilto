@@ -5,6 +5,7 @@ import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
+import { textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
 
@@ -212,6 +213,7 @@ function expect(holds: boolean, what: string): void {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  ...textChecks,
   "never lets the background through between photos that touch": async () => {
     for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 3 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 5 }] as const) {
       const all = Array.from({ length: 11 }, (_, i) => i);

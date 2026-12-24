@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Dialog, Locator, Page } from "@playwright/test";
-import { collagePresets, fitView, lookOf, photoIndexAt, placeLayout, placePhotos, shuffledLook } from "@quilto/engine";
+import { collagePresets, fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, shuffledLook } from "@quilto/engine";
 import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
@@ -855,6 +855,7 @@ test("a hidden folder the person picks themselves is read, without the hidden on
 });
 
 test("a big drop keeps photos and folders in order and doesn't ask about every photo", async ({ page }) => {
+  await watchPictures(page);
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
     const files = await solidPhotos(page, colors.map(() => [60, 60]));
@@ -876,6 +877,8 @@ test("a big drop keeps photos and folders in order and doesn't ask about every p
       };
     });
     await drop(page, paths);
+    await expect(page.locator("#photo-count")).toHaveText("120 photos"); // Nobody knows yet that one won't open.
+    await page.evaluate(() => window.letFilesDecode());
     await importFinished(page, "119 photos");
     await expect(page.locator("#skipped li")).toHaveText(["broken.jpg"]);
     await page.getByRole("button", { name: "Dismiss" }).click(); // The message covers a photo.
@@ -2077,6 +2080,23 @@ test("another photo becomes the large one, which can be in the middle", async ({
   await page.getByRole("radio", { name: "Rows" }).click();
   await expect(large).toBeHidden();
   await expect(page.locator("#large-photo")).toBeHidden();
+});
+
+test("a portrait made large among wide photos gets a frame of its own shape", async ({ page }) => {
+  const sizes = Array.from({ length: 12 }, (_, i) => (i === 7 ? [200, 300] : [300, 200]));
+  const oneLarge = { layout: { kind: "feature", at: "corner" } } as const;
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "12 photos");
+  await page.getByRole("radio", { name: "One large" }).click();
+  await expectPhotoColors(page, colors.slice(0, 12), oneLarge, sizes);
+  const portrait = (await photoMiddles(page, 12, oneLarge, sizes))[7]!;
+  await page.mouse.click(portrait.x, portrait.y);
+  await expect(page.locator("#status")).toContainText("Photo 8 of 12");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await expect.poll(async () => {
+    const { width, height } = (await page.locator("#picked-ring").boundingBox())!;
+    return width > 150 ? width / height : 0;
+  }).toBeLessThan(0.8);
 });
 
 test("it says so when the large photo stays in the corner", async ({ page }) => {
@@ -3458,6 +3478,40 @@ test("cropping decodes nothing until the drag rests", async ({ page }) => {
 
 const [TOP, BOTTOM] = ["#d02020", "#2050d0"] as const;
 
+test("cropping shows and moves the part of the photo that its paper frame leaves", async ({ page }) => {
+  const sizes = [[600, 1200], [600, 1200], [600, 1200]];
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "3 photos");
+  await preset(page, "Snapshots").click();
+  await nextFrame(page);
+  await page.locator("#collage").focus();
+  const { frame, whole } = await startCropping(page);
+
+  const photos = sizes.map(([width, height], i) => ({ id: `${i}`, width: width!, height: height! }));
+  const collage = collageFrom({ ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === "snapshots")!, { ids: ["0", "1", "2"], colors: [] }) }, 3);
+  const { placements, angles } = placeLayout(photos, collage);
+  const [x, y, width, height] = placements as unknown as [number, number, number, number];
+  const area = photoArea(width, height, 0, collage.photoStyle!.frame);
+  const turn = (angles[0]! * Math.PI) / 180;
+  const box = await wholeCanvas(page);
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const [right, down] = [area.x + area.width / 2 - width / 2, area.y + area.height / 2 - height / 2];
+  const middle = { x: box.x + (x + width / 2 + right * cos - down * sin) * box.scale, y: box.y + (y + height / 2 + right * sin + down * cos) * box.scale };
+  expect(area.height).toBeLessThan(height * 0.9);
+  expect(frame.x + frame.width / 2).toBeCloseTo(middle.x, 0);
+  expect(frame.y + frame.height / 2).toBeCloseTo(middle.y, 0);
+  expect(frame.width).toBeCloseTo((area.width * cos + area.height * Math.abs(sin)) * box.scale, 0);
+  expect(frame.height).toBeCloseTo((area.height * cos + area.width * Math.abs(sin)) * box.scale, 0);
+  // All of the photo is exactly as wide as what the frame leaves, and twice as high as wide.
+  expect(whole.width).toBeCloseTo((area.width * cos + 2 * area.width * Math.abs(sin)) * box.scale, 0);
+
+  await drag(page, middle, { x: middle.x, y: middle.y + 20 });
+  await nextFrame(page);
+  const moved = await boxOf(page, "#crop-whole");
+  expect(moved.y - whole.y).toBeCloseTo(20 * cos * cos, 0);
+  expect(await boxOf(page, "#crop-frame")).toEqual(frame);
+});
+
 /** Tall photos, of which every frame shows only the top color at first. */
 async function startWithTallPhotos(page: Page, count: number, height = 2400): Promise<void> {
   await choose(page, await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `tall ${i}.jpg`, width: 400, height, color: BOTTOM, topColor: TOP }))));
@@ -3723,10 +3777,10 @@ async function zoomInAt(page: Page, { x, y }: Point, times: number): Promise<voi
   await nextFrame(page);
 }
 
+/** Until the end, the count includes files that turn out not to open. On a busy machine that takes longer than other waits. */
 async function importFinished(page: Page, count: string): Promise<void> {
-  // On a busy machine this takes long, most of all with pictures that were slowed down.
-  await expect(page.locator("#photo-count")).toHaveText(count, { timeout: 20_000 });
   await expect(page.locator("#status")).toContainText("Added", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText(count);
 }
 
 /** Until no preset has to be drawn again. */

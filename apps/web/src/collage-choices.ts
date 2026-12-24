@@ -191,3 +191,14 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: Collage
     placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
   };
 }
+
+/**
+ * Trades two places like `photosSwapped`, but arranges both photos in their own shapes: the large photo should show as much
+ * of itself as it can, although that moves others. Other swapped photos keep the places they took.
+ */
+export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
+  const { photoIds } = photosSwapped(choices, photoId, largeId);
+  if (photoIds === choices.photoIds) return choices;
+  const { [photoId]: _, [largeId]: __, ...placesTaken } = choices.placesTaken;
+  return { photoIds, placesTaken };
+}
