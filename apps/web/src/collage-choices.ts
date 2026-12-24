@@ -1,4 +1,5 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { isSame } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -28,6 +29,7 @@ export interface CollageChoices {
   readonly arrangement: Arrangement | null;
   /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
   readonly keepLayout: boolean;
+  readonly keepBackground: boolean;
   readonly size: ChosenSize;
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
   readonly gap: number | "auto";
@@ -38,6 +40,10 @@ export interface CollageChoices {
   readonly photoStyle: PhotoStyle;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
+  /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
+  readonly texts: readonly CollageText[];
+  /** The preset that the look came from, until something about the look changes. */
+  readonly presetId: string | null;
 }
 
 /** A name in `canvasSizes`, or the person's own. */
@@ -93,17 +99,26 @@ export const startingChoices: CollageChoices = {
   isFreeform: false,
   arrangement: null,
   keepLayout: false,
+  keepBackground: false,
   size: "Photo 3:2",
   gap: "auto",
   margin: 56,
   corners: 0,
   photoStyle: {},
   background: solid("#ffffff"),
+  texts: [],
+  presetId: "gallery",
 };
 
-/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it. */
-export function backgroundWithoutPhotos({ background }: CollageChoices): Background {
-  return background.kind === "photo" || background.kind === "image" ? startingChoices.background : background;
+export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
+  return isSame(lookIn(one), lookIn(other));
+}
+
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout, isFreeform, gap, margin, corners, photoStyle, background];
+
+/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text on it. */
+export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts"> {
+  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts };
 }
 
 export const widestGap = 50;

@@ -1,7 +1,7 @@
-import { parseBackground, parsePhotoStyle, photoZoomLimits } from "@quilto/engine";
+import { collagePresets, parseBackground, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
-import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -45,7 +45,8 @@ const LARGEST_NUMBER = 1e7;
 
 class Unreadable extends Error {}
 
-type Reader<Value> = (value: unknown) => Value;
+/** Throws when nothing of the value can be used, and notes a repair when only a part can’t. */
+type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
@@ -59,6 +60,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
+  keepBackground: yesOrNo,
   size: (value) => {
     if (typeof value !== "string") return ownSize(value);
     if (!Object.hasOwn(canvasSizes, value)) throw new Unreadable();
@@ -79,6 +81,15 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (parsed.background.kind === "image" && !/^image-\d{1,15}$/.test(parsed.background.imageId)) throw new Unreadable();
     return parsed.background;
   },
+  texts: (value, noteRepair) => {
+    const { texts, problems } = parseTexts(value);
+    if (problems.length > 0) noteRepair();
+    return texts.filter(({ words }) => words.trim() !== ""); // Stored while its words were being typed again.
+  },
+  presetId: (value) => {
+    if (value !== null && typeof value !== "string") throw new Unreadable();
+    return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+  },
 };
 
 /**
@@ -95,7 +106,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   for (const [name, reader] of Object.entries(readers) as [keyof CollageChoices, Reader<unknown>][]) {
     if (fields && !Object.hasOwn(fields, name)) continue; // Stored before there was such a choice.
     try {
-      read[name] = reader(fields?.[name]);
+      read[name] = reader(fields?.[name], () => (isRepaired = true));
     } catch {
       isRepaired = true;
       if (name === "photoIds") read[name] = [...pictureIds].filter((id) => id.startsWith("photo-"));
@@ -115,16 +126,18 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
+  const opened: CollageChoices = {
+    ...choices,
+    lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
+    crops,
+    placesTaken,
+    enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
+    background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
+  };
+  const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
   return {
     kind: "collage",
-    choices: {
-      ...choices,
-      lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
-      crops,
-      placesTaken,
-      enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
-      background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
-    },
+    choices: isPresetAsStored ? opened : { ...opened, presetId: null },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
     nameOf,
     isRepaired: isRepaired || isBehindGone,

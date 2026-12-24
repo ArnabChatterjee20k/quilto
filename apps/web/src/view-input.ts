@@ -183,7 +183,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   const isOnCanvas = (event: KeyboardEvent) => event.target === element || event.target === document.body;
   addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio])")) return;
+    if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio])")) return;
     if (event.key === " ") isSpaceDown = true; // Wherever the focus is, even on a control that uses Space itself.
     if (event.defaultPrevented) return;
     const pan = isOnCanvas(event) ? PAN_KEYS[event.key] : undefined;

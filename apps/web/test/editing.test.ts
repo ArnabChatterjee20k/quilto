@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
+import type { CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
+const title: CollageText = {
+  id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
+};
 const startEditing = (onChange = () => {}) => createEditing({ ...startingChoices, photoIds: ["a", "b"] }, onChange);
 
 test("a cancelled drag leaves no step, and the rest of it is ignored until it ends", () => {
@@ -20,6 +24,18 @@ test("a cancelled drag leaves no step, and the rest of it is ignored until it en
   editing.change("Gap", { gap: 30 });
   expect(editing.choices.gap).toBe(30);
   expect(editing.cancelDrag()).toBe(false);
+});
+
+test("the preset goes when the look changes, and comes back with undo", () => {
+  const editing = startEditing();
+  editing.change("Preset", { corners: 5, presetId: "blush" });
+  editing.change("Lock", { lockedPhotoIds: ["a"], corners: 5 });
+  editing.change("Add text", { texts: [title] });
+  expect(editing.choices.presetId).toBe("blush");
+  editing.change("Corners", { corners: 6 });
+  expect(editing.choices.presetId).toBeNull();
+  editing.undo();
+  expect(editing.choices.presetId).toBe("blush");
 });
 
 test("redo waits while a drag has changed something", () => {
@@ -68,6 +84,19 @@ test("crops are told apart from other changes, and equal ones are no step", () =
   expect(differsOnlyInCrops({ ...editing.choices, gap: 20 }, choices)).toBe(false);
   expect(differsOnlyInCrops({ ...choices, gap: 20 }, choices)).toBe(false);
   expect(editing.history.undoSteps).toHaveLength(1);
+});
+
+test("a text change is told from others, and stays when an unreadable photo is forgotten", () => {
+  const editing = startEditing();
+  const { choices } = editing;
+  editing.change("Add text", { texts: [title] });
+  expect(differsOnlyInTexts(editing.choices, choices)).toBe(true);
+  expect(differsOnlyInTexts({ ...editing.choices, gap: 20 }, choices)).toBe(false);
+  expect(differsOnlyInTexts({ ...choices, gap: 20 }, choices)).toBe(false);
+  editing.forgetPhotos(["b"]);
+  expect(editing.choices.texts).toEqual([title]);
+  editing.undo();
+  expect(editing.choices.texts).toEqual([]);
 });
 
 test("the photo behind the collage stays reachable without being in it", () => {
@@ -148,11 +177,57 @@ describe("forgetPhotos", () => {
   });
 });
 
+test("texts go with the last photo that could not be opened, also while one is typed", () => {
+  for (const ends of [true, false]) {
+    const editing = createEditing(startingChoices, () => {});
+    editing.change("Add 1 photo", { photoIds: ["a"] });
+    editing.startDrag("Add text");
+    editing.change("Add text", { texts: [title] });
+    if (ends) editing.endDrag();
+    editing.forgetPhotos(["a"]);
+    editing.endDrag();
+    expect(editing.choices.texts).toEqual([]);
+    expect(canUndo(editing.history)).toBe(false);
+  }
+});
+
+test("the preset goes with its picture behind when no photo could be opened", () => {
+  for (const [background, presetId] of [[startingChoices.background, "blush"], [{ kind: "photo", photoId: "a", blur: 0.5, color: [0, 0, 0, 1], grain: 0 }, null]] as const) {
+    const editing = createEditing(startingChoices, () => {});
+    editing.change("Add 1 photo", { photoIds: ["a"] });
+    editing.change("Preset", { background, presetId: "blush" });
+    editing.forgetPhotos(["a"]);
+    expect(editing.choices).toMatchObject({ background: startingChoices.background, presetId });
+  }
+});
+
+test("a correction of a text is in every step and is none itself", () => {
+  const editing = startEditing();
+  editing.change("Add text", { texts: [title] });
+  editing.change("Gap", { gap: 20 });
+  editing.change("Remove text", { texts: [] });
+  editing.undo();
+  const steps = editing.history.undoSteps.length;
+  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text));
+  expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
+  expect(editing.history.undoSteps).toHaveLength(steps);
+  editing.undo();
+  expect(editing.choices).toMatchObject({ gap: startingChoices.gap, texts: [{ width: 0.7 }] });
+  editing.undo();
+  expect(editing.choices.texts).toEqual([]);
+  editing.redo();
+  editing.redo();
+  editing.redo();
+  expect(editing.choices.texts).toEqual([]);
+  editing.undo();
+  expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
+});
+
 test("only locks and settings for later changes leave the picture as it was", () => {
   const editing = startEditing();
   const before = editing.choices;
   editing.startDrag("Gap");
   expect(looksTheSame(editing.choices, before)).toBe(true);
-  for (const unseen of [{ lockedPhotoIds: ["a"] }, { keepLayout: true }, { enlargedPhotoId: "a" }]) expect(looksTheSame({ ...before, ...unseen }, before)).toBe(true);
-  for (const seen of [{ photoIds: ["a"] }, { gap: 20 }, { crops: { a: { zoom: 2 } } }, { size: "A4 print" }, { later: 1 }]) expect(looksTheSame(before, { ...before, ...seen } as typeof before)).toBe(false);
+  for (const unseen of [{ lockedPhotoIds: ["a"] }, { keepLayout: true }, { keepBackground: true }, { presetId: "classic" }, { enlargedPhotoId: "a" }]) expect(looksTheSame({ ...before, ...unseen }, before)).toBe(true);
+  for (const seen of [{ photoIds: ["a"] }, { gap: 20 }, { crops: { a: { zoom: 2 } } }, { size: "A4 print" }, { texts: [title] }, { later: 1 }]) expect(looksTheSame(before, { ...before, ...seen } as typeof before)).toBe(false);
 });

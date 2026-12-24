@@ -122,8 +122,8 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(ring).toBeVisible();
   await drag(await middle(ring), { x: 120, y: 70 });
-  await drag(await middle(page.locator("[data-handle=turn]")), { x: 90, y: 40 });
-  await drag(await middle(page.locator("[data-handle=se]")), { x: 30, y: 50 });
+  await drag(await middle(page.locator("#picked-ring [data-handle=turn]")), { x: 90, y: 40 });
+  await drag(await middle(page.locator("#picked-ring [data-handle=se]")), { x: 30, y: 50 });
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
   await page.getByRole("button", { name: "Bring to front" }).click();
@@ -140,6 +140,51 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
   await expect(ring).toBeHidden();
   await expectSavedAsShown(page);
+});
+
+test("texts are saved as they are on screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, ["#d02020", "#20a040", "#2050d0", "#d0a020"].map((color, i) => ({ name: `${i}.jpg`, width: 900, height: 700, color }))));
+  await page.locator("#text-section > summary").click();
+  for (const [words, backing, font] of [["Mia is 7!", "Box", "Montserrat"], ["Kraków, 14 July, with everyone 🎉", "Shadow", "Caveat"], ["Ваш текст", "Outline", "Oswald"]] as const) {
+    await page.locator("#add-text").click();
+    await page.keyboard.type(words);
+    await page.getByRole("radio", { name: font }).click();
+    await page.getByRole("radio", { name: backing }).click();
+  }
+  // The first one is at the top, and gets a second line there.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Mia is 7!" }).click();
+  for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.locator("#text-words").fill("Mia is 7!\n24 December");
+  await page.getByRole("slider", { name: "Text angle" }).focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Done", exact: true }).last().click();
+  await expect(page.locator("#text-toolbar")).toBeHidden();
+  await expectSavedAsShown(page, 0.008); // The edges of many small letters.
+});
+
+test("a text whose font can't be loaded is saved as it is on screen, and that is said", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 900, height: 700, color: "#305080" }]));
+  await page.route(/fonts?.*woff2|montserrat.*woff2/, (route) => route.abort());
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Summer 2026");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-ring")).toBeHidden();
+  await expectSavedAsShown(page, 0.008);
+  const result = page.locator("#saving-result-text");
+  await expect(result).toContainText("the font of a text couldn’t be loaded");
+  await page.unroute(/fonts?.*woff2|montserrat.*woff2/);
+  // Following the advice works.
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Summer 2026"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expectSavedAsShown(page, 0.008);
+  await expect(result).toHaveText("Your collage is now in Downloads");
 });
 
 // Every edge is slanted or round, so more pixels lie on one.
@@ -742,6 +787,12 @@ test.describe("on a phone that can share files", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Remove" }).tap();
   };
+  const typeText = async (page: Page, words: string) => {
+    await page.locator("#panel-choice [value=text]").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type(words);
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click()); // Only shown above a real keyboard.
+  };
   const undo = (page: Page) => page.getByRole("button", { name: "Undo", exact: true }).tap();
   /** What is shared is what saving gives now. */
   const expectSharedAsNow = async (page: Page) => {
@@ -761,6 +812,7 @@ test.describe("on a phone that can share files", () => {
       await page.locator("aside > details > summary", { hasText: "Background" }).tap();
       await page.locator("#color-black").tap();
     }],
+    ["a text is typed", async (page: Page) => typeText(page, "Mia")],
   ] as const)
     test(`after ${name}, the picture from before can't be shared, and one tap makes it again`, async ({ page }) => {
       if (name === "Undo") await page.setViewportSize({ width: 320, height: 568 });
@@ -777,6 +829,20 @@ test.describe("on a phone that can share files", () => {
       await again(page).tap();
       await expectSharedAsNow(page);
     });
+
+  test("a picture with a text in the device's font can be shared until the right font is there", async ({ page }) => {
+    await page.route(/montserrat.*woff2/, (route) => route.abort());
+    await typeText(page, "Mia");
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("Ready to share, as you see it here: the font of a text couldn’t be loaded.");
+    await expect(page.locator("#share-saved")).toBeInViewport({ ratio: 1 });
+    await page.unroute(/montserrat.*woff2/);
+    await page.getByRole("button", { name: "Export" }).tap(); // Tries again.
+    await expect(page.locator(result)).toContainText(outdated);
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).tap();
+    await again(page).tap();
+    await expectSharedAsNow(page);
+  });
 
   test("picking a photo, locking it and moving the view leave the picture ready", async ({ page }) => {
     await prepare(page, "PNG");
