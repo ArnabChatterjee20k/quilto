@@ -871,6 +871,24 @@ const checks: Record<string, () => Promise<void>> = {
     expectSame(show(), clipped);
   },
 
+  async "what hangs over the canvas looks and ends as it does on a canvas that holds it all"() {
+    const stage = openStage(200, 200);
+    await stage.set("a", photo(64, 64, (x, y) => [x * 4, y * 4, 128, 255]));
+    const show = (canvasAt: number, canvasSize: number, angle: number, gap: number) => {
+      stage.renderer.setView({ scale: 1, offsetX: canvasAt, offsetY: canvasAt });
+      const collage = collageOf(canvasSize, canvasSize, { gap, cornerRadius: gap, background: [0, 0, 0, 0] });
+      stage.renderer.setCollage(collage, ["a"], Float32Array.of(50 - canvasAt, 60 - canvasAt, 100, 80), Float32Array.of(angle), undefined, true);
+      return stage.pixels();
+    };
+    for (const angle of [0, 90, 30]) {
+      for (const gap of [0, 8]) {
+        const whole = show(0, 200, angle, gap);
+        expectPixel(stage, whole, 100, 100, [128, 128, 128, 255], 12);
+        expectSame(show(80, 40, angle, gap), whole);
+      }
+    }
+  },
+
   async "a photo dragged past its sharper copy turns blurry little by little, not a wide strip at once"() {
     const large = detailedOriginal(4000, 3000, 210);
     for (const zoom of [1.5, 4]) {
