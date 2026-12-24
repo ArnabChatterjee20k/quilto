@@ -82,7 +82,9 @@ try {
   const memoryBeforeMb = await browserMemoryMb();
   let memoryPeakMb = memoryBeforeMb;
   const memorySampling = setInterval(async () => (memoryPeakMb = Math.max(memoryPeakMb, await browserMemoryMb())), 500);
+  const workBefore = await processorSeconds();
   const imported = await importPhotos(page, photos.paths);
+  const workAfter = await processorSeconds();
   clearInterval(memorySampling);
   const memoryAfterMb = await browserMemoryMb();
   const layoutChanges: [layout: string, wallMs: readonly number[]][] = [];
@@ -136,6 +138,7 @@ try {
       photoSize: photos.size,
       photoFileKb: photos.averageKb,
       ...imported,
+      processorSeconds: { page: round(workAfter.page - workBefore.page), graphics: round(workAfter.graphics - workBefore.graphics) },
       wholeBrowserMemoryMb: { before: memoryBeforeMb, peak: memoryPeakMb, after: memoryAfterMb },
       mainThread: chosen,
       mainThreadWhenDropped: dropped,
@@ -277,6 +280,18 @@ async function importPhotos(page: Page, paths: readonly string[], give = chooseP
   return { firstThumbnailMs: round(times.first), allThumbnailsMs: round(times.all) };
 }
 
+/**
+ * How long processors have worked so far: for the page with its workers, and for graphics. Times by the clock grow with
+ * whatever else the machine does, so this is what shows whether an import has become more work.
+ */
+async function processorSeconds(): Promise<{ page: number; graphics: number }> {
+  const session = await browser.newBrowserCDPSession();
+  const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+  await session.detach();
+  const secondsOf = (type: string) => processInfo.reduce((sum, process) => (process.type === type ? sum + process.cpuTime : sum), 0);
+  return { page: secondsOf("renderer"), graphics: secondsOf("GPU") };
+}
+
 /** Memory of every browser process. Memory they share is counted once for each, so this is on the high side. */
 async function browserMemoryMb(): Promise<number> {
   if (process.platform === "win32") return NaN; // It has no ps.
@@ -341,6 +356,8 @@ interface MainThreadUse extends TaskSummary {
   readonly fileHandover: TaskTime;
   readonly appPartOfHandoverTask: TaskTime;
   readonly framesWhileImporting: number;
+  /** All work of the main thread from the files to the last photo. */
+  readonly importProcessorMs: number;
   /** While a slider moves, from the last photo until it is let go. */
   readonly rightAfter: TaskSummary;
 }
@@ -368,12 +385,14 @@ function mainThreadUse(events: readonly TraceEvent[]): MainThreadUse {
     .map((task) => ({ from: startOf(task), to: { ts: task.ts + task.dur!, tts: startOf(task).tts + task.tdur! } }));
   if (!handoverTask || handoverTask.from.ts > filesArrive.ts) throw new Error("The trace has no task in which the files arrive");
   const appPartOfHandoverTask = taskTime(startOf(filesArrive), handoverTask.to);
+  const whileImporting = laterTasks.filter(({ from }) => from.ts <= end.ts);
   const timesOf = (tasks: typeof laterTasks) => tasks.map(({ from, to }) => taskTime(from, to));
   return {
     fileHandover: taskTime(handoverTask.from, startOf(filesArrive)),
     appPartOfHandoverTask,
     framesWhileImporting: mainThread.filter(({ name, ts }) => name === "FireAnimationFrame" && ts <= end.ts).length,
-    ...summaryOf([appPartOfHandoverTask, ...timesOf(laterTasks.filter(({ from }) => from.ts <= end.ts))]),
+    importProcessorMs: Math.round(appPartOfHandoverTask.processorMs + whileImporting.reduce((sum, { from, to }) => sum + (to.tts - from.tts) / 1000, 0)),
+    ...summaryOf([appPartOfHandoverTask, ...timesOf(whileImporting)]),
     rightAfter: summaryOf(timesOf(laterTasks.filter(({ from }) => from.ts > end.ts))),
   };
 }
