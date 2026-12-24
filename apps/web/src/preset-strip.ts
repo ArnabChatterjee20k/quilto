@@ -248,8 +248,12 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
       const { deviation, distance } = photoShadow(photoWidth, photoHeight, photoStyle.shadow);
       context.shadowColor = `rgb(0 0 0 / ${photoStyle.shadow.strength})`;
       context.shadowBlur = deviation * 2 * scale;
+      // Cast from outside the picture, or the shape itself would show as a dark line around the photo.
+      context.shadowOffsetX = width * 3;
       context.shadowOffsetY = distance * scale;
-      context.fill(turned);
+      const outside = new Path2D();
+      outside.addPath(turned, new DOMMatrix().translate(-width * 3, 0));
+      context.fill(outside);
     }
   }
   context.shadowColor = "transparent";

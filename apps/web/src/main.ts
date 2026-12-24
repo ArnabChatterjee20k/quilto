@@ -255,6 +255,7 @@ const makeRoomForSaving = () => {
   requestFrame();
 };
 const roomForSaving = new ResizeObserver(makeRoomForSaving);
+setTimeout(prepareStyles, 300); // When the page has been shown.
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   makeRoomForSaving();
@@ -545,6 +546,20 @@ function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
   editing.forgetPhotos(unreadableIds);
   keepFocus(showScreen);
   announce(news.join(". "));
+}
+
+/**
+ * Draws a shadow and a frame once where nobody sees them. The graphics card prepares them the first time, which can take
+ * over a second on a slow one. On the start screen that disturbs nothing, and right after the first photos it would.
+ */
+function prepareStyles(): void {
+  if (editing.choices.photoIds.length > 0) return; // The previews are about to do it.
+  const photoStyle = { shadow: { strength: 0.5, softness: 10, distance: 5 }, frame: { kind: "print", width: 5 } } as const;
+  renderer.setCollage({ ...collageNow(), photoStyle }, ["none"], Float32Array.of(-1000, -1000, 100, 100));
+  renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+  renderer.draw();
+  layoutChanged = true;
+  requestFrame();
 }
 
 function placeAll(): void {

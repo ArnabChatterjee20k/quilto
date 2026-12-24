@@ -48,8 +48,8 @@ const mosaic = (seed: number): Layout => ({ kind: "mosaic", seed });
 
 /** Backgrounds only the presets use, next to the ones in background-presets.ts. */
 export const presetPatterns = {
-  picnic: pattern("checks", 48, 1, 0, "#d9604c", "#fbf1e4"),
-  deckchair: pattern("lines", 62, 0.5, 90, "#3f7f93", "#f3efe4"),
+  picnic: pattern("checks", 48, 1, 0, "#edb9ad", "#fbf3e9"),
+  deckchair: pattern("lines", 62, 0.5, 90, "#b5d0d3", "#f5f1e7"),
   dots: pattern("dots", 30, 0.3, 45, "#d8b99a", "#f6ede1"),
   harlequin: pattern("checks", 56, 1, 45, "#e7b04a", "#2f5a60"),
   shell: pattern("lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
@@ -91,9 +91,9 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("backdrop", "Backdrop", mosaic(6), 10, 116, 0, "photo-blur", ["From photos", "Dark"], {
     shadow: { strength: 0.45, softness: 40, distance: 8 }, frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
-  preset("darkroom", "Darkroom", rows, 5, 22, 0, solid("#1b1b1c", 0.2), ["Dark"]),
+  preset("darkroom", "Darkroom", columns, 5, 22, 0, solid("#1b1b1c", 0.2), ["Dark"]),
   preset("picnic", "Picnic", mosaic(2), 0, 84, 0, presetPatterns.picnic, ["Pattern"]),
-  preset("deckchair", "Deckchair", rows, 0, 112, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
+  preset("deckchair", "Deckchair", oneLarge("corner"), 0, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
   preset("carnival", "Carnival", mosaic(4), 10, 30, 44, builtIn("carnival"), ["Vivid", "Warm"]),
 ];
 
