@@ -1,5 +1,5 @@
 export type * from "./collage.ts";
-export { placeLayout, placePhotos } from "./place-photos.ts";
+export { largeSizesFor, placeLayout, placePhotos } from "./place-photos.ts";
 export { largeCount, largeSizeLimits, mostLarge } from "./feature.ts";
 export type * from "./background.ts";
 export { backgroundLimits } from "./background.ts";

@@ -5,7 +5,7 @@ import { partOfAllowedTime } from "./timing.ts";
 
 const layouts: readonly Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "masonry", columns: 3 },
-  { kind: "mosaic", seed: 3 }, { kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "feature", at: "spread", large: 3, size: 60 }, { kind: "scatter" },
+  { kind: "mosaic", seed: 3 }, { kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "feature", at: "spread", large: 3, size: 60 }, { kind: "feature", at: "spread", large: 3, size: 100 }, { kind: "scatter" },
 ];
 const canvases = [{ width: 2400, height: 1600 }, { width: 2160, height: 2160 }, { width: 1080, height: 1920 }];
 const shapes = [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1, 3 / 4, 4 / 3, 16 / 9, 9 / 16];

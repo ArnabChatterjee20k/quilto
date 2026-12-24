@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { largeSizeLimits, placePhotos } from "../src/index.ts";
+import { largeSizeLimits, largeSizesFor, placePhotos } from "../src/index.ts";
 import type { CanvasSize, Layout, Photo } from "../src/index.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -172,6 +172,14 @@ it.each([["corner", 0.33], ["center", 0.36]] as const)("feature at the %s cuts n
         }
 });
 
+it("feature leaves a landscape photo whole on a very tall canvas", () => {
+  for (const at of ["corner", "center"] as const)
+    for (const count of [13, 30, 60]) {
+      const large = place(photos(count, 16 / 9), { width: 300, height: 3000 }, { kind: "feature", at })[0]!;
+      expect(Math.max(large.widthLost, large.heightLost), `${count} photos, ${at}`).toBeLessThan(0.15);
+    }
+});
+
 it("feature does not cut the head off an upright photo next to a landscape one on a banner", () => {
   const input = [3 / 4, 3 / 2].map((ratio, i) => ({ id: String(i), width: ratio * 3000, height: 3000 }));
   expect(place(input, { width: 3000, height: 600 }, centered)[0]!.heightLost).toBeLessThan(0.25);
@@ -303,19 +311,17 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
           }
   });
 
-  it("never makes them smaller on the way up, or larger on the way down, from one step to the next", () => {
-    let canvas = 0;
-    for (let count = 24; count <= 80; count += 7)
-      for (let large = at === "spread" ? 2 : 1; large <= 6; large++) {
-        const input = photos(count, 3 / 4, count + large);
-        const own = canvases[canvas++ % canvases.length]!;
-        let before = 0;
-        for (let size: number = largeSizeLimits.min; size <= largeSizeLimits.max; size++) {
-          const part = areaOf(place(input, own, layoutOf(large, size)), large);
-          if (part < before * (1 - 1e-6)) expect.fail(`${large} of ${count} at size ${size}, ${own.width}x${own.height}: ${part} after ${before}`);
-          before = part;
-        }
+  it.each([24, 31, 38, 45, 52, 59, 66, 73, 80])("never makes them smaller on the way up, or larger on the way down, from one step to the next, with %i photos", (count) => {
+    for (let large = at === "spread" ? 2 : 1; large <= 6; large++) {
+      const input = photos(count, 3 / 4, count + large);
+      const canvas = canvases[(count + large) % canvases.length]!;
+      let before = 0;
+      for (let size: number = largeSizeLimits.min; size <= largeSizeLimits.max; size++) {
+        const part = areaOf(place(input, canvas, layoutOf(large, size)), large);
+        if (part < before * (1 - 1e-6)) expect.fail(`${large} of ${count} at size ${size}, ${canvas.width}x${canvas.height}: ${part} after ${before}`);
+        before = part;
       }
+    }
   });
 
   it("doesn't do that with swapped photos either", () => {
@@ -351,14 +357,50 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
     }
   });
 
-  it("follows the slider with any number of photos", () => {
-    for (const [count, large] of [[12, 4], [24, 6], [40, 6], [60, 4], [200, 6], [1000, 6], [1000, 1]] as const) {
+  /** What the slider goes through: the large photos' part of the canvas at every step there is. */
+  const partsOf = (input: readonly Photo[], canvas: CanvasSize, large: number) => {
+    const { min, max } = largeSizesFor(input, { canvas, layout: layoutOf(large), gap: 0, margin: 0, cornerRadius: 0, background: [1, 1, 1, 1] });
+    return { min, max, parts: Array.from({ length: max - min + 1 }, (_, i) => areaOf(place(input, canvas, layoutOf(large, min + i)), large)) };
+  };
+
+  it("changes them in every fifth of the slider, without a large jump", () => {
+    let jumps = 0, sizes = 0;
+    for (const canvas of canvases.slice(1))
+      for (const [count, larges] of [[9, [1, 3]], [24, [1, 4]], [60, [1, 6]], [300, [1, 4]], [1000, [6]]] as const)
+        for (const large of larges) {
+          if (at === "spread" && large === 1) continue;
+          const { min, max, parts } = partsOf(photos(count, 3 / 4, count + large), canvas, large);
+          const label = `${large} of ${count}, ${canvas.width}x${canvas.height}`;
+          expect(min, label).toBeGreaterThanOrEqual(largeSizeLimits.min);
+          expect(max, label).toBeLessThanOrEqual(largeSizeLimits.max);
+          for (let step = 20; step < parts.length; step += 20) expect(parts[step]! / parts[step - 20]!, `${label}, size ${min + step}`).toBeGreaterThan(1.04);
+          for (let step = 1; step < parts.length; step++) {
+            const growth = parts[step]! / parts[step - 1]!;
+            expect(growth, `${label}, size ${min + step}`).toBeLessThan(count < 100 ? 1.6 : 1.3);
+            if (growth > 1) sizes++;
+            if (growth > 1.26) jumps++;
+          }
+          if (count >= 60) expect(max - min, label).toBeGreaterThanOrEqual(60);
+          // Beyond its ends there is nothing more.
+          expect(areaOf(place(photos(count, 3 / 4, count + large), canvas, layoutOf(large, largeSizeLimits.max)), large)).toBe(parts.at(-1));
+          expect(areaOf(place(photos(count, 3 / 4, count + large), canvas, layoutOf(large, largeSizeLimits.min)), large)).toBe(parts[0]);
+        }
+    expect(jumps / sizes).toBeLessThan(0.05);
+  });
+
+  it("has no other sizes with one photo, or in other layouts", () => {
+    const sizesFor = (count: number, layout: Layout) => largeSizesFor(photos(count, 1), { canvas: canvases[0]!, layout, gap: 5, margin: 5, cornerRadius: 0, background: [1, 1, 1, 1] });
+    for (const count of [0, 1]) expect(sizesFor(count, layoutOf(1))).toEqual({ min: 0, max: 0 });
+    expect(sizesFor(40, { kind: "justified", rows: "auto" })).toEqual({ min: 0, max: 0 });
+  });
+
+  it("follows the slider with any number of photos, after all sizes were found once", () => {
+    for (const [count, large] of [[12, 4], [24, 4], [24, 6], [40, 6], [60, 4], [200, 6], [1000, 6], [1000, 1]] as const) {
       const input = photos(count, 3 / 4);
       const canvas = canvases[1]!;
+      expect(partOfAllowedTime(50, 3, (run) => place(photos(count, 3 / 4, run + 1), canvas, layoutOf(large, 1))), `all sizes of ${large} of ${count}`).toBeLessThan(8);
       place(input, canvas, layoutOf(large, 1));
-      // Every step to a rung that was not there before.
-      const part = partOfAllowedTime(50, 5, (run) => place(input, canvas, layoutOf(large, (run + 1) * (count < 40 ? 20 : 10))));
-      expect(part, `${large} of ${count}`).toBeLessThan(1);
+      expect(partOfAllowedTime(25, 9, (run) => place(input, canvas, layoutOf(large, run * 25 - 100))), `${large} of ${count}`).toBeLessThan(1);
     }
   });
 });
