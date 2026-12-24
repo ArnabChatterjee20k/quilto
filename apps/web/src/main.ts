@@ -33,6 +33,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { middleOf } from "./tile-frame.ts";
@@ -109,12 +110,14 @@ const requestQuietFrame = (): void => {
   startWhenFree();
 };
 const renderer = startRenderer();
-const decoder = createPhotoDecoder(({ photoId, facePicture, ...copy }) => {
+const noteSmallCopy = createSmallCopiesNote(announce);
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
-  if (facePicture) library.findFacesIn(photoId, facePicture);
-});
+  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  library.findFacesIn(photoId, facePicture ?? file);
+}, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
