@@ -132,13 +132,16 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("share-picture").hidden = !canShare(pictureFile("collage", format.value as PictureFormat, ["x"]));
   };
 
+  let isPrintSoft = false;
   const showPrintNote = () => {
     const picture = collage.picture();
     if (!picture) return;
     const factor = pictureScales[scale.value as PictureScale](picture.collage.canvas);
     const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size));
     const soft = softPhotos(picture, factor, dpi);
-    element("print-note").textContent = printNote(picture.collage, factor, collage.size, soft.length, isBackgroundSoft(picture, factor, dpi));
+    const hasSoftBackground = isBackgroundSoft(picture, factor, dpi);
+    element("print-note").textContent = printNote(picture.collage, factor, collage.size, soft.length, hasSoftBackground);
+    isPrintSoft = soft.length > 0 || hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
     showSoftButton.textContent = soft.length === 1 ? "Show the photo" : "Show the first";
   };
@@ -154,6 +157,31 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showTextButton.hidden = found.size === 0;
     showTextButton.textContent = found.size === 1 ? "Show the text" : "Show the first text";
   };
+  const notes = [element("print-note"), element("text-note")];
+  const goToNoteButton = element<HTMLButtonElement>("go-to-note");
+  const warnings = () => notes.filter((note) => note.textContent !== "" && (isPrintSoft || note !== element("print-note")));
+  /** The first one that is too far down to be seen. */
+  const noteBelow = () => {
+    const { top } = goToNoteButton.parentElement!.getBoundingClientRect();
+    return warnings().find((note) => note.getBoundingClientRect().top + 16 > top); // Less than its first line shows.
+  };
+  const showNoteButton = () => {
+    // Reaching it with the keyboard scrolls already, and it must not go then.
+    goToNoteButton.hidden = noteBelow() === undefined && document.activeElement !== goToNoteButton;
+  };
+  const sizes = new ResizeObserver(showNoteButton);
+  for (const part of [content, scale, ...notes]) sizes.observe(part);
+  content.addEventListener("scroll", showNoteButton);
+  goToNoteButton.addEventListener("blur", () => queueMicrotask(showNoteButton));
+  goToNoteButton.addEventListener("click", () => {
+    const note = noteBelow() ?? warnings()[0];
+    note?.scrollIntoView({ block: "center" });
+    note?.focus({ preventScroll: true }); // The button goes.
+  });
+  // From the last button, the focus goes back to the top without scrolling there.
+  content.addEventListener("focusin", ({ target }) => {
+    if (target !== content) (target as HTMLElement).scrollIntoView({ block: "nearest" });
+  });
   const goBackTo = (pick: () => void) => {
     content.setAttribute("final-focus", "#collage");
     dialog.open = false;
@@ -166,6 +194,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const picture = detail.value ? collage.picture() : undefined;
     if (!picture) return;
     content.removeAttribute("final-focus");
+    requestAnimationFrame(() => (content.scrollTop = 0)); // It keeps where it was the last time.
     collage.loadFonts();
     const kind = kindOfSize();
     for (const name of scaleOrder[kind]) {
