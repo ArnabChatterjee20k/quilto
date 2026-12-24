@@ -122,6 +122,8 @@ export type Outline = "rectangle" | "hexagon" | "circle";
 export interface TitleRoom {
   readonly side: "top" | "bottom";
   readonly height: number;
+  /** Not even a corner of a turned photo hangs over it. */
+  readonly keepsCornersOut?: true;
 }
 
 /** Every length is in canvas pixels. */

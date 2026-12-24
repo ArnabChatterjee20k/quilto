@@ -3,18 +3,19 @@ import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
+import { missingText } from "./everybody-note.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { removeOldPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { pictureName } from "./picture-name.ts";
-import { cutNote, printNote, purposeOf } from "./print-note.ts";
+import { textNote, printNote, purposeOf } from "./print-note.ts";
 import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
-import { softPhotos } from "./soft-photos.ts";
-import { isCutOff } from "./text-dragging.ts";
-import { seenFrame } from "./text-drawing.ts";
+import { isBackgroundSoft, softPhotos } from "./soft-photos.ts";
+import { isWordCutOff, wordFrames } from "./text-drawing.ts";
+import { isLostOnBackground } from "./unreadable-texts.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
@@ -24,18 +25,22 @@ export interface ExportedCollage {
   readonly size: ChosenSize;
   /** Tries again to load the fonts of the texts that are missing. */
   loadFonts(): void;
-  /** Picks the photo at this index of the picture, and brings it into sight. */
-  pickPhoto(index: number): void;
+  /** How many photos don't show everybody. */
+  countCutPhotos(): number;
+  /** Picks the first of them, and leads to the others. */
+  showCutPhotos(): void;
+  /** Picks the first photo that is too small for this choice, and leads to the others. */
+  showSoftPhotos(choice: PictureScale): void;
   /** Picks the text with this id. */
   pickText(id: string): void;
 }
 
 export interface Exporting {
   /**
-   * The photos in the collage now, and whether it can be exported. Once none of the saved photos are left, as after Start
+   * The photos in the collage now, and whether it can be exported, or what it waits for. Once none of the saved photos are left, as after Start
    * over, a save goes on, but its messages say that they are about the earlier collage and don't stay. Undo ends that.
    */
-  follow(photoIds: readonly string[], isPossible: boolean): void;
+  follow(photoIds: readonly string[], isPossible: boolean, waitsFor?: string): void;
   /** The collage looks different now, so no picture made before can be shared. A save to Downloads goes on. */
   noteChange(): void;
   readonly isSaving: boolean;
@@ -62,7 +67,7 @@ interface PictureOutdated {
   readonly folder: string | undefined;
 }
 
-type PictureScale = keyof typeof pictureScales;
+export type PictureScale = keyof typeof pictureScales;
 
 /** For a size in cm or inches, printing comes first. */
 const scaleOrder: Readonly<Record<"print" | "other", readonly PictureScale[]>> = {
@@ -101,9 +106,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const shareButton = element("share-saved");
   const remakeButton = element<HTMLButtonElement>("remake-picture");
   const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
-  let firstSoftPhoto: number | undefined;
-  const showCutButton = element<HTMLButtonElement>("show-cut-text");
-  let firstCutText: string | undefined;
+  const showTextButton = element<HTMLButtonElement>("show-text");
+  let firstTextToMend: string | undefined;
   let isPossible = false;
   let current: PictureSaving | undefined;
   let photoIds: readonly string[] = [];
@@ -133,37 +137,75 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("share-picture").hidden = !canShare(pictureFile("collage", format.value as PictureFormat, ["x"]));
   };
 
+  let isPrintSoft = false;
   const showPrintNote = () => {
     const picture = collage.picture();
     if (!picture) return;
     const factor = pictureScales[scale.value as PictureScale](picture.collage.canvas);
-    const soft = softPhotos(picture, factor, pictureDpi(picture.collage, factor, sheetOf(collage.size)));
-    element("print-note").textContent = printNote(picture.collage, factor, collage.size, soft.length);
-    firstSoftPhoto = soft[0];
-    showSoftButton.hidden = firstSoftPhoto === undefined;
+    const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size));
+    const soft = softPhotos(picture, factor, dpi);
+    const hasSoftBackground = isBackgroundSoft(picture, factor, dpi);
+    element("print-note").textContent = printNote(picture.collage, factor, collage.size, soft.length, hasSoftBackground);
+    isPrintSoft = soft.length > 0 || hasSoftBackground;
+    showSoftButton.hidden = soft.length === 0;
     showSoftButton.textContent = soft.length === 1 ? "Show the photo" : "Show the first";
   };
-  const showCutNote = () => {
+  const showTextNote = () => {
     const picture = collage.picture();
     if (!picture) return;
-    const cut = picture.texts.filter((text) => isCutOff(seenFrame(text, picture.collage.canvas), picture.collage.canvas));
-    firstCutText = cut[0]?.id;
-    element("cut-note").textContent = cutNote(cut.map(({ words }) => words));
-    showCutButton.hidden = firstCutText === undefined;
-    showCutButton.textContent = cut.length === 1 ? "Show the text" : "Show the first text";
+    const seen = picture.texts.map((text) => ({ text, words: wordFrames(text, picture.collage.canvas) }));
+    const cut = seen.filter(({ text, words }) => words.some((word) => isWordCutOff(text, word, picture.collage.canvas)));
+    const lost = seen.filter(({ text, words }) => isLostOnBackground(text, words, picture));
+    const found = new Set([...cut, ...lost].map(({ text }) => text.id));
+    [firstTextToMend] = found;
+    element("text-note").textContent = textNote(cut.map(({ text }) => text.words), lost.map(({ text }) => text.words));
+    showTextButton.hidden = found.size === 0;
+    showTextButton.textContent = found.size === 1 ? "Show the text" : "Show the first text";
   };
+  const showFacesNote = () => {
+    const count = collage.countCutPhotos();
+    element("faces-note").textContent = missingText(count);
+    element("show-cut-faces").hidden = count === 0;
+  };
+  const notes = [element("print-note"), element("faces-note"), element("text-note")];
+  const goToNoteButton = element<HTMLButtonElement>("go-to-note");
+  const warnings = () => notes.filter((note) => note.textContent !== "" && (isPrintSoft || note !== element("print-note")));
+  /** The first one that is too far down to be seen. */
+  const noteBelow = () => {
+    const { top } = goToNoteButton.parentElement!.getBoundingClientRect();
+    return warnings().find((note) => note.getBoundingClientRect().top + 16 > top); // Less than its first line shows.
+  };
+  const showNoteButton = () => {
+    // Reaching it with the keyboard scrolls already, and it must not go then.
+    goToNoteButton.hidden = noteBelow() === undefined && document.activeElement !== goToNoteButton;
+  };
+  const sizes = new ResizeObserver(showNoteButton);
+  for (const part of [content, scale, ...notes]) sizes.observe(part);
+  content.addEventListener("scroll", showNoteButton);
+  goToNoteButton.addEventListener("blur", () => queueMicrotask(showNoteButton));
+  goToNoteButton.addEventListener("click", () => {
+    const note = noteBelow() ?? warnings()[0];
+    note?.scrollIntoView({ block: "center" });
+    note?.focus({ preventScroll: true }); // The button goes.
+  });
+  // From the last button, the focus goes back to the top without scrolling there.
+  content.addEventListener("focusin", ({ target }) => {
+    if (target !== content) (target as HTMLElement).scrollIntoView({ block: "nearest" });
+  });
   const goBackTo = (pick: () => void) => {
     content.setAttribute("final-focus", "#collage");
     dialog.open = false;
     pick();
   };
-  showSoftButton.addEventListener("click", () => goBackTo(() => collage.pickPhoto(firstSoftPhoto!)));
-  showCutButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstCutText!)));
+  showSoftButton.addEventListener("click", () => goBackTo(() => collage.showSoftPhotos(scale.value as PictureScale)));
+  element("show-cut-faces").addEventListener("click", () => goBackTo(() => collage.showCutPhotos()));
+  showTextButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstTextToMend!)));
 
   dialog.addEventListener("openchange", ({ detail }) => {
     const picture = detail.value ? collage.picture() : undefined;
     if (!picture) return;
     content.removeAttribute("final-focus");
+    requestAnimationFrame(() => (content.scrollTop = 0)); // It keeps where it was the last time.
     collage.loadFonts();
     const kind = kindOfSize();
     for (const name of scaleOrder[kind]) {
@@ -180,7 +222,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     showForFormat();
     showPrintNote();
-    showCutNote();
+    showFacesNote();
+    showTextNote();
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
     chosenScales[kindOfSize()] = detail.value as PictureScale;
@@ -376,9 +419,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   return {
-    follow(nowIds, nowPossible) {
+    follow(nowIds, nowPossible, waitsFor = "") {
       photoIds = nowIds;
       isPossible = nowPossible;
+      button.title = waitsFor;
       showButtons();
       const wasOfEarlier = isOfEarlierCollage;
       showWhichCollage();

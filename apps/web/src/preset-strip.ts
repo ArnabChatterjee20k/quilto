@@ -7,6 +7,7 @@ import type { BackgroundPictures } from "./background-pictures.ts";
 import { collageFrom, gapFor, largeInFront, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import type { ShowEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
@@ -28,6 +29,8 @@ export interface PresetStrip {
   show(choices: CollageChoices): void;
   /** The picture of the current background has arrived or got sharper. */
   noteBackgroundPicture(): void;
+  /** The graphics stopped, and the browser can have emptied them. */
+  drawAllAgain(): void;
   /** Photos have moved in their frames, to show faces. */
   noteFaces(): void;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
@@ -48,7 +51,7 @@ const JUST_CHOSEN_MS = 1000;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, showEverybody: ShowEverybody, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
@@ -142,6 +145,11 @@ export function createPresetStrip(
     let isNew = isSeen(next);
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
+    if (!keepsPlaces) {
+      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null });
+      const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
+      if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
+    }
     editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");
@@ -194,6 +202,11 @@ export function createPresetStrip(
     wait();
   }
 
+  function drawAllAgain(): void {
+    for (const preview of previews) preview.drawnFor = "";
+    show(editing.choices);
+  }
+
   function wait(): void {
     if (!isOutdated) return;
     clearTimeout(pause);
@@ -213,7 +226,7 @@ export function createPresetStrip(
       return;
     }
     // Nothing can be drawn now. The frame after that changes comes back here.
-    if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
+    if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return;
@@ -316,10 +329,9 @@ export function createPresetStrip(
   return {
     show,
     noteFaces: () => show(editing.choices),
+    drawAllAgain,
     noteBackgroundPicture() {
-      if (!editing.choices.keepBackground) return;
-      for (const preview of previews) preview.drawnFor = "";
-      show(editing.choices);
+      if (editing.choices.keepBackground) drawAllAgain();
     },
     drawNext,
     wait,

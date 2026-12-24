@@ -141,18 +141,18 @@ describe("addText and changeText", () => {
 });
 
 describe("the collage's title", () => {
-  const top: CollageText = { ...caption, titleAt: "top", followsBackground: true };
+  const top: CollageText = { ...caption, titleAt: "top", followsBackground: true, clearOfApps: true };
 
   it("is read back, and only the first of two", () => {
     expect(parseTexts([title, top])).toEqual({ texts: [title, top], problems: [] });
     expect(parseTexts([top, { ...title, titleAt: "bottom" }])).toEqual({ texts: [top, title], problems: ["texts[1] is a second title."] });
     expect(parseTexts([{ ...title, titleAt: "left" }]).texts).toEqual([]);
-    expect(parseTexts([{ ...title, followsBackground: "yes" }]).texts).toEqual([title]);
+    expect(parseTexts([{ ...title, followsBackground: "yes", clearOfApps: 1 }]).texts).toEqual([title]);
   });
 
   it("stays the title until that is taken away", () => {
     expect(changeText([top], "b", { size: 0.2, titleAt: "bottom" })).toEqual([{ ...top, size: 0.2, titleAt: "bottom" }]);
-    expect(Object.keys(changeText([top], "b", { titleAt: undefined, followsBackground: undefined })[0]!)).toEqual(Object.keys(caption));
+    expect(Object.keys(changeText([top], "b", { titleAt: undefined, followsBackground: undefined, clearOfApps: undefined })[0]!)).toEqual(Object.keys(caption));
     const same = [top];
     expect(changeText(same, "b", { titleAt: "top" })).toBe(same);
   });

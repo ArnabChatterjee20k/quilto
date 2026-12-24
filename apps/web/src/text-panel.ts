@@ -64,7 +64,11 @@ export function createTextPanel(
   const loadForButtons = (retries: boolean) => {
     if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
   };
-  section.addEventListener("toggle", () => loadForButtons(false));
+  // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
+  section.addEventListener("toggle", () => {
+    loadForButtons(true);
+    if (section.open) texts.loadFonts();
+  });
   addEventListener("online", () => loadForButtons(true));
   for (const name of textFonts) {
     const item = document.createElement("ui-segmented-control-item");
@@ -179,6 +183,7 @@ export function createTextPanel(
   function withNewWords(text: CollageText, words: string): CollageText {
     return (text.words === "" ? withFirstWords : withWords)(text, words, canvasSize());
   }
+  words.addEventListener("focus", () => texts.loadFonts()); // Also for a new text.
   words.addEventListener("blur", stopTyping);
   words.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.isComposing) return;
@@ -187,16 +192,31 @@ export function createTextPanel(
   });
   element("stop-typing").addEventListener("click", () => words.blur());
 
+  /** By text, the font that was chosen and isn't used yet. */
+  const awaitedFonts = new Map<string, { readonly name: TextFont; isLoaded: boolean }>();
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
+    const chosen = { name, isLoaded: false };
+    awaitedFonts.set(id, chosen);
     await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
-    const text = texts.picked;
-    if (text?.id !== id || font.value !== name) return;
-    const again = () => withFont(text, name, canvasSize());
-    texts.change("Font", changesOf(again()));
-    noteEarlyFit(text, texts.picked!, again);
+    chosen.isLoaded = true;
+    useLoadedFonts();
   });
+  /** A drag that is taken back would take the font with it, so that ends first. */
+  function useLoadedFonts(): void {
+    for (const [id, { name, isLoaded }] of awaitedFonts) {
+      if (!isLoaded) continue;
+      if (texts.isCarrying || !pauseTyping()) return;
+      awaitedFonts.delete(id);
+      const textNow = () => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
+      const text = textNow();
+      if (!text) continue;
+      const again = () => withFont(text, name, canvasSize());
+      texts.change("Font", changesOf(again()), id);
+      noteEarlyFit(text, textNow()!, again);
+    }
+  }
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
   backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
   colorPart.addEventListener("valuechange", () => queueMicrotask(showColors));
@@ -268,6 +288,7 @@ export function createTextPanel(
     const { choices } = editing;
     // The file with the letters that were typed has arrived.
     if (start && isTyping(start.label) && start.label === editing.history.gesture?.label && start.made === texts.picked && fittedFiles !== loadedFileCount()) fitWords(start.label);
+    if (awaitedFonts.size > 0) useLoadedFonts();
     if (fittedEarly.length > 0) fitToArrivedFonts();
     const text = texts.picked;
     const hasNewColors = text !== undefined && section.open && shownPhotoColors !== photoColors();
@@ -303,7 +324,8 @@ export function createTextPanel(
       }));
     if (!text) return;
     if (words.value !== text.words) words.value = text.words;
-    if (font.value !== text.font) font.value = text.font;
+    const shownFont = awaitedFonts.get(text.id)?.name ?? text.font;
+    if (font.value !== shownFont) font.value = shownFont;
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
     titlePlace.hidden = !text.titleAt && (hasTitle || choices.isFreeform);

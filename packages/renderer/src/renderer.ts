@@ -11,7 +11,7 @@ import {
 } from "./sharper-copies.ts";
 import { turnOf } from "./turn.ts";
 import {
-  coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk,
+  coverCrop, LAYER_BYTES, LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, nextChunkLayers, SLOT_BYTES, SLOT_SIZE, slotsInChunk, SMALLEST_CHUNK_LAYERS,
   writeSlotPixels, type Slot,
 } from "./thumbnail-atlas.ts";
 
@@ -35,9 +35,11 @@ export interface Renderer {
    * Copies an upright thumbnail (aspect ratio kept, longest side at most THUMBNAIL_SIZE) to the GPU.
    * The caller still owns the bitmap and closes it. Replaces an earlier thumbnail for the same photo.
    * `photoSize` is the upright original's size. A photo without it never gets a sharper copy.
+   * Returns false when there is no GPU memory left for it. Then the photo stays a placeholder until it is given again,
+   * which can work once others were removed.
    */
-  setThumbnail(photoId: string, thumbnail: ImageBitmap, photoSize?: PhotoSize): void;
-  /** Frees the photo's space for reuse. */
+  setThumbnail(photoId: string, thumbnail: ImageBitmap, photoSize?: PhotoSize): boolean;
+  /** Frees the photo's space for reuse, and gives GPU memory back when a whole part of it is empty. */
   removeThumbnail(photoId: string): void;
   /**
    * `photoIds[i]` is drawn at `placements` index i, later photos on top. Photos without a thumbnail draw as a placeholder.
@@ -132,9 +134,14 @@ interface Thumbnail {
   readonly slot: Slot;
   readonly width: number;
   readonly height: number;
-  /** Kept to refill the GPU after a lost context, at most 64 KB. */
-  readonly pixels: Uint8ClampedArray;
   readonly photoSize: PhotoSize | undefined;
+}
+
+/** One texture with room for many thumbnails. */
+interface Chunk {
+  readonly texture: WebGLTexture;
+  readonly layers: number;
+  readonly freeSlots: Slot[];
 }
 
 /** A sharper copy on the GPU, in the top left of its square. */
@@ -155,8 +162,8 @@ const BACKGROUND_UNIT = SHARPER_UNIT + 1;
 const CHECK_SIZE = 8;
 
 /**
- * Throws when WebGL2 is unavailable. Restores itself after a lost context, calling `onRestored` so the caller can redraw.
- * When GPU memory runs out, further photos stay placeholders and are missing from `thumbnailCount`.
+ * Throws when WebGL2 is unavailable. After a lost context it has no thumbnails, no sharper copies and no background picture:
+ * `onRestored` runs when the caller can give them again and draw. The collage, the view and everything else stay.
  * `showsCheckerboard` draws one wherever the background lets something through. Leave it out for an export.
  */
 export function createRenderer(
@@ -170,9 +177,10 @@ export function createRenderer(
   const pixelReader = new OffscreenCanvas(SLOT_SIZE, SLOT_SIZE).getContext("2d", { willReadFrequently: true })!;
   const slotPixels = new Uint8Array(SLOT_BYTES);
   const thumbnails = new Map<string, Thumbnail>();
-  const freeSlots: Slot[] = [];
-  const chunkLayers: number[] = [];
-  let chunkLimit = MAX_CHUNKS;
+  /** The one at index i stays bound to texture unit i. */
+  let chunks: (Chunk | undefined)[] = [];
+  /** No further chunk fits, so there is no need to try with every photo. */
+  let isFull = false;
 
   let collage: Collage | undefined;
   let background: Background = { kind: "transparent" };
@@ -214,7 +222,6 @@ export function createRenderer(
   /** Linked ahead of time by `prepareAdjustments`, until something is drawn with it. */
   let startedAdjusted: StartedProgram | undefined;
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
-  let chunkTextures: WebGLTexture[] = [];
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
   let sharperTextureSize = 0;
@@ -294,34 +301,50 @@ export function createRenderer(
     return true;
   }
 
-  /** Chunk i stays bound to texture unit i. Growing adds a chunk and never moves existing thumbnails. */
-  function addChunkTexture(chunk: number, layers: number): void {
+  /** Undefined when the GPU has no memory for it. */
+  function createChunk(unit: number, layers: number): Chunk | undefined {
     const texture = gl!.createTexture();
-    chunkTextures[chunk] = texture;
-    gl!.activeTexture(gl!.TEXTURE0 + chunk);
+    gl!.activeTexture(gl!.TEXTURE0 + unit);
     gl!.bindTexture(gl!.TEXTURE_2D_ARRAY, texture);
     gl!.texParameteri(gl!.TEXTURE_2D_ARRAY, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR);
     gl!.texStorage3D(gl!.TEXTURE_2D_ARRAY, MIP_LEVELS, gl!.RGBA8, LAYER_SIZE, LAYER_SIZE, layers);
+    if (gl!.getError() !== gl!.OUT_OF_MEMORY) return { texture, layers, freeSlots: slotsInChunk(unit, layers) };
+    gl!.deleteTexture(texture);
+    return undefined;
   }
 
+  /** The first chunk with room gives it, so that the later ones get empty. Growing adds a chunk and never moves thumbnails. */
   function takeSlot(): Slot | undefined {
-    if (freeSlots.length === 0 && chunkLayers.length < chunkLimit) {
-      const chunk = chunkLayers.length;
-      const layers = nextChunkLayers(chunkLayers);
-      addChunkTexture(chunk, layers);
-      if (gl!.getError() === gl!.OUT_OF_MEMORY) {
-        gl!.deleteTexture(chunkTextures.pop()!);
-        chunkLimit = chunk;
-        return undefined;
-      }
-      chunkLayers.push(layers);
-      freeSlots.push(...slotsInChunk(chunk, layers));
-    }
-    return freeSlots.pop();
+    const withRoom = chunks.find((chunk) => chunk !== undefined && chunk.freeSlots.length > 0);
+    if (withRoom) return withRoom.freeSlots.pop();
+    const unit = Array.from({ length: MAX_CHUNKS }, (_, i) => chunks[i]).indexOf(undefined);
+    if (isFull || unit < 0) return undefined;
+    let layers = nextChunkLayers(chunkLayers());
+    let chunk = createChunk(unit, layers);
+    while (!chunk && layers > SMALLEST_CHUNK_LAYERS) chunk = createChunk(unit, (layers = Math.max(SMALLEST_CHUNK_LAYERS, layers >> 1)));
+    chunks[unit] = chunk;
+    isFull = !chunk;
+    return chunk?.freeSlots.pop();
   }
 
-  function uploadThumbnail({ slot, width, height, pixels }: Thumbnail): void {
-    writeSlotPixels(pixels, width, height, slotPixels);
+  function giveBack(slot: Slot): void {
+    const { texture, layers, freeSlots } = chunks[slot.chunk]!;
+    freeSlots.push(slot);
+    if (freeSlots.length * SLOT_BYTES < layers * LAYER_BYTES) return;
+    gl!.deleteTexture(texture);
+    chunks[slot.chunk] = undefined;
+    isFull = false;
+    hasRoomForSharper = true;
+  }
+
+  function chunkLayers(): number[] {
+    return chunks.flatMap((chunk) => chunk?.layers ?? []);
+  }
+
+  function uploadThumbnail(bitmap: ImageBitmap, { slot, width, height }: Thumbnail): void {
+    pixelReader.clearRect(0, 0, SLOT_SIZE, SLOT_SIZE);
+    pixelReader.drawImage(bitmap, 0, 0, width, height);
+    writeSlotPixels(pixelReader.getImageData(0, 0, width, height).data, width, height, slotPixels);
     gl!.activeTexture(gl!.TEXTURE0 + slot.chunk);
     let offset = 0;
     for (let level = 0; level < MIP_LEVELS; level++) {
@@ -643,11 +666,11 @@ export function createRenderer(
     resources = new Map([["plain", createResources(gl!, "plain")]]);
     startedAdjusted = undefined;
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
-    chunkTextures = [];
-    chunkLayers.forEach((layers, chunk) => addChunkTexture(chunk, layers));
-    thumbnails.forEach(uploadThumbnail);
-    // Sharper copies are asked for again instead of keeping their pixels.
+    chunks = [];
+    isFull = false;
+    thumbnails.clear();
     sharper = undefined;
+    hasRoomForSharper = true;
     releaseSharperTexture();
     placementsChanged = cropsChanged = true;
     options.onRestored();
@@ -661,22 +684,21 @@ export function createRenderer(
 
   return {
     setThumbnail(photoId, bitmap, photoSize) {
-      if (disposed) return; // a decode can finish late
+      if (disposed) return true; // a decode can finish late
+      if (gl.isContextLost()) return true; // All are given again when it is back.
       const shrink = Math.min(1, SLOT_SIZE / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * shrink));
       const height = Math.max(1, Math.round(bitmap.height * shrink));
-      pixelReader.clearRect(0, 0, SLOT_SIZE, SLOT_SIZE);
-      pixelReader.drawImage(bitmap, 0, 0, width, height);
-      const pixels = pixelReader.getImageData(0, 0, width, height).data;
       if (thumbnails.has(photoId)) dropBackgroundPhoto(photoId);
       const slot = thumbnails.get(photoId)?.slot ?? takeSlot();
-      if (!slot) return;
-      const thumbnail = { slot, width, height, pixels, photoSize };
+      if (!slot) return false;
+      const thumbnail = { slot, width, height, photoSize };
       thumbnails.set(photoId, thumbnail);
       sharperCopies.delete(photoId);
       requestedCopies.delete(photoId);
-      uploadThumbnail(thumbnail);
+      uploadThumbnail(bitmap, thumbnail);
       cropsChanged = true;
+      return true;
     },
 
     removeThumbnail(photoId) {
@@ -686,7 +708,7 @@ export function createRenderer(
       thumbnails.delete(photoId);
       sharperCopies.delete(photoId);
       requestedCopies.delete(photoId);
-      freeSlots.push(thumbnail.slot);
+      giveBack(thumbnail.slot);
       cropsChanged = true;
     },
 
@@ -828,7 +850,7 @@ export function createRenderer(
         drawCalls,
         thumbnailCount: thumbnails.size,
         sharperCopyCount: sharperCopies.size,
-        textureBytes: chunkLayers.reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0),
+        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0),
         drawMs,
         gpuName,
       };
@@ -839,7 +861,7 @@ export function createRenderer(
       disposed = true;
       element.removeEventListener("webglcontextlost", onContextLost);
       element.removeEventListener("webglcontextrestored", onContextRestored);
-      chunkTextures.forEach((texture) => gl.deleteTexture(texture));
+      for (const chunk of chunks) if (chunk) gl.deleteTexture(chunk.texture);
       releaseSharperTexture();
       backgroundDrawing.dispose();
       for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, vertexArray, program } of resources.values()) {
@@ -848,7 +870,7 @@ export function createRenderer(
         gl.deleteProgram(program);
       }
       thumbnails.clear();
-      freeSlots.length = chunkLayers.length = chunkTextures.length = 0;
+      chunks = [];
       collage = undefined;
       photoIds = [];
       placements = photoPlacements = new Float32Array();
