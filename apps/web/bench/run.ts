@@ -31,6 +31,7 @@ const TASK_TARGET_MS = 50;
 const FRAMES_PER_SECOND_TARGET = 60;
 /** Each of panning and zooming, about two seconds. */
 const MOVING_FRAMES = 120;
+const LOCKED_PHOTOS = 100;
 /** Asks for frames like the app does but draws nothing, to show the best this browser and screen can do. */
 const BLANK_PAGE = `data:text/html,<canvas id="collage"></canvas>
   <script>document.querySelector("canvas").addEventListener("wheel", () => requestAnimationFrame(() => {}))</script>`;
@@ -88,6 +89,7 @@ try {
   const draggingPhoto = { swapping: await dragPhoto(page), movingInFreeform: await dragInFreeform(page) };
   const zoomedIn = { sharpAfterMs: await zoomInUntilSharp(page), wholeBrowserMemoryMb: await browserMemoryMb() };
   const stats = await page.evaluate(() => window.rendererStats());
+  const zoomingWithLocks = await zoomWithLocks(page);
   const pixelsDrawn = await page.locator("#collage").evaluate((canvas: HTMLCanvasElement) => `${canvas.width}x${canvas.height}`);
   await page.close();
   const blankPage = await openPage(BLANK_PAGE);
@@ -119,6 +121,7 @@ try {
     /** Per step of a drag: handling the pointer event and drawing the frame. */
     photoDragMs: draggingPhoto,
     mainThreadMsPerFrame: summary([...panning.ms, ...zooming.ms]),
+    zoomingWithLocksMs: zoomingWithLocks,
     zoomedIn: { ...zoomedIn, sharperCopies: stats.sharperCopyCount },
     drawCalls: stats.drawCalls,
     thumbnails: stats.thumbnailCount,
@@ -361,6 +364,23 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
     ms: frames.map((frame) => frame.ended - frame.started),
     perSecond: round(((times.length - 1) * 1000) / (times.at(-1)! - times[0]!)),
   };
+}
+
+/** Every padlock is drawn in every frame, on a corner that no other photo covers. */
+async function zoomWithLocks(page: Page) {
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Fit" }).click();
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < LOCKED_PHOTOS; i++) {
+    await page.keyboard.press(i % 20 === 19 ? "ArrowDown" : i % 40 < 20 ? "ArrowRight" : "ArrowLeft");
+    const lock = page.getByRole("button", { name: "Lock place" });
+    if (await lock.isVisible()) await lock.evaluate((button: HTMLElement) => button.click());
+  }
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  return { locked: LOCKED_PHOTOS, ...summary((await framesWhile(page, "zooming")).ms) };
 }
 
 async function dragInFreeform(page: Page) {

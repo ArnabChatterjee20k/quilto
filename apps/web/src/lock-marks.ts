@@ -1,6 +1,6 @@
 import type { Point } from "@quilto/engine";
 import type { ScreenBox } from "./photo-picking.ts";
-import { fromMiddle } from "./tile-frame.ts";
+import { fromMiddle, middleOf } from "./tile-frame.ts";
 
 const MARK_SIZE = 22;
 /** The top right first. */
@@ -24,6 +24,7 @@ export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photo
   context.resetTransform();
   context.clearRect(0, 0, width, height);
   const padlock = new Path2D(PADLOCK);
+  const middles = photos.map(({ box }) => ({ ...middleOf(box), reach: Math.hypot(box.width, box.height) / 2 }));
   for (const [i, { box: { x, y, width, height, angle }, isLocked }] of photos.entries()) {
     if (i < firstLocked) continue;
     // Drawn from the photo's middle, turned with it.
@@ -48,7 +49,14 @@ export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photo
       const [left, top] = [middle.x - size / 2 - collage.x, middle.y - size / 2 - collage.y];
       return left >= 0 && top >= 0 && left + size <= collage.width && top + size <= collage.height;
     });
-    const place = places.find(({ middle }) => !photos.some(({ box }, other) => other > i && isNear(box, middle, size / 2))) ?? places[0];
+    // Most photos are far away, and with many of them only this first look is quick enough for every frame.
+    const { x: middleX, y: middleY, reach } = middles[i]!;
+    const above = photos.filter((_, other) => {
+      if (other <= i) return false;
+      const { x, y, reach: otherReach } = middles[other]!;
+      return (x - middleX) ** 2 + (y - middleY) ** 2 < (reach + otherReach) ** 2;
+    });
+    const place = places.find(({ middle }) => !above.some(({ box }) => isNear(box, middle, size / 2))) ?? places[0];
     if (!place) continue;
     context.translate(place.x - size / 2, place.y - size / 2);
     context.scale(size / 24, size / 24);
