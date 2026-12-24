@@ -100,14 +100,14 @@ export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout,
   const size = Math.max(min, Math.min(max, layout.size || 0));
   const at = layout.at === "spread" && count === 1 ? "center" : layout.at;
   const { inPlaces, fitted } = photosInPlaces(photos);
-  const sizes = (): Sizes => {
-    const arrangedAt = at === "spread" ? spreadOut(inPlaces, count, shape) : inOnePlace(inPlaces, count, at !== "corner", shape);
-    return (size) => {
-      const slice = arrangedAt(size);
-      return slice === undefined ? undefined : fitted(slice);
-    };
-  };
-  return (size === 0 ? sizes()(0) : atSize(photos, count, at, size, shape, sizes)) ?? fitted(justifiedRows(inPlaces, { kind: "justified", rows: "auto" }, shape));
+  const sizes = () => (at === "spread" ? spreadOut(inPlaces, count, shape) : inOnePlace(inPlaces, count, at !== "corner", shape));
+  if (size !== 0) {
+    const onTheWay = arrangementsUpTo(inPlaces, count, at, size, shape, sizes);
+    if (onTheWay) return onTheWay.map(({ slice }) => fitted(slice)).reduce((before, slice) =>
+      // Fitting swapped photos can turn the order of two sizes around. Nothing else about them changes what is chosen, so that a swap moves no others.
+      Math.sign(lookOf(slice, count, shape).part - lookOf(before, count, shape).part) === Math.sign(size) ? slice : before);
+  }
+  return fitted(sizes()(0) ?? justifiedRows(inPlaces, { kind: "justified", rows: "auto" }, shape));
 }
 
 /** The arrangement for a size of the large photos, or nothing if there is no good one. */
@@ -141,24 +141,29 @@ const LEAST_CHANGE = 1.005;
 /** How far the slider moves from one rung to the next. Few photos have few arrangements to choose from, and finding them takes longer. */
 const rungOf = (photoCount: number): number => (photoCount < 40 ? 20 : photoCount < 100 ? 10 : 5);
 
+interface Arrangement {
+  readonly slice: Slice;
+  readonly look: Look;
+}
+
 /** What the slider found so far for one collage: from the usual size on, an arrangement for each rung up or down. */
 interface FoundSizes {
   readonly collage: string;
   readonly arrangedAt: Sizes;
-  readonly smaller: { readonly slice: Slice; readonly look: Look }[];
-  readonly larger: { readonly slice: Slice; readonly look: Look }[];
+  readonly smaller: Arrangement[];
+  readonly larger: Arrangement[];
 }
 
 /** Only saves time while the slider is dragged: the result is the same without it. */
 let lastFound: FoundSizes | undefined;
 
 /**
- * Goes from the usual size to this one in rungs. Each keeps the arrangement of the one before unless its own makes the
+ * What is on the way from the usual size to this one, in rungs. Each keeps the arrangement of the one before unless its own makes the
  * large photos larger, or smaller on the way down, and they still stand out and don't touch. So the slider never goes
  * the wrong way. Few photos leave little to choose from: there it is enough if they do so as well as at the usual size.
  */
-function atSize(photos: readonly Photo[], count: number, at: FeatureLayout["at"], size: number, shape: number, sizes: () => Sizes): Slice | undefined {
-  const collage = [at, count, shape, ...photos.map(({ width, height, placeShape }) => `${width}x${height} ${placeShape}`)].join();
+function arrangementsUpTo(photos: readonly Photo[], count: number, at: FeatureLayout["at"], size: number, shape: number, sizes: () => Sizes): readonly Arrangement[] | undefined {
+  const collage = [at, count, shape, ...photos.map(({ width, height }) => `${width}x${height}`)].join();
   if (lastFound?.collage !== collage) {
     const arrangedAt = sizes();
     const slice = arrangedAt(0);
@@ -179,7 +184,7 @@ function atSize(photos: readonly Photo[], count: number, at: FeatureLayout["at"]
     const isClear = look && look.contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && (at !== "spread" || look.touching <= usual.touching);
     found.push(isRightWay && isClear ? { slice: slice!, look } : before);
   }
-  return found[wanted]!.slice;
+  return found.slice(0, wanted + 1);
 }
 
 function lookOf(slice: Slice, count: number, shape: number): Look {
