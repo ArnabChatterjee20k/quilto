@@ -2694,7 +2694,7 @@ test("a crop goes with its photo through swaps, layouts and Freeform, also when 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Lock place" }).click();
   const { frame } = await startCropping(page);
-  await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 });
+  for (let i = 0; i < 2; i++) await drag(page, { x: middleOf(frame).x, y: frame.y + frame.height - 5 }, { x: middleOf(frame).x, y: frame.y - 200 }); // The photo is far taller than its frame.
   await page.getByRole("button", { name: "Done" }).click();
   await nextFrame(page);
   const middles = async () => {
