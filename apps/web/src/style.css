@@ -2543,7 +2543,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:has(:is(#saving, #saving-result, #photo-round, #everybody-note):not([hidden])) #presets {
+  body:has(:is(#saving, #saving-result, #photo-round, #everybody-note:not([data-beside-presets])):not([hidden])) #presets {
     display: none;
   }
 
@@ -2858,7 +2858,7 @@ body[data-keyboard] {
 }
 
 /* Beside the settings of a phone held sideways. All buttons in one line. */
-@container (width < 340px) and (height < 400px) {
+@container (width < 380px) and (height < 400px) {
   #everybody-note {
     column-gap: 0;
   }

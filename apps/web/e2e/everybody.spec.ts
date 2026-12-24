@@ -159,6 +159,12 @@ test("on a small phone, the note and the way through the photos fit, also held s
   };
   await expect.poll(() => isAbove("#everybody-note")).toBe(true);
   expect([await lines("#everybody-note"), await fits("#everybody-note")]).toEqual([1, true]);
+  for (const width of [667, 700, 740]) { // The buttons get larger as soon as there is room.
+    await page.setViewportSize({ width, height: 375 });
+    await expect.poll(() => isAbove("#everybody-note")).toBe(true);
+    expect([await lines("#everybody-note"), await fits("#everybody-note")], `${width}`).toEqual([1, true]);
+  }
+  await page.setViewportSize({ width: 568, height: 320 });
   await page.locator("#look-at-cut").click();
   await expect(round(page)).toBeVisible();
   await expect(page.locator("#next-in-round")).toBeVisible();
@@ -166,4 +172,28 @@ test("on a small phone, the note and the way through the photos fit, also held s
   expect([await lines("#photo-round"), await fits("#photo-round")]).toEqual([1, true]);
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await fits("#photo-round")).toBe(true);
+});
+
+test("on a low window, the note leaves the presets to the keyboard, and the focus is never lost", async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
+  const presets = page.locator("#preset-strip");
+  const chosen = (name: string) => presets.getByRole("radio", { name, exact: true });
+  await expect(presets).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await chosen("Beehive").focus();
+  await page.keyboard.press("Space");
+  await expect(chosen("Beehive")).toBeChecked();
+  await expect(note(page)).toBeVisible(FACE_WAIT);
+  await expect(chosen("Beehive")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(chosen("Beehive")).not.toBeChecked();
+  await expect(presets.locator(":focus")).toBeChecked();
+
+  // After a click, the note takes the place of the presets. The arrow keys move the collage then.
+  await chosen("Beehive").click();
+  await expect(chosen("Beehive")).toBeChecked();
+  await expect(presets).toBeHidden();
+  await expect(note(page)).toBeVisible();
+  await expect(page.locator("#collage")).toBeFocused();
 });
