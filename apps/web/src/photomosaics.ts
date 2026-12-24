@@ -62,7 +62,15 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   let underway: Mosaic | undefined;
   let next: { readonly photos: readonly Photo[]; readonly choices: CollageChoices } | undefined;
 
-  function planFor(photos: readonly Photo[], choices: CollageChoices) {
+  /** Asked for by every locked photo in every frame. */
+  let lastPlan: { readonly photos: readonly Photo[]; readonly choices: CollageChoices; readonly plan: Plan } | undefined;
+  function planFor(photos: readonly Photo[], choices: CollageChoices): Plan {
+    if (lastPlan && lastPlan.photos === photos && lastPlan.choices === choices && isSame(cropOf(lastPlan.plan.formedId), lastPlan.plan.crop)) return lastPlan.plan;
+    lastPlan = { photos, choices, plan: makePlan(photos, choices) };
+    return lastPlan.plan;
+  }
+
+  function makePlan(photos: readonly Photo[], choices: CollageChoices) {
     const layout = photomosaicIn(choices)!;
     const collage = collageFrom(choices, photos.length);
     const area = areaForPhotos(collage);
@@ -76,7 +84,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     const lockedCells = lockedCellsIn(photoIds, choices, layout, grid);
     return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, madeFor: JSON.stringify([forms, photoIds, shaped]), locks: JSON.stringify([...lockedCells]) };
   }
-  type Plan = ReturnType<typeof planFor>;
+  type Plan = ReturnType<typeof makePlan>;
 
   function remember(mosaic: Mosaic): void {
     if (mosaic === made.at(-1)) return;
