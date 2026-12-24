@@ -349,8 +349,7 @@ const dropTargets: DropTargets = {
 };
 listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
-  const chosen = await files.finally(() => choicesBeingRead--);
-  await comeBack;
+  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
   const { photoIds, background } = editing.choices;
@@ -414,7 +413,7 @@ addEventListener("resize", noteResize); // Also fires when only the pixel ratio 
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
 const keepingNotes = createKeepingNotes(keepFocus);
-const leave = createLeaving({ whenKept, whatIsLost }, announce);
+const leave = createLeaving({ whenKept: () => keeping.whenKept(isMoreComing), whatIsLost }, announce);
 const showCollages = createCollageList({
   open: (id) => void leave(() => goTo(id)),
   delete: (collage) => keeping.deleteOther(collage),
@@ -555,13 +554,9 @@ function finishPhotos(completedIds: readonly string[]): void {
   announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
 }
 
-/** Ends when nothing of the collage is on its way into the storage anymore. */
-async function whenKept(): Promise<void> {
-  for (;;) {
-    await keeping.whenKept();
-    if (choicesBeingRead === 0 && (isComingBack || !library.isImporting)) return; // What comes back is stored already.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+/** Whether files are being opened that will be in the collage. What comes back is stored already. */
+function isMoreComing(): boolean {
+  return choicesBeingRead > 0 || (library.isImporting && !isComingBack) || replacements.size > 0 || backgroundPanel.isOpening;
 }
 
 function whatIsLost(): string {

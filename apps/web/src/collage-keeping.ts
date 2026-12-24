@@ -9,6 +9,7 @@ const SETTLED_MS = 500;
 /** How long the browser's database may take to answer, and after that every step of reading. Then the page starts without it. */
 const ANSWER_MS = 6000;
 const READ_MS = 20_000;
+const LOOK_AGAIN_MS = 100;
 /** The collage to open after a reload. Survives that, but is this tab's own. */
 const WANTED_ID = "collage";
 
@@ -46,8 +47,8 @@ export interface CollageKeeping {
   bringBackOther(id: string): void;
   /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns how many are kept. */
   startAnew(): Promise<number>;
-  /** Ends when everything is kept that can be. */
-  whenKept(): Promise<void>;
+  /** Ends when everything is kept that can be, also what `isMoreComing` tells of. */
+  whenKept(isMoreComing: () => boolean): Promise<void>;
   /** Starts the page again with this kept collage, or with a new one. */
   leaveFor(collageId?: string): void;
   readonly state: KeepingState;
@@ -59,7 +60,11 @@ export interface CollageKeeping {
 
 export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void): CollageKeeping {
   const worker = new Worker(new URL("./keeping-worker.ts", import.meta.url), { type: "module" });
-  const ask = (request: KeepingRequest) => worker.postMessage(request);
+  let requestCount = 0;
+  const ask = (request: KeepingRequest) => {
+    requestCount++;
+    worker.postMessage(request);
+  };
   const pictures: OpenedPicture[] = [];
   let state: KeepingState = { kind: "empty" };
   let unwritten: CollageChoices | undefined;
@@ -173,11 +178,18 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       ask({ task: "start anew" });
       return new Promise((resolve) => (onStartedAnew = resolve));
     },
-    whenKept() {
-      write();
-      if (hasGivenUp) return Promise.resolve();
-      ask({ task: "tell when settled" });
-      return new Promise((resolve) => (onKept = resolve));
+    async whenKept(isMoreComing) {
+      for (let countThen = -1; ;) {
+        if (isMoreComing()) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
+        // The answer says nothing about what was sent to the worker after the question.
+        else if (hasGivenUp || (!unwritten && requestCount === countThen)) return;
+        else {
+          write();
+          ask({ task: "tell when settled" });
+          countThen = requestCount;
+          await new Promise<void>((resolve) => (onKept = resolve));
+        }
+      }
     },
     leaveFor(collageId = crypto.randomUUID()) {
       rememberId(collageId);
