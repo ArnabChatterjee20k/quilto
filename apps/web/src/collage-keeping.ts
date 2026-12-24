@@ -13,8 +13,11 @@ const LAST_ID = "collage";
 
 /** Keeps the collage in this browser, so it is still there after the tab was closed. A worker does all of it. */
 export interface CollageKeeping {
-  /** The last collage that no other tab has open. Without choices when there is none. Call it once, before anything else. */
-  open(): Promise<OpenedCollage & { readonly pictures: readonly OpenedPicture[] }>;
+  /**
+   * The last collage that no other tab has open. Without choices when there is none. Call it once, before anything else.
+   * `onComing` is called as soon as one is found.
+   */
+  open(onComing: () => void): Promise<OpenedCollage & { readonly pictures: readonly OpenedPicture[] }>;
   /** Call it after every change. Nothing is written while `isDragging`. */
   noteChange(choices: CollageChoices, isDragging: boolean): void;
   addPicture(id: string, picture: Omit<KeptPicture, "name" | "fileSize" | "fileDate">, file: File): void;
@@ -69,7 +72,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
   }
 
   return {
-    open: () => new Promise((resolve) => {
+    open: (onComing) => new Promise((resolve) => {
       const giveUp = (hasFailed: boolean) => {
         clearTimeout(waiting);
         worker.terminate();
@@ -78,12 +81,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
       };
       let waiting = setTimeout(giveUp, ANSWER_MS, true);
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
-        if ("isReading" in data || "pictures" in data) {
+        if ("isReading" in data || "isComing" in data || "pictures" in data) {
           clearTimeout(waiting);
           waiting = setTimeout(giveUp, READ_MS, true);
         }
         if ("isReading" in data) return;
-        if ("pictures" in data) pictures.push(...data.pictures);
+        if ("isComing" in data) onComing();
+        else if ("pictures" in data) pictures.push(...data.pictures);
         else if ("collageId" in data) rememberId(data.collageId);
         else if ("opened" in data) {
           clearTimeout(waiting);

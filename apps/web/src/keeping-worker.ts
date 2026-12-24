@@ -22,6 +22,8 @@ export type KeepingRequest =
 export type KeepingNews =
   /** The database answers. Reading can still take a moment. */
   | { readonly isReading: true }
+  /** There is a collage to open. */
+  | { readonly isComing: true }
   /** Before `opened`, some at a time. */
   | { readonly pictures: readonly OpenedPicture[] }
   | { readonly opened: OpenedCollage }
@@ -72,8 +74,11 @@ export type KeepingState =
   /** There are no photos. */
   | { readonly kind: "empty" }
   | { readonly kind: "keeping"; readonly hasNewPictures: boolean }
-  /** Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. */
-  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean }
+  /**
+   * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. Of `smallPhotoCount`
+   * photos, and of the background image if `hasSmallImage`, only small copies are left from an earlier visit.
+   */
+  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
   /** Not even the choices can be written. */
   | { readonly kind: "not kept" };
 
@@ -204,6 +209,7 @@ async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
   await removeOrphans();
   const found = { collageId, isReload: collageId === lastId, hasNewer: collages.some(({ isNewer }) => isNewer), others, hasFailed: false };
   if (!mine) return { ...found, missing: [], isRepaired: false };
+  tell({ isComing: true });
 
   const pictureIds = (await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(collageId)))).map(([, id]) => id);
   const pictures = await stored<unknown[]>("pictures", (all) => all.getAll(ofCollage(collageId)));
@@ -311,9 +317,12 @@ async function removeOrphans(): Promise<void> {
     ...(await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys())),
     ...(await stored<[string, string][]>("originals", (originals) => originals.getAllKeys())),
   ];
+  const listed = async () => new Set(await stored<string[]>("collages", (collages) => collages.getAllKeys()));
+  // The lock only for these, or a collage would seem open to a tab that looks for one now.
+  const withOwner = (await listed()).add(collageId);
   for (const id of new Set(keys.map(([owner]) => owner)))
-    if (id !== collageId) await whileFree(id, async () => {
-      if (!(await stored<string[]>("collages", (collages) => collages.getAllKeys())).includes(id)) await removeCollage(id);
+    if (!withOwner.has(id)) await whileFree(id, async () => {
+      if (!(await listed()).has(id)) await removeCollage(id);
     });
 }
 
@@ -514,8 +523,11 @@ async function remove(ids: readonly string[]): Promise<void> {
 
 function tellState(): void {
   const hasNewPictures = [...needed].some((id) => !storedPictures.has(id) || (known.get(id)?.file && !storedOriginals.has(id) && !lost.has(id) && !hasNoRoom));
-  const partlyKept = [...needed].filter((id) => known.get(id)?.file && !storedOriginals.has(id)).length;
-  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : waitingChoices || hasNewPictures ? { kind: "keeping", hasNewPictures } : { kind: "kept", partlyKept, hasNoRoom };
+  const smallOnes = [...needed].filter((id) => known.has(id) && !storedOriginals.has(id));
+  const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
+  const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
+  const small = { partlyKept: smallOnes.length - leftSmall.length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
+  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : waitingChoices || hasNewPictures ? { kind: "keeping", hasNewPictures } : { kind: "kept", hasNoRoom, ...small };
   if (JSON.stringify(state) === toldState) return;
   toldState = JSON.stringify(state);
   tell({ state });

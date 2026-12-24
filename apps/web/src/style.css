@@ -187,6 +187,23 @@ header > strong {
   visibility: hidden;
 }
 
+#opening:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #b9b7b3;
+  font-size: 17px;
+  animation: appear 0.3s; /* So one that goes again at once is no flash. */
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 #start-over {
   color: var(--soft);
   font-weight: 400;
