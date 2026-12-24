@@ -2269,6 +2269,7 @@ for (const [what, change, left] of [
   });
 
 test("no photo is deleted when its collage isn't stored without it, although the browser says it is", async ({ page, context }) => {
+  test.slow();
   // WebKit does that when a file can't be stored. The page closes while the worker is busy with the change.
   await withShortMinute(page, `{
     const { put } = IDBObjectStore.prototype;
@@ -2290,7 +2291,7 @@ test("no photo is deleted when its collage isn't stored without it, although the
     new BroadcastChannel("drops").postMessage("");
   });
   await removeFirstPhoto(page);
-  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 }); // It reads again for 4 seconds first.
   await page.waitForTimeout(1000); // More than the short minute.
   await page.close();
   const later = await openTab(context);
