@@ -1580,6 +1580,12 @@ async function countPreviews(page: Page): Promise<() => Promise<number>> {
   };
 }
 
+/** How many were drawn since `countPreviews`, also when some still have to wait. */
+async function previewsAfterPause(page: Page): Promise<number> {
+  await page.waitForTimeout(700);
+  return page.evaluate(() => (window as unknown as { previews: number }).previews);
+}
+
 /** The color of one pixel of a preset's preview, x and y from 0 to 1. */
 function previewColor(page: Page, name: string, x: number, y: number): Promise<string> {
   return preset(page, name).locator("canvas").evaluate((canvas: HTMLCanvasElement, [x, y]) => {
@@ -1723,9 +1729,7 @@ test("during an import, previews wait until all their photos have arrived", asyn
   const drawn = await countPreviews(page);
   await choose(page, [...files.slice(1, 3), { ...files[3]!, name: "slow.jpg" }]);
   await expect(page.locator("#import-count")).toContainText("2 of 3");
-  await nextFrame(page);
-  await nextFrame(page);
-  expect(await page.evaluate(() => (window as unknown as { previews: number }).previews)).toBe(0);
+  expect(await previewsAfterPause(page)).toBe(0);
   await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
   await importFinished(page, "4 photos");
   expect(await drawn()).toBeGreaterThan(0);
@@ -1783,6 +1787,64 @@ test("choosing the marked preset again gives what its preview shows now, once", 
   expect(await undoTitle(page)).toBe("Undo: Add 9 photos");
 });
 
+test("during an import, previews follow Shuffle, but not a photo that arrives among the first ones", async ({ page }) => {
+  await watchPictures(page);
+  await page.evaluate(() => window.letFilesDecode());
+  const files = await solidPhotos(page, Array(14).fill([200, 200]));
+  await choose(page, files.map((file, i) => (i === 1 ? { ...file, name: "slow.jpg" } : i === 13 ? { ...file, name: "slower.jpg" } : file)));
+  await expect(page.locator("#import-count")).toContainText("12 of 14");
+  const [, second] = (await photoMiddles(page, 14)) as [Point, Point];
+  await page.mouse.click(second.x, second.y);
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#photo-count")).toHaveText("13 photos");
+  const drawn = await countPreviews(page);
+  expect(await photoColorIn(page, "Gallery", 0.1, 0.2)).toBe(colors[0]);
+
+  await page.locator("#undo").click();
+  await expect(page.locator("#photo-count")).toHaveText("14 photos");
+  await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
+  await expect(page.locator("#import-count")).toContainText("13 of 14");
+  expect(await previewsAfterPause(page)).toBe(0);
+
+  await page.evaluate(() => (Math.random = () => 0)); // Then the first photo goes behind the last one.
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  expect(await drawn()).toBeGreaterThan(0);
+  await expect(page.locator("#import-count")).toContainText("13 of 14");
+  expect(await photoColorIn(page, "Gallery", 0.1, 0.2)).toBe(colors[1]);
+  await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slower"));
+  await importFinished(page, "14 photos");
+});
+
+test("previews wait for a pause between changes", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await openSection(page, "Size");
+  const drawn = await countPreviews(page);
+  expect(await page.evaluate(async () => {
+    const sizes = [...document.querySelectorAll<HTMLElement>("aside ui-radio-group-item, aside ui-segmented-control-item")].filter((item) => /Square|Story/.test(item.textContent! + item.ariaLabel));
+    for (let i = 0; i < 31; i++) {
+      sizes[i % 2]!.click();
+      await new Promise(requestAnimationFrame);
+    }
+    return (window as unknown as { previews: number }).previews;
+  })).toBe(0);
+  expect(await drawn()).toBe(collagePresets.length);
+});
+
+test("on a phone, previews are only drawn while they show", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  const drawn = await countPreviews(page);
+  await showSettings(page);
+  await openSection(page, "Size");
+  await page.getByRole("radio", { name: "Square" }).click();
+  expect(await previewsAfterPause(page)).toBe(0);
+  await page.locator("#panel-choice").getByRole("radio", { name: "Presets" }).click();
+  expect(await drawn()).toBe(collagePresets.length);
+  expect(await preset(page, "Gallery").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBe(1);
+});
+
 test("previews wait while a photo is carried", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
@@ -1792,8 +1854,7 @@ test("previews wait while a photo is carried", async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(second.x, second.y, { steps: 4 });
   await page.evaluate(() => document.querySelector<HTMLElement>("#keep-layout")!.click());
-  for (let i = 0; i < 4; i++) await nextFrame(page);
-  expect(await page.evaluate(() => (window as unknown as { previews: number }).previews)).toBe(0);
+  expect(await previewsAfterPause(page)).toBe(0);
   await page.mouse.up();
   expect(await drawn()).toBeGreaterThan(0);
 });
@@ -1926,7 +1987,7 @@ test("previews show photos cropped, and drawing them leaves the crop in the coll
   await page.getByRole("checkbox", { name: "Keep layout" }).click();
   await page.locator("#collage").focus();
   const { frame } = await startCropping(page);
-  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y - 250 });
   await page.getByRole("button", { name: "Done" }).click();
   await previewsDrawn(page);
   expect(isAlmost(await previewColor(page, "Gallery", 0.5, 0.5), BOTTOM)).toBe(true);
@@ -1936,6 +1997,17 @@ test("previews show photos cropped, and drawing them leaves the crop in the coll
   await page.getByRole("checkbox", { name: "Keep layout" }).click();
   await previewsDrawn(page);
   await expectColors(page, [[middleOf(frame), BOTTOM]]);
+});
+
+test("previews follow a crop made or taken back without a drag", async ({ page }) => {
+  await startWithTallPhotos(page, 1, 1200);
+  await startCropping(page);
+  const drawn = await countPreviews(page);
+  await page.keyboard.press("ArrowDown");
+  expect(await drawn()).toBeGreaterThan(0);
+  const drawnAgain = await countPreviews(page);
+  await page.locator("#undo").click();
+  expect(await drawnAgain()).toBeGreaterThan(0);
 });
 
 test("with Keep layout on, previews turn the photos like Scatter does", async ({ page }) => {
@@ -2455,6 +2527,18 @@ test("in Freeform the photo itself moves, not a copy, also after a swap in anoth
   await expect(page.locator("#carried-photo")).toBeHidden();
   await expectColors(page, [[{ x: first.x + 20, y: first.y + 78 }, colors[1]!]]); // Beside the line it snaps to.
   await page.mouse.up();
+});
+
+test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds corners also without a gap", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await page.getByRole("slider", { name: "Space between photos" }).press("Home");
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 0");
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#photo-style-summary")).toHaveText(/^Corners [1-9]/);
+  await page.getByRole("radio", { name: "Rows" }).click();
+  await expectPhotoColors(page, colors.slice(0, 6), { gap: 0 });
 });
 
 test("in Freeform, presets and Shuffle leave the photos where they are until Keep layout is off", async ({ page }) => {
@@ -3699,7 +3783,8 @@ function countInWorker(): void {
       if (data === "decode") resolve();
     });
   });
-  const mayDecodeSlow = new Promise<void>((resolve) => channel.addEventListener("message", ({ data }) => data === "decode slow" && resolve()));
+  const released = (message: string) => new Promise<void>((resolve) => channel.addEventListener("message", ({ data }) => data === message && resolve()));
+  const [mayDecodeSlow, mayDecodeSlower] = [released("decode slow"), released("decode slower")];
   channel.postMessage("may I decode?");
   const create = createImageBitmap;
   globalThis.createImageBitmap = (async (source: ImageBitmapSource, options?: ImageBitmapOptions) => {
@@ -3708,6 +3793,7 @@ function countInWorker(): void {
       count("decoding", 1);
       await mayDecode;
       if (source.name === "slow.jpg") await mayDecodeSlow;
+      if (source.name === "slower.jpg") await mayDecodeSlower;
       if (source.name === "crash.jpg") {
         setTimeout(() => {
           throw new Error("Crashed on purpose");
