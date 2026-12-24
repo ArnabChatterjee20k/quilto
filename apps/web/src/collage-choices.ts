@@ -1,4 +1,4 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -33,6 +33,8 @@ export interface CollageChoices {
   readonly margin: number;
   /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
   readonly corners: number;
+  /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
+  readonly photoStyle: PhotoStyle;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
 }
@@ -63,6 +65,7 @@ export const startingChoices: CollageChoices = {
   gap: "auto",
   margin: 56,
   corners: 0,
+  photoStyle: {},
   background: solid("#ffffff"),
 };
 
@@ -117,7 +120,15 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
+    photoStyle: styleInCanvasPixels(choices.photoStyle, pixels),
     background: inCanvasPixels(choices.background, canvas),
+  };
+}
+
+function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths: number) => number): PhotoStyle {
+  return {
+    ...(shadow && { shadow: { ...shadow, softness: pixels(shadow.softness), distance: pixels(shadow.distance) } }),
+    ...(frame && { frame: { ...frame, width: pixels(frame.width) } }),
   };
 }
 
