@@ -15,7 +15,7 @@ export interface FacesOfPhoto {
   readonly faces: readonly FaceBox[] | undefined;
 }
 
-const finder = WebAssembly.compileStreaming(fetch(facesUrl)).then((module) => FaceFinder.create(module));
+const finder = fetch(facesUrl).then((file) => file.arrayBuffer()).then((bytes) => WebAssembly.compile(bytes)).then((module) => FaceFinder.create(module));
 
 addEventListener("message", async ({ data: { photoId, picture } }: MessageEvent<FaceRequest>) => {
   const faces = await findFaces(picture).catch(() => undefined);

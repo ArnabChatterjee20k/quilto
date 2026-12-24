@@ -6,8 +6,10 @@ import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 
 export type KeepingRequest =
-  /** `lastId` is the collage this tab had before a reload. */
-  | { readonly task: "open"; readonly lastId: string | undefined }
+  /** `lastId` is the collage this tab had before a reload. With `asksForRoom`, only the page can find out how much room there is. */
+  | { readonly task: "open"; readonly lastId: string | undefined; readonly asksForRoom: boolean }
+  /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
+  | { readonly task: "tell room"; readonly bytes: number | undefined }
   | { readonly task: "keep choices"; readonly choices: CollageChoices; readonly photoNames: readonly string[] }
   /** The page may be gone in a moment. */
   | { readonly task: "finish" }
@@ -37,6 +39,7 @@ export type KeepingNews =
   | { readonly othersAfterStart: readonly OtherCollage[] }
   /** The collage of this tab from now on. */
   | { readonly collageId: string }
+  | { readonly needsRoom: true }
   | { readonly state: KeepingState };
 
 /** Without a `file`, the original was not kept in time. */
@@ -133,10 +136,15 @@ let lastPictureAt = 0;
 let isWorking = false;
 let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 let toldState = "";
+let asksForRoom = false;
+let onRoom = (_bytes: number | undefined) => {};
 
 addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
   switch (data.task) {
-    case "open": return void open(data.lastId);
+    case "open":
+      asksForRoom = data.asksForRoom;
+      return void open(data.lastId);
+    case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
     case "finish": return finish();
     case "keep picture": {
@@ -504,9 +512,7 @@ async function writeChoices(): Promise<void> {
 async function keepOriginal(id: string): Promise<void> {
   const file = known.get(id)!.file!;
   const owner = collageId;
-  try {
-    await file.slice(0, 1).arrayBuffer();
-  } catch {
+  if (!(await canRead(file))) {
     lost.add(id);
     return;
   }
@@ -520,16 +526,26 @@ async function keepOriginal(id: string): Promise<void> {
   try {
     await write(["originals"], (stores) => void stores("originals").put(new Blob([file], { type: file.type }), [collageId, id]));
     if (owner === collageId) storedOriginals.add(id);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "QuotaExceededError") {
+  } catch {
+    // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
+    if (await canRead(file)) {
       hasNoRoom = true;
       lookForRoomAt = Date.now() + LOOK_FOR_ROOM_MS;
-    }
-    else lost.add(id); // It was moved or deleted while it was copied.
+    } else lost.add(id);
   }
 }
 
+const canRead = (file: File) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+
 async function hasRoomFor(file: File): Promise<boolean> {
+  if (asksForRoom) {
+    const room = await new Promise<number | undefined>((resolve) => {
+      onRoom = resolve;
+      tell({ needsRoom: true });
+    });
+    return room !== undefined && room >= file.size;
+  }
+  if (!navigator.storage?.estimate) return true; // Nothing to ask here. Without room, the storage refuses the file.
   const { usage = 0, quota = 0 } = await navigator.storage.estimate();
   return quota - usage - file.size >= Math.min(MOST_ROOM_LEFT, quota / 10);
 }

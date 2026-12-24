@@ -18,6 +18,7 @@ Quilto is a collage builder that stays smooth with 1,000 photos. It runs in the 
 packages/engine     collage model, layouts, view math (no DOM)
 packages/renderer   WebGL2 drawing and thumbnail atlas
 apps/web            the app: import workers, input, UI, saving, browser tests, benchmarks
+apps/desktop        the same app in a window of its own, with Tauri: see its README
 crates/imaging      writes PNG and JPEG piece by piece, in Rust
 crates/faces        finds where faces are in a small picture, in Rust
 ```

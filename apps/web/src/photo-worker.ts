@@ -3,6 +3,7 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
 import { sampleOf } from "./photo-sample.ts";
+import { copyForGraphicsCard } from "./picture-copy.ts";
 
 /** Asks for a thumbnail, or for `copy` when there is one. */
 export interface PhotoRequest {
@@ -48,7 +49,7 @@ async function decode({ photoId, file, copy }: PhotoRequest): Promise<[DecodedPh
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     original = await createImageBitmap(file);
     const { width, height } = original;
-    if (copy) return [{ photoId, bitmap: makeSharperCopy(original, copy), width, height }];
+    if (copy) return [{ photoId, bitmap: copyForGraphicsCard(original, copy, copy.copyWidth, copy.copyHeight), width, height }];
     const larger = shrink(original, FACE_PICTURE_SIZE);
     const bitmap = await makeThumbnail(larger);
     return [{ photoId, bitmap, width, height, sample: sampleOf(bitmap) }, larger];
@@ -77,13 +78,4 @@ function makeThumbnail(original: OffscreenCanvas): Promise<ImageBitmap> {
     resizeHeight: Math.max(1, Math.round(height * scale)),
     resizeQuality: "high",
   });
-}
-
-/** Drawn on a canvas because Chromium skips pixels when createImageBitmap crops and shrinks at once. */
-function makeSharperCopy(original: ImageBitmap, { x, y, width, height, copyWidth, copyHeight }: SharperCopy): ImageBitmap {
-  const canvas = new OffscreenCanvas(copyWidth, copyHeight);
-  const context = canvas.getContext("2d")!;
-  context.imageSmoothingQuality = "high";
-  context.drawImage(original, x, y, width, height, 0, 0, copyWidth, copyHeight);
-  return canvas.transferToImageBitmap();
 }
