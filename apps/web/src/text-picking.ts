@@ -197,7 +197,15 @@ export function createTextPicking(
     return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, clearOfApps: undefined };
   }
 
+  /** Undo can take the text away, and only the next frame lets go of it. */
+  function letGoIfGone(): boolean {
+    if (pickedId === undefined || picked()) return false;
+    pick(undefined);
+    return true;
+  }
+
   function remove(): void {
+    if (letGoIfGone()) return;
     const id = pickedId;
     const wasDraft = draft !== undefined;
     pick(undefined);
@@ -347,6 +355,7 @@ export function createTextPicking(
     const direction = DIRECTIONS[event.key];
     if (event.key === "Escape" || event.key === "Tab" || event.key === "Shift") return;
     event.stopImmediatePropagation();
+    if (letGoIfGone()) return;
     if (drag) return event.preventDefault();
     if (direction) nudge(event.key, direction, event.shiftKey);
     else if (event.key === "Delete" || event.key === "Backspace") remove();
@@ -374,6 +383,11 @@ export function createTextPicking(
     else if (idAt(at)) canvas.style.cursor = "move";
     else if (photos.pickedId === undefined) canvas.style.cursor = "";
   });
+  toolbar.addEventListener("click", (event) => {
+    if (!letGoIfGone()) return;
+    event.stopPropagation();
+    canvas.focus({ preventScroll: true });
+  }, { capture: true });
   toolbar.querySelector("[data-text=edit]")!.addEventListener("click", startTyping);
   toolbar.querySelector("[data-text=remove]")!.addEventListener("click", remove);
   toolbar.querySelector("[data-text=done]")!.addEventListener("click", () => {

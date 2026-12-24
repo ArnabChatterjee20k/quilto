@@ -710,6 +710,27 @@ test("presets, Shuffle and sizes keep the title in its strip, in a color that ca
   }
 });
 
+test("a text that undo just took away can't be removed, moved or typed in", async ({ page }) => {
+  for (const [act, selector] of [["Delete", ""], ["ArrowLeft", ""], ["Shift+ArrowUp", ""], ["Enter", ""], ["Remove", "[data-text=remove]"], ["Edit", "[data-text=edit]"]] as const) {
+    await addText(page, "Mira");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await page.evaluate(([act, selector]) => {
+      document.querySelector("#status")!.textContent = "";
+      document.querySelector<HTMLElement>("#undo")!.click(); // Before the next frame, which lets go of the text.
+      if (selector) document.querySelector<HTMLElement>(`#text-toolbar ${selector}`)!.click();
+      else document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent("keydown", { key: act.split("+").at(-1)!, shiftKey: act.startsWith("Shift"), bubbles: true, cancelable: true }));
+    }, [act, selector] as const);
+    await expect(page.locator("#text-ring"), act).toBeHidden();
+    await expect(page.locator("#text-words"), act).not.toBeFocused();
+    await expect(page.locator("#status"), act).not.toContainText(/Text|Moved/);
+    await expect(page.locator("#text-summary"), act).toHaveText("None");
+    await expect(page.locator("#redo"), act).toBeEnabled();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+  }
+});
+
 test("a story shows what apps will cover, but only during a drag", async ({ page }) => {
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
