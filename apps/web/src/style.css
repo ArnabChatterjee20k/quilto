@@ -1433,6 +1433,38 @@ ui-slider,
   gap: 6px;
 }
 
+#keep-shape {
+  display: flex;
+  justify-self: start;
+  align-items: center;
+  gap: 8px;
+  margin: -10px; /* The lock lines up with the names. */
+  padding: 0 10px;
+  color: var(--quiet);
+}
+
+#keep-shape[aria-pressed="true"] {
+  background: none;
+  color: var(--text);
+}
+
+#keep-shape:hover {
+  background: #ffffff12;
+}
+
+#keep-shape svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+#keep-shape[aria-pressed="true"] .open,
+#keep-shape[aria-pressed="false"] .closed {
+  display: none;
+}
+
 .typed-slider .row {
   align-items: center;
 }

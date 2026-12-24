@@ -61,8 +61,8 @@ export interface Freeform {
   canRestack(photoId: string, to: "front" | "back"): boolean;
   /** The arrangement with the photo over or under all others. */
   restacked(photoId: string, to: "front" | "back"): Arrangement;
-  /** The arrangement with what is given of the shape. The middle stays. */
-  reshaped(photoId: string, shape: Partial<TileShape>): Arrangement;
+  /** The arrangement with what is given of the shape. The middle stays. With `keepsShape`, width and height change together. */
+  reshaped(photoId: string, shape: Partial<TileShape>, keepsShape?: boolean): Arrangement;
   /** The arrangement with two photos in each other's place, size and angle. */
   swapped(first: string, second: string): Arrangement;
 }
@@ -197,12 +197,13 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       return restackTile(arrangement, now.collage.canvas, photoId, to === "front" ? "forward" : "backward") !== arrangement;
     },
     restacked: (photoId, to) => restackTile(arrangementNow(), now.collage.canvas, photoId, to),
-    reshaped(photoId, { width, height, angle }) {
+    reshaped(photoId, { width, height, angle }, keepsShape) {
       const { canvas } = now.collage;
       return setTileShape(arrangementNow(), canvas, photoId, {
         ...(width !== undefined && { width: width * canvas.width }),
         ...(height !== undefined && { height: height * canvas.height }),
         ...(angle !== undefined && { angle }),
+        ...(keepsShape && { keepsShape }),
       });
     },
     swapped(first, second) {

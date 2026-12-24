@@ -17,8 +17,9 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   const hint = section.querySelector("p")!;
   const pickedSliders = section.querySelector<HTMLElement>("#tile-shape")!;
   const [width, height, angle] = ["tile-width", "tile-height", "tile-angle"].map((id) => section.querySelector<Slider>(`#${id}`)!) as [Slider, Slider, Slider];
+  const shapeLock = section.querySelector<HTMLButtonElement>("#keep-shape")!;
   const snapping = section.querySelector("ui-checkbox")!;
-  const again = section.querySelector("button")!;
+  const again = section.querySelector<HTMLButtonElement>("#start-again")!;
   let shownPicked: string | undefined;
   let shownChoices: unknown;
 
@@ -26,14 +27,19 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   joinNumber(width, percent, "Resize photo", (value) => ({ width: value / 100 }));
   joinNumber(height, percent, "Resize photo", (value) => ({ height: value / 100 }));
   joinNumber(angle, { style: "unit", unit: "degree", unitDisplay: "narrow" }, "Turn photo", (value) => ({ angle: value }));
+  shapeLock.addEventListener("click", () => shapeLock.setAttribute("aria-pressed", String(!keepsShape())));
   snapping.addEventListener("checkedchange", (event) => (freeform.snaps = event.detail.value === true));
   again.addEventListener("click", () => freeform.startAgain());
+
+  function keepsShape(): boolean {
+    return shapeLock.getAttribute("aria-pressed") === "true";
+  }
 
   /** The slider and the field above it change the same number. */
   function joinNumber(slider: Slider, format: Intl.NumberFormatOptions, label: string, shape: (value: number) => Partial<TileShape>): void {
     const reshaped = (value: number) => {
       shownChoices = undefined; // The control moved by itself, so undo has to put it back even before the next frame.
-      return freeform.reshaped(shownPicked!, shape(value));
+      return freeform.reshaped(shownPicked!, shape(value), keepsShape());
     };
     const field = fieldOf(slider);
     slider.format = format; // For screen readers.
