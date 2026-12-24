@@ -765,7 +765,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element("photo-list") : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
