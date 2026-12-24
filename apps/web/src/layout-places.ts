@@ -18,11 +18,11 @@ export interface LayoutPlaces {
 }
 
 export function createLayoutPlaces(): LayoutPlaces {
-  let opened: { readonly choices: CollageChoices; readonly places: KeptPlaces; isOlder: boolean } | undefined;
+  let opened: { readonly choices: CollageChoices; readonly photoIds: ReadonlySet<string>; readonly places: KeptPlaces; isOlder: boolean } | undefined;
 
   function openedPlacesOf(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined {
     if (!opened || !isMadeFor(opened.places, photos, choices)) return undefined;
-    if (!photos.some(({ id }) => opened!.choices.photoIds.includes(id))) return undefined; // Another collage, after Start over.
+    if (!photos.every(({ id }) => opened!.photoIds.has(id) || Object.hasOwn(choices.replacedShapes, id))) return undefined; // Another collage, after Start over.
     // If the rules are still the same, a swap can fit the cells to the photos again.
     if (!opened.isOlder && isSame(goneBy(choices), goneBy(opened.choices))) {
       if (isAsPlaced(opened.places, placeLayout(photos, collageFrom(choices, photos.length)))) opened = undefined;
@@ -41,7 +41,7 @@ export function createLayoutPlaces(): LayoutPlaces {
       };
     },
     open(choices, places) {
-      opened = places && { choices, places, isOlder: false };
+      opened = places && { choices, photoIds: new Set(choices.photoIds), places, isOlder: false };
     },
     toKeep(photos, choices) {
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
