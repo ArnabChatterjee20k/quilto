@@ -84,7 +84,9 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("photo-pile", "Photo pile", scatter, 14, 0, 0, solid("#000000"), [], {
     shadow: { strength: 0.6, softness: 30, distance: 6 }, frame: { kind: "print", width: 8 },
   }),
-  preset("pebbles", "Pebbles", rows, 18, 48, 80, builtIn("sea-glass"), ["Soft", "Cool"]),
+  preset("pebbles", "Pebbles", mosaic(9), 18, 48, 80, builtIn("sea-glass"), ["Soft", "Cool"], {
+    shadow: { strength: 0.3, softness: 24, distance: 8 },
+  }),
   preset("exhibition", "Exhibition", columns, 34, 76, 0, solid("#6b2433", 0.2), ["Neutral", "Dark"], {
     shadow: { strength: 0.5, softness: 28, distance: 9 }, frame: { kind: "border", width: 6, color: colorFromHex("#d6b271") },
   }),
