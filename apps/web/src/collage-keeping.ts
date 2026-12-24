@@ -74,6 +74,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
   let onKept = () => {};
+  let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
   let hasGivenUp = false;
 
@@ -96,6 +97,20 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     write();
     ask({ task: "finish" });
   });
+
+  async function waitUntilKept(isMoreComing: () => boolean): Promise<void> {
+    for (let countThen = -1; ;) {
+      if (isMoreComing()) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
+      // The answer says nothing about what was sent to the worker after the question.
+      else if (hasGivenUp || (!unwritten && requestCount === countThen)) return;
+      else {
+        write();
+        ask({ task: "tell when settled" });
+        countThen = requestCount;
+        await new Promise<void>((resolve) => (onKept = resolve));
+      }
+    }
+  }
 
   function rememberId(collageId: string): void {
     try {
@@ -178,19 +193,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       ask({ task: "start anew" });
       return new Promise((resolve) => (onStartedAnew = resolve));
     },
-    async whenKept(isMoreComing) {
-      for (let countThen = -1; ;) {
-        if (isMoreComing()) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
-        // The answer says nothing about what was sent to the worker after the question.
-        else if (hasGivenUp || (!unwritten && requestCount === countThen)) return;
-        else {
-          write();
-          ask({ task: "tell when settled" });
-          countThen = requestCount;
-          await new Promise<void>((resolve) => (onKept = resolve));
-        }
-      }
-    },
+    // One wait for all who ask, or they would take each other's answers.
+    whenKept: (isMoreComing) => (untilKept ??= waitUntilKept(isMoreComing).finally(() => (untilKept = undefined))),
     leaveFor(collageId = crypto.randomUUID()) {
       rememberId(collageId);
       location.reload();

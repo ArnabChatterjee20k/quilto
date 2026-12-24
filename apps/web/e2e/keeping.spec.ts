@@ -503,7 +503,9 @@ test("a deleted collage can be brought back for 10 seconds", async ({ page, cont
   await listed.getByRole("button", { name: /^Delete/ }).press("Enter");
   await expect(listed).toContainText("Deleted");
   expect(await storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
-  await (await openTab(context)).close(); // It must leave the deletion as it is.
+  const beside = await openTab(context); // It must leave the deletion as it is.
+  await expect(beside.locator("#empty")).toBeVisible();
+  await beside.close();
   await expect(page.locator("#kept-collages")).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
@@ -716,6 +718,26 @@ test("New waits for a photo that came after everything before it was kept", asyn
   await expectPhotos(page, 2);
   await expect(page.locator("#kept-note")).not.toContainText("small copy");
   expect(await storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
+});
+
+test("New pressed once more while it waits goes on when everything is kept", async ({ page }) => {
+  const { goOn } = await chooseWhileCopying(page);
+  // An empty folder that takes a while to read. The second press comes before the first one looks again.
+  await page.evaluate(async () => {
+    let finishReading = () => {};
+    const slow = { name: "slow", isDirectory: true, createReader: () => ({ readEntries: (resolve: (entries: []) => void) => (finishReading = () => resolve([])) }) };
+    const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    document.body.dispatchEvent(drop);
+    const pressNew = () => document.querySelector<HTMLElement>("#new-collage")!.click();
+    pressNew();
+    finishReading();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    pressNew();
+  });
+  await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
+  await goOn();
+  await expect(page.locator("#kept-collages li")).toContainText(["3 photos"]);
 });
 
 test("New asks when photos couldn't be kept, or a picture is still being saved", async ({ page }) => {
