@@ -1,4 +1,5 @@
 import type { Background, Color } from "./background.ts";
+import type { PhotoStyle } from "./photo-style.ts";
 
 /** A photo in the collage. Width and height are upright pixels, after EXIF rotation. */
 export interface Photo {
@@ -89,13 +90,15 @@ export interface Collage {
   readonly margin: number;
   readonly gap: number;
   readonly cornerRadius: number;
+  /** Shadows and frames. Without it photos have neither. */
+  readonly photoStyle?: PhotoStyle;
   /** A plain color is short for a solid background without grain. */
   readonly background: Background | Color;
 }
 
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
- * Canvas pixels, origin at the top left. Photos fill their rectangle. Unless a photo has its own crop, the sides are cropped equally;
+ * Canvas pixels, origin at the top left. Photos fill their rectangle, or what a frame leaves of it: see `photoArea`. Unless a photo has its own crop, the sides are cropped equally;
  * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
  */
 export type Placements = Float32Array;
