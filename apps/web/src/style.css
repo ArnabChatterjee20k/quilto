@@ -942,6 +942,14 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+#dragged-caption {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
 #captions {
   transform-origin: 0 0;
   will-change: transform;
