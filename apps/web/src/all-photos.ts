@@ -318,6 +318,7 @@ export function createAllPhotos(
 
   const look = createPhotoLook({
     fileOf: listed.fileOf,
+    sizeOf: (photoId) => photos[indexOf(photoId)] ?? { width: 1, height: 1 },
     async smallPictureOf(photoId) {
       const photo = photos[indexOf(photoId)];
       if (!photo) return undefined;

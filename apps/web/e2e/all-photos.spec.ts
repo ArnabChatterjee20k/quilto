@@ -480,11 +480,11 @@ test("a photo is looked at large from the list, sharp, and the way back leads to
   await expect(look).toBeFocused();
   await expect(status(page)).toHaveText(/^Photo \d+ of 60: photo-\d+\.jpg/);
   const first = Number(/\d+/.exec((await status(page).textContent())!)![0]);
-  const seen = page.locator("#look-photos canvas[data-photo=large]");
+  const seen = page.locator("#look-photos [data-photo=large]");
   await expect(seen).toHaveCount(3);
   const area = (await page.locator("#look-photos").boundingBox())!;
   const fits = Math.min(area.width, area.height * 1.5);
-  for (const [w, h] of await seen.evaluateAll((all) => (all as HTMLCanvasElement[]).map(({ width, height }) => [width, height] as const))) {
+  for (const [w, h] of await seen.evaluateAll((all) => all.map((slot) => slot.lastElementChild as HTMLCanvasElement).map(({ width, height }) => [width, height] as const))) {
     expect(Math.abs(w - fits)).toBeLessThanOrEqual(2);
     expect(Math.abs(h - fits / 1.5)).toBeLessThanOrEqual(2);
   }
@@ -497,14 +497,14 @@ test("a photo is looked at large from the list, sharp, and the way back leads to
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
   await expect(status(page)).toHaveText(new RegExp(`^Photo ${first - 11} of 60`));
   await expect(seen).toHaveCount(3);
-  expect(await page.locator("#look-photos canvas").count()).toBe(3);
+  expect(await page.locator("#look-photos .slot").count()).toBe(3);
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Escape");
   await expect(look).toBeHidden();
   await expect(list(page)).toBeFocused();
   expect(await scrolled(page)).toBe(700);
   await expect(page.getByRole("button", { name: "Remove 1 photo" })).toBeVisible();
-  await expect(page.locator("#look-photos canvas[data-photo]")).toHaveCount(0); // Nothing large stays in memory.
+  await expect(page.locator("#look-photos [data-photo]")).toHaveCount(0); // Nothing large stays in memory.
 });
 
 test("the keyboard leads to a photo shown large, where it is removed, and Undo shows it again", async ({ page }) => {
@@ -552,10 +552,79 @@ test("a photo whose file is gone is shown as its small copy, and says so", async
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.locator("#look-note")).toBeVisible();
-  await expect(page.locator("#look-photos canvas[data-photo=small]")).toHaveCount(1);
+  await expect(page.locator("#look-photos [data-photo=small]")).toHaveCount(1);
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#look-note")).toBeHidden();
-  await expect(page.locator("#look-photos canvas[data-photo=large]")).toHaveCount(1);
+  await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(1);
+});
+
+/** Where the whole photo in sight lies on the page, and how many pixels the page gives each pixel of its large picture. */
+function photoInSight(page: Page): Promise<{ x: number; y: number; width: number; sharpness: number; pixels: number; name: string }> {
+  return page.evaluate(() => {
+    const slot = [...document.querySelectorAll<HTMLElement>("#look-photos .slot")].find((each) => each.style.getPropertyValue("--at") === "0")!;
+    const [small, large] = [...slot.children] as [HTMLCanvasElement, HTMLCanvasElement];
+    const { x, y, width } = small.getBoundingClientRect();
+    return { x, y, width, sharpness: large.getBoundingClientRect().width / large.width * devicePixelRatio, pixels: large.width * large.height, name: document.querySelector("#look-title")!.textContent! };
+  });
+}
+
+test("a photo shown large is zoomed and moved, sharp, and the next one shows the same place", async ({ page }) => {
+  const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 4500, height: 3000, color: "#2050d0" }]);
+  await page.locator("#choose-photos").setInputFiles([0, 1, 2].map((i) => ({ ...large!, name: `photo-${i}.jpg` })));
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const title = page.locator("#look-title");
+  const now = () => photoInSight(page);
+  await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(2);
+  const area = (await page.locator("#look-photos").boundingBox())!;
+  const whole = await now();
+  expect(whole.sharpness).toBeCloseTo(1, 1);
+
+  // The point under the pointer stays there.
+  const at = { x: area.x + area.width * 0.6, y: area.y + area.height * 0.4 };
+  const under = ({ x, width }: { x: number; width: number }) => (at.x - x) / width;
+  await page.mouse.dblclick(at.x, at.y);
+  await expect.poll(async () => (await now()).width / whole.width).toBeCloseTo(3, 1);
+  expect(under(await now())).toBeCloseTo(under(whole), 2);
+  await expect.poll(async () => (await now()).sharpness).toBeCloseTo(1, 1);
+  expect((await now()).pixels).toBeLessThan(area.width * area.height * 1.7); // Only what shows, and a little more.
+
+  // The mouse moves it, and that is no swipe.
+  const before = await now();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 150, at.y - 40, { steps: 5 });
+  await page.mouse.up();
+  const moved = await now();
+  expect(moved.x - before.x).toBeCloseTo(-150, 0);
+  await expect(title).toContainText("1 of 3");
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("2 of 3");
+  const next = await now();
+  expect([next.x, next.y, next.width]).toEqual([moved.x, moved.y, moved.width]);
+  await expect.poll(async () => (await now()).sharpness).toBeCloseTo(1, 1);
+  await expect(page.locator("#look-photos [data-photo]")).toHaveCount(3);
+
+  // The wheel with Ctrl goes on up to the pixels of the original, and all the way back.
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
+  await expect.poll(async () => (await now()).width).toBeCloseTo(4500, 0);
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
+
+  // The list starts anew.
+  await page.keyboard.press("+");
+  await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width * 1.5, 0);
+  await page.keyboard.press("Escape");
+  await expect(list(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
 });
 
 test("each removal from a photo shown large needs its own press, and Undo shows each again", async ({ page }) => {
@@ -566,7 +635,7 @@ test("each removal from a photo shown large needs its own press, and Undo shows 
   await page.keyboard.press("Enter");
   const look = page.getByRole("dialog");
   const [title, count] = [page.locator("#look-title"), page.locator("#photo-count")];
-  await expect(page.locator("#look-photos canvas[data-photo=large]")).toHaveCount(2);
+  await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(2);
   await page.waitForTimeout(500);
   await look.getByRole("button", { name: "Remove" }).dblclick({ delay: 20 });
   await expect(title).toContainText("1 of 19 · photo-1.jpg");
@@ -708,6 +777,49 @@ test("only the ticked photos are listed, and then all again at the same place", 
 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
+  test("two fingers zoom into a photo shown large, one moves it, and two taps lead back to swiping", async ({ page }) => {
+    const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 4500, height: 3000, color: "#2050d0" }]);
+    await page.locator("#choose-photos").setInputFiles([0, 1, 2].map((i) => ({ ...large!, name: `photo-${i}.jpg` })));
+    await expect(page.locator("#photo-count")).toHaveText("3 photos");
+    await page.getByRole("button", { name: "All photos" }).tap();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(2);
+    const session = await page.context().newCDPSession(page);
+    const fingers = (type: "touchStart" | "touchMove" | "touchEnd", ...points: [number, number][]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const title = page.locator("#look-title");
+    const now = () => photoInSight(page);
+    const whole = await now();
+    await fingers("touchStart", [150, 400]);
+    await fingers("touchStart", [150, 400], [250, 400]);
+    for (let i = 1; i <= 5; i++) await fingers("touchMove", [150 - i * 20, 400], [250 + i * 20, 400]);
+    await fingers("touchEnd");
+    const closer = await now();
+    expect(closer.width / whole.width).toBeCloseTo(3, 1);
+    expect((200 - closer.x) / closer.width).toBeCloseTo((200 - whole.x) / whole.width, 2);
+    await expect.poll(async () => (await now()).sharpness).toBeCloseTo(1, 1);
+
+    await fingers("touchStart", [300, 400]);
+    for (let i = 1; i <= 5; i++) await fingers("touchMove", [300 - i * 40, 400]);
+    await fingers("touchEnd");
+    expect((await now()).x - closer.x).toBeCloseTo(-200, 0);
+    await expect(title).toContainText("1 of 3");
+    await page.locator("#look-after").tap();
+    await expect(title).toContainText("2 of 3");
+    expect((await now()).width).toBeCloseTo(closer.width, 0);
+
+    for (let i = 0; i < 2; i++) {
+      await fingers("touchStart", [200, 400]);
+      await fingers("touchEnd");
+    }
+    await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
+    await fingers("touchStart", [300, 400]);
+    for (let i = 1; i <= 5; i++) await fingers("touchMove", [300 - i * 40, 400]);
+    await fingers("touchEnd");
+    await expect(title).toContainText("3 of 3");
+  });
+
   test("a finger that rests ticks a photo, going on ticks the ones along the way, and at the edge the list scrolls", async ({ page }) => {
     await addPhotos(page, 120);
     await page.getByRole("button", { name: "All photos" }).tap();
@@ -778,7 +890,7 @@ test.describe("on a phone", () => {
     await expect(page.locator("#look-title")).toContainText("11 of 60");
     const title = page.locator("#look-title");
     const first = Number(/\d+/.exec((await title.textContent())!)![0]);
-    await expect(page.locator("#look-photos canvas[data-photo=large]")).toHaveCount(3);
+    await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(3);
     const swipe = async (from: number, to: number) => {
       await touch("touchStart", from, 400);
       for (let i = 1; i <= 5; i++) await touch("touchMove", from + ((to - from) * i) / 5, 400);
