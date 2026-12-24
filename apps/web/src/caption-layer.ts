@@ -28,8 +28,8 @@ export interface CaptionCanvases {
 export interface CaptionLayer {
   /** While a photo is dragged, only its own caption moves, and the others stay as they were before. Call it in every frame. `shown` is the same object until something about it changes. Undefined when there are none, or while they would be in the way. */
   show(shown: CaptionsOfPhotos | undefined, view: View, dragged?: DraggedPhoto): void;
-  /** Whether another photo lies on the caption, and there is no place where all of it can be seen. */
-  isCovered(index: number): boolean;
+  /** Whether the photo has a caption, but no place where all of it can be seen. */
+  isHidden(index: number): boolean;
   /** The window has another size or pixel ratio. */
   noteResized(): void;
   /** Tries again to load the font. */
@@ -65,7 +65,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
       if (layer.height !== height) layer.height = height;
       const context = layer.getContext("2d")!;
       context.clearRect(0, 0, width, height);
-      drawCaptions(context, captions, shown!, inPixels, SMALLEST_LETTERS * devicePixelRatio);
+      drawCaptions(context, captions, shown!.captionFont, inPixels, SMALLEST_LETTERS * devicePixelRatio);
       layer.style.transform = "";
     };
     const dragged = draggedIndex ?? Infinity;
@@ -168,7 +168,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
       else moveAlong(view);
       showDragged(dragged, view);
     },
-    isCovered: (index) => placed.some((caption) => caption.index === index && caption.coveredBy.length > 0),
+    isHidden: (index) => Boolean(shown?.captions[index]) && !placed.some((caption) => caption.index === index),
     noteResized() {
       room = undefined;
     },

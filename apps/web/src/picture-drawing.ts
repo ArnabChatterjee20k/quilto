@@ -8,7 +8,7 @@ import { UnreadablePhotos } from "./picture-problem.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawTexts } from "./text-drawing.ts";
-import { drawCaptionsOver, placeCaptions } from "./captions.ts";
+import { drawCaptions, placeCaptions } from "./captions.ts";
 
 /** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
 const BAND_PIXELS = 16_000_000;
@@ -70,7 +70,7 @@ export async function drawPicture(
       });
       await drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
       const view = { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top };
-      drawCaptionsOver(context, captions, picture, view);
+      drawCaptions(context, captions, picture.captionFont, view);
       drawTexts(context, picture.texts, picture.collage.canvas, view);
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);

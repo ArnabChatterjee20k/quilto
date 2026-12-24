@@ -29,7 +29,7 @@ test("a cancelled drag leaves no step, and the rest of it is ignored until it en
 
 test("undo brings back the captions of removed and replaced photos, and the marked preset stays", () => {
   const editing = startEditing();
-  const captions = { a: "Mia", b: "Grandma" };
+  const captions = { a: { words: "Mia" }, b: { words: "Grandma" } };
   editing.change("Caption", { captions });
   expect(editing.choices.presetId).toBe(startingChoices.presetId);
   editing.change("Replace photo", photoReplaced(editing.choices, "a", "new", 1));
@@ -39,12 +39,21 @@ test("undo brings back the captions of removed and replaced photos, and the mark
   editing.undo();
   expect(editing.choices.captions).toBe(captions);
   editing.redo();
-  expect(editing.choices.captions).toEqual({ b: "Grandma" });
+  expect(editing.choices.captions).toEqual({ b: { words: "Grandma" } });
+});
+
+test("typing in a caption and taking it back leaves no step", () => {
+  const editing = createEditing({ ...startingChoices, photoIds: ["a"], captions: { a: { words: "Mia" } } }, () => {});
+  editing.startDrag("Edit caption");
+  editing.change("Edit caption", { captions: { a: { words: "Mian" } } });
+  editing.change("Edit caption", { captions: { a: { words: "Mia" } } });
+  editing.endDrag();
+  expect(editing.history.undoSteps).toEqual([]);
 });
 
 test("typing a caption needs no new layout, but it is something to see and to keep", () => {
   const before = startingChoices;
-  const after = { ...before, captions: { a: "Mia" } };
+  const after = { ...before, captions: { a: { words: "Mia" } } };
   expect(differsOnlyInTexts(after, before)).toBe(true);
   expect(differsOnlyInTexts({ ...after, gap: 3 }, before)).toBe(false);
   expect(differsOnlyInTexts({ ...before, captions: {} }, { ...before, gap: 3 })).toBe(false);
@@ -136,12 +145,12 @@ describe("forgetPhotos", () => {
 
   test("keeps the steps that changed a caption, and takes out those that only did it for a forgotten photo", () => {
     const editing = startEditing();
-    editing.change("Caption", { captions: { a: "Mia" } });
-    editing.change("Caption", { captions: { a: "Mia", b: "Grandma" } });
-    editing.change("Caption", { captions: { a: "Mia", b: "Grandma and Bob" } });
+    editing.change("Caption", { captions: { a: { words: "Mia" } } });
+    editing.change("Caption", { captions: { a: { words: "Mia" }, b: { words: "Grandma" } } });
+    editing.change("Caption", { captions: { a: { words: "Mia" }, b: { words: "Grandma and Bob" } } });
     editing.forgetPhotos(["a"]);
-    expect(editing.history.undoSteps.map(({ state }) => state.captions)).toEqual([{}, { b: "Grandma" }]);
-    expect(editing.choices.captions).toEqual({ b: "Grandma and Bob" });
+    expect(editing.history.undoSteps.map(({ state }) => state.captions)).toEqual([{}, { b: { words: "Grandma" } }]);
+    expect(editing.choices.captions).toEqual({ b: { words: "Grandma and Bob" } });
   });
 
   test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {

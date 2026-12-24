@@ -331,7 +331,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   reveal,
   revealWhole,
-  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id]}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id].words}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   onRemoved(photoIds) {
     if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
     if (cameFromAllPhotos !== undefined && photoIds.includes(cameFromAllPhotos) && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
@@ -374,9 +374,9 @@ const captionField = createCaptionField(editing, {
   get ids() {
     return library.photosOf(editing.choices.photoIds).map(({ id }) => id);
   },
-  isCovered: (photoId) => captionLayer.isCovered(captionsShown?.ids.indexOf(photoId) ?? -1),
+  isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
-}, textPanel.stopTyping);
+}, textPanel.stopTyping, () => showPanel("text"));
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {
@@ -773,6 +773,7 @@ function replacePhoto(photoId: string, file: File): void {
 /** Puts new photos that can be shown now in their places. */
 function finishReplacing(): void {
   if (isPressed) return; // The next frame after it tries again.
+  let captionWent = false;
   for (const [newId, goneId] of replacements) {
     if (!library.hasThumbnail(newId)) continue;
     if (!textPanel.pauseTyping()) return;
@@ -786,6 +787,11 @@ function finishReplacing(): void {
     allPhotos.noteReplaced(goneId, newId);
     picking.noteReplaced(goneId, newId);
     announce(hadCaption ? "Photo replaced. Its caption is gone, Undo brings both back." : "Photo replaced");
+    captionWent ||= hadCaption;
+  }
+  if (captionWent) {
+    removed.firstElementChild!.textContent = "The caption went with the old photo";
+    removed.hidden = false;
   }
 }
 
@@ -967,8 +973,8 @@ function shownChoices(): CollageChoices {
 function captionsNow() {
   const { captions } = editing.choices;
   return {
-    captions: drawn.ids.map((id) => captions[id]), captionFont: captionFont(textsOf(shownChoices())),
-    faces: drawn.ids.map((id, index) => (captions[id] ? facesAt(index) : undefined)),
+    captions: drawn.ids.map((id) => captions[id]?.words), captionSides: drawn.ids.map((id) => captions[id]?.side), captionFont: captionFont(textsOf(shownChoices())),
+    faces: drawn.ids.map((id, index) => (captions[id] ? [...facesAt(index), ...facesAt(index, EYES_TO_MOUTH)] : undefined)),
   };
 }
 
@@ -1075,8 +1081,11 @@ function tileArea(index: number): Area {
 
 const facesOnCollage = (): Area[] => drawn.ids.flatMap((_, index) => facesAt(index));
 
-/** Where found faces of the photo at this index can be seen, in canvas pixels. */
-function facesAt(index: number): Area[] {
+/** In a box around a face. */
+const [WHOLE_FACE, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
+
+/** Where found faces of the photo at this index can be seen, or this part of them, in canvas pixels. */
+function facesAt(index: number, part = WHOLE_FACE): Area[] {
   const id = drawn.ids[index]!;
   const faces = library.facesOf(id);
   const whole = faces?.length ? wholePlacementOf(id) : undefined;
@@ -1088,7 +1097,9 @@ function facesAt(index: number): Area[] {
     const [across, down] = [(face.x + face.width / 2 - 0.5) * width, (face.y + face.height / 2 - 0.5) * height];
     const [middleX, middleY] = [x + width / 2 + across * Math.cos(turn) - down * Math.sin(turn), y + height / 2 + across * Math.sin(turn) + down * Math.cos(turn)];
     const isSeen = middleX > tile.left && middleX < tile.right && middleY > tile.top && middleY < tile.bottom;
-    return isSeen ? [areaOf(middleX, middleY, face.width * width, face.height * height, drawn.angles[index]!)] : [];
+    if (!isSeen) return [];
+    const [right, below] = [(part.x + part.width / 2 - 0.5) * face.width * width, (part.y + part.height / 2 - 0.5) * face.height * height];
+    return areaOf(middleX + right * Math.cos(turn) - below * Math.sin(turn), middleY + right * Math.sin(turn) + below * Math.cos(turn), part.width * face.width * width, part.height * face.height * height, drawn.angles[index]!);
   });
 }
 

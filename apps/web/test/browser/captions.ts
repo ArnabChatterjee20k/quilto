@@ -1,8 +1,8 @@
 import { captionLimits, collagePresets, placeLayout } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../../src/collage-choices.ts";
 import type { Collage } from "@quilto/engine";
-import { drawCaptions, drawCaptionsOver, placeCaptions } from "../../src/captions.ts";
-import type { CaptionsOfPhotos } from "../../src/captions.ts";
+import { drawCaptions, placeCaptions } from "../../src/captions.ts";
+import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -10,7 +10,7 @@ const collage: Collage = { canvas: CANVAS, layout: { kind: "grid", columns: 2 },
 const big = [100, 100, 600, 600];
 
 const captioned = (changes: Partial<CaptionsOfPhotos> = {}): CaptionsOfPhotos => ({
-  collage, placements: Float32Array.from(big), angles: undefined, captions: ["Grandma"], captionFont: "montserrat", faces: [], ...changes,
+  collage, placements: Float32Array.from(big), angles: undefined, captions: ["Grandma"], captionFont: "montserrat", captionSides: [], faces: [], ...changes,
 });
 
 async function placed(photos: CaptionsOfPhotos) {
@@ -21,7 +21,7 @@ async function placed(photos: CaptionsOfPhotos) {
 /** Alpha of the pixels, one per canvas pixel. */
 async function drawn(photos: CaptionsOfPhotos, least = 0, scale = 1) {
   const context = new OffscreenCanvas(CANVAS.width, CANVAS.height).getContext("2d", { willReadFrequently: true })!;
-  drawCaptions(context, await placed(photos), photos, { scale, offsetX: 0, offsetY: 0 }, least);
+  drawCaptions(context, await placed(photos), photos.captionFont, { scale, offsetX: 0, offsetY: 0 }, least);
   const { data } = context.getImageData(0, 0, CANVAS.width, CANVAS.height);
   const at = (x: number, y: number) => (Math.floor(y) * CANVAS.width + Math.floor(x)) * 4;
   let [count, dark] = [0, 0];
@@ -35,6 +35,8 @@ async function drawn(photos: CaptionsOfPhotos, least = 0, scale = 1) {
   }
   return { count, dark, darkWidth: right - left, darkHeight: bottom - top, isDrawn: (x: number, y: number) => data[at(x, y) + 3]! > 128 };
 }
+
+const lowerEdge = ({ y, height }: PlacedCaption) => y + height / 2;
 
 function expect(holds: boolean, what: string): void {
   if (!holds) throw new Error(what);
@@ -51,9 +53,8 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     expect(dark > 50, "there are no letters");
   },
   "captions: a long one gets smaller, and one that is still too long ends in …": async () => {
-    const [short, long, longest] = await placed(captioned({
-      placements: Float32Array.from([...big, ...big, ...big]), captions: ["Mia", "Two weeks by the sea with Mia and the dog", "Two weeks by the sea with everyone we love, and the dog, and the cat".slice(0, captionLimits.length)],
-    }));
+    const [short, long, longest] = (await Promise.all(["Mia", "Two weeks by the sea with Mia and the dog", "Two weeks by the sea with everyone we love, and the dog, and the cat".slice(0, captionLimits.length)]
+      .map((words) => placed(captioned({ captions: [words] }))))).flat();
     expect(long!.line.words.endsWith("dog") && long!.size < short!.size && long!.size >= short!.size * 0.7, `${long!.line.words} at ${long!.size}, not ${short!.size}`);
     expect(/^Two weeks.*[^ ]…$/.test(longest!.line.words) && Math.abs(longest!.size - short!.size * 0.7) < 0.01, `${longest!.line.words} at ${longest!.size}`);
     for (const { x, width } of [long!, longest!]) expect(x - width / 2 >= 100 && x + width / 2 <= 700, `it is ${width} wide`);
@@ -62,34 +63,48 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     const [caption] = await placed(captioned({ captions: ["👍🏽".repeat(20)], placements: Float32Array.from([0, 0, 100, 600]) }));
     expect(/^(👍🏽)+…$/u.test(caption!.line.words), caption!.line.words);
   },
-  "captions: a photo that lies on another also covers its caption": async () => {
-    const [caption] = await placed(captioned());
-    const over = [caption!.x, 90, 310, 620]; // The left half of the photo is too narrow for the words.
-    const { isDrawn } = await drawn(captioned({ placements: Float32Array.from([...big, ...over]) }));
-    const { x, y, width } = caption!;
-    expect(isDrawn(x - width / 2 + 3, y) && !isDrawn(x + width / 2 - 3, y) && !isDrawn(x + 3, y - 5), "the upper photo is under it");
-    const under = await drawn(captioned({ placements: Float32Array.from([...over, ...big]), captions: [undefined, "Grandma"] }));
-    expect(under.isDrawn(x + width / 2 - 3, y), "a photo below it covers it");
-  },
-  "captions: one that would be covered goes up, just far enough and past faces": async () => {
+  "captions: one that would be covered goes up just far enough, and is hidden where there is no place": async () => {
     const [usual] = await placed(captioned());
-    const over = [0, 600, 1200, 200];
-    const photos = captioned({ placements: Float32Array.from([...big, ...over]) });
+    const lid = [0, 600, 1200, 200];
+    const photos = captioned({ placements: Float32Array.from([...big, ...lid]) });
     const [moved] = await placed(photos);
-    const below = (caption: typeof moved) => caption!.y + caption!.height / 2;
-    expect(moved!.coveredBy.length === 0 && moved!.x === usual!.x && below(moved) <= 600 && below(moved) > 600 - moved!.height / 2, `it ends at ${below(moved)}`);
-    const face = { left: 350, right: 450, top: 400, bottom: 590 };
-    const [pastFace] = await placed({ ...photos, faces: [[face]] });
-    expect(below(pastFace) <= 400 && below(pastFace) > 400 - moved!.height / 2, `with a face down to 400 it ends at ${below(pastFace)}`);
-    const [onFace] = await placed({ ...photos, faces: [[{ left: 0, right: 1200, top: 0, bottom: 800 }]] });
-    expect(onFace!.y === moved!.y, "with faces everywhere it isn't at the lowest place");
-    const [atEdge] = await placed(captioned({ faces: [[{ left: 0, right: 1200, top: 0, bottom: 800 }]] }));
-    expect(atEdge!.y === usual!.y, "a face alone moves it");
-    const [alone] = await placed(captioned({ placements: Float32Array.from([...big, 0, 0, 1200, 800]) }));
-    expect(alone!.y === usual!.y && alone!.coveredBy.length === 1, "without a place it isn't at the edge");
+    expect(moved!.x === usual!.x && lowerEdge(moved!) <= 600 && lowerEdge(moved!) > 600 - moved!.height / 2, `it ends at ${lowerEdge(moved!)}`);
+    const [above] = await placed(captioned({ placements: Float32Array.from([...lid, ...big]), captions: [undefined, "Grandma"] }));
+    expect(above!.y === usual!.y, "a photo below it moves it");
+    for (const over of [[0, 0, 1200, 800], [usual!.x, 90, 310, 620]]) // The left half of the photo is too narrow for the words.
+      expect((await placed(captioned({ placements: Float32Array.from([...big, ...over]) }))).length === 0, "there is a scrap of it");
     // On paper it leaves the border.
     const [onPhoto] = await placed({ ...photos, collage: { ...collage, photoStyle: { frame: { kind: "paper", width: 30 } } } });
-    expect(!onPhoto!.isOnPaper && onPhoto!.coveredBy.length === 0, "it stays on the covered paper");
+    expect(!onPhoto!.isOnPaper && lowerEdge(onPhoto!) <= 600, "it stays on the covered paper");
+    // In Freeform a photo can reach out of the collage.
+    const [inside] = await placed(captioned({ placements: Float32Array.of(100, 300, 600, 600) }));
+    expect(lowerEdge(inside!) <= 800 && lowerEdge(inside!) > 800 - inside!.height / 2, "it is cut off where the collage ends");
+    expect((await placed(captioned({ placements: Float32Array.of(-450, 100, 600, 600) }))).length === 0, "half of it is outside the collage");
+  },
+  "captions: they go off faces, or where they hide least, except where the person wants them": async () => {
+    const face = (top: number, bottom: number) => ({ left: 200, right: 600, top, bottom });
+    const [usual] = await placed(captioned());
+    const place = async (faces: ReturnType<typeof face>[], side?: CaptionSide, more: number[] = []) => (await placed(captioned({ placements: Float32Array.from([...big, ...more]), faces: [faces], captionSides: [side] })))[0]!;
+    expect((await place([face(150, 600)])).y === usual!.y, "a face that it isn't on moves it");
+    const past = await place([face(400, 700)]);
+    expect(lowerEdge(past) <= 400 && lowerEdge(past) > 400 - past.height / 2, `with a face from 400 on it ends at ${lowerEdge(past)}`);
+    const atTop = await place([face(160, 700)]);
+    expect(lowerEdge(atTop) <= 160 && atTop.y - atTop.height / 2 >= 100, `with a face from 160 on it ends at ${lowerEdge(atTop)}`);
+    const least = await place([face(130, 700)]);
+    expect(least.y - least.height / 2 < 130 && least.y < usual!.y, "it isn't where it hides least");
+    expect((await place([face(0, 800)])).y === usual!.y, "with a face everywhere it isn't at the edge");
+    const forehead = await place([face(0, 800), face(350, 650)]);
+    expect(forehead.y - forehead.height / 2 < 130, "above eyes and mouth it isn't at the upper edge");
+    const top = await place([face(100, 300)], "top");
+    expect(Math.abs(top.y - 100 - (700 - usual!.y)) < 0.01, "at the top it isn't as far from the edge as at the bottom");
+    expect((await place([face(400, 700)], "bottom")).y === usual!.y, "a face moves one that is wanted at the bottom");
+    const belowLid = await place([], "top", [0, 0, 1200, 300]);
+    expect(belowLid.y - belowLid.height / 2 >= 300 && belowLid.y < 400, "one that is wanted at the top isn't just below what covers that");
+    for (const outline of ["circle", "hexagon"] as const) {
+      const [round] = await placed(captioned({ collage: { ...collage, outline }, captionSides: ["top"] }));
+      const { isDrawn } = await drawn(captioned({ collage: { ...collage, outline }, captionSides: ["top"] }));
+      expect(round!.y < 250 && isDrawn(round!.x - round!.width / 2 + 2, round!.y), `it isn't at the top of a ${outline}`);
+    }
   },
   "captions: in Snapshots nearly all can be read whole": async () => {
     const words = ["Grandma", "Mia & Tom", "Two weeks by the sea with everyone we love, and the dog", "שלום 2026", "海辺"];
@@ -100,23 +115,22 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       const snapshots = collageFrom({ ...startingChoices, layout, photoStyle, margin } as never, count);
       const { placements, angles } = placeLayout(photos, snapshots);
       const captions = await placed(captioned({ collage: snapshots, placements, angles, captions: photos.map((_, i) => words[i % 5]) }));
-      const whole = captions.filter(({ coveredBy }) => coveredBy.length === 0).length;
-      readable.push(whole / count);
-      outcomes.push(`${whole} of ${count}`);
+      readable.push(captions.length / count);
+      outcomes.push(`${captions.length} of ${count}`);
     }
     expect(readable.every((part) => part > 0.85), outcomes.join("; "));
   },
   "captions: turned, round and six-sided photos cover only what they lie on": async () => {
     const [caption] = await placed(captioned());
-    const { x, y } = caption!;
-    /** Leaves no place above a caption. */
+    const { x, y, width } = caption!;
+    /** Leaves no other place than the usual one. */
     const lidOver = ({ x, y, height }: { x: number; y: number; height: number }) => [x - 800, y - height / 2 - 601, 1600, 600];
     const besideDiamond = async (left: number) => {
       const { isDrawn } = await drawn(captioned({ placements: Float32Array.from([...big, x + left - 50, y - 110, 100, 100, ...lidOver(caption!)]), angles: Float32Array.from([0, 45, 0]) }));
       return isDrawn(x, y);
     };
     expect(!(await besideDiamond(0)), "the corner of a turned photo doesn't cover it");
-    expect(await besideDiamond(60), "a turned photo covers more than itself");
+    expect(await besideDiamond(width / 2 + 35), "a turned photo covers more than itself");
     for (const outline of ["circle", "hexagon"] as const) {
       const shaped = { ...collage, outline };
       const [here] = await placed(captioned({ collage: shaped }));
@@ -124,7 +138,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
         const { isDrawn } = await drawn(captioned({ collage: shaped, placements: Float32Array.from([...big, here!.x + left, here!.y + top, 200, 200, ...lidOver(here!)]) }));
         return isDrawn(here!.x, here!.y);
       };
-      expect(await isSeenUnder(-5, -195), `a ${outline} covers more than itself`);
+      expect(await isSeenUnder(here!.width / 2 - 25, -195), `a ${outline} covers more than itself`);
       expect(!(await isSeenUnder(-100, -100)), `a ${outline} doesn't cover it`);
     }
   },
@@ -136,7 +150,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       angles: Float32Array.from({ length: count }, (_, i) => (i % 5) * 7 - 14), captions: Array.from({ length: count }, (_, i) => (i % 7 === 3 ? undefined : `Photo ${i}`)),
     });
     const captions = await placed(photos);
-    expect(captions.some(({ coveredBy }) => coveredBy.length > 1) && captions.some(({ coveredBy }) => coveredBy.length === 0), "they don't lie on each other");
+    expect(captions.some(({ isMovedUp }) => isMovedUp) && captions.some(({ isMovedUp }) => !isMovedUp), "they don't lie on each other");
     const green = (rows: number) => {
       const context = new OffscreenCanvas(CANVAS.width, rows).getContext("2d", { willReadFrequently: true })!;
       context.fillStyle = "#20a040";
@@ -144,11 +158,11 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       return context;
     };
     const [layer, onScreen, saved] = [new OffscreenCanvas(CANVAS.width, CANVAS.height).getContext("2d", { willReadFrequently: true })!, green(CANVAS.height), green(CANVAS.height)];
-    drawCaptions(layer, captions, photos, { scale: 1, offsetX: 0, offsetY: 0 });
+    drawCaptions(layer, captions, photos.captionFont, { scale: 1, offsetX: 0, offsetY: 0 });
     onScreen.drawImage(layer.canvas, 0, 0);
     for (const [top, rows] of [[0, 333], [333, CANVAS.height - 333]] as const) {
       const band = green(rows);
-      drawCaptionsOver(band, captions, photos, { scale: 1, offsetX: 0, offsetY: -top });
+      drawCaptions(band, captions, photos.captionFont, { scale: 1, offsetX: 0, offsetY: -top });
       saved.drawImage(band.canvas, 0, top);
     }
     const [a, b] = [onScreen, saved].map((context) => context.getImageData(0, 0, CANVAS.width, CANVAS.height).data) as [Uint8ClampedArray, Uint8ClampedArray];

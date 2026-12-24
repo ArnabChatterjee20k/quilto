@@ -2,7 +2,7 @@ import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAd
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
-import type { CollageChoices } from "./collage-choices.ts";
+import type { CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 
@@ -208,10 +208,12 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   };
 }
 
-function caption(value: unknown): string {
-  const words = typeof value === "string" ? usableCaption(value) : "";
-  if (words === "") throw new Unreadable();
-  return words;
+/** A side that is broken costs only itself. */
+function caption(value: unknown): PhotoCaption {
+  const { words, side } = fieldsOf(value) ?? {};
+  const usable = typeof words === "string" ? usableCaption(words) : "";
+  if (usable === "") throw new Unreadable();
+  return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
 }
 
 /** A broken one costs only itself. */

@@ -1,11 +1,18 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, spacesOf, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
+import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import { coloredTitle, placeTitle } from "./title-strip.ts";
 import type { PlacedTitle } from "./title-strip.ts";
+
+export interface PhotoCaption {
+  readonly words: string;
+  /** Only when the person chose one, which then wins over faces. */
+  readonly side?: CaptionSide;
+}
 
 /** Everything the person decided about the collage: what undo and redo step through. */
 export interface CollageChoices {
@@ -55,7 +62,7 @@ export interface CollageChoices {
   /** By photo id, for photos that have other colors than the rest. They stay when `adjustments` changes. */
   readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
   /** One line of words by photo id, for photos that have one. Its place follows from the photo's, so it goes along to every layout, size and look. */
-  readonly captions: Readonly<Record<string, string>>;
+  readonly captions: Readonly<Record<string, PhotoCaption>>;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -395,8 +402,15 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
 /** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */
 export function withCaption(captions: CollageChoices["captions"], photoId: string, words: string): CollageChoices["captions"] {
   const caption = usableCaption(words);
-  if (caption === (captions[photoId] ?? "")) return captions;
-  return caption === "" ? entriesWithout(captions, new Set([photoId])) : { ...captions, [photoId]: caption };
+  if (caption === (captions[photoId]?.words ?? "")) return captions;
+  return caption === "" ? entriesWithout(captions, new Set([photoId])) : { ...captions, [photoId]: { ...captions[photoId], words: caption } };
+}
+
+/** Without a side, it goes where it hides no face. */
+export function withCaptionSide(captions: CollageChoices["captions"], photoId: string, side: CaptionSide | undefined): CollageChoices["captions"] {
+  const caption = captions[photoId];
+  if (!caption || caption.side === side) return captions;
+  return { ...captions, [photoId]: { words: caption.words, ...(side && { side }) } };
 }
 
 /** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own. */
