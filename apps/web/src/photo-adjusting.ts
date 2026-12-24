@@ -64,7 +64,8 @@ function startWorker(): AdjustingWorker {
   const waiting: ((pixels: Uint8ClampedArray<ArrayBuffer> | undefined) => void)[] = [];
   let hasFailed = false;
   worker.onmessage = ({ data }: MessageEvent<Uint8ClampedArray<ArrayBuffer>>) => waiting.shift()!(data); // In the order they were asked for.
-  worker.onerror = () => {
+  worker.onerror = (event) => {
+    event.preventDefault(); // Or it would end the whole save.
     hasFailed = true;
     worker.terminate();
     for (const resolve of waiting.splice(0)) resolve(undefined);
