@@ -9,7 +9,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
+import { clearedIfEmpty, collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -33,6 +33,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { middleOf } from "./tile-frame.ts";
@@ -109,12 +110,14 @@ const requestQuietFrame = (): void => {
   startWhenFree();
 };
 const renderer = startRenderer();
-const decoder = createPhotoDecoder(({ photoId, facePicture, ...copy }) => {
+const noteSmallCopy = createSmallCopiesNote(announce);
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
-  if (facePicture) library.findFacesIn(photoId, facePicture);
-});
+  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  library.findFacesIn(photoId, facePicture ?? file);
+}, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
@@ -454,7 +457,7 @@ function addPhotos(files: readonly File[]): void {
   keepingNotes.hideOpened();
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.kept });
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...library.add(files)]), arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -510,7 +513,7 @@ function startOver(): void {
   skipped.hidden = true;
   viewIsFitted = true;
   replacements.clear();
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, ownAdjustments: {}, placesTaken: {}, replacedShapes: {}, ...withoutPersonalThings(editing.choices) });
+  editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, ownAdjustments: {}, placesTaken: {}, replacedShapes: {} }));
   removed.hidden = false;
   announce("All photos removed");
   showScreen();

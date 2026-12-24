@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, noAdjustments, placeLayout, placePhotos } from "@quilto/engine";
+import { arrangementOf, collagePresets, lookOf, noAdjustments, placeLayout, placePhotos, shuffledLook, spacesOf } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, startingChoices, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -74,7 +74,7 @@ it("the spacing of presets shrinks once for the number of photos", () => {
       const choices = { ...startingChoices, ...lookOf(preset, { ids: Array<string>(count).fill(""), colors: [] }) };
       const { canvas, gap, cornerRadius } = collageFrom(choices, count);
       const drawn = [gap, cornerRadius].map((length) => Math.round((length / canvas.width) * 1000));
-      const once = [preset.gap, preset.corners].map((length) => (length === 0 ? 0 : Math.max(1, Math.round(length * smaller))));
+      const once = [choices.gap, choices.corners === 0 ? 0 : Math.max(1, Math.round(choices.corners * smaller))];
       expect(drawn, `${preset.name} with ${count} photos`).toEqual(once);
     }
   }
@@ -92,9 +92,8 @@ it("shadows and frames look the same at every canvas size", () => {
 
 describe("gapFor", () => {
   it("starts smaller with many photos, with room to go both ways", () => {
-    expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 11, 4, 2]);
+    expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 6, 2, 1]);
     for (const count of [24, 40, 300, 1000]) {
-      expect(gapFor(startingChoices, count)).toBeGreaterThan(1);
       expect(gapFor(startingChoices, count)).toBeLessThan(mostSpacing(startingChoices, count).gap / 2);
     }
   });
@@ -103,6 +102,70 @@ describe("gapFor", () => {
     const chosen = { ...startingChoices, gap: 6 };
     expect([1, 24, 1000].map((count) => gapFor(chosen, count))).toEqual([6, 6, 6]);
     expect(gapFor({ ...startingChoices, gap: 40 }, 1000)).toBe(mostSpacing(startingChoices, 1000).gap);
+  });
+});
+
+describe("withSpacesFor", () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, i) => `${i}`);
+  const looks = collagePresets.map((preset) => ({ preset, choices: { ...startingChoices, ...lookOf(preset, { ids: ids(12), colors: [] }), photoIds: ids(12) } }));
+
+  it("gives a preset the spaces it has with that many photos, and back", () => {
+    for (const { preset, choices } of looks) {
+      for (const count of [40, 200, 1000]) {
+        const more = withSpacesFor(choices, ids(count));
+        expect(more, preset.name).toEqual({ ...choices, photoIds: ids(count), ...spacesOf(preset, count) });
+        expect(withSpacesFor(more, ids(12)), preset.name).toEqual(choices);
+      }
+    }
+  });
+
+  it("does so for the first photos, and when all of them are gone", () => {
+    const many = withSpacesFor(startingChoices, ids(200));
+    expect(many).toMatchObject({ gap: "auto", margin: spacesOf(collagePresets[0]!, 200).margin });
+    expect(many.margin).toBeLessThan(startingChoices.margin);
+    expect(withSpacesFor(many, [])).toEqual(startingChoices);
+  });
+
+  it("never changes what the person chose, whatever the numbers are", () => {
+    for (const { choices } of looks)
+      for (let value = 0; value <= 140; value++) {
+        const spaces = { gap: value % 51, margin: value, spacesFrom: null };
+        for (const count of [5, 100, 1000]) expect(withSpacesFor({ ...choices, ...spaces }, ids(count))).toMatchObject(spaces);
+        const corners = { corners: value % 81, cornersFrom: null };
+        expect(withSpacesFor({ ...choices, ...corners }, ids(200))).toMatchObject(corners);
+      }
+  });
+
+  it("gives the same spaces back after more photos, also in another layout", () => {
+    for (const { choices, preset } of looks)
+      for (const layout of layouts) {
+        const other = { ...choices, layout };
+        expect(withSpacesFor(withSpacesFor(other, ids(40)), ids(12)), preset.name).toEqual(other);
+      }
+  });
+
+  it("gives every look from Shuffle the spaces it has with that many photos", () => {
+    const seen = new Set<string | null>();
+    const from = looks[0]!.choices;
+    for (let i = 0; i < 400; i++) {
+      const value = (n: number) => (i * 0.6180339887 + n * 0.7548776662) % 1;
+      let n = 0;
+      const shuffled = { ...from, ...shuffledLook({ ...from, gap: 14 }, { ids: ids(12), colors: [] }, { layout: false, background: false }, () => value(n++)) };
+      const arrangement = arrangementOf(shuffled.spacesFrom)!;
+      seen.add(shuffled.spacesFrom);
+      expect(withSpacesFor(shuffled, ids(200))).toMatchObject(spacesOf(arrangement, 200));
+    }
+    expect(seen).toContain("circles");
+    expect(seen.size).toBeGreaterThan(collagePresets.length - 2);
+  });
+
+  it("doesn't round photos that touch when more are added after Shuffle kept the layout", () => {
+    const picnic = looks.find(({ preset }) => preset.id === "picnic")!.choices;
+    for (let i = 0; i < 40; i++) {
+      const look = shuffledLook({ ...picnic, gap: 0 }, { ids: ids(12), colors: [] }, { layout: true, background: false }, () => i / 40);
+      expect(look).toMatchObject({ gap: 0, margin: picnic.margin, spacesFrom: "picnic" });
+      expect(withSpacesFor({ ...picnic, ...look }, ids(200)).corners).toBe(0);
+    }
   });
 });
 

@@ -5,6 +5,7 @@ mod closing;
 mod linux;
 mod picture_file;
 mod room;
+mod small_copies;
 
 use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;
@@ -14,12 +15,17 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(picture_file::OpenPicture::default())
+        .manage(small_copies::SmallCopies::default())
         .invoke_handler(tauri::generate_handler![
             picture_file::choose_picture_file,
             picture_file::write_picture,
             picture_file::finish_picture,
             picture_file::discard_picture,
-            room::room_to_keep
+            room::room_to_keep,
+            small_copies::read_small_copy,
+            small_copies::keep_small_copy,
+            small_copies::small_copies_size,
+            small_copies::remove_small_copies
         ])
         .setup(|app| {
             let security = &app.config().app.security;

@@ -1,7 +1,7 @@
-import { collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
+import { arrangementOf, collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -75,6 +75,8 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   gap: (value) => (value === "auto" ? value : number(value, 0, widestGap)),
   margin: (value) => number(value, 0, widestMargin),
   corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
+  spacesFrom: knownLook,
+  cornersFrom: knownLook,
   photoStyle: (value) => {
     const parsed = parsePhotoStyle(value);
     if (!parsed.ok) throw new Unreadable();
@@ -98,6 +100,12 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
   },
 };
+
+/** Another version can have other looks. */
+function knownLook(value: unknown): string | null {
+  if (value !== null && typeof value !== "string") throw new Unreadable();
+  return arrangementOf(value)?.id ?? null;
+}
 
 /**
  * Checks a stored collage as strictly as if a stranger wrote it. Never throws. `pictureIds` are the pictures that are
@@ -148,9 +156,19 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
   };
   const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
+  // Spaces that were stored without their look, or weren't readable, count as the person's own. So nothing changes by itself.
+  const cameWith = (name: "spacesFrom" | "cornersFrom", ...spaces: ("gap" | "margin" | "corners")[]) =>
+    (!fields || (typeof fields[name] === "string" && spaces.every((space) => fields[space] === opened[space])) ? opened[name] : null);
+  const isOlder = fields && !Object.hasOwn(fields, "spacesFrom");
   return {
     kind: "collage",
-    choices: isPresetAsStored ? opened : { ...opened, presetId: null },
+    choices: {
+      ...opened,
+      presetId: isPresetAsStored ? opened.presetId : null,
+      spacesFrom: cameWith("spacesFrom", "gap", "margin"),
+      cornersFrom: cameWith("cornersFrom", "corners"),
+      gap: isOlder && opened.gap === "auto" && formerAutoGap(opened.photoIds.length) !== gapFor(opened, opened.photoIds.length) ? formerAutoGap(opened.photoIds.length) : opened.gap,
+    },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
     nameOf,
     isRepaired: isRepaired || isBehindGone,
