@@ -513,6 +513,36 @@ test.describe("on a phone", () => {
     expect(ring!.y + ring!.height).toBeLessThan(message!.y);
   });
 
+  test("a message about saving that comes during a crop doesn't cover the photo, and moves nothing under a drag", async ({ page }) => {
+    await startWithTallPhotos(page, 24);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    const { frame } = await startCropping(page);
+    const show = (isShown: boolean) => page.evaluate(async (isShown) => {
+      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed.`;
+      document.getElementById("saving-result")!.hidden = !isShown;
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    }, isShown);
+    const { x, y } = middleOf(frame);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await show(true);
+    await page.mouse.move(x + 5, y, { steps: 2 });
+    await nextFrame(page);
+    expect(await boxOf(page, "#crop-frame")).toEqual(frame);
+    await page.mouse.up();
+    await nextFrame(page);
+    const [raised, message, stage] = [await boxOf(page, "#crop-frame"), await boxOf(page, "#saving-result"), await boxOf(page, "#stage")];
+    expect(frame.y + frame.height).toBeGreaterThan(message.y); // It would be covered.
+    expect(raised.y + raised.height).toBeLessThan(message.y);
+    expect(raised.y).toBeGreaterThan(stage.y);
+
+    await show(false);
+    expect(await boxOf(page, "#crop-frame")).toEqual(frame);
+    await show(true);
+    expect(await boxOf(page, "#crop-frame")).toEqual(raised);
+  });
+
   test("photos get sharper after a tap on a slider and after a touch that is cut off", async ({ page }) => {
     await page.goto("/?stats");
     await sharpAfter(page, async () => {

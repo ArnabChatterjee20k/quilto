@@ -56,6 +56,7 @@ let cropsChanged = false;
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
 let savingRowHeight = 0;
+let savingRoomChanged = false;
 let isPressed = false;
 let frameRequested = false;
 /** The background colors that the edge line was last shown or hidden for. */
@@ -240,7 +241,9 @@ new ResizeObserver(noteResize).observe(stage);
 const savingMessages = [element("saving"), element("saving-result")];
 const makeRoomForSaving = () => {
   if (isPressed) return; // The collage must not move under a drag.
-  savingRowHeight = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  const height = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  savingRoomChanged ||= height !== savingRowHeight;
+  savingRowHeight = height;
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
@@ -500,7 +503,9 @@ function drawFrame(): void {
   hasMoved ||= layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
-  if (hasResized && cropping.photoId) {
+  const hasOtherRoom = savingRoomChanged && !isPressed;
+  if (hasOtherRoom) savingRoomChanged = false;
+  if ((hasResized || hasOtherRoom) && cropping.photoId) {
     goBack();
     comeCloser(cropping.photoId);
   }
