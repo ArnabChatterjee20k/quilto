@@ -41,8 +41,9 @@ impl SmallCopies {
         fs::create_dir_all(folder)?;
         let path = path_of(folder, key);
         let before = fs::metadata(&path).map_or(0, |file| file.len());
-        // The key comes first, because two keys can have the same file.
-        let mut bytes = u32::try_from(key.len()).unwrap_or(0).to_le_bytes().to_vec();
+        // The key is in it, because two keys can have the same file. The lengths tell when a part is missing.
+        let lengths = [key.len(), copy.len()].map(|length| u32::try_from(length).unwrap_or(0));
+        let mut bytes = lengths.map(u32::to_le_bytes).concat();
         bytes.extend_from_slice(key.as_bytes());
         bytes.extend_from_slice(copy);
         // Renamed when complete, so a full disk leaves no half of one.
@@ -82,9 +83,10 @@ fn path_of(folder: &Path, key: &str) -> PathBuf {
 fn read(folder: &Path, key: &str) -> Option<Vec<u8>> {
     let path = path_of(folder, key);
     let bytes = fs::read(&path).ok()?;
-    let (length, rest) = bytes.split_first_chunk::<4>()?;
-    let (found, copy) = rest.split_at_checked(u32::from_le_bytes(*length) as usize)?;
-    if found != key.as_bytes() {
+    let (key_length, rest) = bytes.split_first_chunk::<4>()?;
+    let (copy_length, rest) = rest.split_first_chunk::<4>()?;
+    let (found, copy) = rest.split_at_checked(u32::from_le_bytes(*key_length) as usize)?;
+    if found != key.as_bytes() || copy.len() != u32::from_le_bytes(*copy_length) as usize {
         return None;
     }
     // It was used now, so it is not among the oldest.
@@ -233,7 +235,12 @@ mod tests {
             .unwrap();
         fs::rename(path_of(&folder.0, "one"), path_of(&folder.0, "other")).unwrap();
         assert_eq!(read(&folder.0, "other"), None);
-        for broken in [&b""[..], b"\x03\0", b"\xff\xff\xff\xffone"] {
+        let whole = b"\x03\0\0\0\x05\0\0\0onefirst";
+        fs::write(path_of(&folder.0, "one"), whole).unwrap();
+        assert_eq!(read(&folder.0, "one").unwrap(), b"first");
+        let longer = [&whole[..], b"!"].concat();
+        let cut = (0..whole.len()).map(|length| &whole[..length]);
+        for broken in cut.chain([&longer[..], b"\xff\xff\xff\xff\x05\0\0\0onefirst"]) {
             fs::write(path_of(&folder.0, "one"), broken).unwrap();
             assert_eq!(read(&folder.0, "one"), None);
         }
