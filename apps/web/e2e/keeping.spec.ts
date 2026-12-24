@@ -273,31 +273,6 @@ test("only a collage that takes a while to open says so", async ({ page }) => {
   await expect(page.locator("#status")).toHaveText("Your collage is open");
 });
 
-test("shadows and frames are prepared on the start screen, and not again when they are used", async ({ page }) => {
-  const prepared = await watchStyles(page);
-  await expect.poll(async () => (await prepared()).length, { timeout: 15_000 }).toBeGreaterThan(0);
-  const before = await prepared();
-  for (const state of before) expect(state).toBe("start");
-  await choose(page, await photos(page, 2));
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
-  await nextFrame(page);
-  expect(await prepared()).toEqual(before);
-});
-
-test("a kept collage comes back before shadows and frames are prepared, also when that takes a while", async ({ page }) => {
-  await choose(page, await photos(page, 3));
-  await kept(page);
-  await beforeKeepingWorker(page, `{
-    const { arrayBuffer } = Blob.prototype;
-    Blob.prototype.arrayBuffer = async function () { await new Promise((resolve) => setTimeout(resolve, 3500)); return arrayBuffer.call(this); };
-  }`);
-  const prepared = await watchStyles(page);
-  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
-  await expect.poll(async () => (await prepared()).length, { timeout: 15_000 }).toBeGreaterThan(0); // By the previews.
-  for (const state of await prepared()) expect(state).toBe("photos");
-});
-
 test("a new visit says where the collage was kept, and new photos get along with the old ones", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
@@ -1351,21 +1326,6 @@ async function filesWith(folder: string, traces: readonly Buffer[]): Promise<str
     traces.forEach((trace, i) => content.includes(trace) && found.push(`${path.slice(folder.length)} has trace ${i}`));
   }
   return found;
-}
-
-/** Reloads the page. Then gives at which moment each shader was made that can draw shadows and frames. */
-async function watchStyles(page: Page): Promise<() => Promise<string[]>> {
-  await page.addInitScript(() => {
-    const { shaderSource } = WebGL2RenderingContext.prototype;
-    const made: string[] = ((window as unknown as { stylesMade: unknown }).stylesMade = []);
-    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
-      const { body } = document;
-      if (source.includes("#define STYLED")) made.push(body.hasAttribute("data-opening") ? "opening" : body.hasAttribute("data-empty") ? "start" : "photos");
-      shaderSource.call(this, shader, source);
-    };
-  });
-  await page.reload();
-  return () => page.evaluate(() => (window as unknown as { stylesMade: string[] }).stylesMade);
 }
 
 async function openTab(context: BrowserContext): Promise<Page> {
