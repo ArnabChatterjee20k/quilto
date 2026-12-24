@@ -1,5 +1,5 @@
-import { coverCrop, cornerRadiusOf, isInOutline, outlineOf, photoArea, visiblePhotoStyle } from "@quilto/engine";
-import type { Collage, FaceBox, Outline, PhotoCrop, Placements } from "@quilto/engine";
+import { coverCrop, cornerRadiusOf, isInOutline, outlineOf, photoArea, tilesOverlap, turned, visiblePhotoStyle } from "@quilto/engine";
+import type { Collage, FaceBox, Outline, PhotoCrop, Placements, Point, Tile } from "@quilto/engine";
 import type { PictureSize } from "./picture.ts";
 
 /** With more of a face cut off than this, someone is missing. With less, it is in doubt. */
@@ -20,17 +20,20 @@ export interface PhotosInPlaces {
   readonly collage: Collage;
   readonly ids: readonly string[];
   readonly photos: readonly PictureSize[];
+  /** Later ones lie on top. */
   readonly placements: Placements;
+  /** Clockwise degrees, for tiles that are turned. */
+  readonly angles: Float32Array | undefined;
   /** With the faces that were found. Without any, or with a crop that the person chose, nobody counts as missing. */
   readonly crops: readonly (PhotoCrop | undefined)[];
 }
 
 /** Which photos don't show everybody in them. */
-export function photosCuttingFaces({ collage, photos, placements, crops }: Omit<PhotosInPlaces, "ids">): number[] {
-  const isCut = faceLooker(collage);
+export function photosCuttingFaces({ collage, photos, placements, angles, crops }: Omit<PhotosInPlaces, "ids">): number[] {
+  const { isCut } = faceLooker(collage, placements, angles);
   const { width, height } = collage.canvas;
   const smallest = SMALLEST * Math.min(width, height);
-  return photos.flatMap((photo, i) => (isCut(photo, crops[i], placements[i * 4 + 2]!, placements[i * 4 + 3]!, smallest) ? [i] : []));
+  return photos.flatMap((photo, i) => (isCut(photo, crops[i], i, smallest) ? [i] : []));
 }
 
 /** Swapping tries so many layouts, and none with more photos than this. More would take noticeably long. */
@@ -78,37 +81,37 @@ function misfitIn({ photos, placements }: PhotosInPlaces) {
 }
 
 /** The swaps for the photos at `cut` when every place stays as it is. None makes it worse for a photo. */
-function swapsInPlaces({ collage, ids, photos, placements, crops }: PhotosInPlaces, cut: readonly number[], staying: ReadonlySet<string>): Swap[] {
-  const isCut = faceLooker(collage);
+function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces, cut: readonly number[], staying: ReadonlySet<string>): Swap[] {
+  const { isCut, tilesOver } = faceLooker(collage, placements, angles);
   /** Which photo is in each place. */
   const photoAt = photos.map((_, i) => i);
   const canMove = ids.map((id) => !staying.has(id));
-  const sizes = new Map<string, readonly [width: number, height: number, index: number]>();
-  const sizeAt = photos.map((_, i) => {
-    const [width, height] = [placements[i * 4 + 2]!, placements[i * 4 + 3]!];
-    const key = `${width.toFixed(1)} ${height.toFixed(1)}`;
-    if (!sizes.has(key)) sizes.set(key, [width, height, sizes.size]);
-    return sizes.get(key)!;
+  /** For each place, the first one that shows just the same part of a photo. */
+  const alike = new Map<string, number>();
+  const likeAt = photos.map((_, i) => {
+    const key = tilesOver(i).length > 0 ? `${i}` : [2, 3].map((side) => placements[i * 4 + side]!.toFixed(1)).join(" ");
+    if (!alike.has(key)) alike.set(key, i);
+    return alike.get(key)!;
   });
   const known = new Map<number, boolean>();
   /** Also of small faces: a photo must not go to a place where they only don't count. */
-  const cuts = (photo: number, [width, height, index]: readonly [number, number, number]) => {
+  const cuts = (photo: number, place: number) => {
     if (!crops[photo]?.faces) return false;
-    const key = photo * sizes.size + index;
-    if (!known.has(key)) known.set(key, isCut(photos[photo]!, crops[photo], width, height, 0));
+    const key = photo * photos.length + likeAt[place]!;
+    if (!known.has(key)) known.set(key, isCut(photos[photo]!, crops[photo], likeAt[place]!, 0));
     return known.get(key)!;
   };
   const misfit = misfitIn({ photos, placements } as PhotosInPlaces);
   const swaps: Swap[] = [];
   for (const from of cut) {
     const photo = photoAt[from]!;
-    // An earlier swap can have been good for it, too. And with a photo that stays, or no size that suits it, there is nothing to look for.
-    if (!canMove[photo] || !cuts(photo, sizeAt[from]!) || ![...sizes.values()].some((size) => !cuts(photo, size))) continue;
+    // An earlier swap can have been good for it, too. And with a photo that stays, or no place that suits it, there is nothing to look for.
+    if (!canMove[photo] || !cuts(photo, from) || ![...alike.values()].some((place) => !cuts(photo, place))) continue;
     let [best, least]: [number | undefined, number] = [undefined, Infinity];
     photoAt.forEach((other, to) => {
       if (to === from || !canMove[other]) return;
       const cost = misfit(photo, to) + misfit(other, from) - misfit(other, to);
-      if (cost >= least || cuts(photo, sizeAt[to]!) || (cuts(other, sizeAt[from]!) && !cuts(other, sizeAt[to]!))) return;
+      if (cost >= least || cuts(photo, to) || (cuts(other, from) && !cuts(other, to))) return;
       [best, least] = [to, cost];
     });
     if (best === undefined) continue;
@@ -118,34 +121,87 @@ function swapsInPlaces({ collage, ids, photos, placements, crops }: PhotosInPlac
   return swaps;
 }
 
-/** Tells whether someone's face is cut off in a tile of this size. `smallest` is in canvas pixels. */
-function faceLooker(collage: Collage) {
+function faceLooker(collage: Collage, placements: Placements, angles: Float32Array | undefined) {
   const [tileRadius, outline, { frame }] = [cornerRadiusOf(collage), outlineOf(collage), visiblePhotoStyle(collage.photoStyle)];
-  return (photo: PictureSize, crop: PhotoCrop | undefined, tileWidth: number, tileHeight: number, smallest: number): boolean => {
+  const tileOf = (place: number) => {
+    const [x, y, width, height] = placements.subarray(place * 4, place * 4 + 4) as unknown as [number, number, number, number];
+    return { x: x + width / 2, y: y + height / 2, width, height, angle: angles?.[place] || 0 };
+  };
+  const tilesOver = tilesOnTop(placements.length / 4, tileOf, outline);
+
+  /** Tells whether someone's face is cut off or covered in this place. `smallest` is in canvas pixels. */
+  function isCut(photo: PictureSize, crop: PhotoCrop | undefined, place: number, smallest: number): boolean {
     const faces = crop?.faces;
     if (!faces?.length) return false;
-    const { width, height, cornerRadius } = photoArea(tileWidth, tileHeight, tileRadius, frame, outline);
+    const tile = tileOf(place);
+    const { x: left, y: top, width, height, cornerRadius } = photoArea(tile.width, tile.height, tileRadius, frame, outline);
     const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, width, height, crop, outline);
     const scale = width / partWidth;
     const lengthOf = (face: FaceBox) => Math.max(face.width * photo.width, face.height * photo.height);
     const largest = Math.max(...faces.map(lengthOf));
-    const isSeen = (across: number, down: number) =>
-      isInside((across * photo.width - x - partWidth / 2) * scale, (down * photo.height - y - partHeight / 2) * scale, width, height, cornerRadius, outline);
+    const onTop = tilesOver(place).map(tileOf);
+    /** From the middle of the photo as it is drawn, before it is turned. */
+    const placeOf = (across: number, down: number) => ({ x: (across * photo.width - x - partWidth / 2) * scale, y: (down * photo.height - y - partHeight / 2) * scale });
+    /** The same place from the middle of another tile, as that one is turned. */
+    const fromTile = (at: Point, other: PlacedTile) => {
+      const onCanvas = turned(at.x + left + (width - tile.width) / 2, at.y + top + (height - tile.height) / 2, tile.angle);
+      return turned(tile.x + onCanvas.x - other.x, tile.y + onCanvas.y - other.y, -other.angle);
+    };
+    const isShown = (at: Point) => isInside(at.x, at.y, width, height, cornerRadius, outline);
+    const isCovered = (at: Point, other: PlacedTile) => {
+      const from = fromTile(at, other);
+      return isInside(from.x, from.y, other.width, other.height, Math.min(tileRadius, other.width / 2, other.height / 2), outline);
+    };
     return faces.some((face) => {
       const length = lengthOf(face);
       if (length < largest * IN_BACKGROUND || length * scale < smallest) return false;
       const [right, bottom] = [face.x + face.width, face.y + face.height];
-      // Nothing between points that are seen is cut off.
-      if (isSeen(face.x, face.y) && isSeen(right, face.y) && isSeen(face.x, bottom) && isSeen(right, bottom)) return false;
+      const middle = placeOf(face.x + face.width / 2, face.y + face.height / 2);
+      const reach = Math.hypot(face.width * photo.width, face.height * photo.height) / 2 * scale;
+      const near = onTop.filter((other) => {
+        const from = fromTile(middle, other);
+        return Math.abs(from.x) < other.width / 2 + reach && Math.abs(from.y) < other.height / 2 + reach;
+      });
+      // Nothing between corners that are seen is cut off, but another photo can cover it.
+      if (near.length === 0 && [placeOf(face.x, face.y), placeOf(right, face.y), placeOf(face.x, bottom), placeOf(right, bottom)].every(isShown)) return false;
       let [all, seen] = [0, 0];
       for (const point of FACE_POINTS) {
         const [across, down] = [face.x + point.x * face.width, face.y + point.y * face.height];
         if (across < 0 || across > 1 || down < 0 || down > 1) continue; // The photo itself cuts that off.
         all++;
-        if (isSeen(across, down)) seen++;
+        const at = placeOf(across, down);
+        if (isShown(at) && !near.some((other) => isCovered(at, other))) seen++;
       }
       return all > FACE_POINTS.length / 2 && all - seen > all * MOST_CUT;
     });
+  }
+  return { isCut, tilesOver };
+}
+
+type PlacedTile = Pick<Tile, "x" | "y" | "width" | "height" | "angle">;
+
+/** Overlapping by less than this many canvas pixels is only touching. */
+const TOUCHING = 1;
+
+/** For each place, the later ones that lie over it. */
+function tilesOnTop(count: number, tileOf: (place: number) => PlacedTile, outline: Outline): (place: number) => readonly number[] {
+  /** The box around each tile as it is turned. */
+  const [left, top, right, bottom] = Array.from({ length: 4 }, () => new Float64Array(count)) as [Float64Array, Float64Array, Float64Array, Float64Array];
+  for (let i = 0; i < count; i++) {
+    const { x, y, width, height, angle } = tileOf(i);
+    const turn = (angle * Math.PI) / 180;
+    const [cos, sin] = angle === 0 ? [1, 0] : [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+    const [across, down] = [(width * cos + height * sin) / 2, (width * sin + height * cos) / 2];
+    [left[i], right[i], top[i], bottom[i]] = [x - across, x + across, y - down, y + down];
+  }
+  const known: (readonly number[] | undefined)[] = [];
+  return (place) => {
+    if (known[place]) return known[place];
+    const [from, to, above, below] = [left[place]!, right[place]!, top[place]!, bottom[place]!];
+    const found: number[] = [];
+    for (let i = place + 1; i < count; i++)
+      if (left[i]! < to && right[i]! > from && top[i]! < below && bottom[i]! > above && tilesOverlap(tileOf(place), tileOf(i), outline, TOUCHING)) found.push(i);
+    return (known[place] = found);
   };
 }
 

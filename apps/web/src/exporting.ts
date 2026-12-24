@@ -3,6 +3,7 @@ import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
+import { missingText } from "./everybody-note.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { removeOldPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
@@ -24,6 +25,10 @@ export interface ExportedCollage {
   readonly size: ChosenSize;
   /** Tries again to load the fonts of the texts that are missing. */
   loadFonts(): void;
+  /** How many photos don't show everybody. */
+  countCutPhotos(): number;
+  /** Picks the first of them, and leads to the others. */
+  showCutPhotos(): void;
   /** Picks the first photo that is too small for this choice, and leads to the others. */
   showSoftPhotos(choice: PictureScale): void;
   /** Picks the text with this id. */
@@ -151,12 +156,18 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showCutButton.hidden = firstCutText === undefined;
     showCutButton.textContent = cut.length === 1 ? "Show the text" : "Show the first text";
   };
+  const showFacesNote = () => {
+    const count = collage.countCutPhotos();
+    element("faces-note").textContent = missingText(count);
+    element("show-cut-faces").hidden = count === 0;
+  };
   const goBackTo = (pick: () => void) => {
     content.setAttribute("final-focus", "#collage");
     dialog.open = false;
     pick();
   };
   showSoftButton.addEventListener("click", () => goBackTo(() => collage.showSoftPhotos(scale.value as PictureScale)));
+  element("show-cut-faces").addEventListener("click", () => goBackTo(() => collage.showCutPhotos()));
   showCutButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstCutText!)));
 
   dialog.addEventListener("openchange", ({ detail }) => {
@@ -179,6 +190,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     showForFormat();
     showPrintNote();
+    showFacesNote();
     showCutNote();
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.

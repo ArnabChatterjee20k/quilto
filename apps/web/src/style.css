@@ -340,11 +340,13 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #print-note:empty,
+#faces-note:empty,
 #cut-note:empty {
   display: none;
 }
 
 #print-note,
+#faces-note,
 #cut-note {
   margin: 0;
   color: #b9b7b3;
@@ -352,6 +354,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #show-soft-photo,
+#show-cut-faces,
 #show-cut-text {
   align-self: start;
 }
@@ -1065,12 +1068,13 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #added-twice, #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
-#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note),
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note),
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note):not([hidden])) #everybody-note,
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
@@ -1161,7 +1165,8 @@ ui-progress-indicator {
 
 #skipped,
 #added-twice,
-#kept-note {
+#kept-note,
+#everybody-note {
   padding: 4px 4px 4px 16px;
 }
 
@@ -2572,19 +2577,19 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice) button,
+  :is(#saving-result, #added-twice, #everybody-note, #photo-round) button,
   #added-twice summary {
     padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice):not([hidden]) {
+  :is(#kept-note, #added-twice, #everybody-note):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice) > span {
+  :is(#kept-note, #added-twice, #everybody-note) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }

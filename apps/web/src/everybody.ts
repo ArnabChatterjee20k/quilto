@@ -16,10 +16,10 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     const readable = library.photosOf(choices.photoIds);
     const collage = collageFrom(choices, readable.length);
     const arrangement = choices.isFreeform ? choices.arrangement ?? freeform.arrangement : undefined; // Without one, these are the choices of now.
-    const { photoIds: ids, placements } = arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photosInPlaces(readable, choices), choices);
+    const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photosInPlaces(readable, choices), choices);
     const byId = new Map(readable.map((photo) => [photo.id, photo]));
     return {
-      collage: { ...collage, outline: arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage) }, ids, placements,
+      collage: { ...collage, outline: arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage) }, ids, placements, angles,
       photos: ids.map((id) => byId.get(id)!), crops: ids.map((id) => cropOf(id, choices.crops)),
     };
   }

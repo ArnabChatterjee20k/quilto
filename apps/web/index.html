@@ -39,6 +39,8 @@
           </ui-segmented-control>
           <p id="print-note" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
+          <p id="faces-note" aria-live="polite"></p>
+          <button type="button" id="show-cut-faces" hidden>See who is missing</button>
           <p id="cut-note" aria-live="polite"></p>
           <button type="button" id="show-cut-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
@@ -170,8 +172,16 @@
         <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 
+      <div id="everybody-note" class="message" hidden>
+        <span id="everybody-note-text"></span>
+        <button type="button" id="look-at-cut" class="quiet"></button>
+        <button type="button" id="show-everybody" class="quiet accent">Show everybody</button>
+        <button type="button" id="dismiss-everybody-note" class="quiet">Dismiss</button>
+      </div>
+
       <div id="photo-round" class="message" role="group" hidden>
         <button type="button" id="next-in-round" class="quiet"></button>
+        <button type="button" id="solve-round" class="quiet" hidden></button>
         <button type="button" id="dismiss-round" class="quiet accent">Dismiss</button>
       </div>
 
