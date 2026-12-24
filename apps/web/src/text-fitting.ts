@@ -1,6 +1,7 @@
 import type { CanvasSize, CollageText } from "@quilto/engine";
-import { textLimits } from "@quilto/engine";
-import { textFit } from "./text-drawing.ts";
+import { changeText, textLimits } from "@quilto/engine";
+import { placeOnCanvas } from "./text-dragging.ts";
+import { textFit, textFrame } from "./text-drawing.ts";
 
 /** As wide as a text gets by itself, as a share of the canvas's width. Only the person makes it wider. */
 export const WIDEST = 0.92;
@@ -15,7 +16,7 @@ export function withWords(before: CollageText, words: string, canvas: CanvasSize
   const text = { ...before, words };
   const widest = Math.max(WIDEST, before.width);
   const { widthForLines } = textFit(text);
-  return snug(withWholeWords(textFit(before).isBroken ? text : { ...text, width: Math.min(widest, widthForLines) }, widest), canvas);
+  return onCanvas(before, snug(withWholeWords(textFit(before).isBroken ? text : { ...text, width: Math.min(widest, widthForLines) }, widest), canvas), canvas);
 }
 
 /** Words for a new text. A long one gets smaller, so that it doesn't cover the whole collage. */
@@ -41,14 +42,24 @@ export function withFont(before: CollageText, font: CollageText["font"], canvas:
       if (textFit({ ...text, width: middle }).lineCount > lineCount) tooNarrow = middle;
       else width = middle;
     }
-  return snug(withWholeWords({ ...text, width }, widest), canvas);
+  return onCanvas(before, snug(withWholeWords({ ...text, width }, widest), canvas), canvas);
 }
 
 /** The text in another size. Its lines stay the same until it fills the canvas, and then break earlier. `before` is from when the slider was pressed. */
 export function withSize(before: CollageText, size: number, canvas: CanvasSize): CollageText {
   const width = Math.min(Math.max(WIDEST, before.width), (before.width * size) / before.size);
   const text = { ...before, size, width };
-  return snug({ ...text, width: Math.max(width, textFit(text).widthForWords) }, canvas);
+  return onCanvas(before, snug({ ...text, width: Math.max(width, textFit(text).widthForWords) }, canvas), canvas);
+}
+
+/** The text moved back onto the canvas if it is larger than `before`. */
+export function onCanvas(before: CollageText, text: CollageText, canvas: CanvasSize): CollageText {
+  return { ...text, ...placeOnCanvas(textFrame(before, canvas), canvas, textFrame(text, canvas), canvas) };
+}
+
+/** The texts for another canvas. A text takes more of the height of a flatter one. The same list if none has to move. */
+export function onOtherCanvas(texts: readonly CollageText[], before: CanvasSize, canvas: CanvasSize): readonly CollageText[] {
+  return texts.reduce((all, text) => changeText(all, text.id, placeOnCanvas(textFrame(text, before), before, textFrame(text, canvas), canvas)), texts);
 }
 
 /** The text with a frame just as wide as its lines, so that the handles are at the letters. Nothing moves. */

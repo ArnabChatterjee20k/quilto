@@ -114,11 +114,17 @@ test("texts are saved as they are on screen", async ({ page }) => {
     await page.getByRole("radio", { name: font }).click();
     await page.getByRole("radio", { name: backing }).click();
   }
+  // The first one is at the top, and gets a second line there.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Mia is 7!" }).click();
+  for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.locator("#text-words").fill("Mia is 7!\n24 December");
   await page.getByRole("slider", { name: "Text angle" }).focus();
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Done", exact: true }).last().click();
   await expect(page.locator("#text-toolbar")).toBeHidden();
-  await expectSavedAsShown(page, 0.004);
+  await expectSavedAsShown(page, 0.008); // The edges of many small letters.
 });
 
 test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {

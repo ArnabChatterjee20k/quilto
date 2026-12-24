@@ -46,6 +46,28 @@ export function resizedText(text: CollageText, frame: TextFrame, canvas: CanvasS
   return { ...middleMoved(frame.width * scale, frame.height * scale), width: text.width * scale, size: text.size * scale };
 }
 
+/** Between a text that was moved back onto the canvas and its edge, as a share of the canvas's width. */
+const EDGE_MARGIN = 0.015;
+
+/**
+ * Where a text has to go to be whole on the canvas after it grew from `before` to `after`: as near as possible, and in the
+ * middle in a direction it is too long for. If it didn't grow, it stays, because someone can put a text over the edge on purpose.
+ */
+export function placeOnCanvas(before: TextFrame, canvasBefore: CanvasSize, after: TextFrame, canvas: CanvasSize): Pick<CollageText, "x" | "y"> {
+  const [old, now] = [turnedSize(before, canvasBefore), turnedSize(after, canvas)];
+  const place = { x: after.x / canvas.width, y: after.y / canvas.height };
+  if (now.x <= old.x + 1e-6 && now.y <= old.y + 1e-6) return place;
+  const within = (at: number, size: number, margin: number) => (size + margin * 2 > 1 ? 0.5 : Math.max(size / 2 + margin, Math.min(1 - size / 2 - margin, at)));
+  return { x: within(place.x, now.x, EDGE_MARGIN), y: within(place.y, now.y, (EDGE_MARGIN * canvas.width) / canvas.height) };
+}
+
+/** The width and height that a turned frame takes, as shares of the canvas's. */
+function turnedSize({ width, height, angle }: TextFrame, canvas: CanvasSize): Point {
+  const turn = (angle * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  return { x: (width * cos + height * sin) / canvas.width, y: (width * sin + height * cos) / canvas.height };
+}
+
 /** Turned by clockwise degrees. It jumps to straight and to halfway between. */
 export function turnedText(text: CollageText, by: number): Place {
   const angle = text.angle + by;

@@ -34,8 +34,8 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
   expect(await ink(page)).toBeTruthy();
-  for (let i = 0; i < 4; i++) await page.locator("#undo").click();
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+  // Shuffle can choose the same layout as the click after it, and that is no step.
+  while ((await page.locator("#undo").getAttribute("title")) !== "Undo: Add text") await page.locator("#undo").click();
   await page.locator("#undo").click();
   await expect(page.locator("#text-summary")).toHaveText("None");
   await expect(page.locator("#texts")).toBeHidden();
@@ -55,6 +55,7 @@ test("a text without words is never added, and one that loses its words is gone"
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter"); // Back to the field.
   await expect(page.locator("#text-words")).toBeFocused();
+  await expect(page.locator("#picked-ring")).toBeHidden(); // Without a text, Enter picks a photo.
   await page.locator("#text-words").fill("");
   await page.keyboard.press("Escape");
   await expect(page.locator("#text-summary")).toHaveText("None");
@@ -162,6 +163,55 @@ test("fonts, sizes, colors and what is behind a text are one step each, and typi
   await expect(page.locator("#text-words")).toHaveValue("Hello");
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text size");
 });
+
+for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
+  test(`a text at the ${edgeName} stays whole while it grows, and undo puts it back`, async ({ page }) => {
+    await addText(page, "Mia is 7!");
+    await page.keyboard.press("Escape");
+    const [start, collage] = [await ring(page), await edge(page)];
+    const y = collage.y + collage.height / 2 + side * (collage.height / 2 - start.height / 2 - 4);
+    await drag(page, start, { x: start.x + 60, y });
+    const placed = await ring(page);
+    expect(placed.y).toBeCloseTo(y, 0); // It didn't grow, so it is where it was dropped.
+    const expectWhole = async () => {
+      const [text, collage] = [await ring(page), await edge(page)];
+      expect(text.y - text.height / 2).toBeGreaterThan(collage.y);
+      expect(text.y + text.height / 2).toBeLessThan(collage.y + collage.height);
+      expect(text.x - text.width / 2).toBeGreaterThan(collage.x);
+      expect(text.x + text.width / 2).toBeLessThan(collage.x + collage.width);
+      return text;
+    };
+    await page.locator("#text-words").focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("24 December");
+    const longer = await expectWhole();
+    expect(longer.x).toBeCloseTo(placed.x, 0);
+    await page.keyboard.press("Escape");
+    await page.locator("#undo").click();
+    await page.locator("#collage").focus();
+    expect(await ring(page)).toEqual(placed);
+
+    await page.getByRole("slider", { name: "Text size" }).focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
+    expect((await expectWhole()).height).toBeGreaterThan(placed.height);
+    for (let i = 0; i < 8; i++) await page.locator("#undo").click();
+    expect(await ring(page)).toEqual(placed);
+
+    for (const font of ["Pacifico", "Caveat"]) {
+      await page.getByRole("radio", { name: font }).click();
+      await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+      if (font === "Pacifico") await expectWhole(); // Its lines are higher.
+      await page.locator("#undo").click();
+    }
+    // The same text takes more of a flatter canvas's height.
+    await page.locator("summary", { hasText: "Size" }).click();
+    await page.getByRole("radio", { name: "Banner 2:1" }).click();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
+    await expectWhole();
+    await page.locator("#undo").click();
+    expect(await ring(page)).toEqual(placed);
+  });
 
 test("starting over takes texts away with the photos, and undo brings both back", async ({ page }) => {
   await addText(page, "For Grandma");

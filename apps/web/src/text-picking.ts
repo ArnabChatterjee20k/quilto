@@ -5,7 +5,7 @@ import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { movedText, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
-import { snug } from "./text-fitting.ts";
+import { onCanvas, snug } from "./text-fitting.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
@@ -28,6 +28,14 @@ const startingText: Omit<CollageText, "id"> = {
 
 /** The first text is mostly a title, and later ones say more. */
 const NEXT_SIZE = 0.06;
+
+/** Where a new text isn't on top of another one, from the middle down. In the middle when there is no room. */
+function freeHeight(texts: readonly CollageText[], canvas: CanvasSize): number {
+  const taken = texts.map((text) => textFrame(text, canvas)).map(({ y, height }) => ({ top: (y - height / 2) / canvas.height, bottom: (y + height / 2) / canvas.height }));
+  const half = (NEXT_SIZE * canvas.width) / canvas.height;
+  for (let y = startingText.y; y < 1 - half; y += 0.02) if (taken.every(({ top, bottom }) => y + half < top || y - half > bottom)) return y;
+  return startingText.y;
+}
 
 /** The collage as it is on screen. */
 export interface ShownCollage {
@@ -69,7 +77,7 @@ export function createTextPicking(
   let draft: CollageText | undefined;
   /** The font files that were there when its frame was made. */
   let draftFitsFiles = 0;
-  let drag: { readonly label: string; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
+  let drag: { readonly label: string; readonly text: CollageText; readonly handle: FrameHandle | undefined; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
   let guides: readonly SnapGuide[] = [];
   let heldKey: string | undefined;
   /** A press beside a text that was being typed only ends the typing. */
@@ -141,14 +149,14 @@ export function createTextPicking(
     const text = picked()!;
     const frame = textFrame(seen(text), shown.canvas);
     const { widthForWords } = textFit(seen(text));
-    const onCanvas = ({ x, y }: Point) => ({ x: (x - shown.view.offsetX) / shown.view.scale, y: (y - shown.view.offsetY) / shown.view.scale });
-    const from = onCanvas(at);
+    const fromWindow = ({ x, y }: Point) => ({ x: (x - shown.view.offsetX) / shown.view.scale, y: (y - shown.view.offsetY) / shown.view.scale });
+    const from = fromWindow(at);
     const startDirection = directionFrom(frame, from);
     const label = handle === undefined ? "Move text" : handle === "turn" ? "Turn text" : "Resize text";
     drag = {
-      label, draft,
+      label, text, handle, draft,
       to(at) {
-        const { x, y } = onCanvas(at);
+        const { x, y } = fromWindow(at);
         if (handle === "turn") return change(label, turnedText(text, directionFrom(frame, { x, y }) - startDirection));
         if (handle && handle !== "n" && handle !== "s") return change(label, resizedText(text, frame, shown.canvas, handle, x - from.x, y - from.y, widthForWords));
         const step = movedText(text, shown.canvas, x - from.x, y - from.y, SNAP_DISTANCE / shown.view.scale);
@@ -162,7 +170,12 @@ export function createTextPicking(
   function endDrag(): void {
     if (!drag) return;
     const text = picked();
-    if (text && drag.label === "Resize text") change(drag.label, snugPlace(text));
+    if (text && drag.label === "Resize text") {
+      const { x, y, width } = snug(seen(text), shown.canvas);
+      // More lines need more room. A corner is where the person put it.
+      const breaksLines = drag.handle === "e" || drag.handle === "w";
+      change(drag.label, { width, ...(breaksLines ? placeOf(onCanvas(seen(drag.text), { ...seen(text), x, y, width }, shown.canvas)) : { x, y }) });
+    }
     drag = undefined;
     guides = [];
     editing.endDrag();
@@ -173,6 +186,8 @@ export function createTextPicking(
     const { x, y, width } = snug(seen(text), shown.canvas);
     return { x, y, width };
   };
+
+  const placeOf = ({ x, y }: CollageText) => ({ x, y });
 
   function fitDraft(): void {
     draft = { ...draft!, ...snugPlace({ ...draft!, width: startingText.width }) };
@@ -193,10 +208,12 @@ export function createTextPicking(
     if (!resizes) return change(label, movedText(text, canvas, x * step, y * step, 0).place);
     if (y !== 0) {
       const size = Math.max(SMALLEST_TEXT, Math.min(textLimits.maxSize, text.size * KEY_SCALE ** -y));
-      return change(label, { size, width: (text.width * size) / text.size });
+      const width = (text.width * size) / text.size;
+      return change(label, { size, width, ...placeOf(onCanvas(seen(text), { ...seen(text), size, width }, canvas)) });
     }
     const { widthForWords, widthForLines } = textFit(seen(text));
-    change(label, { width: Math.max(widthForWords, Math.min(widthForLines, text.width + (x * step * 2) / canvas.width)) });
+    const width = Math.max(widthForWords, Math.min(widthForLines, text.width + (x * step * 2) / canvas.width));
+    change(label, { width, ...placeOf(onCanvas(seen(text), { ...seen(text), width }, canvas)) });
   }
 
   function endKeyDrag(): void {
@@ -224,7 +241,7 @@ export function createTextPicking(
       return;
     }
     event.preventDefault();
-  });
+  }, { capture: true });
   canvas.addEventListener("pointerdown", () => {
     wasTyping = document.activeElement?.id === "text-words";
     typesOnClick = false;
@@ -293,9 +310,7 @@ export function createTextPicking(
       pick(undefined);
       photos.unpick();
       const { font, color, backing } = texts.at(-1) ?? startingText;
-      // Below the others, so it isn't on top of one.
-      let y = startingText.y;
-      while (y < 0.9 && texts.some((text) => Math.abs(text.x - startingText.x) < 0.2 && Math.abs(text.y - y) < 0.1)) y += 0.12;
+      const y = freeHeight(texts, shown.canvas);
       draft = { ...startingText, id: crypto.randomUUID(), y, font, color, backing, size: texts.length > 0 ? NEXT_SIZE : startingText.size };
       fitDraft();
       pickedId = draft.id;

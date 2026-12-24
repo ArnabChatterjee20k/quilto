@@ -1,6 +1,6 @@
 import type { CollageText } from "@quilto/engine";
 import { describe, expect, it } from "vitest";
-import { movedText, resizedText, SMALLEST_TEXT, turnedText } from "../src/text-dragging.ts";
+import { movedText, placeOnCanvas, resizedText, SMALLEST_TEXT, turnedText } from "../src/text-dragging.ts";
 
 const canvas = { width: 1000, height: 500 };
 const text: CollageText = {
@@ -49,5 +49,41 @@ describe("dragging a text", () => {
     expect(turnedText(text, 48)).toEqual({ angle: 45 });
     expect(turnedText(text, 60)).toEqual({ angle: 60 });
     expect(turnedText({ ...text, angle: 170 }, 8)).toEqual({ angle: 180 });
+  });
+});
+
+describe("a text that grew", () => {
+  const margin = 15; // Canvas pixels, for this canvas.
+  const at = (x: number, y: number, width: number, height: number, angle = 0) => ({ x, y, width, height, angle });
+  const placed = (before: ReturnType<typeof at>, after: ReturnType<typeof at>, canvasBefore = canvas, now = canvas) => {
+    const { x, y } = placeOnCanvas(before, canvasBefore, after, now);
+    return [x * now.width, y * now.height].map((length) => Math.round(length * 1000) / 1000);
+  };
+
+  it("moves only as far as it has to, at every edge", () => {
+    expect(placed(at(500, 60, 200, 60), at(500, 60, 200, 160))).toEqual([500, 80 + margin]);
+    expect(placed(at(500, 450, 200, 60), at(500, 450, 200, 160))).toEqual([500, 500 - 80 - margin]);
+    expect(placed(at(120, 250, 200, 60), at(120, 250, 400, 60))).toEqual([200 + margin, 250]);
+    expect(placed(at(900, 250, 100, 60), at(900, 250, 400, 60))).toEqual([1000 - 200 - margin, 250]);
+    expect(placed(at(500, 250, 200, 60), at(500, 250, 400, 160))).toEqual([500, 250]);
+  });
+
+  it("counts with its turned box", () => {
+    expect(placed(at(500, 120, 200, 60, 90), at(500, 120, 400, 60, 90))).toEqual([500, 200 + margin]);
+    const [x, y] = placed(at(40, 250, 100, 40, 30), at(40, 250, 300, 100, 30));
+    expect(x).toBeCloseTo(150 * Math.cos(Math.PI / 6) + 50 * Math.sin(Math.PI / 6) + margin, 2);
+    expect(y).toBe(250);
+  });
+
+  it("goes to the middle in a direction it doesn't fit in", () => {
+    expect(placed(at(300, 60, 200, 60), at(300, 60, 200, 700))).toEqual([300, 250]);
+    expect(placed(at(300, 60, 200, 60), at(300, 60, 1200, 60))).toEqual([500, 60]);
+  });
+
+  it("stays over the edge where someone put it until it grows, also on a canvas that leaves it as much room", () => {
+    expect(placed(at(0, 10, 200, 60), at(0, 10, 200, 60))).toEqual([0, 10]);
+    expect(placed(at(0, 10, 200, 60), at(0, 10, 150, 60))).toEqual([0, 10]);
+    expect(placed(at(0, 10, 200, 60), at(0, 40, 200, 60), canvas, { width: 1000, height: 2000 })).toEqual([0, 40]);
+    expect(placed(at(500, 40, 200, 60), at(500, 20, 200, 60), canvas, { width: 1000, height: 250 })).toEqual([500, 30 + margin]);
   });
 });
