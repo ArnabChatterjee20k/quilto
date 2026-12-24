@@ -2628,7 +2628,7 @@ test("a narrow photo has no handles on its short sides", async ({ page }) => {
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
   await page.getByRole("slider", { name: "Photo width" }).press("Home");
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(7);
-  for (const side of ["n", "s"]) await expect(page.locator(`[data-handle=${side}]`)).toBeHidden();
+  for (const side of ["n", "s"]) await expect(page.locator(`#picked-ring [data-handle=${side}]`)).toBeHidden();
 });
 
 test("a padlock is never beside the collage", async ({ page }) => {
@@ -2750,12 +2750,12 @@ test("a click on a handle picks the other photo that is seen there", async ({ pa
   const [first, , third] = await startFreeform(page, 4);
   await page.mouse.click(third!.x, third!.y);
   await nextFrame(page);
-  const turn = (await page.locator("[data-handle=turn]").boundingBox())!;
+  const turn = (await page.locator("#picked-ring [data-handle=turn]").boundingBox())!;
   await page.mouse.click(turn.x + turn.width / 2, turn.y + turn.height / 2);
   await expect(page.locator("#status")).toContainText("Photo 1 of 4");
   // Where there is no other photo, nothing changes.
   await nextFrame(page);
-  const corner = (await page.locator("[data-handle=nw]").boundingBox())!;
+  const corner = (await page.locator("#picked-ring [data-handle=nw]").boundingBox())!;
   await page.mouse.click(corner.x + 3, corner.y + 3);
   await expect(page.locator("#picked-ring")).toBeVisible();
   await page.mouse.click(first.x, first.y);
@@ -3666,7 +3666,7 @@ async function startWithOnePhoto(page: Page): Promise<Box> {
 }
 
 async function dragHandle(page: Page, name: string, by: Point): Promise<void> {
-  const { x, y, width, height } = (await page.locator(`[data-handle=${name}]`).boundingBox())!;
+  const { x, y, width, height } = (await page.locator(`#picked-ring [data-handle=${name}]`).boundingBox())!;
   const from = { x: x + width / 2, y: y + height / 2 };
   await drag(page, from, { x: from.x + by.x, y: from.y + by.y });
   await nextFrame(page);

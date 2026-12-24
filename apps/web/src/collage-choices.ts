@@ -68,7 +68,7 @@ export const startingChoices: CollageChoices = {
 
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text on it. */
 export function withoutPersonalThings({ background }: CollageChoices): Pick<CollageChoices, "background" | "texts"> {
-  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: [] };
+  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts };
 }
 
 export const widestGap = 50;

@@ -84,8 +84,8 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(ring).toBeVisible();
   await drag(await middle(ring), { x: 120, y: 70 });
-  await drag(await middle(page.locator("[data-handle=turn]")), { x: 90, y: 40 });
-  await drag(await middle(page.locator("[data-handle=se]")), { x: 30, y: 50 });
+  await drag(await middle(page.locator("#picked-ring [data-handle=turn]")), { x: 90, y: 40 });
+  await drag(await middle(page.locator("#picked-ring [data-handle=se]")), { x: 30, y: 50 });
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(undo).toHaveAttribute("title", "Undo: Resize photo");
   await page.getByRole("button", { name: "Bring to front" }).click();

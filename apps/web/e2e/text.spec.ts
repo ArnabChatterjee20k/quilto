@@ -276,9 +276,10 @@ async function swipe(page: Page, from: { x: number; y: number }, to: { x: number
   const client = await page.context().newCDPSession(page);
   const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
     client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
-  await send("touchStart", from);
-  for (let i = 1; i <= 5; i++) await send("touchMove", { x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 });
-  await send("touchEnd");
+  // Nothing may hold up the page, or the finger seems to rest before it moves.
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+  const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
+  await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
 }
 
 /** Browsers for tests have no keyboard on the screen, so this only says that one covers the bottom. */
