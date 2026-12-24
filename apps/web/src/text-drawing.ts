@@ -61,7 +61,7 @@ export function wordFrames(text: CollageText, canvas: CanvasSize): readonly Word
   const frame = frameOf(text, canvas, lines.length);
   const scale = (text.size * canvas.width) / EM;
   const context = toMeasure();
-  prepare(context, text);
+  prepareLetters(context, text);
   const { leftOf, baselineOf } = placesOfLines(text, frame.width / scale, frame.height / scale);
   const beside = text.backing.kind === "outline" ? (OUTLINE_WIDTH + fontShapes[text.font].bolder * EM) / 2 : 0;
   const turn = (text.angle * Math.PI) / 180;
@@ -136,7 +136,7 @@ export interface TextFit {
 export function textFit(text: CollageText): TextFit {
   const lines = linesOf(text);
   const context = toMeasure();
-  prepare(context, text);
+  prepareLetters(context, text);
   const needed = widthsNeeded(text.words, (words) => context.measureText(words).width);
   const share = (width: number) => ((width + PADDING_X * 2 + ROOM_STEP) * text.size) / EM; // `roomOf` can round it down.
   return {
@@ -170,7 +170,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
   context.translate(frame.x, frame.y);
   context.rotate((text.angle * Math.PI) / 180);
   context.scale(scale, scale);
-  prepare(context, text);
+  prepareLetters(context, text);
 
   const { middleOf, baselineOf, leftOf } = placesOfLines(text, width, height);
   const eachLine = (context: Context, draw: (words: string, x: number, y: number) => void) =>
@@ -230,7 +230,7 @@ function shadowOf(
   const canvas = new OffscreenCanvas(Math.ceil((right - left) * scale), Math.ceil((bottom - top) * scale));
   const context = canvas.getContext("2d", { willReadFrequently: true })!; // So it looks the same on every graphics card.
   context.scale(canvas.width / (right - left), canvas.height / (bottom - top));
-  prepare(context, text);
+  prepareLetters(context, text);
   context.shadowColor = color;
   // The letters themselves are drawn beside the canvas. Shadows don't follow the context's scale.
   const aside = right - left;
@@ -245,7 +245,7 @@ function shadowOf(
 function linesOf(text: CollageText): readonly TextLine[] {
   return kept(keptLines, shapeOf(text), () => {
     const context = toMeasure();
-    prepare(context, text);
+    prepareLetters(context, text);
     return breakLines(text.words, roomOf(text), (words) => context.measureText(words).width);
   });
 }
@@ -274,7 +274,7 @@ function frameOf({ x, y, width, size, angle, font }: CollageText, canvas: Canvas
   return { x: x * canvas.width, y: y * canvas.height, width: width * canvas.width, height, angle };
 }
 
-function prepare(context: Context, { font }: CollageText): void {
+export function prepareLetters(context: Context, { font }: Pick<CollageText, "font">): void {
   context.font = cssFont(font);
   context.textAlign = "left";
   context.textBaseline = "alphabetic";
