@@ -36,7 +36,7 @@ export const photoLooks: readonly PhotoLook[] = [
   { id: "black-and-white", name: "Black and white", adjustments: { brightness: 0, contrast: 25, saturation: -100, warmth: 0, fade: 0 } },
 ];
 
-/** Warmth, brightness, contrast, saturation and fade, from -1 to 1. What `adjustColor` and the renderer's shader take. */
+/** Warmth, brightness, contrast, saturation and fade, from -1 to 1. What `adjustPixels` and the renderer's shader take. */
 export type AdjustmentAmounts = readonly [warmth: number, brightness: number, contrast: number, saturation: number, fade: number];
 
 /**

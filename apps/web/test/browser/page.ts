@@ -546,8 +546,9 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
   const picture = await pictureOf({ gap: 0, adjustments: photoLooks[1]!.adjustments });
   const whole = await drawn(picture, 1);
   for (const rows of [64, 101, 400]) {
-    const { count, most } = compare(await drawn(picture, 1, 1200 * rows), whole, 2);
-    expect(count === 0, `bands of ${rows} rows: ${count} pixels differ, most ${most}`);
+    // Rounded by place, so a wrong place shows as many pixels that are one step off.
+    const { count, most } = compare(await drawn(picture, 1, 1200 * rows), whole, 0);
+    expect(count <= (whole.length / 4) * 0.01 && most <= 2, `bands of ${rows} rows: ${count} of ${whole.length / 4} pixels differ, most ${most}`);
   }
 };
 checks["adjustments that change nothing give the same pixels as none"] = async () => {
