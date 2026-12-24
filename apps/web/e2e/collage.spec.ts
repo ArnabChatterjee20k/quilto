@@ -595,7 +595,7 @@ test.describe("on a phone", () => {
       return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
     });
     const seen: string[] = [];
-    for (const [key, count] of [["Tab", 6], ["Shift+Tab", 5]] as const) {
+    for (const [key, count] of [["Tab", 7], ["Shift+Tab", 6]] as const) {
       for (let i = 0; i < count; i++) {
         await page.keyboard.press(key);
         await nextFrame(page);
@@ -4654,6 +4654,36 @@ test("a photo shows its face, until the person crops it and again after a reset"
   await page.getByRole("button", { name: "Reset" }).click();
   await nextFrame(page);
   await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const));
+});
+
+test("a photo in a frame shows its face, on screen and while it is cropped, and so does one that replaces it", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [photoWithLowFace, { name: "plain.jpg", width: 1200, height: 3000, topColor: TOP, color: BOTTOM }]));
+  await importFinished(page, "2 photos");
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await openSection(page, "Size");
+  await page.getByRole("radio", { name: "Banner 2:1" }).click();
+  await openSection(page, "Photo style");
+  for (const [kind, color] of [["Border", "#1a1a1a"], ["Print", "#ffffff"]] as const) {
+    await page.locator("#frame").getByRole("radio", { name: kind, exact: true }).click();
+    await page.locator("#frame-width").getByRole("slider").press("End");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    const ring = await boxOf(page, "#picked-ring");
+    const inside = { x: ring.x + 24, y: ring.y + 24, width: ring.width - 48, height: ring.height - 48 };
+    await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
+    await expectColors(page, [[{ x: ring.x + 5, y: ring.y + ring.height / 2 }, color]]);
+    await startCropping(page);
+    await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const));
+    await page.keyboard.press("Escape");
+    const [replacement] = await generatePhotos(page, [{ ...photoWithLowFace, name: `${kind}.jpg`, width: 1000, height: 2800 }]);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Replace with another photo" }).click();
+    await (await chooser).setFiles(replacement!);
+    await expect(page.locator("#status")).toHaveText("Photo replaced");
+    await expectColors(page, corners(inside).map((at) => [at, BOTTOM] as const), FACE_WAIT_MS);
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("a photo doesn't move to its face while it is being cropped", async ({ page }) => {

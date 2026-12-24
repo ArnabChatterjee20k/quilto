@@ -2105,7 +2105,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons are in one row. */
-@container (width < 660px) {
+@container (width < 740px) {
   #photo-toolbar {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -2123,6 +2123,10 @@ body[data-keyboard] {
 
   #photo-toolbar .more + span {
     text-transform: capitalize;
+  }
+
+  [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
+    display: none; /* The text is longer while the person picks the other photo. */
   }
 }
 
@@ -2207,7 +2211,6 @@ body[data-keyboard] {
   }
 
   .hint,
-  [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]),
   .message:not([hidden]) ~ #zoom {
     display: none;
   }
