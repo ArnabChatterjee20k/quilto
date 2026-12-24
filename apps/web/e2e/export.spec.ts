@@ -486,7 +486,9 @@ test("Export says which photo is too small for its place in print, and shows it"
 test("in a low window, Export says that there is a note below, and Tab keeps what has the focus in sight", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
   await page.setViewportSize({ width: 568, height: 320 });
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
   const [note, goToNote] = [dialog.locator("#print-note"), dialog.getByRole("button", { name: "Note below" })];
