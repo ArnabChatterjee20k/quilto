@@ -737,8 +737,8 @@ test("at most six photos are decoded at once, and every picture is closed", asyn
 
   await page.evaluate(() => window.letFilesDecode());
   await importFinished(page, "12 photos");
-  // Each photo is opened as an original and as a thumbnail.
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 24, closed: 24 });
+  // Each photo is opened as an original, as a small copy to find faces in, and as a thumbnail.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 36, closed: 36 });
 });
 
 test("starting over closes the pictures waiting to be drawn, and photos that undo can no longer reach free their space", async ({ page }) => {
@@ -755,7 +755,7 @@ test("starting over closes the pictures waiting to be drawn, and photos that und
   await expect.poll(() => pictures(page).then(({ received }) => received)).toBe(7);
   await page.getByRole("button", { name: "Start over" }).click();
   await page.evaluate(() => window.drawHeldFrames());
-  await expect.poll(() => pictures(page)).toMatchObject({ opened: 14, closed: 14 });
+  await expect.poll(() => pictures(page)).toMatchObject({ opened: 21, closed: 21 });
   expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(3); // For undo.
 
   // Back to the start, and on with another photo: nothing leads to the earlier ones any more.
@@ -771,7 +771,7 @@ test("starting over closes the pictures that are on their way", async ({ page })
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(6);
   await page.getByRole("button", { name: "Start over" }).click();
   await page.evaluate(() => window.letFilesDecode());
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, received: 6, opened: 12, closed: 12 });
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, received: 6, opened: 18, closed: 18 });
   expect((await page.evaluate(() => window.rendererStats())).thumbnailCount).toBe(0);
 });
 
@@ -808,8 +808,8 @@ test("originals decoded for sharper copies are closed, and so are the copies", a
   await choose(page, await solidPhotos(page, [[1200, 1200]]));
   await importFinished(page, "1 photo");
   await expect.poll(() => sharperCopyCount(page)).toBe(1);
-  // Opened: the original twice and the thumbnail. The copy comes from a canvas and is only counted when it closes.
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 3, closed: 4 });
+  // Opened: the original twice, the small copy and the thumbnail. The copy comes from a canvas and is only counted when it closes.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 4, closed: 5 });
 });
 
 test("photos added during an import go after the earlier ones", async ({ page }) => {
@@ -1452,7 +1452,7 @@ test("a photo that is being decoded isn't decoded again when more are added", as
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(3);
   await page.evaluate(() => window.letFilesDecode());
   await importFinished(page, "3 photos");
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 6, closed: 6 });
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 9, closed: 9 });
 });
 
 test("a held key is one undo step, and an interrupted slider drag ends", async ({ page }) => {
