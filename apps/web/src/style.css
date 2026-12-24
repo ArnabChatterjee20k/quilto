@@ -486,6 +486,22 @@ canvas[data-is-lost] {
   gap: 4px;
 }
 
+#kept-collages li > div:not(.kept-collage) {
+  display: flex;
+}
+
+/* Side by side, they would leave no room for the name. */
+@media (width < 600px) {
+  #kept-collages li {
+    flex-wrap: wrap;
+  }
+
+  #kept-collages li > div:not(.kept-collage) {
+    width: 100%;
+    margin: -12px 0 0 74px;
+  }
+}
+
 .kept-collage {
   display: flex;
   flex: 1;
@@ -519,6 +535,16 @@ button.kept-collage:hover {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.kept-collage strong:has(span) {
+  display: flex;
+  white-space: pre;
+}
+
+.kept-collage strong > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The whole collage, however wide or tall it is. */

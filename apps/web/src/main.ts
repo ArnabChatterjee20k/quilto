@@ -599,8 +599,13 @@ const leave = createLeaving({
 }, announce);
 // Its tab may be closed next. While somebody edits, no time goes into this picture.
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && !isLeaving && void keepPictureOfCollage());
+let opensCopy = false;
 const showCollages = createCollageList({
-  open: (id) => void leave(() => goTo(id)),
+  open(id) {
+    opensCopy = false; // The other one was chosen after it.
+    void leave(() => goTo(id));
+  },
+  copy: (id, name) => void copyCollage(id, name),
   delete: (collage) => keeping.deleteOther(collage),
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
@@ -820,6 +825,15 @@ function keepPictureOfCollage(): Promise<void> {
     return collagePicture(collage, textsOf(editing.choices), (width, height) =>
       renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf)));
   });
+}
+
+/** The copy opens at once, unless the person went on with something else meanwhile. Then it is in the list. */
+async function copyCollage(id: string, name: string): Promise<void> {
+  opensCopy = true;
+  const copy = await keeping.copyOther(id);
+  if (!copy.id) announce(keepingNotes.showNotCopied(name, copy.hasNoRoom));
+  else if (opensCopy && document.body.hasAttribute("data-empty") && !isMoreComing()) void leave(() => goTo(copy.id));
+  else announce(`The copy of ${name} is in “Your collages”`);
 }
 
 /** To a kept collage, or to a new one. The page starts again, so nothing of this one can get into the other. */

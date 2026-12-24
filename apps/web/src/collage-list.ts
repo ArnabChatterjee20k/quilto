@@ -9,10 +9,13 @@ const dayOf = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }
 const dayAndYearOf = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
 const timeOf = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
+const COPY = " (copy)";
+
 /** What pressing something in the list does. */
 export interface CollageListActions {
   open(id: string): void;
   delete(collage: OtherCollage): void;
+  copy(id: string, name: string): void;
   bringBack(id: string): void;
 }
 
@@ -23,12 +26,12 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
   let shown = "";
   let pictureUrls: string[] = [];
 
-  function itemFor(collage: OtherCollage): HTMLLIElement {
-    const { id, isOpen, isDeleted, firstPhotos, picture } = collage;
+  function itemFor(collage: OtherCollage, canCopy: boolean): HTMLLIElement {
+    const { id, isOpen, isDeleted, isCopying, isCopy, firstPhotos, picture } = collage;
     const { name, line } = describe(collage, new Date());
     const item = document.createElement("li");
     item.dataset.id = id;
-    const canOpen = !isOpen && !isDeleted;
+    const canOpen = !isOpen && !isDeleted && !isCopying;
     const main = document.createElement(canOpen ? "button" : "div");
     main.className = "kept-collage";
     const pictures = document.createElement("span");
@@ -41,18 +44,31 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
       return image;
     }));
     const text = document.createElement("span");
-    text.append(textIn("strong", name), textIn("span", isDeleted ? "Deleted" : isOpen ? "Open in another tab" : line));
+    text.append(textIn("strong", name), textIn("span", isDeleted ? "Deleted" : isCopying ? "Copying…" : isOpen ? "Open in another tab" : line));
+    if (isCopy) text.firstElementChild!.replaceChildren(textIn("span", name.slice(0, -COPY.length)), COPY); // Also when the name is cut off.
     text.lastElementChild!.className = "note";
     main.append(pictures, text);
     item.append(main);
+    const copy = () => {
+      const made = button("Make a copy", `Make a copy of ${name}, ${line}`, () => {
+        if (!canCopy) return;
+        announce(`Copying ${name}`);
+        actions.copy(id, name);
+      });
+      if (!canCopy) made.ariaDisabled = "true"; // It can still have the focus.
+      return made;
+    };
     if (canOpen) {
       (main as HTMLButtonElement).type = "button";
       main.addEventListener("click", () => actions.open(id));
-      item.append(button("Delete", `Delete ${name}, ${line}`, () => {
+      const buttons = document.createElement("div");
+      buttons.append(copy(), button("Delete", `Delete ${name}, ${line}`, () => {
         actions.delete(collage);
         announce(`${name} was deleted. Undo is there for 10 seconds.`);
       }));
-    } else if (isDeleted) item.append(button("Undo", `Undo deleting ${name}, ${line}`, () => {
+      item.append(buttons);
+    } else if (isCopying) item.append(copy());
+    else if (isDeleted) item.append(button("Undo", `Undo deleting ${name}, ${line}`, () => {
       actions.bringBack(id);
       announce(`${name} is back`);
     }));
@@ -64,16 +80,18 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
     if (now === shown) return; // Nobody should lose a button that is about to be pressed.
     shown = now;
     const focused = document.activeElement;
+    const pressed = focused?.textContent;
     const focusedId = focused?.closest<HTMLElement>("#kept-collages li")?.dataset.id;
     for (const url of pictureUrls) URL.revokeObjectURL(url);
     pictureUrls = [];
-    list.replaceChildren(...collages.map(itemFor));
+    list.replaceChildren(...collages.map((collage) => itemFor(collage, !collages.some(({ isCopying }) => isCopying))));
     section.hidden = collages.length === 0;
     if (collages.length > 0) explainOnce();
     if (focusedId === undefined) return;
     const sameItem = [...list.children].find((item) => (item as HTMLElement).dataset.id === focusedId);
-    // The last button, because Delete and Undo take each other's place.
-    ([...(sameItem?.querySelectorAll("button") ?? [])].at(-1) ?? document.querySelector<HTMLElement>("#empty button")!).focus({ preventScroll: true });
+    const buttons = [...(sameItem?.querySelectorAll("button") ?? [])];
+    // Or the last button, because Delete and Undo take each other's place.
+    (buttons.find(({ textContent }) => textContent === pressed) ?? buttons.at(-1) ?? document.querySelector<HTMLElement>("#empty button")!).focus({ preventScroll: true });
   };
 }
 
@@ -86,14 +104,14 @@ function explainOnce(): void {
 }
 
 /** It has no name of its own: its title or first text, or else the day it was last changed. */
-export function describe({ words, photoCount, changedAt }: Pick<OtherCollage, "words" | "photoCount" | "changedAt">, now: Date): { name: string; line: string } {
+export function describe({ words, isCopy, photoCount, changedAt }: Pick<OtherCollage, "words" | "isCopy" | "photoCount" | "changedAt">, now: Date): { name: string; line: string } {
   const changed = new Date(changedAt);
   const day = (changed.getFullYear() === now.getFullYear() ? dayOf : dayAndYearOf).format(changed);
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const ownWords = words?.trim().replace(/\s+/g, " ");
   const when = changed.toDateString() === now.toDateString() ? "today " : changed.toDateString() === yesterday.toDateString() ? "yesterday " : ownWords ? `${day}, ` : "";
   const photos = photoCount === 1 ? "1 photo" : `${numbers.format(photoCount)} photos`;
-  return { name: ownWords || day, line: `${photos}, ${when}${timeOf.format(changed)}` };
+  return { name: (ownWords || day) + (isCopy ? COPY : ""), line: `${photos}, ${when}${timeOf.format(changed)}` };
 }
 
 function button(text: string, label: string, onClick: () => void): HTMLButtonElement {

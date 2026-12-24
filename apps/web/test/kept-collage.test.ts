@@ -39,6 +39,11 @@ describe("readCollage", () => {
       expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
+  it("knows what a copy was called, and only takes words for that", () => {
+    expect(read({ ...stored, copiedWords: "Lisbon" }).copiedWords).toBe("Lisbon");
+    expect(read({ ...stored, copiedWords: 5 })).toMatchObject({ copiedWords: undefined, isRepaired: false });
+  });
+
   it("gives back a size of the person's own", () => {
     for (const size of [{ width: 40, height: 30, unit: "cm" }, { width: 8.8, height: 2.2, unit: "cm" }, { width: 118, height: 29.5, unit: "in" }, { width: 100, height: 400, unit: "px" }] as const) {
       const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, size } });
