@@ -2598,7 +2598,7 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
 
   await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y - 250 });
   await nextFrame(page);
-  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+  await expectColors(page, [[{ x: middleOf(frame).x, y: frame.y + frame.height * 0.9 }, BOTTOM]]); // The middle is close to where the colors meet.
   const moved = await boxOf(page, "#crop-whole");
   expect(moved.y).toBeCloseTo(whole.y - frame.height - 245, 0);
   await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
