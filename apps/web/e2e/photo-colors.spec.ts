@@ -110,7 +110,7 @@ test("opening the section gets the graphics ready for the first change of the co
   const programs = () => page.evaluate(() => Number(document.body.dataset.programs));
   const before = await programs();
   await open(page);
-  await expect.poll(programs).toBe(before + 1);
+  await expect.poll(programs).toBe(before + 2); // The previews need the second one, for photos with a shadow or a frame.
   const afterChange = await page.evaluate(async () => {
     const { renderer } = window;
     const { draw } = renderer;
@@ -123,7 +123,7 @@ test("opening the section gets the graphics ready for the first change of the co
     document.querySelectorAll<HTMLElement>("#photo-looks [role=radio]")[2]!.click();
     return drawn;
   });
-  expect(Number(afterChange)).toBe(before + 1);
+  expect(Number(afterChange)).toBe(before + 2);
   await expect(page.locator("#photo-colors-summary")).not.toHaveText("Original");
 });
 

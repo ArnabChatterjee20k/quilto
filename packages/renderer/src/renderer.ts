@@ -511,15 +511,23 @@ export function createRenderer(
   }
 
   /**
-   * Only the program that a change would need now. With two, a change right after would wait for both.
-   * Outside the element: the browser then has nothing to put on the screen, and doesn't wait for the graphics.
+   * First the program that a change would need now. The previews of the presets need the other one right after the first
+   * change, but with both under way a quick change would wait for both. So that one follows only while nothing changes.
    */
   async function prepareAdjustments(): Promise<void> {
-    if (disposed || gl!.isContextLost()) return;
     const isStyled = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
-    const name = nameOfResources(isStyled, true);
+    const shown = collage;
+    await prepareResources(isStyled, true);
+    await new Promise((resolve) => setTimeout(resolve, PAUSE_BEFORE_NEXT_MS));
+    if (collage === shown) await prepareResources(!isStyled, true);
+  }
+
+  /** Outside the element: the browser then has nothing to put on the screen, and doesn't wait for the graphics. */
+  async function prepareResources(isStyled: boolean, isAdjusted: boolean): Promise<void> {
+    if (disposed || gl!.isContextLost()) return;
+    const name = nameOfResources(isStyled, isAdjusted);
     if (resources.has(name) || startedPrograms.has(name)) return;
-    const started = startPhotoProgram(gl!, isStyled, true);
+    const started = startPhotoProgram(gl!, isStyled, isAdjusted);
     startedPrograms.set(name, started);
     const parallel = gl!.getExtension("KHR_parallel_shader_compile");
     // A change that comes first takes it over, and a lost context ends it.
@@ -533,7 +541,7 @@ export function createRenderer(
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     gl!.viewport(0, 0, WARM_UP_SIZE, WARM_UP_SIZE);
     gl!.disable(gl!.SCISSOR_TEST);
-    warmUp(gl!, resourcesFor(isStyled, true));
+    warmUp(gl!, resourcesFor(isStyled, isAdjusted));
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.deleteFramebuffer(framebuffer);
     gl!.deleteRenderbuffer(pixels);
@@ -935,6 +943,8 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
 }
 
 const WARM_UP_SIZE = 8;
+/** Between two programs that are prepared, to see whether something changes. */
+const PAUSE_BEFORE_NEXT_MS = 300;
 
 /**
  * Draws one small placeholder and clears it. Graphics drivers finish compiling at the first draw, and the first frame

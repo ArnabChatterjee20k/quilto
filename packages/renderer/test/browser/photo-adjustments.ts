@@ -180,12 +180,13 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
       const calls = countCalls(stage.gl, ["linkProgram", "fenceSync", "deleteSync", ...kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`])]);
       await stage.renderer.prepareAdjustments();
       await stage.renderer.prepareAdjustments();
-      expectEqual(calls.linkProgram, 1, "programs built ahead");
+      expectEqual(calls.linkProgram, 2, "programs built ahead, with and without a style");
       expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
       for (const kind of kinds) expectEqual(calls[`delete${kind}`], calls[`create${kind}`], `deleted ${kind}s`);
       expectSame(show(stage, { photoStyle }, placements), plain);
       expectSame(show(stage, { photoStyle, adjustments: STRONG }, placements), changed);
-      expectEqual(calls.linkProgram, 1, "programs after the first change");
+      show(stage, { photoStyle: photoStyle.shadow ? {} : { shadow: { strength: 0.4, softness: 8, distance: 3 } }, adjustments: STRONG }, placements);
+      expectEqual(calls.linkProgram, 2, "programs after the first change");
     }
   },
 
@@ -197,7 +198,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
     const preparing = stage.renderer.prepareAdjustments();
     const changed = show(stage, { adjustments: STRONG }, placements);
     await preparing;
-    expectEqual(calls.linkProgram, 1, "programs");
+    expectEqual(calls.linkProgram, 1, "programs, as the other one waits while something changes");
     expectSame(show(stage, { adjustments: STRONG }, placements), changed);
     show(stage, { photoStyle: { shadow: { strength: 0.4, softness: 8, distance: 3 } } }, placements); // It has a program of its own.
     const lost = stage.renderer.prepareAdjustments();
