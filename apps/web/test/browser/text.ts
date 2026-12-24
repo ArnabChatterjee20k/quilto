@@ -1,5 +1,7 @@
-import { textFonts, textLimits } from "@quilto/engine";
+import { collagePresets, lookOf, placeLayout, textFonts, textLimits } from "@quilto/engine";
 import type { Color, CollageText, TextBacking } from "@quilto/engine";
+import { canvasSizes, collageFrom, startingChoices, textsOf } from "../../src/collage-choices.ts";
+import type { CollageChoices } from "../../src/collage-choices.ts";
 import { drawTexts, isWordCutOff, textFrame, wordFrames } from "../../src/text-drawing.ts";
 import { cssFont, loadTextFonts } from "../../src/text-fonts.ts";
 import { placeTitle } from "../../src/title-strip.ts";
@@ -53,6 +55,29 @@ function inkOf(pixels: Uint8ClampedArray): { left: number; top: number; right: n
     ink.bottom = Math.max(ink.bottom, y + 1);
   }
   return ink;
+}
+
+/** How many pixels of the title lie on a photo, 600 pixels wide. */
+function touchedLetters(choices: CollageChoices, photos: Parameters<typeof placeLayout>[0]): number {
+  const canvas = canvasSizes[choices.size as string]!;
+  const scale = 600 / canvas.width;
+  const [width, height] = [600, Math.round(canvas.height * scale)];
+  const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
+  drawTexts(context, textsOf(choices), canvas, { scale, offsetX: 0, offsetY: 0 });
+  const { placements, angles } = placeLayout(photos, collageFrom(choices, photos.length));
+  const all = new Path2D();
+  angles.forEach((angle, i) => {
+    const [x, y, wide, high] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const tile = new Path2D();
+    tile.rect(-wide / 2, -high / 2, wide, high);
+    all.addPath(tile, new DOMMatrix().scale(scale).translate(x + wide / 2, y + high / 2).rotate(angle));
+  });
+  context.globalCompositeOperation = "destination-in";
+  context.fill(all, "nonzero");
+  const { data } = context.getImageData(0, 0, width, height);
+  let count = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i]! > 8) count++;
+  return count;
 }
 
 function expect(holds: boolean, what: string): void {
@@ -307,6 +332,27 @@ export const textChecks: Record<string, () => Promise<void>> = {
           const reach = Math.max(CANVAS.height / 2 - top, bottom - CANVAS.height / 2);
           expect(reach * 2 > before - 2, `the strip of ${words} in ${font} got higher, but its letters take only ${reach * 2} of ${before}`);
         }
+  },
+  "texts: no turned photo touches a letter of a new title": async () => {
+    const piles = collagePresets.filter(({ layout }) => layout.kind === "scatter");
+    expect(piles.length > 1, "there are presets with turned photos");
+    let touchedBefore = 0;
+    for (const font of textFonts)
+      for (const words of ["Jgpy", "Jgpy\nJgpy"])
+        for (const size of ["Story 9:16", "Square", "Photo 3:2", "50 × 70 cm"])
+          for (const titleAt of ["top", "bottom"] as const)
+            for (const preset of piles)
+              for (const count of [2, 6, 12]) {
+                const photos = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: i % 2 ? 900 : 1200, height: i % 2 ? 1200 : 900 }));
+                const look = lookOf(preset, { ids: photos.map(({ id }) => id), colors: [] });
+                const title: CollageText = { ...plain, font, words, size: 0.07, titleAt, backing: backings[count === 6 ? 2 : 0]! };
+                await loadTextFonts([title]);
+                const touchedWith = (title: CollageText) => touchedLetters({ ...startingChoices, ...look, size, photoIds: photos.map(({ id }) => id), texts: [title] }, photos);
+                const touched = touchedWith({ ...title, clearOfApps: true });
+                expect(touched === 0, `${touched} pixels of ${JSON.stringify(words)} in ${font} are on photos: ${preset.name}, ${count} photos, ${size}, ${titleAt}`);
+                if (count === 6 && words === "Jgpy") touchedBefore += touchedWith(title);
+              }
+    expect(touchedBefore > 0, "titles without the mark can be touched, so this check sees it");
   },
   "texts: emoji are words of their own": async () => {
     for (const [words, parts] of [["Mira🎂🎈 & 1️⃣ 2026", "Mira,e,&,e,2026"], ["👨‍👩‍👧‍👦 👍🏽🇫🇷", "e,e"], ["12 #1", "12,#1"], ["❤️ ❤", "e,❤"], ["☝🏽🧑‍🚀 ★ ©", "e,★,©"]] as const) {
