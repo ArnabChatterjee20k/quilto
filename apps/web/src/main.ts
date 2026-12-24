@@ -196,7 +196,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
     const picture = library.pictureOf(id);
     if (picture) return picture.sample;
   }
-}, () => void renderer.prepareAdjustments());
+}, () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
