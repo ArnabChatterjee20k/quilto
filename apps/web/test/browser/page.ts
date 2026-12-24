@@ -6,6 +6,7 @@ import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
 import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
 import type { OpenTiles } from "../../src/picture-tiles.ts";
+import { drawShrunk } from "../../src/picture-shrinking.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
@@ -717,6 +718,29 @@ checks["shrinks a large photo to the same place"] = async () => {
   // Its edges are at 160 and 110.1.
   const seen = [at(157, 200), at(162, 200), at(300, 107), at(300, 112), at(308, 208)];
   expect(seen.every((value, i) => Math.abs(value - [0, 255, 0, 255, 255][i]!) < 12), `it has ${seen}`);
+};
+
+checks["measure"] = async () => {
+  const said: string[] = [];
+  const greys = (context: OffscreenCanvasRenderingContext2D, width: number) => { const all = context.getImageData(0, 0, width, 1).data.filter((_, i) => i % 4 === 0); return `${Math.min(...all)} to ${Math.max(...all)}`; };
+  const probe = new OffscreenCanvas(1, 1).getContext("2d")!;
+  said.push(`quality known: ${"imageSmoothingQuality" in probe}`);
+  const linesOf = (side: number, line: number) => { const canvas = new OffscreenCanvas(side, 512); const c = canvas.getContext("2d", { willReadFrequently: true })!; c.fillRect(0, 0, side, 512); c.fillStyle = "#fff"; for (let x = 0; x < side; x += line * 2) c.fillRect(x, 0, line, 512); return canvas; };
+  for (const [side, line] of [[3200, 4], [256, 1], [300, 1]] as const) for (const times of [2.03, 3.1, 5.3, 17.3]) {
+    const from = linesOf(side, line), width = Math.round(side / times), height = Math.round(512 / times);
+    const drawnTo = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!; drawnTo.imageSmoothingQuality = "high"; drawnTo.drawImage(from, 0, 0, width, height);
+    const bitmap = await createImageBitmap(from, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+    const second = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!; second.drawImage(bitmap, 0, 0);
+    const fromBitmap = await createImageBitmap(from); const third = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!; third.imageSmoothingQuality = "high"; third.drawImage(fromBitmap, 0, 0, width, height);
+    said.push(`lines of ${line} in ${side}, ${times} times: drawn ${greys(drawnTo, width)}, from a bitmap ${greys(third, width)}, resized ${greys(second, width)}`);
+  }
+  const big = await createImageBitmap(linesOf(8000, 4), { resizeWidth: 8000, resizeHeight: 6000 });
+  for (const times of [1.9, 16]) for (let i = 0; i < 3; i++) {
+    const width = Math.round(8000 / times), height = Math.round(6000 / times); const context = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
+    const start = performance.now(); drawShrunk(big, times, (source, scale) => context.drawImage(source, 0, 0, 8000 * scale, 6000 * scale, 0, 0, width, height)); context.getImageData(0, 0, 1, 1);
+    said.push(`48 million pixels ${times} times smaller: ${Math.round(performance.now() - start)} ms`);
+  }
+  throw new Error(said.join("\n"));
 };
 
 window.drawWithoutGraphics = async (isStyled) => {
