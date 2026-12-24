@@ -595,6 +595,7 @@ h1 {
 }
 
 #swap-target-ring[data-takes-drop] {
+  z-index: 1; /* Over what dims the other photos while one is cropped. */
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 

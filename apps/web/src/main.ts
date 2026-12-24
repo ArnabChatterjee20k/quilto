@@ -174,10 +174,10 @@ function showChange(before: CollageChoices): void {
   requestFrame();
 }
 
-/** Makes sure that all photos of the collage have thumbnails, and those that will come into it. */
+/** Makes sure that all photos of the collage have thumbnails, and those that will come into it. Those are first, because someone waits for that one photo. */
 function loadPhotos(): void {
   const { photoIds, background } = editing.choices;
-  library.show([...photoIds, ...replacements.keys()], background.kind === "photo" ? background.photoId : undefined);
+  library.show([...replacements.keys(), ...photoIds], background.kind === "photo" ? background.photoId : undefined);
 }
 
 let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
@@ -482,13 +482,14 @@ function replacePhoto(photoId: string, file: File): void {
 
 /** Puts new photos that can be shown now in their places. */
 function finishReplacing(): void {
-  if (isPressed || editing.history.gesture) return; // The next frame after it tries again.
+  if (isPressed) return; // The next frame after it tries again.
   for (const [newId, goneId] of replacements) {
     if (!library.hasThumbnail(newId)) continue;
+    if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
     if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
-    const picture = library.pictureOf(goneId);
-    editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, picture && picture.width / picture.height));
+    const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
+    editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
     picking.noteReplaced(goneId, newId);
     announce("Photo replaced");

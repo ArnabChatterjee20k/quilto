@@ -24,6 +24,11 @@ export interface TextPanel {
   /** Goes to the field for the words of the picked text. Phones only open their keyboard during a tap, so call it right then. */
   startTyping(): void;
   stopTyping(): void;
+  /**
+   * Makes room for another undo step while someone types: what was typed so far becomes its own, and the field stays in use.
+   * Returns false when nothing can come between now, as in a drag or while the field is empty.
+   */
+  pauseTyping(): boolean;
   /** These come from an earlier visit, in which a font can have been missing. */
   noteOpened(texts: readonly CollageText[]): void;
   /** Another panel is shown on a narrow screen, where texts have their own. */
@@ -130,6 +135,14 @@ export function createTextPanel(
     if (texts.some(isBlank)) editing.change(gesture.label, { texts: texts.filter((text) => !isBlank(text)) });
     editing.endDrag();
     if (typed && isTyping(typed.label)) noteEarlyFit(typed.text, typed.made, () => withNewWords(typed.text, typed.made.words));
+  }
+
+  function pauseTyping(): boolean {
+    const { gesture } = editing.history;
+    if (!isTyping(gesture?.label)) return !gesture;
+    if (editing.choices.texts.some(isBlank)) return false; // The text would be gone.
+    stopTyping();
+    return true;
   }
 
   addButton.addEventListener("click", () => {
@@ -292,6 +305,7 @@ export function createTextPanel(
     show,
     startTyping,
     stopTyping,
+    pauseTyping,
     noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
     noteShown(panel) {
       const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
