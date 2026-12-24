@@ -110,8 +110,9 @@ export type KeepingState =
   /**
    * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. Of `smallPhotoCount`
    * photos, and of the background image if `hasSmallImage`, only small copies are left from an earlier visit.
+   * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
-  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
+  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
   /** Not even the choices can be written. */
   | { readonly kind: "not kept" };
 
@@ -828,7 +829,7 @@ function tellState(): void {
   const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
   const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
   const small = { partlyKept: smallOnes.length - leftSmall.length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
-  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures() } : { kind: "kept", hasNoRoom, ...small };
+  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures() } : { kind: "kept", hasNoRoom, hasRoomLater: hasNoRoom && [...removeAt.values()].includes(Infinity), ...small };
   if (JSON.stringify(state) !== toldState) {
     toldState = JSON.stringify(state);
     tell({ state });
