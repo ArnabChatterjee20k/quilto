@@ -535,7 +535,7 @@ test.describe("on a phone", () => {
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
       expect(toolbar.height).toBeLessThan(64);
       const names = await page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => button.ariaLabel ?? button.textContent));
-      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
+      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Caption", "Colors", "Bring to front", "Send to back", "Remove", "Done"]);
       const done = page.getByRole("button", { name: "Done" });
       for (const name of names) {
         // Its middle takes a tap once it is scrolled to, and Done is there all the time.
@@ -548,7 +548,7 @@ test.describe("on a phone", () => {
         expect(isOnTop, `${name} at ${width}`).toBe(true);
         const [box, doneBox] = [(await button.boundingBox())!, (await done.boundingBox())!];
         expect(box.height).toBeGreaterThanOrEqual(44);
-        expect(box.width).toBeGreaterThanOrEqual(36);
+        expect(box.width).toBeGreaterThanOrEqual(width === 390 ? 32 : 36); // At 390 all ten are in sight without scrolling.
         expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(width - 6);
       }
       await page.evaluate(() => (document.getElementById("saving")!.hidden = false));
@@ -603,7 +603,7 @@ test.describe("on a phone", () => {
       return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
     });
     const seen: string[] = [];
-    for (const [key, count] of [["Tab", 7], ["Shift+Tab", 6]] as const) {
+    for (const [key, count] of [["Tab", 8], ["Shift+Tab", 7]] as const) {
       for (let i = 0; i < count; i++) {
         await page.keyboard.press(key);
         await nextFrame(page);
@@ -611,7 +611,7 @@ test.describe("on a phone", () => {
       }
     }
     // Front and back can't be used on this photo.
-    expect(seen).toEqual(["swap", "lock", "crop", "replace", "colors", "remove", "done", "remove", "colors", "replace", "crop", "lock", "swap"]);
+    expect(seen).toEqual(["swap", "lock", "crop", "replace", "caption", "colors", "remove", "done", "remove", "colors", "caption", "replace", "crop", "lock", "swap"]);
   });
 
   test("all of the photo's buttons fit on a usual phone", async ({ page }) => {
@@ -625,21 +625,19 @@ test.describe("on a phone", () => {
     for (const layout of ["Rows", "Rows, locked", "Freeform, locked"]) {
       if (layout === "Rows, locked") await page.getByRole("button", { name: "Lock place" }).click(); // Unlock is longer.
       if (layout === "Freeform, locked") await page.getByRole("button", { name: "Move and resize" }).click();
-      for (const width of [320, 346, 359, 360, 375, 384, 389, 390, 399, 400, 412, 430, 440, 459, 460]) {
+      for (const width of [320, 346, 359, 360, 375, 384, 389, 390, 399, 400, 412, 430, 440, 460, 499, 500]) {
         await page.setViewportSize({ width, height: 664 });
         await nextFrame(page);
         const { hiddenPart, count, left, right } = await page.locator("#photo-toolbar").evaluate((bar) => {
           const { left, right } = bar.getBoundingClientRect();
           return { hiddenPart: bar.scrollWidth - bar.clientWidth, count: bar.querySelectorAll("button:not([hidden])").length, left, right: innerWidth - right };
         });
-        expect(count).toBe(9);
-        if (width >= 346) expect(hiddenPart, `${layout} at ${width}`).toBe(0);
-        else expect(hiddenPart).toBeGreaterThan(45); // The button before Remove is cut off, which shows that there is more.
+        expect(count).toBe(10);
+        if (width >= 390) expect(hiddenPart, `${layout} at ${width}`).toBe(0); // On narrower phones the others scroll below Remove and Done.
         expect(Math.abs(left - right), `${layout} at ${width}`).toBeLessThan(1); // In the middle.
-        if (width >= 346) {
-          const [bin, done] = await Promise.all(["remove", "done"].map(async (name) => (await page.locator(`[data-photo=${name}]`).boundingBox())!));
-          expect(bin!.x + bin!.width, `${layout} at ${width}`).toBeLessThanOrEqual(done!.x + 0.5);
-        }
+        const [bin, done] = await Promise.all(["remove", "done"].map(async (name) => (await page.locator(`[data-photo=${name}]`).boundingBox())!));
+        expect(bin!.x + bin!.width, `${layout} at ${width}`).toBeLessThanOrEqual(done!.x + 0.5);
+        expect(done!.x + done!.width, `${layout} at ${width}`).toBeLessThanOrEqual(width - right + 0.5);
         if (width === 430) expect(right).toBeLessThanOrEqual(6);
         expect(left).toBeGreaterThanOrEqual(6);
       }

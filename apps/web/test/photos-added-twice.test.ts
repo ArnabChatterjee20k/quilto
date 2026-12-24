@@ -41,6 +41,7 @@ test("a copy that the person did something with stays", () => {
     { largePhotoIds: ["a2"] },
     { crops: { a2: { x: 0.5, y: 0.5, zoom: 2 } } as unknown as CollageChoices["crops"] },
     { ownAdjustments: { a2: { ...noAdjustments, brightness: 20 } } },
+    { captions: { a2: { words: "Grandma" } } },
     { background: { kind: "photo", photoId: "a2" } as unknown as CollageChoices["background"] },
   ];
   for (const change of changes) expect(copiesToTakeOut({ ...twice, ...change }, olderIds), Object.keys(change)[0]).toEqual(["b2"]);

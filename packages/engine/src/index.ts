@@ -36,8 +36,11 @@ export { startHistory, recordEdit, beginGesture, endGesture, undo, redo, maxUndo
 export type { EditHistory, EditStep } from "./edit-history.ts";
 export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePhotoPlacement, zoomPhotoInFrame } from "./photo-crop.ts";
 export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "./outline.ts";
+export type { PlacedTile } from "./outline.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
-export { addText, changeText, textFonts, textLimits, usableWords } from "./text.ts";
+export { captionPlace, captionPlacesOnPhoto } from "./caption-place.ts";
+export type { CaptionPlace } from "./caption-place.ts";
+export { addText, captionLimits, changeText, textFonts, textLimits, usableCaption, usableWords } from "./text.ts";
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";
 export { parseTexts } from "./parse-texts.ts";
 export type { ParsedTexts } from "./parse-texts.ts";
