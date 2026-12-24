@@ -16,8 +16,10 @@ const MOST_ATTEMPTS = 300;
  */
 const FEW = 5;
 /** How much more than the best one a way may crop. Losing height counts more than losing width, because that cuts off heads. */
-const MOST_WORSE = 0.45;
+const MOST_WORSE = 0.22;
 const HEIGHT_WEIGHT = 1.5;
+/** Of an even share of the area, what each of so few photos gets at least. Someone chose every one of them to be seen. */
+const SMALLEST_PART = 0.4;
 
 /** Bands of blocks from top to bottom. `shape` is the canvas width over its height. */
 export function mosaicBlocks(photos: readonly Photo[], layout: MosaicLayout, shape: number): Slice {
@@ -80,18 +82,41 @@ function bestBlock(
 }
 
 function oneOfTheBest(ratios: readonly number[], shape: number, seed: number): Slice {
+  const count = ratios.length;
   const found = new Map<string, { slice: Slice; cost: number }>();
-  for (const { slice, ratio, smallest } of allBlocks(ratios, 0, ratios.length)) {
-    // Above 1, cells are wider than their photos, which then lose height.
-    const crop = Math.log(shape / ratio);
-    const cost = (crop > 0 ? crop * HEIGHT_WEIGHT : -crop) + Math.max(0, 0.4 - smallest * ratios.length) * 2;
-    // Photos in a row come out alike however the row was cut.
-    const places = placeSlices(slice, ratios.length, 0, 0, 1, 1, 0).map((side) => Math.round(side * 100)).join();
+  for (const { slice: uncropped } of allBlocks(ratios, 0, count)) {
+    const slice = withoutTinyCells(uncropped, count);
+    const cells = placeSlices(slice, count, 0, 0, 1, 1, 0);
+    // How far each cell's shape is from its photo's. Above 0, the photo loses height.
+    const cost = ratios.reduce((sum, ratio, i) => {
+      const crop = Math.log((shape * cells[i * 4 + 2]!) / cells[i * 4 + 3]! / ratio);
+      return sum + (crop > 0 ? crop * HEIGHT_WEIGHT : -crop) / count;
+    }, 0);
+    // Other cuts can give the same cells, as in two rows of two.
+    const places = cells.map((side) => Math.round(side * 100)).join();
     if (!(found.get(places)?.cost! <= cost)) found.set(places, { slice, cost });
   }
   const ways = [...found.values()].sort((one, other) => one.cost - other.cost);
   const good = ways.filter(({ cost }) => cost <= ways[0]!.cost + MOST_WORSE);
   return good[(seed >>> 0) % good.length]!.slice;
+}
+
+/** Evens out the cells no more than it takes to give each one its `SMALLEST_PART`. */
+function withoutTinyCells(slice: Slice, count: number): Slice {
+  for (let evenness = 0.1, evened = evenedOut(slice, 0); ; evenness += 0.1) {
+    // Fully evened out, all cells are equally large.
+    if (evenness > 1.05 || evened.smallest * count >= SMALLEST_PART) return evened.slice;
+    evened = evenedOut(slice, evenness);
+  }
+}
+
+/** With an evenness of 0 the slices stay as they are, with 1 each photo gets the same area. `smallest` is a part of the whole area. */
+function evenedOut(slice: Slice, evenness: number): { slice: Slice; count: number; smallest: number } {
+  if (typeof slice === "number") return { slice, count: 1, smallest: 1 };
+  const parts = slice.parts.map((part) => evenedOut(part, evenness));
+  const count = parts.reduce((sum, part) => sum + part.count, 0);
+  const evened = cut(slice.across, parts.map((part) => part.slice), slice.shares.map((share, i) => share ** (1 - evenness) * (parts[i]!.count / count) ** evenness));
+  return { slice: evened, count, smallest: Math.min(...parts.map((part, i) => part.smallest * evened.shares[i]!)) };
 }
 
 /** Every way to cut a rectangle for these photos in order, one cut after another. */
@@ -100,7 +125,9 @@ function allBlocks(ratios: readonly number[], start: number, end: number): Block
   const blocks: Block[] = [];
   for (let middle = start + 1; middle < end; middle++)
     for (const first of allBlocks(ratios, start, middle))
-      for (const second of allBlocks(ratios, middle, end)) blocks.push(joined(true, first, second), joined(false, first, second));
+      for (const second of allBlocks(ratios, middle, end))
+        // Three in a row come out alike whichever cut is first, so only one of those ways is taken.
+        for (const across of [true, false]) if (typeof first.slice === "number" || first.slice.across !== across) blocks.push(joined(across, first, second));
   return blocks;
 }
 

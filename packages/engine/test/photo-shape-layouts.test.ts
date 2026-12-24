@@ -338,6 +338,22 @@ it("mosaic arranges three to five photos differently for seeds next to each othe
     }
 });
 
+it("mosaic makes none of two to five photos tiny, whatever their shapes, the seed and the canvas are", () => {
+  let state = 11;
+  const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+  const check = (input: readonly Photo[], canvas: CanvasSize, seed: number) => {
+    const areas = place(input, collage(canvas, { kind: "mosaic", seed })).map(({ width, height }) => width * height);
+    const smallest = (Math.min(...areas) / (canvas.width * canvas.height)) * input.length;
+    if (!(smallest > 0.3999)) expect.fail(`${input.map(({ width, height }) => width / height)} on ${canvas.width}x${canvas.height}, seed ${seed}: ${smallest} of an even share`);
+  };
+  for (let i = 0; i < 3000; i++) {
+    const count = 2 + (i % 4);
+    const input = Array.from({ length: count }, (_, k) => ({ id: String(k), width: 3000 * Math.exp(random() * 4 - 2), height: 3000 }));
+    check(input, { width: 2000 * Math.exp(random() * 3 - 1.5), height: 2000 }, Math.floor(random() * 1e6));
+  }
+  for (let start = 0; start + 5 <= brokenPhotos.length; start++) for (const canvas of [square, ...extreme]) check(brokenPhotos.slice(start, start + 5), canvas, start);
+});
+
 it("mosaic repeats for the same seed, differs for another, and mixes large and small cells", () => {
   const input = photos(23);
   const at = (seed: number) => place(input, collage(square, { kind: "mosaic", seed }));
