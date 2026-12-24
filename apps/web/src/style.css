@@ -2487,7 +2487,7 @@ body[data-keyboard] {
   }
 }
 
-/* A message about saving, or the way to the next small photo, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
+/* A message about saving, one about missing people, or the way through photos, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
 @media (width >= 480px) and (height <= 520px) {
   ui-dialog-content {
     gap: 10px;
@@ -2506,7 +2506,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
+  body:has(:is(#saving, #saving-result, #photo-round, #everybody-note):not([hidden])) #presets {
     display: none;
   }
 
@@ -2810,6 +2810,18 @@ body[data-keyboard] {
   .hint,
   .message:not([hidden]) ~ #zoom {
     display: none;
+  }
+}
+
+/* Beside the settings of a phone held sideways. All buttons in one line. */
+@container (width < 340px) and (height < 400px) {
+  #everybody-note {
+    column-gap: 0;
+  }
+
+  :is(#everybody-note, #photo-round) button {
+    padding-inline: 5px;
+    font-size: 13px;
   }
 }
 
