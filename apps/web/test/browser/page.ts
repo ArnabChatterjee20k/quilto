@@ -5,7 +5,8 @@ import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
 import { drawnScale } from "../../src/picture-background.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
-import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
+import { removeOldPictures } from "../../src/picture-file.ts";
+import { savePicture } from "../../src/save-picture.ts";
 import { textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -271,36 +272,35 @@ const checks: Record<string, () => Promise<void>> = {
       expect(open.size === 0, `${open.size} pictures were not closed`);
     }
   },
-  "removes pictures of an earlier visit, and no newer ones": async () => {
-    const folder = await navigator.storage.getDirectory();
-    const exists = () => folder.getFileHandle("picture-1").then(() => true, () => false);
-    await folder.getFileHandle("picture-1", { create: true });
-    await removeSavedPictures();
-    expect(await exists(), "a new picture is gone");
+  "removes pictures of earlier visits once they were downloaded, but none of an open tab": async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const names = async () => {
+      const found: string[] = [];
+      for await (const name of folder.keys()) found.push(name);
+      return found.sort().join();
+    };
+    // The last two are what older versions left.
+    const all = ["picture_closed_0", "picture_open_0", "picture-1", "unfinished-5-0.5"];
+    for (const name of all) await folder.getFileHandle(name, { create: true });
+    let closeTab = () => {};
+    await new Promise<void>((resolve) => void navigator.locks.request("quilto-pictures-open", () => {
+      resolve();
+      return new Promise<void>((close) => (closeTab = close));
+    }));
     const { now } = Date;
-    Date.now = () => now() + 61 * 60 * 1000;
-    await removeSavedPictures().finally(() => (Date.now = now));
-    expect(!(await exists()), "an old picture is still there");
-  },
-  "removes what a stopped worker left, but not what another tab is writing": async () => {
-    const folder = await navigator.storage.getDirectory();
-    const exists = (name: string) => folder.getFileHandle(name).then(() => true, () => false);
-    const script = `onmessage = async () => {
-      const handle = await (await navigator.storage.getDirectory()).getFileHandle("unfinished-other", { create: true });
-      self.file = await handle.createSyncAccessHandle();
-      postMessage("");
-    }`;
-    const otherTab = new Worker(URL.createObjectURL(new Blob([script], { type: "text/javascript" })));
-    await new Promise((resolve) => {
-      otherTab.onmessage = resolve;
-      otherTab.postMessage("");
-    });
-    await folder.getFileHandle("unfinished-left", { create: true });
-    await removeSavedPictures();
-    expect(!(await exists("unfinished-left")), "the one that was left is still there");
-    expect(await exists("unfinished-other"), "the other tab's is gone");
-    otherTab.terminate();
-    while (await exists("unfinished-other")) await removeSavedPictures();
+    try {
+      await removeOldPictures();
+      expect((await names()) === all.toSorted().join(), `new pictures are gone, ${await names()} are left`);
+      Date.now = () => now() + 61_000;
+      await removeOldPictures();
+      expect((await names()) === "picture_open_0", `${await names()} are left while a tab is open`);
+      closeTab();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await removeOldPictures();
+      expect((await names()) === "", `${await names()} are left`);
+    } finally {
+      Date.now = now;
+    }
   },
   "leaves nothing behind after Cancel just before the end": async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
@@ -325,9 +325,11 @@ const checks: Record<string, () => Promise<void>> = {
   },
   "leaves nothing behind after Cancel at any moment, also when the browser is slow to let go": async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const before: string[] = [];
+    for await (const name of folder.keys()) before.push(name);
     const unfinished = async () => {
       let count = 0;
-      for await (const name of folder.keys()) if (name.startsWith("unfinished-")) count++;
+      for await (const name of folder.keys()) if (!before.includes(name)) count++;
       return count;
     };
     const picture = await pictureOf({ cornerRadius: 20 });
