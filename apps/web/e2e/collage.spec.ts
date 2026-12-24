@@ -832,32 +832,53 @@ test.describe("on a phone", () => {
     await expect(page.locator("#photo-toolbar")).toBeHidden();
   });
 
-  test("a finger that moved early pans, also when a busy page notices the time before the move", async ({ page }) => {
-    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
-    await importFinished(page, "4 photos");
-    const [first] = (await photoMiddles(page, 4)) as [Point, Point];
-    const { lift } = await fingers(page);
-    /** Then the page is busy for longer than a rest takes, and hears of the move right after its timers. */
-    const press = (move: Point | undefined) =>
-      page.locator("#collage").evaluate((collage, { from, move }) => {
-        const send = (type: string, { x, y }: Point) => collage.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true }));
-        send("pointerdown", from);
-        if (move) setTimeout(() => send("pointermove", move), 351);
-        for (const start = performance.now(); performance.now() - start < 500; );
-      }, { from: first, move });
-    const carried = page.locator("#carried-photo");
-    await press(undefined);
-    await expect(carried).toBeVisible();
-    await lift(1, first.x, first.y);
-    await expect(carried).toBeHidden();
-    await page.getByRole("button", { name: "Done" }).click();
+  for (const layout of ["Rows", "Freeform"])
+    test(`${layout}: a late move decides by its own time whether the finger rested, and takes a wrong pick-up back`, async ({ page }) => {
+      await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+      await importFinished(page, "4 photos");
+      const [first, second] = (await photoMiddles(page, 4)) as [Point, Point];
+      await showSettings(page);
+      await page.getByRole("radio", { name: layout }).click();
+      await page.touchscreen.tap(second.x, second.y);
+      const [toolbar, undo] = [page.locator("#photo-toolbar"), page.locator("#undo")];
+      await expect(toolbar).toBeVisible();
+      const place = async (selector: string) => {
+        await expect(page.locator(selector)).toBeVisible(); // It comes a frame after the toolbar.
+        await nextFrame(page);
+        return (await page.locator(selector).boundingBox())!;
+      };
+      const before = await place("#picked-ring");
+      const steps = (await undo.getAttribute("title"))!;
+      const { lift } = await fingers(page);
+      /** The finger moves this long after the press, but the page only hears of it once it has picked the photo up. */
+      const swipe = async (restedFor: number) => {
+        await page.locator("#collage").evaluate((collage, { from, restedFor }) => {
+          const make = (type: string, x: number, coalescedEvents: PointerEvent[] = []) =>
+            new PointerEvent(type, { pointerId: 1, clientX: x, clientY: from.y, pointerType: "touch", bubbles: true, coalescedEvents });
+          collage.dispatchEvent(make("pointerdown", from.x));
+          for (const start = performance.now(); performance.now() - start < restedFor; );
+          Object.assign(window, { lateMove: make("pointermove", from.x + 60, [make("pointermove", from.x + 2), make("pointermove", from.x + 30), make("pointermove", from.x + 60)]) });
+        }, { from: first, restedFor });
+        await expect(toolbar).toBeHidden(); // Something is carried.
+        await page.locator("#collage").evaluate((collage) => collage.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
+        await nextFrame(page);
+      };
 
-    await press({ x: first.x + 60, y: first.y });
-    await expectColors(page, [[{ x: first.x + 60, y: first.y }, colors[0]!]]);
-    await expect(carried).toBeHidden();
-    await lift(1, first.x + 60, first.y);
-    await expect(page.locator("#photo-toolbar")).toBeHidden();
-  });
+      await swipe(100);
+      await expect(toolbar).toBeVisible();
+      const after = await place("#picked-ring");
+      expect(after.x).toBeCloseTo(before.x + 60, 0);
+      expect(after.y).toBeCloseTo(before.y, 0);
+      await lift(1, first.x + 60, first.y);
+      await expect(undo).toHaveAttribute("title", steps);
+
+      await page.keyboard.press("0");
+      await swipe(400);
+      await expect(toolbar).toBeHidden();
+      await lift(1, first.x + 60, first.y);
+      await expect(toolbar).toBeVisible();
+      expect((await place("#picked-ring")).x).toBeLessThan(before.x - 20); // The first photo is picked now.
+    });
 
   test("presets scroll sideways and a tap chooses one", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
