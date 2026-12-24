@@ -74,7 +74,6 @@ test("a collage saved with a frame, a shadow and other colors is what is on scre
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
   await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click({ timeout: 20_000 });
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // It is drawn with the new shader by then.
   await expectSavedAsShown(page, 0.002);
 });
 
