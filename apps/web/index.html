@@ -107,7 +107,7 @@
 
       <p id="opening" hidden>Opening your collage…</p>
 
-      <section id="no-graphics" role="alert" hidden>
+      <section id="no-graphics" class="no-drawing" role="alert" hidden>
         <div>
           <h1>Quilto can’t draw here</h1>
           <p class="in-browser">Quilto draws with your device’s graphics (WebGL&nbsp;2), and this browser doesn’t offer them right now.</p>
@@ -116,7 +116,16 @@
         <p class="in-browser">Starting the browser again can help, and so can switching on hardware acceleration in its settings, a newer graphics driver or another browser.</p>
         <p class="in-app">Starting your computer again can help, and so can a newer graphics driver.</p>
         <p>A collage you made here before is still kept.</p>
-        <button type="button" id="try-graphics-again" class="primary">Try again</button>
+        <button type="button" class="primary">Try again</button>
+      </section>
+
+      <section id="graphics-stopped" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1></h1>
+          <p>The graphics of this device stopped, and they didn’t come back on their own.</p>
+        </div>
+        <p id="kept-without-graphics"></p>
+        <button type="button" class="primary">Try again</button>
       </section>
 
       <section id="empty">
@@ -149,6 +158,11 @@
           <ul></ul>
         </details>
         <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="without-room" class="message" hidden>
+        <span></span>
+        <button type="button" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="added-twice" class="message" hidden>

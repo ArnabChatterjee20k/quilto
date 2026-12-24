@@ -24,6 +24,8 @@ export type KeepingRequest =
   | { readonly task: "keep faces"; readonly id: string; readonly faces: readonly FaceBox[] }
   /** The person added a photo again whose original was missing. */
   | { readonly task: "keep original"; readonly id: string; readonly file: File }
+  /** Answered with their `thumbnails`. */
+  | { readonly task: "send thumbnails"; readonly ids: readonly string[] }
   | { readonly task: "list other collages" }
   /** Only as it was when it was listed. It can be brought back for a moment. Both are answered with the new list. */
   | { readonly task: "delete other collage"; readonly other: OtherCollage }
@@ -41,7 +43,7 @@ export type KeepingNews =
   /** Before `opened`, some at a time. */
   | { readonly pictures: readonly OpenedPicture[] }
   | { readonly opened: OpenedCollage }
-  /** After `opened`: the small copies, decoded. A broken one is null. */
+  /** After `opened` and when asked: the small copies, decoded. A missing or broken one is null. */
   | { readonly thumbnails: readonly { readonly id: string; readonly bitmap: ImageBitmap | null }[] }
   /** The kept collages besides the one of this tab, the last changed first. */
   | { readonly others: readonly OtherCollage[] }
@@ -208,6 +210,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       known.set(data.id, { picture, file: data.file });
       return void work();
     }
+    case "send thumbnails": return void sendThumbnails(data.ids);
     case "list other collages": return void tellOthers();
     case "delete other collage": return void deleteOther(data.other).catch(noteProblem).then(tellOthers);
     case "bring back other collage": return void bringBackOther(data.id).catch(noteProblem).then(tellOthers);
@@ -240,17 +243,16 @@ async function open(wantedId: string | undefined): Promise<void> {
     isFailing = true;
   }
   tell({ opened });
-  await sendThumbnails();
+  await sendThumbnails([...needed].filter((id) => known.get(id)?.picture.small)); // In the order of the collage.
   void removeDeleted().catch(noteProblem);
   void work();
 }
 
-/** In the order of the collage. */
-async function sendThumbnails(): Promise<void> {
-  const ids = [...needed].filter((id) => known.get(id)?.picture.small);
+async function sendThumbnails(ids: readonly string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += THUMBNAILS_PER_MESSAGE) {
     const thumbnails = await Promise.all(ids.slice(i, i + THUMBNAILS_PER_MESSAGE).map(async (id) => {
-      return { id, bitmap: await createImageBitmap(imageOf(known.get(id)!.picture.small!)).catch(() => null) };
+      const bytes = known.get(id)?.picture.small;
+      return { id, bitmap: bytes ? await createImageBitmap(imageOf(bytes)).catch(() => null) : null };
     }));
     postMessage({ thumbnails } satisfies KeepingNews, { transfer: thumbnails.flatMap(({ bitmap }) => bitmap ?? []) });
   }

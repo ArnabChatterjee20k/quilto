@@ -110,6 +110,7 @@ test("Delete removes the photo that was named, also when the dates sort the list
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
   await expect(page.locator("#photo-count")).toHaveText("5 photos");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))); // The arrow keys go by the list that is on screen.
   await page.keyboard.press("ArrowRight");
   await expect(status(page)).toHaveText("Photo 4 of 5: photo-1.jpg, Jan 1, 2039");
 });
