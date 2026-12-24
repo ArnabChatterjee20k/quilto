@@ -598,8 +598,8 @@ test("in Freeform a photo stays behind the collage while others move, and Start 
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowDown");
-  await page.getByRole("button", { name: "Bring forward" }).click();
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring forward");
+  await page.getByRole("button", { name: "Bring to front" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring to front");
   await page.keyboard.press("Escape");
   await openBackground(page);
   await expect(choices.first()).toBeChecked();
@@ -611,14 +611,14 @@ test("in Freeform a photo stays behind the collage while others move, and Start 
   await expectMargin(page, MARGIN_POINTS.map(() => [0x20, 0xa0, 0x40]), 6);
   await page.locator("#undo").click();
   await expectMargin(page, red, 6);
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring forward");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring to front");
 
   await page.locator("#start-over").click();
   await expect(summary(page)).toHaveText("White");
   await page.locator("#undo").click();
   await expectMargin(page, red, 6);
   await expect(page.locator("#layout-summary")).toHaveText("Freeform");
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring forward");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Bring to front");
 });
 
 test("removing a photo leaves the other small pictures as they are", async ({ page }) => {

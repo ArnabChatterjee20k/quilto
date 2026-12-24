@@ -281,11 +281,11 @@ describe("freeform", () => {
   it("only passes a photo over or under one that it overlaps", () => {
     const { editing, freeform, drag, placed } = startWith(["a", "b"]);
     freeform.start();
-    expect([freeform.canRestack("a", "forward"), freeform.canRestack("b", "backward")]).toEqual([false, false]);
+    expect([freeform.canRestack("a", "front"), freeform.canRestack("b", "back")]).toEqual([false, false]);
     drag("a", 200, 0);
     freeform.drop();
-    expect([freeform.canRestack("a", "forward"), freeform.canRestack("a", "backward")]).toEqual([true, false]);
-    editing.change("Bring forward", { arrangement: freeform.restacked("a", "forward") });
+    expect([freeform.canRestack("a", "front"), freeform.canRestack("a", "back")]).toEqual([true, false]);
+    editing.change("Bring to front", { arrangement: freeform.restacked("a", "front") });
     expect(placed().photoIds).toEqual(["b", "a"]);
   });
 });
