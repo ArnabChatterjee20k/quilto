@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
@@ -266,7 +267,7 @@ test("a correction of a text is in every step and is none itself", () => {
   editing.change("Remove text", { texts: [] });
   editing.undo();
   const steps = editing.history.undoSteps.length;
-  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text));
+  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text), (_, after) => after);
   expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
   expect(editing.history.undoSteps).toHaveLength(steps);
   editing.undo();

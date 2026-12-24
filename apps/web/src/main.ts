@@ -287,6 +287,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
   get photos() {
     return photosNow();
   },
+  photosOf: (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices),
   get collage() {
     return collageNow();
   },
@@ -411,7 +412,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
-const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
+const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
 
 const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame, () => exporting.noteChange());
 
@@ -914,6 +915,8 @@ function goTo(collageId?: string): void {
 }
 
 function stepBack(): void {
+  if (textPanel.giveUpLastFont()) return afterStep("Undone: Font");
+  textPanel.giveUpFonts();
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
@@ -925,6 +928,7 @@ function stepBack(): void {
 
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
+  textPanel.giveUpFonts();
   const { label } = editing.history.redoSteps.at(-1)!;
   settlePicked();
   editing.redo();
@@ -948,7 +952,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element("photo-list") : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
@@ -1214,6 +1218,7 @@ function showPanel(name: string): void {
 
 /** Opens the Size section and brings it to the top of the settings. */
 function showSizes(): void {
+  if (allPhotos.isLooking) allPhotos.stepBack(); // It covers the panel.
   showPanel("settings");
   const section = element<HTMLDetailsElement>("size-section");
   section.open = true;
@@ -1523,7 +1528,8 @@ function showScreen(): void {
   keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting && !isMosaicDue, isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   const { undoSteps, redoSteps, gesture } = editing.history;
-  showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
+  if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
+  else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();
 }
