@@ -4,7 +4,7 @@ import "@ui-sdk/web/slider";
 import { isSame } from "@quilto/engine";
 import type { PhotoFrame, PhotoShadow, Placements } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
-import { canvasSizes } from "./collage-choices.ts";
+import { canvasOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { hidesShadows, shadowChoiceOf, widestUsefulFrame, withFrame, withShadow } from "./photo-style-choices.ts";
@@ -65,7 +65,7 @@ export function createPhotoStylePanel(editing: Editing, joinDrags: JoinDrags, ch
       if (frame.value !== frameChoice) frame.value = frameChoice;
       note.hidden = shadowChoice === "none" || shown !== undefined || !hidesShadows(background);
       width.hidden = !shown;
-      if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasSizes[size]!.width));
+      if (shown) showWithin(width, shown.width, widestUsefulFrame(shown.kind, placements, canvasOf(size).width));
       picker.hidden = shown?.kind !== "border";
       if (shown?.kind === "border" && picker.value.slice(0, 7).toLowerCase() !== hexOf(shown.color)) picker.value = hexOf(shown.color);
     },

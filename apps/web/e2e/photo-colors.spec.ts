@@ -28,7 +28,7 @@ test("a look changes all photos and can be changed further, each in one undo ste
   await expect(slider(page, "Saturation")).toHaveValue("-100");
 
   await expect(slider(page, "Warmth")).toBeDisabled(); // It would change nothing.
-  await expect(page.locator("#no-warmth")).toBeVisible();
+  await expect(page.locator("#no-warmth")).toHaveText("Black and white photos have no warmth to change.");
 
   await slider(page, "Fade").focus();
   await page.keyboard.down("ArrowRight");
@@ -62,6 +62,26 @@ test("a preset and Shuffle keep the colors of the photos, and so does the next v
   await open(page);
   await expect(look(page, "Vivid")).toBeChecked();
   await expect(slider(page, "Contrast")).toHaveValue("30");
+});
+
+test("a slider that goes both ways is filled from its middle, and Warmth keeps its value while there is no color", async ({ page }) => {
+  const filled = (name: string) => page.locator(`#${name} ui-slider-track`).evaluate((track) => {
+    const stops = [...getComputedStyle(track).backgroundImage.matchAll(/([\d.]+)%/g)].map(([, percent]) => Number(percent));
+    return [Math.min(...stops), Math.max(...stops)];
+  });
+  expect(await filled("warmth")).toEqual([50, 50]);
+  await slider(page, "Warmth").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => filled("warmth")).toEqual([50, 52]);
+  await slider(page, "Saturation").focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => filled("saturation")).toEqual([49, 50]);
+  await page.keyboard.press("Home");
+  await expect(slider(page, "Warmth")).toBeDisabled();
+  await expect(slider(page, "Warmth")).toHaveValue("4");
+  await page.keyboard.press("ArrowRight");
+  await expect(slider(page, "Warmth")).toBeEnabled();
+  await expect(slider(page, "Warmth")).toHaveValue("4");
 });
 
 test("every look is shown on the person's own photo", async ({ page }) => {

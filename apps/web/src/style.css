@@ -292,6 +292,12 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-variant-numeric: tabular-nums;
 }
 
+#print-note {
+  margin: 0;
+  color: #b9b7b3;
+  font-size: 14px;
+}
+
 #jpeg-credit {
   margin: 0;
   color: var(--quiet);
@@ -1045,6 +1051,8 @@ ui-checkbox svg {
 #preset-strip canvas {
   display: block;
   height: var(--preview-height, 84px);
+  max-width: calc(var(--preview-height, 84px) * 2); /* A wide and low one is shown smaller. */
+  object-fit: contain;
   border-radius: 6px;
   background: var(--tile);
 }
@@ -1240,6 +1248,34 @@ ui-checkbox svg {
   padding: 8px 4px;
 }
 
+#size-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+#size-sides > :first-child {
+  grid-column: 1;
+}
+
+#size-sides > span:nth-child(2) {
+  grid-column: 2 / -1;
+}
+
+#size-unit ui-segmented-control-item {
+  min-width: 60px;
+}
+
+#size-hint {
+  margin: 0;
+  color: var(--quiet);
+}
+
+#size-hint:empty {
+  display: none;
+}
+
 .tiles i {
   flex: none;
   border: 1.5px solid #a9a7a3;
@@ -1324,6 +1360,7 @@ ui-slider,
   align-items: center;
 }
 
+#size-sides input,
 .typed-slider input {
   width: 84px;
   height: 36px;
@@ -1336,6 +1373,11 @@ ui-slider,
   font-size: 16px; /* A smaller one makes phones zoom in. */
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+#size-sides input {
+  width: 100%;
+  height: 44px;
 }
 
 ui-slider[data-disabled] {

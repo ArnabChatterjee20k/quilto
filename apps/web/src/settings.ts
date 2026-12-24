@@ -2,14 +2,14 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { FeatureLayout, Layout, Outline, Placements, Thumbnail } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { canvasSizes, cornersChoice, cornersFor, gapFor, mostSpacing, widestMargin } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { styleInWords } from "./photo-style-choices.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
-import { onOtherCanvas } from "./text-fitting.ts";
+import { createSizeSettings } from "./size-settings.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
 const MOST_ROWS_OR_COLUMNS = 60;
@@ -58,7 +58,7 @@ export function createSettings(
   /** A small copy of the first of these photos that has one. */
   sampleOf: (photoIds: readonly string[]) => Thumbnail | undefined,
 ): Settings {
-  const [layout, size] = ["layout", "size"].map((id) => document.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>(`#${id}`)!) as [SegmentedControl, SegmentedControl];
+  const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
   const gap = slider("gap");
   const margin = slider("margin");
@@ -79,11 +79,7 @@ export function createSettings(
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
   largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: largeIn(event.detail.value) }));
-  size.addEventListener("valuechange", (event) => {
-    const next = String(event.detail.value);
-    const { size, texts } = editing.choices;
-    editing.change("Size", { size: next, texts: onOtherCanvas(texts, canvasSizes[size]!, canvasSizes[next]!) });
-  });
+  const sizeSettings = createSizeSettings(editing, joinDrags);
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
@@ -133,7 +129,7 @@ export function createSettings(
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
-      if (size.value !== choices.size) size.value = choices.size;
+      sizeSettings.show(choices);
 
       count.hidden = choices.isFreeform || counts === undefined;
       margin.hidden = choices.isFreeform;
@@ -160,7 +156,7 @@ export function createSettings(
       const most = mostSpacing(choices, photoCount);
       const drawnGap = gapFor(choices, photoCount);
       showWithin(gap, drawnGap, most.gap);
-      showWithin(margin, choices.margin, widestMargin);
+      showWithin(margin, marginFor(choices), most.margin);
       const drawnCorners = cornersFor(choices, photoCount);
       showWithin(corners, drawnCorners, most.corners);
       // Also in Freeform, where photos keep the shape of the layout it started from.
@@ -171,7 +167,7 @@ export function createSettings(
       if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
 
       summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, gap ${drawnGap}` : name);
-      summarize("size", choices.size);
+      summarize("size", sizeName(choices.size));
       summarize("photo-style", styleInWords(shape ?? drawnCorners, choices.photoStyle));
       photoStylePanel.show(choices, placements);
       photoColorsPanel.show(choices, sampleOf(choices.photoIds));
