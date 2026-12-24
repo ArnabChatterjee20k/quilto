@@ -44,7 +44,7 @@ it("leaves the titles of kept collages and of other shapes where they are", () =
     expect(coveredByApps(canvas), name).toBe(0);
     const [before, now] = [older, title].map((one) => placeTitle(one, canvas, 60)) as [ReturnType<typeof placeTitle>, ReturnType<typeof placeTitle>];
     expect(now.text.y).toBe(before.text.y);
-    expect(now.room).toEqual(before.room);
+    expect(now.room).toEqual({ ...before.room, keepsCornersOut: true });
   }
 });
 

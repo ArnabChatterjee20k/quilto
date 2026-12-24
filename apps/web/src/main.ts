@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -1012,7 +1012,7 @@ function drawFrame(): void {
 /** The title needs other room after typing, and also when its font arrives. */
 function makeRoomForTitle(): void {
   const room = titleIn(shownChoices())?.room;
-  const isSameRoom = room?.side === titleRoom?.side && room?.height === titleRoom?.height;
+  const isSameRoom = isSame(room, titleRoom);
   titleRoom = room;
   if (isSameRoom) return;
   if (layoutChanged) return;

@@ -50,7 +50,7 @@ function placeNew(title: CollageText, canvas: CanvasSize, margin: number): Place
   const middle = halves.toEdge / canvas.height;
   return {
     text: { ...text, width: Math.max(textLimits.minWidth, Math.min(WIDEST, textFit(text).width)), y: side === "top" ? middle : 1 - middle },
-    room: { side, height: Math.max(0, sumOf(halves) - margin) },
+    room: { side, height: Math.max(0, sumOf(halves) - margin), ...(title.clearOfApps && { keepsCornersOut: true }) },
   };
 }
 
