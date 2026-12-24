@@ -20,6 +20,8 @@ export type KeepingRequest =
   | { readonly task: "keep faces"; readonly id: string; readonly faces: readonly FaceBox[] }
   /** The person added a photo again whose original was missing. */
   | { readonly task: "keep original"; readonly id: string; readonly file: File }
+  /** Answered with their `thumbnails`. */
+  | { readonly task: "send thumbnails"; readonly ids: readonly string[] }
   | { readonly task: "find other collages" }
   /** Only as they were when the person was asked. Answered with what is left. */
   | { readonly task: "remove other collages"; readonly others: readonly OtherCollage[] }
@@ -34,7 +36,7 @@ export type KeepingNews =
   /** Before `opened`, some at a time. */
   | { readonly pictures: readonly OpenedPicture[] }
   | { readonly opened: OpenedCollage }
-  /** After `opened`: the small copies, decoded. A broken one is null. */
+  /** After `opened` and when asked: the small copies, decoded. A missing or broken one is null. */
   | { readonly thumbnails: readonly { readonly id: string; readonly bitmap: ImageBitmap | null }[] }
   /** Kept collages that no tab has open. `leftCount` of those to be removed were opened or changed meanwhile, so they stay. */
   | { readonly others: readonly OtherCollage[]; readonly leftCount: number }
@@ -177,6 +179,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       known.set(data.id, { picture, file: data.file });
       return void work();
     }
+    case "send thumbnails": return void sendThumbnails(data.ids);
     case "find other collages": return void tellOthers(0).catch(() => {});
     case "remove other collages": return void removeOtherCollages(data.others).then(tellOthers).catch(() => {});
     case "start anew": return void startAnew().then(otherCollages).catch(() => []).then((others) => tell({ othersAfterStart: others }));
@@ -203,16 +206,15 @@ async function open(lastId: string | undefined): Promise<void> {
     isFailing = true;
   }
   tell({ opened });
-  await sendThumbnails();
+  await sendThumbnails([...needed].filter((id) => known.get(id)?.picture.small)); // In the order of the collage.
   void work();
 }
 
-/** In the order of the collage. */
-async function sendThumbnails(): Promise<void> {
-  const ids = [...needed].filter((id) => known.get(id)?.picture.small);
+async function sendThumbnails(ids: readonly string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += THUMBNAILS_PER_MESSAGE) {
     const thumbnails = await Promise.all(ids.slice(i, i + THUMBNAILS_PER_MESSAGE).map(async (id) => {
-      const bytes = known.get(id)!.picture.small!;
+      const bytes = known.get(id)?.picture.small;
+      if (!bytes) return { id, bitmap: null };
       const file = new Blob([bytes], { type: bytes[0] === 0x89 ? "image/png" : "image/jpeg" });
       return { id, bitmap: await createImageBitmap(file).catch(() => null) };
     }));

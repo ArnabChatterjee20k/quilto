@@ -898,6 +898,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   display: none;
 }
 
+/* The other messages are about something that just happened. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #kept-note):not([hidden])) #without-room {
+  display: none;
+}
+
 #import-progress {
   display: grid;
   gap: 10px;

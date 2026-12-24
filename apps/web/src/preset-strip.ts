@@ -28,6 +28,8 @@ export interface PresetStrip {
   show(choices: CollageChoices): void;
   /** The picture of the current background has arrived or got sharper. */
   noteBackgroundPicture(): void;
+  /** The graphics stopped, and the browser can have emptied them. */
+  drawAllAgain(): void;
   /** Photos have moved in their frames, to show faces. */
   noteFaces(): void;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
@@ -195,6 +197,11 @@ export function createPresetStrip(
     wait();
   }
 
+  function drawAllAgain(): void {
+    for (const preview of previews) preview.drawnFor = "";
+    show(editing.choices);
+  }
+
   function wait(): void {
     if (!isOutdated) return;
     clearTimeout(pause);
@@ -222,7 +229,7 @@ export function createPresetStrip(
     // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
     if (keepsPlaces) sample = photos;
     else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
-    if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return;
+    if ((isImporting || library.isBringingBack) && !sample.every(({ id }) => library.hasThumbnail(id))) return;
     const samples = samplesOf(photos);
     // While photos are still arriving, the first ones have to do.
     const hasColors = isImporting ? [...samples.keys()].some((id) => colorsOf.has(id)) : samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id));
@@ -317,10 +324,9 @@ export function createPresetStrip(
   return {
     show,
     noteFaces: () => show(editing.choices),
+    drawAllAgain,
     noteBackgroundPicture() {
-      if (!editing.choices.keepBackground) return;
-      for (const preview of previews) preview.drawnFor = "";
-      show(editing.choices);
+      if (editing.choices.keepBackground) drawAllAgain();
     },
     drawNext,
     wait,
