@@ -75,6 +75,8 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
 
   const pointers = new Map<number, Point>();
   let pressedAt: Point | undefined;
+  /** When the browser noticed the press, which can be long before a busy page hears of it. */
+  let pressedTime = 0;
   let isCarrying = false;
   let isPanning = false;
   let isPinchingPhoto = false;
@@ -93,7 +95,19 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   };
   const stopPressing = () => {
     clearTimeout(holding);
-    pressedAt = undefined;
+    holding = pressedAt = undefined;
+  };
+  const pickUpRested = (at: Point) => {
+    clearTimeout(holding);
+    holding = undefined;
+    if (isLeftOver()) return;
+    isCarrying = photos.pickUp(at, "rested finger") === "carries photo";
+    if (isCarrying) stopPressing();
+  };
+  /** Each part of a move has its own time, so a finger that moved at once didn't rest, however late the page hears of it. */
+  const hasRested = (event: PointerEvent, from: Point) => {
+    const firstPart = event.getCoalescedEvents?.().find((part) => isDrag(from, pointAt(part)));
+    return firstPart !== undefined && firstPart.timeStamp - pressedTime >= HOLD_MS;
   };
   const putBack = () => {
     if (isCarrying || isPinchingPhoto) photos.putBack();
@@ -120,20 +134,17 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     } else if (event.button === 1) isPanning = true;
     else {
       pressedAt = at;
-      if (event.pointerType === "touch")
-        holding = setTimeout(() => {
-          if (isLeftOver()) return;
-          isCarrying = photos.pickUp(at, "rested finger") === "carries photo";
-          if (isCarrying) stopPressing();
-        }, HOLD_MS);
+      pressedTime = event.timeStamp;
+      if (event.pointerType === "touch") holding = setTimeout(pickUpRested, HOLD_MS, at);
     }
     showCursor();
   });
   element.addEventListener("pointermove", (event) => {
     if (!pointers.has(event.pointerId) || isLeftOver()) return;
     const at = pointAt(event);
+    if (pressedAt && !isDrag(pressedAt, at)) return;
+    if (pressedAt && holding !== undefined && hasRested(event, pressedAt)) pickUpRested(pressedAt); // The page was too busy to notice the rest.
     if (pressedAt) {
-      if (Math.hypot(at.x - pressedAt.x, at.y - pressedAt.y) < DRAG_DISTANCE) return;
       const drag = isSpaceDown ? "moves view" : photos.pickUp(pressedAt, event.pointerType === "touch" ? "finger" : "mouse");
       isCarrying = drag === "carries photo";
       isPanning = drag === "moves view";
@@ -206,6 +217,8 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
       else view.zoom(button.dataset.zoom === "in" ? KEY_ZOOM : 1 / KEY_ZOOM);
     });
 }
+
+const isDrag = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y) >= DRAG_DISTANCE;
 
 /** The middle of the fingers on the canvas, and how far apart the first two are. */
 function middleAndSpread(points: readonly Point[]): Point & { spread: number } {
