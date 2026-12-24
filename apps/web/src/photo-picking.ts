@@ -245,7 +245,7 @@ export function createPhotoPicking(
   function remove(): void {
     const id = picked!;
     show(undefined);
-    const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
+    const { presetId: _, ...left } = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
     editing.change("Remove photo", left.photoIds.length > 0 ? left : { ...left, ...withoutPersonalThings(left) });
     announce("Photo removed");
     shown.onRemoved();
