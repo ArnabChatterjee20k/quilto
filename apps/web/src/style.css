@@ -2230,7 +2230,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 880px) {
+@container (width < 925px) {
   :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
@@ -2240,7 +2240,7 @@ body[data-keyboard] {
   }
 }
 
-@container (740px <= width < 880px) {
+@container (740px <= width < 925px) {
   #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) button {
     padding: 0 6px;
   }
