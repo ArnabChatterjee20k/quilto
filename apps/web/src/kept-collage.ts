@@ -1,5 +1,5 @@
 import { parseBackground, parsePhotoStyle, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, Layout, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
+import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
 import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -251,11 +251,21 @@ function layout(value: unknown): Layout {
 }
 
 function arrangement(value: unknown): Arrangement {
-  const { width, height, tiles } = fieldsOf(value) ?? {};
+  const { width, height, tiles, outline } = fieldsOf(value) ?? {};
   if (!Array.isArray(tiles) || tiles.length > MOST_PHOTOS) throw new Unreadable();
   const read = Array.from(tiles, tile);
   if (new Set(read.map(({ photoId }) => photoId)).size < read.length) throw new Unreadable();
-  return { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: read };
+  // Names every field, so that the type check notices the next optional one without a reader.
+  const all: { [Name in keyof Required<Arrangement>]: Arrangement[Name] | undefined } = {
+    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: read, outline: outlineFrom(outline),
+  };
+  const { outline: cut, ...rest } = all;
+  return { ...rest, ...(cut && { outline: cut }) } as Arrangement;
+}
+
+function outlineFrom(value: unknown): Outline | undefined {
+  if (value !== undefined && value !== "rectangle" && value !== "hexagon" && value !== "circle") throw new Unreadable();
+  return value;
 }
 
 function tile(value: unknown): Tile {

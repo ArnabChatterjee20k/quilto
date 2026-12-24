@@ -121,6 +121,16 @@ describe("readCollage", () => {
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
+  it("keeps how the photos of an arrangement are cut out", () => {
+    for (const outline of ["hexagon", "circle"] as const) {
+      const arrangement = { ...choices.arrangement!, outline };
+      const opened = read({ ...stored, choices: { ...choices, arrangement } });
+      expect(opened.choices.arrangement).toEqual(arrangement);
+      expect(withHiddenTiles({ ...choices, arrangement }, arrangement).arrangement).toEqual(arrangement);
+    }
+    expect(read(stored).choices.arrangement).not.toHaveProperty("outline");
+  });
+
   it("replaces only what is broken", () => {
     const broken: { [Name in keyof CollageChoices]: unknown[] } = {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
@@ -130,7 +140,7 @@ describe("readCollage", () => {
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
-        { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }],
+        { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],
       keepLayout: [null],
       size: ["constructor", "__proto__", 3],
       gap: ["wide", -1, NaN, 1e9],

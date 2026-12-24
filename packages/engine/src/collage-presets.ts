@@ -90,7 +90,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("exhibition", "Exhibition", columns, 34, 76, 0, solid("#6b2433", 0.2), ["Neutral", "Dark"], {
     shadow: { strength: 0.5, softness: 28, distance: 9 }, frame: { kind: "border", width: 6, color: colorFromHex("#d6b271") },
   }),
-  preset("backdrop", "Backdrop", mosaic(6), 10, 116, 0, "photo-blur", ["From photos", "Dark"], {
+  preset("backdrop", "Backdrop", mosaic(6), 10, 88, 0, "photo-blur", ["From photos", "Dark"], {
     shadow: { strength: 0.45, softness: 40, distance: 8 }, frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
   preset("darkroom", "Darkroom", columns, 5, 22, 0, solid("#1b1b1c", 0.2), ["Dark"]),
