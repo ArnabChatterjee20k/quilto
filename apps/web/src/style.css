@@ -2728,9 +2728,10 @@ body[data-keyboard] {
   }
 }
 
-@container (600px <= width < 660px) {
+/* Letters are a few percent wider on some devices, so each of these rows has some room to spare. */
+@container (600px <= width < 720px) {
   #photo-toolbar button {
-    padding: 0 6px;
+    padding: 0 4px;
   }
 }
 
@@ -2853,7 +2854,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons fit from 390 pixels on. On narrower phones the others scroll below Remove and Done, and show it by one that is cut off. */
-@container (width < 500px) {
+@container (width < 520px) {
   #photo-toolbar {
     right: 6px;
     left: 6px;
@@ -2889,11 +2890,11 @@ body[data-keyboard] {
   }
 }
 
-/* With room for Unlock, which is longer than Lock, and because letters are a little wider on some devices. */
+/* With room for Unlock, which is longer than Lock. */
 @container (388px <= width < 410px) {
   #photo-toolbar button {
     min-width: 32px;
-    font-size: 11.5px;
+    font-size: 11.25px;
   }
 }
 

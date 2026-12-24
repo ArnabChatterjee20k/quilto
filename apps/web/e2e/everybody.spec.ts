@@ -83,6 +83,7 @@ async function savedPicture(page: Page): Promise<Buffer> {
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  await page.locator("#dismiss-saving-result").click(); // The collage makes room for this message.
   return readFile(await download.path());
 }
 
