@@ -551,6 +551,36 @@ test("two collages are both there after going back and forth and after a reload"
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
 });
 
+test("Choose photos stays where it is when the list of kept collages comes", async ({ page }) => {
+  test.slow();
+  for (const count of [2, 3]) {
+    await choose(page, await photos(page, count));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+  }
+  await page.addInitScript(() => {
+    const places = new Set<number>();
+    Object.assign(window, { places });
+    const look = () => {
+      const button = document.querySelector<HTMLElement>("#empty [data-choose=photos]");
+      if (button?.checkVisibility({ visibilityProperty: true })) places.add(Math.round(button.getBoundingClientRect().top));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const listComesLate = `{ const { postMessage } = self; self.postMessage = (news, ...more) => news.others ? setTimeout(() => postMessage.call(self, news, ...more), 1500) : postMessage.call(self, news, ...more); }`;
+  await beforeKeepingWorker(page, listComesLate);
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 780 }]) {
+    await page.setViewportSize(size);
+    await page.reload();
+    await expect(page.locator("#empty")).toBeVisible();
+    await expect(page.locator("#kept-collages").getByRole("button", { name: /^Delete/ })).toHaveCount(2);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => [...(window as unknown as { places: Set<number> }).places])).toHaveLength(1);
+  }
+});
+
 test("the next visit opens the collage that was open last, or none after New, and only a change moves one in the list", async ({ page, context }) => {
   test.slow();
   for (const count of [3, 2]) {

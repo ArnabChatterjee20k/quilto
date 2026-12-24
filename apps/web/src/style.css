@@ -502,6 +502,11 @@ button.kept-collage:hover {
   background: var(--tile);
 }
 
+/* As high as one that is there. */
+#kept-collages .coming {
+  height: 80px;
+}
+
 .kept-collage > :last-child {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
