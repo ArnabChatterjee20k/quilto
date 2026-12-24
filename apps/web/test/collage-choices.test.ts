@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, gapFor, mostSpacing, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -65,15 +66,36 @@ describe("gapFor", () => {
 
 describe("photosSwapped", () => {
   const choices = { ...startingChoices, photoIds: ["a", "b", "c", "d"] };
+  const photos = choices.photoIds.map((id, i) => ({ id, width: 100 * (i + 1), height: 100 }));
 
   it("trades two places and keeps the rest", () => {
-    expect(photosSwapped(choices, "a", "c")).toEqual(["c", "b", "a", "d"]);
+    expect(photosSwapped(choices, photos, "a", "c")).toEqual({ photoIds: ["c", "b", "a", "d"], placeShapes: { a: 3, c: 1 } });
   });
 
   it("keeps a locked photo where it is, whichever way it is swapped", () => {
     const locked = { ...choices, lockedPhotoIds: ["c"] };
-    expect(photosSwapped(locked, "a", "c")).toBe(locked.photoIds);
-    expect(photosSwapped(locked, "c", "a")).toBe(locked.photoIds);
+    expect(photosSwapped(locked, photos, "a", "c")).toEqual({ photoIds: locked.photoIds, placeShapes: {} });
+    expect(photosSwapped(locked, photos, "c", "a")).toEqual({ photoIds: locked.photoIds, placeShapes: {} });
+  });
+
+  it("goes on from earlier swaps, and forgets a photo that is back in its place", () => {
+    let now: CollageChoices = choices;
+    const swap = (first: string, second: string) => {
+      const inOrder = now.photoIds.map((id) => photos.find((photo) => photo.id === id)!);
+      now = { ...now, ...photosSwapped(now, photosInPlaces(inOrder, now), first, second) };
+    };
+    swap("a", "b");
+    swap("a", "d");
+    expect(now).toMatchObject({ photoIds: ["b", "d", "c", "a"], placeShapes: { b: 1, d: 2, a: 4 } });
+    swap("a", "d");
+    swap("a", "b");
+    expect(now).toEqual(choices);
+  });
+
+  it("stays when a photo is removed, except for that photo", () => {
+    const swapped = { ...choices, ...photosSwapped(choices, photos, "a", "c") };
+    expect(withoutPhotos(swapped, new Set(["b"])).placeShapes).toEqual({ a: 3, c: 1 });
+    expect(withoutPhotos(swapped, new Set(["a"])).placeShapes).toEqual({ c: 1 });
   });
 });
 

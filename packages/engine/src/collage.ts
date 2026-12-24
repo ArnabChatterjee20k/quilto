@@ -7,6 +7,11 @@ export interface Photo {
   readonly height: number;
   /** Which part its frame shows. Kept with the photo, so it goes along to every place and layout. */
   readonly crop?: PhotoCrop;
+  /**
+   * Width over height of the photo whose place it took in a swap. Layouts arrange it as if it had that shape, so every
+   * photo stays where it was, and then fit the cells to the real shapes. `swapPhotos` sets it. Unset for all others.
+   */
+  readonly placeShape?: number;
 }
 
 /** The frame is always filled, whatever is asked for. Without a crop, or with only a zoom of 1, Placements says what shows. */
@@ -40,7 +45,7 @@ export interface JustifiedLayout {
   readonly rows: number | "auto";
 }
 
-/** Columns of equal width, each filled with photos of different heights. */
+/** Columns of equal width, each filled with photos of different heights. After a swap, widths can differ a little. */
 export interface MasonryLayout {
   readonly kind: "masonry";
   /** "auto" picks the count that crops least. */

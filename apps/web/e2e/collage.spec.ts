@@ -904,6 +904,29 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   await expectPhotoColors(page, [red, green, blue, yellow]);
 });
 
+test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
+  // Trading 6 and 7 in the order alone would fill the columns in the same way again.
+  const sizes = [[400, 300], [300, 400], [450, 300], [300, 450], [300, 300], [400, 300], [300, 400], [480, 270], [270, 480]];
+  const inColumns = { layout: { kind: "masonry", columns: "auto" } } as const;
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "9 photos");
+  await page.getByRole("radio", { name: "Columns" }).click();
+  await expectPhotoColors(page, colors.slice(0, 9), inColumns, sizes);
+
+  const middles = await photoMiddles(page, 9, inColumns, sizes);
+  await drag(page, middles[6]!, middles[7]!);
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await page.keyboard.press("Escape");
+  const swapped = colors.slice(0, 9).with(6, colors[7]!).with(7, colors[6]!);
+  await expectPhotoColors(page, swapped, inColumns, sizes);
+
+  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Columns" }).click();
+  await expectPhotoColors(page, swapped, inColumns, sizes);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  await expectPhotoColors(page, colors.slice(0, 9), inColumns, sizes);
+});
+
 test("Escape puts a carried photo back", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");

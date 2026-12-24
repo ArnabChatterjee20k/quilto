@@ -1,4 +1,4 @@
-import type { Point, View } from "@quilto/engine";
+import type { Photo, Point, View } from "@quilto/engine";
 import { backgroundWithoutPhotos, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -30,6 +30,8 @@ export interface ScreenBox {
 export interface ShownPhotos {
   /** Bottom first where they overlap. */
   readonly ids: readonly string[];
+  /** The readable photos in collage order. */
+  readonly photos: readonly Photo[];
   idAt(point: Point): string | undefined;
   boxOf(photoId: string): ScreenBox | undefined;
   /** The whole canvas on screen. */
@@ -153,7 +155,7 @@ export function createPhotoPicking(
     isSwapping = false;
     if (isLocked(second)) sayLocked(second);
     else {
-      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : { photoIds: photosSwapped(editing.choices, first, second) });
+      editing.change("Swap photos", freeform.isOn ? { arrangement: freeform.swapped(first, second) } : photosSwapped(editing.choices, shown.photos, first, second));
       announce("Swapped");
     }
     show(first);

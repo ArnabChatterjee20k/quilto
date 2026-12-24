@@ -1,4 +1,5 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout } from "@quilto/engine";
+import { swapPhotos } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -7,6 +8,8 @@ export interface CollageChoices {
   readonly photoIds: readonly string[];
   /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
+  /** `placeShape` of each swapped photo, by id. It keeps every other photo in its place, also after later changes. */
+  readonly placeShapes: Readonly<Record<string, number>>;
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -42,6 +45,7 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
 export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
+  placeShapes: {},
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -110,10 +114,22 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  return { ...choices, photoIds: left, lockedPhotoIds };
+  const placeShapes = Object.fromEntries(Object.entries(choices.placeShapes).filter(([id]) => !goneIds.has(id)));
+  return { ...choices, photoIds: left, lockedPhotoIds, placeShapes };
 }
 
-export function photosSwapped({ photoIds, lockedPhotoIds }: CollageChoices, first: string, second: string): readonly string[] {
-  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return photoIds;
-  return photoIds.map((id) => (id === first ? second : id === second ? first : id));
+/** The photos as the engine should arrange them. The same list if none was swapped. */
+export function photosInPlaces(photos: readonly Photo[], { placeShapes }: CollageChoices): readonly Photo[] {
+  if (Object.keys(placeShapes).length === 0) return photos;
+  return photos.map((photo) => (Object.hasOwn(placeShapes, photo.id) ? { ...photo, placeShape: placeShapes[photo.id]! } : photo));
+}
+
+/** `photos` are the readable ones, in their places. */
+export function photosSwapped(choices: CollageChoices, photos: readonly Photo[], first: string, second: string): Pick<CollageChoices, "photoIds" | "placeShapes"> {
+  const { photoIds, lockedPhotoIds, placeShapes } = choices;
+  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placeShapes };
+  return {
+    photoIds: photoIds.map((id) => (id === first ? second : id === second ? first : id)),
+    placeShapes: Object.fromEntries(swapPhotos(photos, first, second).flatMap(({ id, placeShape }) => (placeShape === undefined ? [] : [[id, placeShape]]))),
+  };
 }
