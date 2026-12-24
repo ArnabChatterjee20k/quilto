@@ -2352,6 +2352,32 @@ body[data-keyboard] {
   }
 }
 
+/* From the list of all photos, there is one button more beside those. */
+#photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])):has(#back-to-all-photos:not([hidden])) {
+  @container (width < 1360px) {
+    column-gap: 0;
+
+    & button {
+      padding: 0 9px;
+    }
+
+    & [data-photo="arrange"] span {
+      display: none;
+    }
+  }
+
+  @container (800px <= width < 1200px) {
+    max-width: calc(100% - 216px);
+    margin: 0;
+  }
+
+  @container (600px <= width < 1000px) {
+    & button {
+      padding: 0 6px;
+    }
+  }
+}
+
 @container (740px <= width < 925px) {
   #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) button {
     padding: 0 6px;
