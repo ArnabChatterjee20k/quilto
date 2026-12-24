@@ -648,6 +648,7 @@ h1 {
   pointer-events: none;
 }
 
+#texts,
 #lock-marks {
   position: absolute;
   inset: 0;
@@ -782,7 +783,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar):not([hidden])) :is(#import-progress, #skipped, #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped, #kept-note) {
   display: none;
 }
 
@@ -1422,7 +1423,7 @@ ui-color-picker-input input {
   cursor: pointer;
 }
 
-.swatches canvas {
+.swatches :is(canvas, i) {
   display: block;
   width: 100%;
   height: 100%;
@@ -1439,7 +1440,7 @@ ui-color-picker-input input {
   content: "";
 }
 
-.swatches label:has(:checked) {
+.swatches label:is(:has(:checked), [data-chosen]) {
   outline: 2.5px solid var(--accent);
   outline-offset: 2px;
 }
@@ -1456,6 +1457,64 @@ ui-color-picker-input input {
   opacity: 0;
   cursor: pointer;
   scroll-margin: 60px 0 160px; /* Clear of the sliders that stay at the bottom. */
+}
+
+/* Text */
+
+#text-controls,
+#text-list {
+  display: grid;
+  gap: 18px;
+}
+
+#text-list {
+  gap: 8px;
+}
+
+#text-list button {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#text-typing {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+#text-words {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #59595c;
+  border-radius: 10px;
+  background: var(--stage);
+  color: inherit;
+  font: inherit;
+  font-size: 16px; /* A smaller one makes phones zoom in. */
+  resize: none;
+}
+
+/* Only beside a phone's keyboard, which hides everything else. */
+body:not([data-keyboard]) #stop-typing {
+  display: none;
+}
+
+#text-font {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+#text-font ui-segmented-control-item {
+  justify-content: center;
+  height: 48px;
+  padding: 0;
+  line-height: 1;
+}
+
+#text-colors label:has([type="color"]) i {
+  background: conic-gradient(#e25b4a, #f2c14b, #6fb36b, #4aa3d9, #8c6bd1, #e25b4a);
 }
 
 .tabs {
@@ -1515,6 +1574,45 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     grid-area: auto;
     border-top: 1px solid var(--line);
     border-left: 0;
+  }
+}
+
+/* While a phone's keyboard is open, only the collage and the field are in the part of the window that it leaves. */
+body[data-keyboard] {
+  position: fixed;
+  top: var(--visible-top);
+  right: 0;
+  left: 0;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) !important;
+  height: var(--visible-height);
+
+  & > :is(header, #panel-choice, #presets),
+  & :is(#text-toolbar, #zoom, #photo-count),
+  & aside > details:not(#text-section),
+  & #text-section > summary,
+  & #text-section .controls > :not(#text-controls),
+  & #text-controls > :not(#text-typing) {
+    display: none;
+  }
+
+  & aside {
+    grid-area: auto;
+    height: auto;
+    border: 0;
+  }
+
+  & .controls {
+    padding: 8px;
+  }
+
+  /* Held sideways, there is no room for one above the other. */
+  @media (height <= 520px) {
+    grid-template: minmax(0, 1fr) / 1fr 1fr !important;
+
+    & aside {
+      align-self: center;
+      background: none;
+    }
   }
 }
 
@@ -1621,9 +1719,16 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
   }
 
-  body:not([data-panel="settings"]) aside,
-  [data-panel="settings"] #presets {
+  body:not([data-panel="settings"], [data-panel="text"]) aside,
+  :is([data-panel="settings"], [data-panel="text"]) #presets,
+  [data-panel="settings"] #text-section,
+  [data-panel="text"] aside > details:not(#text-section),
+  #text-section > summary {
     display: none;
+  }
+
+  #text-section > .controls {
+    padding-top: 14px;
   }
 
   aside {
@@ -1637,7 +1742,7 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 
   #panel-choice {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
     border-top: 1px solid var(--line);
     background: var(--panel);
   }

@@ -439,7 +439,10 @@ async function doNext(): Promise<boolean> {
   if (await removeUnneeded(Date.now())) return true;
   const smallOnes = [...needed].filter((id) => !storedPictures.has(id) && known.has(id)).slice(0, SMALL_COPIES_PER_WRITE);
   if (smallOnes.length > 0) {
-    await writePictures(smallOnes);
+    for (const id of smallOnes) withoutFaces.delete(id);
+    await write(["pictures"], (stores) => {
+      for (const id of smallOnes) stores("pictures").put(packPicture(known.get(id)!.picture), [collageId, id]);
+    });
     for (const id of smallOnes) storedPictures.add(id);
     removeLaterIfUnneeded(smallOnes);
     return true;
@@ -467,18 +470,21 @@ async function doNext(): Promise<boolean> {
   return false;
 }
 
-function writePictures(ids: readonly string[]): Promise<void> {
-  for (const id of ids) withoutFaces.delete(id);
-  return write(["pictures"], (stores) => {
-    for (const id of ids) stores("pictures").put(packPicture(known.get(id)!.picture), [collageId, id]);
-  });
-}
 
-/** Pictures that aren't stored yet come with their faces. */
+/** Changes only pictures that are stored now, whoever deleted the others. Ones that aren't stored yet come with their faces. */
 async function writeFaces(): Promise<void> {
-  const ids = [...withoutFaces].filter((id) => storedPictures.has(id));
+  const pictures = [...withoutFaces].filter((id) => storedPictures.has(id)).map((id) => ({ key: [collageId, id], packed: packPicture(known.get(id)!.picture) }));
   withoutFaces.clear();
-  await writePictures(ids);
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database!.transaction("pictures", "readwrite");
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    const store = transaction.objectStore("pictures");
+    for (const { key, packed } of pictures) {
+      const stored = store.getKey(key);
+      stored.onsuccess = () => stored.result !== undefined && store.put(packed, key);
+    }
+  });
 }
 
 function* waitingOriginals(): Generator<string, undefined> {

@@ -1,0 +1,20 @@
+/** What a keyboard on the screen takes at least, in CSS pixels. A bar that appears at the bottom takes less. */
+const SMALLEST_KEYBOARD = 120;
+
+/**
+ * Fits the page above a phone's keyboard while the person types in `field`, so they see what they type on the collage.
+ * Phones lay their keyboard over the page and only say which part of it is still visible.
+ */
+export function makeRoomForKeyboard(field: HTMLElement): void {
+  const visible = window.visualViewport;
+  if (!visible) return;
+  const { body } = document;
+  const follow = () => {
+    const isOpen = document.activeElement === field && visible.scale < 1.01 && innerHeight - visible.height > SMALLEST_KEYBOARD;
+    body.toggleAttribute("data-keyboard", isOpen);
+    body.style.setProperty("--visible-top", `${visible.offsetTop}px`);
+    body.style.setProperty("--visible-height", `${visible.height}px`);
+  };
+  for (const type of ["resize", "scroll"] as const) visible.addEventListener(type, follow);
+  for (const type of ["focus", "blur"] as const) field.addEventListener(type, follow);
+}

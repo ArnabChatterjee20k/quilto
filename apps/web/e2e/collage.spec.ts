@@ -8,6 +8,7 @@ import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 
@@ -3296,7 +3297,7 @@ test("a narrow photo has no handles on its short sides", async ({ page }) => {
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
   await page.getByRole("slider", { name: "Photo width" }).press("Home");
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(7);
-  for (const side of ["n", "s"]) await expect(page.locator(`[data-handle=${side}]`)).toBeHidden();
+  for (const side of ["n", "s"]) await expect(page.locator(`#picked-ring [data-handle=${side}]`)).toBeHidden();
 });
 
 test("a padlock is never beside the collage", async ({ page }) => {
@@ -3418,12 +3419,12 @@ test("a click on a handle picks the other photo that is seen there", async ({ pa
   const [first, , third] = await startFreeform(page, 4);
   await page.mouse.click(third!.x, third!.y);
   await nextFrame(page);
-  const turn = (await page.locator("[data-handle=turn]").boundingBox())!;
+  const turn = (await page.locator("#picked-ring [data-handle=turn]").boundingBox())!;
   await page.mouse.click(turn.x + turn.width / 2, turn.y + turn.height / 2);
   await expect(page.locator("#status")).toContainText("Photo 1 of 4");
   // Where there is no other photo, nothing changes.
   await nextFrame(page);
-  const corner = (await page.locator("[data-handle=nw]").boundingBox())!;
+  const corner = (await page.locator("#picked-ring [data-handle=nw]").boundingBox())!;
   await page.mouse.click(corner.x + 3, corner.y + 3);
   await expect(page.locator("#picked-ring")).toBeVisible();
   await page.mouse.click(first.x, first.y);
@@ -4269,17 +4270,6 @@ test("a photo shows its face, until the person crops it and again after a reset"
   await expectColors(page, corners(frame).map((at) => [at, BOTTOM] as const));
 });
 
-/** Faces are found once the answer is called. */
-async function holdFaceFinder(page: Page): Promise<() => void> {
-  let bring = () => {};
-  const mayCome = new Promise<void>((resolve) => (bring = resolve));
-  await page.context().route(/quilto_faces.*\.wasm/, async (route) => {
-    await mayCome;
-    await route.continue();
-  });
-  return bring;
-}
-
 test("a photo doesn't move to its face while it is being cropped", async ({ page }) => {
   const bringFaceFinder = await holdFaceFinder(page);
   const asked = page.context().waitForEvent("request", { predicate: (request) => /quilto_faces.*\.wasm/.test(request.url()), timeout: 20_000 });
@@ -4325,6 +4315,10 @@ test("the slider takes a zoom back without leaving a crop", async ({ page }) => 
   await choose(page, await generatePhotos(page, [photoWithLowFace]));
   await importFinished(page, "1 photo");
   await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const ring = await boxOf(page, "#picked-ring");
+  await previewsDrawn(page);
+  await expectColors(page, corners(ring).map((at) => [at, BOTTOM] as const)); // The face is found. While cropping it wouldn't be used.
   const { frame } = await startCropping(page);
   const reset = page.getByRole("button", { name: "Reset" });
   await page.locator("#crop-toolbar input").focus();
@@ -4529,7 +4523,7 @@ async function startWithOnePhoto(page: Page): Promise<Box> {
 }
 
 async function dragHandle(page: Page, name: string, by: Point): Promise<void> {
-  const { x, y, width, height } = (await page.locator(`[data-handle=${name}]`).boundingBox())!;
+  const { x, y, width, height } = (await page.locator(`#picked-ring [data-handle=${name}]`).boundingBox())!;
   const from = { x: x + width / 2, y: y + height / 2 };
   await drag(page, from, { x: from.x + by.x, y: from.y + by.y });
   await nextFrame(page);
