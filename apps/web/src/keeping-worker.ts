@@ -274,7 +274,9 @@ async function openCollage(lastId: string | undefined): Promise<OpenedCollage> {
     const picture = pictureOf.get(id);
     const original = fileOf.get(id);
     const name = picture?.name ?? (nameOf.get(id) || "photo");
-    const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified: picture?.fileDate ?? 0 }) : undefined;
+    // Its own date, also when the picture can't be read now, or the photo would be another one from then on.
+    const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
+    const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     const { small, ...rest } = picture ?? {};
     return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
@@ -526,7 +528,7 @@ async function keepOriginal(id: string): Promise<void> {
     return;
   }
   try {
-    await write(["originals"], (stores) => void stores("originals").put(new Blob([file], { type: file.type }), [collageId, id]));
+    await write(["originals"], (stores) => void stores("originals").put(new File([file], file.name, { type: file.type, lastModified: file.lastModified }), [collageId, id]));
     if (owner === collageId) storedOriginals.add(id);
   } catch {
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
