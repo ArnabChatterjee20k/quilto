@@ -6,6 +6,10 @@ fn main() {
         "finish_picture",
         "discard_picture",
         "room_to_keep",
+        "read_small_copy",
+        "keep_small_copy",
+        "small_copies_size",
+        "remove_small_copies",
     ];
     let app = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app))

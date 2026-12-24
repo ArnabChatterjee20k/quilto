@@ -4,7 +4,7 @@ A window made with [Tauri](https://tauri.app) that shows the built web app. The 
 
 So far the app was only started on Linux. The installers for Mac and Windows were built, but nobody has opened the app on either yet.
 
-The page can do two things more than in a browser: write one picture to the file that the person picked in the system's dialog, and ask how much room the disk has for photos. Quilto leaves 2 GB of it free, or 5% if that is more. Its rules don't let it or its workers open another site or reach the network, which `test/window.ts` checks on Linux. The rules are in `src-tauri/capabilities/main.json` and in `csp` in `src-tauri/tauri.conf.json`.
+The page can do three things more than in a browser: write one picture to the file that the person picked in the system's dialog, ask how much room the disk has for photos, and keep small copies of photos in the app's own folder, so that the same photos open faster. Those take at most 100 MB and can be removed in the app. Quilto leaves 2 GB of it free, or 5% if that is more. Its rules don't let it or its workers open another site or reach the network, which `test/window.ts` checks on Linux. The rules are in `src-tauri/capabilities/main.json` and in `csp` in `src-tauri/tauri.conf.json`.
 
 ## Build it
 
