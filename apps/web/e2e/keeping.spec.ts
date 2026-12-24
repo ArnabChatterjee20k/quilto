@@ -1073,7 +1073,7 @@ test("it is said when the browser clears the storage", async ({ page, context })
   const session = await context.newCDPSession(page);
   await session.send("Storage.clearDataForOrigin", { origin: new URL(page.url()).origin, storageTypes: "indexeddb" });
   await expect(page.locator("#keeping")).toHaveText("Not kept");
-  await expect(page.locator("#kept-note")).toContainText("it won’t be here next time");
+  await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
 });
 
 test("originals that didn't fit are kept once removed ones are gone", async ({ page }) => {
@@ -1916,7 +1916,7 @@ test("a tab that opens slowly leaves a collage alone that another tab stored aga
 test("the message that a collage can't be kept leaves Undo free once the photos are gone, and comes back with the photos", async ({ page }) => {
   page.on("dialog", (dialog) => void dialog.accept());
   for (const [script, text] of [
-    [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "Quilto can’t keep the collage here"],
+    [`IDBFactory.prototype.open = () => { throw new Error("no"); };`, "This window doesn’t keep your collage."],
     [`StorageManager.prototype.estimate = async () => ({ usage: 1e9, quota: 1e9 });`, "There isn’t enough room on this device to keep 2 photos"],
   ] as const) {
     await page.unroute(/keeping-worker/);
@@ -2146,20 +2146,51 @@ test("a program that knows how much room the disk has is asked before each photo
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
+/** As in some private windows. */
+const KEEPS_NOTHING = `IDBObjectStore.prototype.put = function (value, key) { return this.getKey(key); };`;
+
 for (const [name, script] of [
   ["a full disk", `IDBObjectStore.prototype.put = function () { this.transaction.abort(); throw new DOMException("", "QuotaExceededError"); };`],
   ["a browser without storage", `IDBFactory.prototype.open = () => { throw new DOMException("", "SecurityError"); };`],
   ["a worker that fails to start", `throw new Error("no");`],
+  ["storage that takes everything and keeps nothing", KEEPS_NOTHING],
+  ["storage that gives back empty files", `const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (value, key) { return put.call(this, value instanceof Blob ? new Blob([]) : { ...value, data: new Blob([]) }, key); };`],
 ] as const)
   test(`${name}: the collage works, and it is said that it won't be kept`, async ({ page }) => {
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText("Quilto can’t keep the collage here, so it won’t be here next time.");
+    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.");
     await expect(page.locator("#keeping")).toHaveText("Not kept");
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);
   });
+
+test("a window that keeps nothing says so once, and asks before it is closed or reloaded", async ({ page }) => {
+  await beforeKeepingWorker(page, KEEPS_NOTHING);
+  await page.reload();
+  await page.evaluate(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver(() => said.push(document.querySelector("#keeping")!.textContent!)).observe(document.querySelector("#keeping")!, { childList: true });
+  });
+  await choose(page, await photos(page, 2));
+  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await page.waitForTimeout(1500); // Changes are written after half a second.
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).not.toContain("Kept on this device");
+  for (const leave of [() => page.close({ runBeforeUnload: true }), () => page.evaluate(() => location.reload())]) {
+    const asked = page.waitForEvent("dialog");
+    void leave().catch(() => {});
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+  }
+  await expectPhotos(page, 2);
+});
 
 test("nothing is written while a slider is held", async ({ page }) => {
   await choose(page, await photos(page, 2));
