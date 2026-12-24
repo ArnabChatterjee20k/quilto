@@ -374,6 +374,12 @@ describe("withCrop", () => {
 });
 
 describe("withoutPhotos", () => {
+  it("leaves a locked large photo in its place when a large one before it goes", () => {
+    const from: CollageChoices = { ...startingChoices, photoIds: [..."abcdefghi"], largePhotoIds: ["a", "b", "c"], lockedPhotoIds: ["b"] };
+    const { photoIds, largePhotoIds } = withoutPhotos(from, new Set(["a"]));
+    expect([photoIds.join(""), largePhotoIds]).toEqual(["cbdefghi", ["c", "b"]]);
+  });
+
   it("forgets the own colors of photos that are gone", () => {
     const ownAdjustments = { a: { ...noAdjustments, fade: 20 }, b: noAdjustments };
     const from = { ...startingChoices, photoIds: ["a", "b", "c"], ownAdjustments };

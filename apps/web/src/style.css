@@ -2382,7 +2382,7 @@ body[data-keyboard] {
   }
 }
 
-/* All buttons fit from 390 pixels on, and from 430 also with Make large or Bring to front. */
+/* All buttons fit from 390 pixels on, and from 430 also with Bring to front. */
 @container (width < 440px) {
   #photo-toolbar {
     padding-inline: 6px;
@@ -2390,6 +2390,23 @@ body[data-keyboard] {
 
   #photo-toolbar [data-photo="done"] {
     right: -6px;
+  }
+}
+
+/* With Make large, all of them fit from 375 pixels on. */
+@container (width < 430px) {
+  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+    max-width: calc(100% - 12px);
+    padding-inline: 4px;
+
+    & button {
+      min-width: 36px;
+      padding: 0 2px;
+    }
+
+    & [data-photo="done"] {
+      right: -4px;
+    }
   }
 }
 

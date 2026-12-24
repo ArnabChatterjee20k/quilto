@@ -307,7 +307,8 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  const largePhotoIds = largeInFront(photoIds, choices.largePhotoIds).filter((id) => !goneIds.has(id));
+  const large = largeInFront(photoIds, choices.largePhotoIds);
+  const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
   return {
     ...withSpacesFor(choices, withFirst(left, largePhotoIds)), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),

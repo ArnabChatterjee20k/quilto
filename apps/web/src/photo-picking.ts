@@ -189,6 +189,7 @@ export function createPhotoPicking(
     if (hasLargePhotos() && large.includes(id)) return { size: "small", ...(large.length === 1 && { whyNot: "One photo is always large here. Make another one large first." }) };
     // Where only one can be large, it takes turns.
     if (large.includes(id) || large.length < most || most === 1) return { size: "large" };
+    if (!hasLargePhotos()) return { size: "large", whyNot: `Large photos already has ${most} large ones. Choose that layout to make one small.` };
     return { size: "large", whyNot: `${most} photos are large already, the most ${most < 6 ? `with ${shown.ids.length} photos` : "there can be"}. Make one small first.` };
   }
 

@@ -601,15 +601,18 @@ test.describe("on a phone", () => {
     expect(seen).toEqual(["swap", "lock", "crop", "replace", "colors", "remove", "done", "remove", "colors", "replace", "crop", "lock", "swap"]);
   });
 
-  test("without Make large, all of the photo's buttons fit on a usual phone", async ({ page }) => {
+  test("all of the photo's buttons fit on a usual phone", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(5).fill([400, 400])));
     await importFinished(page, "5 photos");
     await page.setViewportSize({ width: 390, height: 664 });
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#photo-toolbar")).toBeVisible();
-    await nextFrame(page);
-    expect(await page.locator("#photo-toolbar").evaluate((bar) => [bar.scrollWidth - bar.clientWidth, bar.querySelectorAll("button:not([hidden])").length])).toEqual([0, 8]);
+    for (const width of [375, 390, 412, 430]) {
+      await page.setViewportSize({ width, height: 664 });
+      await nextFrame(page);
+      expect(await page.locator("#photo-toolbar").evaluate((bar) => [bar.scrollWidth - bar.clientWidth, bar.querySelectorAll("button:not([hidden])").length]), `${width}`).toEqual([0, 9]);
+    }
   });
 
   test("Make large is in the same one row", async ({ page }) => {
@@ -629,7 +632,7 @@ test.describe("on a phone", () => {
       expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(width);
       await expect(page.getByRole("button", { name: "Done" })).toBeInViewport({ ratio: 1 });
       const hiddenPart = await page.locator("#photo-toolbar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
-      if (width === 430) expect(hiddenPart).toBe(0); // On narrower phones, the row scrolls under Done.
+      if (width >= 390) expect(hiddenPart).toBe(0); // On narrow phones, the row scrolls under Done.
     }
     await page.getByRole("button", { name: "Make large" }).click();
     await expect(page.getByRole("button", { name: "Make small" })).toHaveAttribute("aria-disabled", "true"); // The only large one.
@@ -2871,6 +2874,11 @@ test("Make large says why when enough photos are large, and Make small makes roo
   await makeLarge.click({ force: true });
   await expect(note).toHaveText("3 photos are large already, the most with 9 photos. Make one small first.");
   await expect(page.locator("#status")).toHaveText((await note.textContent())!);
+  // In another layout none looks large, so the reason leads to the one where it can be made small.
+  await page.getByRole("radio", { name: "Rows" }).click();
+  await expect(makeLarge).toHaveAttribute("title", "Large photos already has 3 large ones. Choose that layout to make one small.");
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  await nextFrame(page);
   const [first] = await photoMiddles(page, 9, { layout: { kind: "feature", at: "corner", large: 3 } });
   await page.mouse.click(first!.x, first!.y);
   await page.getByRole("button", { name: "Make small" }).click();
