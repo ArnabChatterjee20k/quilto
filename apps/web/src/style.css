@@ -795,6 +795,23 @@ button.kept-collage:hover {
   pointer-events: none;
 }
 
+/* Seen on dark and light photos, and gone as soon as nothing is dragged. */
+#covered-by-apps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: solid rgb(128 128 128 / 0.4);
+  border-width: var(--covered) 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+#covered-by-apps[data-shown] {
+  opacity: 1;
+}
+
 .ring {
   position: absolute;
   top: 0;

@@ -10,7 +10,7 @@ import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, placeForText } from "./text-place.ts";
 import type { TakenAreas } from "./text-place.ts";
 import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
-import { asTitle, coloredTitle, placeTitle, withoutStrip } from "./title-strip.ts";
+import { asTitle, coloredTitle, coveredByApps, placeTitle, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import type { PhotoCommands } from "./view-input.ts";
@@ -32,7 +32,7 @@ const startingText: Omit<CollageText, "id"> = {
 };
 
 /** On the background instead of photos, so it needs no box. */
-const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true };
+const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true, clearOfApps: true };
 
 /** The first text is mostly a title, and later ones say more. */
 const NEXT_SIZE = 0.06;
@@ -190,7 +190,7 @@ export function createTextPicking(
 
   /** What changes when a title becomes a text like others. */
   function onPhotos(title: CollageText): Partial<CollageText> {
-    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined };
+    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, clearOfApps: undefined };
   }
 
   function remove(): void {
@@ -297,10 +297,18 @@ export function createTextPicking(
       const { font, color, backing } = texts.at(-1) ?? startingText;
       draft = { ...startingText, id, font, color, backing, size: texts.length > 0 ? NEXT_SIZE : startingText.size };
       fitDraft();
-      draft = { ...draft, y: kind === "text" ? freePlace(draft) : onCanvas({ ...seen(draft), size: textLimits.minSize }, { ...seen(draft), y: 0 }, shown.canvas).y };
+      draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
     }
     pickedId = id;
     requestFrame();
+  }
+
+  /** In a story below what apps cover, also with a second line. */
+  function topPlace(text: CollageText): number {
+    const { canvas } = shown;
+    const atEdge = onCanvas({ ...seen(text), size: textLimits.minSize }, { ...seen(text), y: 0 }, canvas).y;
+    const covered = coveredByApps(canvas);
+    return covered ? (covered + textFrame(seen(text), canvas).height) / canvas.height : atEdge;
   }
 
   /** Words that are typed can make it as wide as a text gets. */

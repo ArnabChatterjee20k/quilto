@@ -1,0 +1,53 @@
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import type { CollageText } from "@quilto/engine";
+import { solid } from "../src/background-choices.ts";
+import { canvasSizes } from "../src/collage-choices.ts";
+import { textFrame } from "../src/text-drawing.ts";
+import { asTitle, coveredByApps, placeTitle, withoutStrip } from "../src/title-strip.ts";
+
+// Every letter is half as wide as high.
+const letters = { measureText: (words: string) => ({ width: words.length * 50 }) };
+beforeAll(() => void vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } }));
+afterAll(() => void vi.unstubAllGlobals());
+
+const story = canvasSizes["Story 9:16"]!;
+const older: CollageText = {
+  id: "title", words: "Mira & Jonas", x: 0.5, y: 0.5, width: 0.5, size: 0.07, angle: 0, font: "montserrat", color: [0, 0, 0, 1], align: "center",
+  backing: { kind: "none" }, titleAt: "top",
+};
+const title: CollageText = { ...older, clearOfApps: true };
+
+it("puts a new title in a story below what apps cover, and above it at the bottom", () => {
+  for (const canvas of [story, { width: 2160, height: 3840 }, { width: 1081, height: 1920 }])
+    for (const margin of [0, 60, 151].map((margin) => (margin * canvas.width) / 1080))
+      for (const words of ["Mia", "Mira & Jonas", "All of us by the sea\n".repeat(9)]) {
+        const covered = (canvas.height * 250) / 1920;
+        expect(coveredByApps(canvas)).toBeCloseTo(covered);
+        for (const titleAt of ["top", "bottom"] as const) {
+          const { text, room } = placeTitle({ ...title, words, titleAt }, canvas, margin);
+          const { y, height } = textFrame(text, canvas);
+          const [near, far] = titleAt === "top" ? [y - height / 2, y + height / 2] : [canvas.height - y - height / 2, canvas.height - y + height / 2];
+          expect(near).toBeGreaterThanOrEqual(covered - 0.01);
+          expect(room.side).toBe(titleAt);
+          expect(room.height + margin).toBeGreaterThan(far); // No photo is under it.
+          expect(room.height).toBeLessThanOrEqual((canvas.height - margin * 2) * 0.4 + 0.01);
+        }
+      }
+});
+
+it("leaves the titles of kept collages and of other shapes where they are", () => {
+  const { text } = placeTitle(older, story, 60);
+  expect(textFrame(text, story).y - textFrame(text, story).height / 2).toBeCloseTo(39);
+  for (const [name, canvas] of Object.entries(canvasSizes)) {
+    if (name === "Story 9:16") continue;
+    expect(coveredByApps(canvas), name).toBe(0);
+    const [before, now] = [older, title].map((one) => placeTitle(one, canvas, 60)) as [ReturnType<typeof placeTitle>, ReturnType<typeof placeTitle>];
+    expect(now.text.y).toBe(before.text.y);
+    expect(now.room).toEqual(before.room);
+  }
+});
+
+it("counts as new when a text becomes the title, until it is a text again", () => {
+  expect(asTitle(older, "bottom", solid("#ffffff"))).toEqual({ titleAt: "bottom", clearOfApps: true });
+  expect(withoutStrip(title)).not.toHaveProperty("clearOfApps");
+});

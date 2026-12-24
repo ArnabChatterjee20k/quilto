@@ -665,7 +665,9 @@ test("presets, Shuffle and sizes keep the title in its strip, in a color that ca
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
   const collage = await edge(page);
-  expect((await ring(page)).y).toBeLessThan(collage.y + collage.height * 0.12);
+  const { y, height } = await ring(page);
+  expect(y - height / 2).toBeGreaterThanOrEqual(collage.y + (collage.height * 250) / 1920 - 1); // Apps put their buttons above.
+  expect(y).toBeLessThan(collage.y + collage.height * 0.2);
   // A color that the person chose stays.
   await page.getByRole("radio", { name: "Red", exact: true }).click();
   for (const change of [() => {}, () => page.locator("#preset-strip ui-segmented-control-item", { hasText: "Gallery" }).click(), () => page.locator("#shuffle").click()]) {
@@ -674,6 +676,53 @@ test("presets, Shuffle and sizes keep the title in its strip, in a color that ca
     expect((await ink(page))!.colors).toContain("#d2402f");
     expect((await ink(page))!.colors).not.toContain("#ffffff");
   }
+});
+
+test("a story shows what apps will cover, but only during a drag", async ({ page }) => {
+  await page.locator("summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await addText(page, "Mira & Jonas");
+  await page.keyboard.press("Escape");
+  const covered = page.locator("#covered-by-apps");
+  await expect(covered).toHaveCSS("opacity", "0");
+  const [text, collage] = [await ring(page), await edge(page)];
+  const dragAndLook = async (from: { x: number; y: number }, opacity: string) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 5, from.y + 30, { steps: 5 });
+    await expect(covered).toHaveCSS("opacity", opacity);
+  };
+  await dragAndLook(text, "1");
+  const box = (await covered.boundingBox())!;
+  expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([collage.x, collage.y, collage.width, collage.height].map(Math.round));
+  expect(await covered.evaluate((parts) => parseFloat(getComputedStyle(parts).borderTopWidth))).toBeCloseTo((collage.height * 250) / 1920, -1);
+  await page.mouse.up();
+  await expect(covered).toHaveCSS("opacity", "0");
+
+  const photo = { x: collage.x + collage.width / 3, y: collage.y + collage.height * 0.9 };
+  await page.mouse.click(photo.x, photo.y);
+  await dragAndLook(photo, "1");
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("radio", { name: "Post 4:5" }).click();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  await dragAndLook(await ring(page), "0");
+  await page.mouse.up();
+});
+
+test("in Freeform, a new title in a story starts below what apps cover", async ({ page }) => {
+  await page.locator("summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await page.locator("summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas, 12 June 2027");
+  await nextFrame(page);
+  const [title, collage] = [await ring(page), await edge(page)];
+  expect(title.y - title.height / 2).toBeGreaterThanOrEqual(collage.y + (collage.height * 250) / 1920 - 1);
+  expect(title.y).toBeLessThan(collage.y + collage.height * 0.3);
 });
 
 test("a title that is dragged out is a text on the photos, which get the room back in the same step", async ({ page }) => {
