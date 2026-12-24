@@ -737,7 +737,7 @@ function whatIsLost(): string {
 /** For the list of kept collages. Not while something isn't on screen yet: the list shows the first photos then. */
 function keepPictureOfCollage(): Promise<void> {
   return keeping.keepPicture(async () => {
-    if (library.isImporting || editing.history.gesture || layoutChanged || cropsChanged) return undefined;
+    if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged) return undefined;
     const { ids, placements, angles } = drawn;
     const collage = collageNow();
     return collagePicture(collage, textsOf(editing.choices), (width, height) =>
