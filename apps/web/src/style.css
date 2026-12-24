@@ -377,7 +377,8 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 /* Start screen */
 
-#empty {
+#empty,
+#no-graphics:not([hidden]) {
   position: absolute;
   inset: 0;
   display: flex;
@@ -397,10 +398,15 @@ h1 {
   line-height: 1.1;
 }
 
-#empty p {
+:is(#empty, #no-graphics) p {
   margin: 0;
   color: #b9b7b3;
   font-size: 17px;
+}
+
+#no-graphics p {
+  max-width: 520px;
+  text-wrap: balance;
 }
 
 #kept-others:not([hidden]) {
@@ -2224,7 +2230,7 @@ body[data-keyboard] {
     bottom: 8px;
   }
 
-  #empty {
+  :is(#empty, #no-graphics:not([hidden])) {
     gap: 20px;
     padding: 24px 20px;
   }
