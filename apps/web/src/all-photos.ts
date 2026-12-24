@@ -9,6 +9,7 @@ import type { PhotoList } from "./photo-list.ts";
 export interface ListedPhotos {
   /** In the order of the collage. */
   readonly photos: readonly Photo[];
+  readonly lockedIds: readonly string[];
   fileOf(photoId: string): File;
   readonly pageColor: Color;
   /** For messages at the bottom. */
@@ -25,6 +26,8 @@ export interface AllPhotos {
   /** Where it was scrolled to the last time. `photoId` is marked and in sight. */
   open(photoId: string | undefined): void;
   close(): void;
+  /** Another photo has the place of one. */
+  noteReplaced(goneId: string, newId: string): void;
   /** Photos came, went or changed, or the window did. */
   place(): void;
   /** Call it in each frame instead of drawing the collage. Returns whether something moved. */
@@ -43,9 +46,14 @@ export function createAllPhotos(
   const numbers = new Intl.NumberFormat("en");
   const dates = createPhotoDates(listed.fileOf, () => {
     if (!isOpen) return;
-    if (saidWithoutDate !== undefined) say(saidWithoutDate);
-    else if (isByDate()) announce("Photos are in the order of their dates");
-    if (isByDate()) placeAnew();
+    // At once, so that the number that is said is the new one.
+    if (isByDate() && !placePhotos()) return;
+    if (saidWithoutDate !== undefined && saidWithoutDate === currentId) {
+      bringIntoSight(indexOf(currentId));
+      say(currentId);
+    } else if (isByDate()) announce("Photos are in the order of their dates");
+    hasScrolled = true;
+    requestFrame();
   });
 
   let isOpen = false;
@@ -55,15 +63,18 @@ export function createAllPhotos(
   let keptScroll = 0;
   let marked: string | undefined;
   /** The one that the arrow keys are at. */
-  let current = 0;
+  let currentId: string | undefined;
+  /** It was just removed here. */
+  let removedId: string | undefined;
   /** Only then is it marked. */
   let usesKeys = false;
-  let saidWithoutDate: number | undefined;
+  let saidWithoutDate: string | undefined;
   let photos: readonly Photo[] = [];
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
   let shortNames = new Map<string, string>();
 
+  const indexOf = (photoId: string | undefined) => photos.findIndex(({ id }) => id === photoId);
   const isByDate = () => order.value === "date";
 
   function placeAnew(): void {
@@ -71,12 +82,21 @@ export function createAllPhotos(
     requestFrame();
   }
 
-  function placePhotos(): void {
+  /** Returns false if the current photo is gone. The nearest one is the current one then, and was read out. */
+  function placePhotos(): boolean {
     isDue = false;
+    const before = photos;
+    const goneFrom = indexOf(currentId);
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
     element("photo-order-note").hidden = !isByDate() || !dates.isReading;
     photos = isByDate() ? dates.sorted(listed.photos) : listed.photos;
-    current = Math.max(0, Math.min(current, photos.length - 1));
+    const isGone = currentId !== undefined && indexOf(currentId) < 0;
+    if (isGone) {
+      const left = new Set(photos.map(({ id }) => id));
+      const isLeft = ({ id }: Photo) => left.has(id);
+      currentId = (before.slice(goneFrom + 1).find(isLeft) ?? before.slice(0, Math.max(0, goneFrom)).findLast(isLeft))?.id;
+    }
+    currentId ??= photos[0]?.id;
     const width = scroller.clientWidth;
     list = placeList(photos.length, width, 8, listed.roomBelow, isByDate() ? 2 : 1);
     shortNames = new Map();
@@ -84,6 +104,10 @@ export function createAllPhotos(
     const { collage, placements } = listAsCollage(list, photos, width, listed.pageColor);
     renderer.setCollage(collage, photos.map(({ id }) => id), placements);
     scroller.ariaLabel = `All ${numbers.format(photos.length)} photos. Arrow keys go through them, Enter picks one in the collage, and Delete removes it.`;
+    if (!isGone || !usesKeys || currentId === undefined) return true;
+    bringIntoSight(indexOf(currentId));
+    say(currentId, before[goneFrom]?.id === removedId ? "Photo removed. " : "That photo is gone. ");
+    return false;
   }
 
   /** Its date, and whether that is only the date of its file. */
@@ -97,17 +121,18 @@ export function createAllPhotos(
     if (!isOpen) return;
     keptScroll = scroller.scrollTop;
     isOpen = false;
+    dates.stop();
     section.hidden = names.hidden = true;
     delete document.body.dataset.allPhotos;
     onClosed(picked);
   }
 
-  function say(index: number): void {
-    const { id } = photos[index]!;
+  function say(id: string, before = ""): void {
     dates.find([id]);
     const date = dateOf(id);
-    saidWithoutDate = date === undefined ? index : undefined;
-    announce([`Photo ${numbers.format(index + 1)} of ${numbers.format(photos.length)}: ${listed.fileOf(id).name}`, date].filter(Boolean).join(", "));
+    saidWithoutDate = date === undefined ? id : undefined;
+    const locked = listed.lockedIds.includes(id) && "locked";
+    announce([`${before}Photo ${numbers.format(indexOf(id) + 1)} of ${numbers.format(photos.length)}: ${listed.fileOf(id).name}`, date, locked].filter(Boolean).join(", "));
   }
 
   function bringIntoSight(index: number): void {
@@ -117,25 +142,27 @@ export function createAllPhotos(
   }
 
   function goTo(index: number): void {
-    if (index < 0 || index >= photos.length) return;
-    current = index;
+    const photo = photos[index];
+    if (!photo) return;
+    currentId = photo.id;
     usesKeys = true;
     bringIntoSight(index);
-    say(index);
+    say(currentId);
     requestFrame();
   }
 
   /** The first arrow key only shows where it starts: at the marked photo or the first one in sight. */
   function startKeys(): void {
+    const current = Math.max(0, indexOf(currentId));
     const middle = cellAt(list, current).y + list.photoHeight / 2 - scroller.scrollTop;
     const isInSight = middle > 0 && middle < scroller.clientHeight;
     goTo(isInSight ? current : Math.min(photos.length - 1, shownBetween(list, scroller.scrollTop + list.photoHeight / 2, 0)[0]));
   }
 
   function removeCurrent(): void {
-    const photo = photos[current];
-    if (!photo) return;
-    listed.remove(photo.id);
+    if (indexOf(currentId) < 0) return;
+    removedId = currentId;
+    listed.remove(currentId!);
     placeAnew();
   }
 
@@ -156,7 +183,7 @@ export function createAllPhotos(
   scroller.addEventListener("click", (event) => {
     const photoId = photoAt(event);
     if (photoId === undefined) return;
-    marked = photoId;
+    marked = currentId = photoId;
     close(photoId);
   });
   scroller.addEventListener("pointermove", (event) => {
@@ -170,25 +197,29 @@ export function createAllPhotos(
   scroller.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const { key } = event;
+    const isForCurrent = ["Enter", "Delete", "Backspace"].includes(key);
+    if (isDue && !placePhotos() && isForCurrent) return event.preventDefault(); // Another photo was just read out.
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -list.columns, ArrowDown: list.columns }[key];
     if (key === "Home") goTo(0);
     else if (key === "End") goTo(photos.length - 1);
     else if (step !== undefined) {
-      if (usesKeys) goTo(current + step);
+      if (usesKeys) goTo(indexOf(currentId) + step);
       else startKeys();
-    } else if (!["Enter", "Delete", "Backspace"].includes(key)) return;
+    } else if (!isForCurrent) return;
     else if (!usesKeys) {
-      if (marked === undefined || photos[current]?.id !== marked) return startKeys();
+      if (marked === undefined || currentId !== marked || indexOf(marked) < 0) return startKeys();
       if (key === "Enter") close(marked);
       else removeCurrent();
-    } else if (key === "Enter") close(marked = photos[current]?.id);
+    } else if (key === "Enter") close(marked = currentId);
     else removeCurrent();
     event.preventDefault();
   });
   order.addEventListener("valuechange", () => {
     if (!isOpen) return;
     scroller.scrollTop = 0;
-    current = 0;
+    currentId = saidWithoutDate = undefined;
+    usesKeys = false;
+    dates.stop();
     placeAnew();
   });
   element("all-photos-done").addEventListener("click", () => close());
@@ -197,14 +228,15 @@ export function createAllPhotos(
     if (isOpen) return;
     isOpen = true;
     marked = photoId ?? marked;
+    currentId = marked ?? currentId;
+    saidWithoutDate = undefined;
+    usesKeys = false;
     section.hidden = names.hidden = false;
     document.body.dataset.allPhotos = "";
     onOpened();
     placePhotos();
-    const index = photos.findIndex(({ id }) => id === marked);
-    if (index >= 0) current = index; // Else the marked one was removed, and the next one is in its place.
     scroller.scrollTop = keptScroll;
-    if (photoId !== undefined && index >= 0) bringIntoSight(index);
+    if (photoId !== undefined && photoId === currentId) bringIntoSight(indexOf(photoId));
     scroller.focus({ preventScroll: true });
     hasScrolled = true;
     requestFrame();
@@ -215,6 +247,10 @@ export function createAllPhotos(
     },
     open,
     close,
+    noteReplaced(goneId, newId) {
+      if (marked === goneId) marked = newId;
+      if (currentId === goneId) currentId = newId;
+    },
     place: placeAnew,
     prepare() {
       const hasMoved = isDue || hasScrolled;
@@ -252,7 +288,7 @@ export function createAllPhotos(
           context.fillText(date, middle, y + list.photoHeight + 37);
           context.globalAlpha = 1;
         }
-        const isCurrent = showsCurrent && i === current;
+        const isCurrent = showsCurrent && id === currentId;
         if (id !== marked && !isCurrent) continue;
         context.strokeStyle = isCurrent ? color : accent;
         context.lineWidth = 2;

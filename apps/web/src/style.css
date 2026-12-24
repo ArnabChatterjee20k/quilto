@@ -108,7 +108,9 @@ button.icon {
 }
 
 button.icon svg,
-:is(#show-all-photos, #back-to-all-photos, [data-photo="remove"]) svg {
+#show-all-photos svg,
+#back-to-all-photos svg,
+[data-photo="remove"] svg {
   display: block;
   width: 20px;
   margin: auto;
@@ -2540,6 +2542,38 @@ body[data-keyboard] {
 
     & [data-photo="done"] {
       right: -4px;
+    }
+  }
+}
+
+/* People who come from the list of all photos mostly remove some. So the way back, Remove and Done are always in sight, and the others scroll between them. */
+@container (width < 600px) {
+  #photo-toolbar:has(#back-to-all-photos:not([hidden])) {
+    padding-inline: 4px;
+    scroll-padding: 0 96px 0 48px;
+
+    & :is(#back-to-all-photos, [data-photo="remove"], [data-photo="done"]) {
+      position: sticky;
+      z-index: 1;
+      width: 44px;
+      min-width: 44px;
+      border-radius: 0;
+      background: var(--floating);
+    }
+
+    & #back-to-all-photos {
+      left: -4px;
+      box-shadow: 4px 0 4px var(--floating);
+    }
+
+    & [data-photo="remove"] {
+      right: 40px;
+      box-shadow: -4px 0 4px var(--floating);
+    }
+
+    & [data-photo="done"] {
+      right: -4px;
+      box-shadow: none;
     }
   }
 }

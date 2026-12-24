@@ -322,6 +322,9 @@ const allPhotos = createAllPhotos(renderer, {
   get photos() {
     return library.photosOf(editing.choices.photoIds);
   },
+  get lockedIds() {
+    return editing.choices.lockedPhotoIds;
+  },
   fileOf: library.fileOf,
   pageColor,
   get roomBelow() {
@@ -576,6 +579,8 @@ function finishReplacing(): void {
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
+    if (cameFromAllPhotos === goneId) cameFromAllPhotos = newId; // The way back stays.
+    allPhotos.noteReplaced(goneId, newId);
     picking.noteReplaced(goneId, newId);
     announce("Photo replaced");
   }
