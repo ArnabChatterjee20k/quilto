@@ -2457,6 +2457,33 @@ test("only the collage is drawn while a slider is held, and previews and the bac
   }
 });
 
+test("Shuffle puts others between photos of the same thing, but doesn't move a locked one", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const [ofSeries, ofOthers] = [colors[0]!, colors[1]!];
+  const series = [{ place: 1 }, { place: 1, zoom: 1.25, x: 0.05 }, { place: 1, zoom: 1.1, x: -0.06 }, { place: 1, zoom: 0.9 }];
+  const scenes = [...series, ...[2, 3, 4, 5, 6].map((place) => ({ place }))];
+  const compared = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike") }).then((worker) => worker.waitForEvent("close"));
+  await choose(page, await generatePhotos(page, scenes.map((scene, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color: i < series.length ? ofSeries : ofOthers, scene }))));
+  await importFinished(page, "9 photos");
+  await compared;
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  const places = await photoMiddles(page, 9, { layout: { kind: "grid", columns: 3 } }, Array(9).fill([3, 2]));
+  await page.mouse.click(places[0]!.x, places[0]!.y);
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  for (let i = 0; i < 8; i++) {
+    await page.getByRole("button", { name: "Shuffle" }).click();
+    await nextFrame(page);
+    const at = (await colorsAt(page, places)).flatMap((color, place) => (isAlmost(color, ofSeries) ? [place] : []));
+    expect(at.length).toBe(4);
+    expect(at[0]).toBe(0);
+    for (const one of at) expect(at.filter((other) => other - one === 3 || (other - one === 1 && other % 3 > 0)), `${at}`).toEqual([]);
+  }
+});
+
 test("previews show the photos in the collage's order, also after Shuffle and undo", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");
