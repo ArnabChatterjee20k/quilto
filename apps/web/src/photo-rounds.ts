@@ -9,6 +9,8 @@ export interface PhotosToSee {
   readonly next: string;
   /** Those that have the problem now, in the collage's order. */
   find(): readonly string[];
+  /** One button for all of them, while there is something to do. It ends the round. */
+  readonly solve?: { readonly text: string; readonly isPossible: boolean; run(): void };
 }
 
 export interface PhotoRound {
@@ -27,15 +29,21 @@ export interface PhotoRounds {
 export function createPhotoRounds(pick: (photoId: string) => void, keepFocus: (change: () => void) => void): PhotoRounds {
   const note = element("photo-round");
   const nextButton = element("next-in-round");
+  const solveButton = element("solve-round");
   const rounds: Round[] = [];
+  /** Also for the only photo that is left, if all can be solved. */
+  const isShown = (round: Round) => round.nextPlace !== undefined || (round.isOn && round.photos.solve?.isPossible === true);
 
   function showNote(): void {
-    const shown = rounds.find((round) => round.nextPlace !== undefined);
+    const shown = rounds.find(isShown);
     if (shown) {
       note.ariaLabel = shown.photos.label;
       nextButton.textContent = `${shown.photos.next}, ${shown.nextPlace}`;
+      solveButton.textContent = shown.photos.solve?.text ?? "";
     }
-    if (note.hidden === (shown !== undefined)) keepFocus(() => (note.hidden = shown === undefined));
+    const [hidesNext, hidesSolve] = [shown?.nextPlace === undefined, shown?.photos.solve?.isPossible !== true];
+    if (note.hidden === (shown !== undefined) || nextButton.hidden !== hidesNext || solveButton.hidden !== hidesSolve)
+      keepFocus(() => ([note.hidden, nextButton.hidden, solveButton.hidden] = [shown === undefined, hidesNext, hidesSolve]));
   }
 
   function goOn(round: Round): void {
@@ -44,9 +52,15 @@ export function createPhotoRounds(pick: (photoId: string) => void, keepFocus: (c
     if (id !== undefined) pick(id);
   }
 
-  nextButton.addEventListener("click", () => goOn(rounds.find((round) => round.nextPlace !== undefined)!));
+  nextButton.addEventListener("click", () => goOn(rounds.find(isShown)!));
+  solveButton.addEventListener("click", () => {
+    const round = rounds.find(isShown)!;
+    round.end();
+    showNote();
+    round.photos.solve!.run();
+  });
   element("dismiss-round").addEventListener("click", () => {
-    rounds.find((round) => round.nextPlace !== undefined)?.end();
+    rounds.find(isShown)?.end();
     showNote();
   });
 
@@ -83,6 +97,9 @@ function createRound(photos: PhotosToSee) {
 
   return {
     photos,
+    get isOn() {
+      return nextId !== undefined;
+    },
     /** Such as "2 of 5". Undefined when there is no other photo to go to. */
     get nextPlace(): string | undefined {
       if (nextId === undefined || nextId === shownId) return undefined;
@@ -105,6 +122,7 @@ function createRound(photos: PhotosToSee) {
       const found = photos.find();
       nextId = nextFrom(photoIds.indexOf(nextId), found);
       photoIds = found;
+      if (nextId !== undefined && nextId === shownId) nextId = nextFrom(photoIds.indexOf(nextId) + 1, photoIds); // It was the only one, and others can be back.
       return true;
     },
     end() {

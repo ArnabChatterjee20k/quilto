@@ -37,9 +37,11 @@
             <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
-          <p id="print-note" aria-live="polite"></p>
+          <p id="print-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
-          <p id="text-note" aria-live="polite"></p>
+          <p id="faces-note" tabindex="-1" aria-live="polite"></p>
+          <button type="button" id="show-cut-faces" hidden>See who is missing</button>
+          <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div id="collage-file" hidden>
@@ -47,6 +49,7 @@
             <button type="button" id="save-collage-file">Save collage file</button>
           </div>
           <div class="dialog-buttons">
+            <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
             <button type="button" id="share-picture" hidden>Share</button>
             <button type="button" id="save-picture" class="primary">Save image</button>
@@ -209,8 +212,16 @@
         <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 
+      <div id="everybody-note" class="message" hidden>
+        <span id="everybody-note-text"></span>
+        <button type="button" id="look-at-cut" class="quiet"></button>
+        <button type="button" id="show-everybody" class="quiet accent">Show everybody</button>
+        <button type="button" id="dismiss-everybody-note" class="quiet">Dismiss</button>
+      </div>
+
       <div id="photo-round" class="message" role="group" hidden>
         <button type="button" id="next-in-round" class="quiet"></button>
+        <button type="button" id="solve-round" class="quiet" hidden></button>
         <button type="button" id="dismiss-round" class="quiet accent">Dismiss</button>
       </div>
 
