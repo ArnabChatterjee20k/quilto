@@ -2915,7 +2915,7 @@ test("Make large leaves the view alone when all of the photo is in it", async ({
   await importFinished(page, "5 photos");
   await page.getByRole("radio", { name: "Large photos" }).click();
   const places = await photoMiddles(page, 5, { layout: { kind: "feature", at: "corner" } });
-  await zoomInAt(page, places[0]!, 1.15);
+  await zoomInAt(page, places[0]!, 1.05);
   const level = await zoomLevel(page);
   await page.mouse.click(places[0]!.x, places[0]!.y);
   await nextFrame(page);

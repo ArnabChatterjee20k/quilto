@@ -1049,7 +1049,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expect(centerpiece).toBeChecked();
   await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
   const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
-  expect(keptChoices).toMatchObject({ presetId: "centerpiece", enlargedPhotoId: expect.stringMatching(/^photo-/), keepLayout: true, keepBackground: true });
+  expect(keptChoices).toMatchObject({ presetId: "centerpiece", largePhotoIds: [expect.stringMatching(/^photo-/)], keepLayout: true, keepBackground: true });
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(page.locator("#status")).toHaveText("Shuffled");
   await expect(page.locator("#background-summary")).toHaveText(before!);
@@ -1114,6 +1114,7 @@ test("a photo that was swapped with one that is large now stays where it is afte
   await page.getByRole("button", { name: "Make large" }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await expect(page.locator("#photo-note")).toBeHidden(); // Not in the pictures that are compared.
   await page.locator("#collage").blur(); // Without its outline.
   await kept(page);
   const { placesTaken } = (await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`)) as { placesTaken: object };
