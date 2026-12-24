@@ -144,7 +144,8 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     choices.photoIds.forEach((id, i) => typeof names[i] === "string" && nameOf.set(id, names[i].slice(0, LONGEST_NAME)));
 
   const inCollage = new Set(choices.photoIds);
-  const placesTaken = swapsAmong(inCollage, choices.placesTaken);
+  // Not always whole swaps: a photo that is made large gives up its place, and the one it was swapped with stays in the large one's shape.
+  const placesTaken = usableEntries(inCollage, choices.placesTaken, (place) => photoIn(inCollage, place));
   const crops = usableEntries(inCollage, choices.crops, photoCrop);
   const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
@@ -187,20 +188,6 @@ function usableEntries<Value>(photoIds: ReadonlySet<string>, entries: Readonly<R
       return [];
     }
   }));
-}
-
-/**
- * The swaps in which every photo is in the collage and has another one's place, and nobody else has that place. When two
- * claim a place, the one whose own place nobody took is wrong.
- */
-function swapsAmong(photoIds: ReadonlySet<string>, placesTaken: Readonly<Record<string, unknown>>): Record<string, string> {
-  let swaps = Object.entries(placesTaken).filter((swap): swap is [string, string] => photoIds.has(swap[0]) && swap[0] !== swap[1]);
-  for (let count = -1; count !== swaps.length; ) {
-    count = swaps.length;
-    const [moved, taken] = [new Set(swaps.map(([id]) => id)), new Set(swaps.map(([, place]) => place))];
-    swaps = swaps.filter(([id, place]) => moved.has(place) && taken.has(id)); // In the end there are as many places as photos.
-  }
-  return Object.fromEntries(swaps);
 }
 
 /** Undefined when a part of it is broken. */
@@ -283,6 +270,12 @@ function yesOrNo(value: unknown): boolean {
 function photoId(value: unknown): string {
   if (typeof value !== "string" || !/^photo-\d{1,15}$/.test(value)) throw new Unreadable();
   return value;
+}
+
+function photoIn(inCollage: ReadonlySet<string>, value: unknown): string {
+  const id = photoId(value);
+  if (!inCollage.has(id)) throw new Unreadable();
+  return id;
 }
 
 function photoIds(value: unknown): string[] {

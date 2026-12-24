@@ -1099,6 +1099,34 @@ test("swapped photos are back where they were, also after Start over and other s
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
+test("a photo that was swapped with one that is large now stays where it is after a reload", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 1500, 450, 800][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
+  await page.locator("#layout").getByRole("radio", { name: "One large" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Swap" }).press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await page.locator("#collage").blur(); // Without its outline.
+  await kept(page);
+  const { placesTaken } = (await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`)) as { placesTaken: object };
+  expect(Object.keys(placesTaken)).toHaveLength(1);
+  await nextFrame(page);
+  const before = await screenshotOf(page);
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 5);
+  await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 20_000 }).toBeLessThan(0.005);
+});
+
 test("a collage from older layout rules looks the same in every visit, until its layout changes", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color }))));

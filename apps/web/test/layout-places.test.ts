@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { arrangementFrom, placeLayout } from "@quilto/engine";
 import type { Layout, Photo } from "@quilto/engine";
-import { collageFrom, photosInPlaces, photosSwapped, startingChoices } from "../src/collage-choices.ts";
+import { collageFrom, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -96,6 +96,45 @@ describe("layout places", () => {
       expect(placed(), layout.kind).toEqual(today(first));
       expect(opened.toKeep(inPlaces(first), first)!.shapes).toHaveLength(5);
     }
+  });
+
+  it("finds every photo in its place again after any session, without calling it repaired", async () => {
+    let state = 11;
+    const random = (below: number) => (state = (state * 48271) % 2147483647) % below;
+    const layouts: Layout[] = [{ kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "mosaic", seed: 3 }, { kind: "masonry", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "scatter" }];
+    let halfSwaps = 0, reopened = 0;
+    for (let session = 0; session < 60; session++) {
+      const photos = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 600 + random(2400), height: 1200 }));
+      const shapeOf = (id: string) => photos.find((photo) => photo.id === id)!.width / 1200;
+      const count = 2 + random(9);
+      let now: CollageChoices = { ...choices, photoIds: photos.slice(0, count).map(({ id }) => id), layout: layouts[random(layouts.length)]! };
+      let added = count;
+      const steps: string[] = [];
+      for (let step = 0; step < 15; step++) {
+        const { photoIds, lockedPhotoIds } = now;
+        const one = photoIds[random(photoIds.length)]!, other = photoIds[random(photoIds.length)]!;
+        const kind = (["swap", "swap", "large", "large", "lock", "replace", "remove", "layout"] as const)[random(8)]!;
+        steps.push(`${kind} ${one} ${other}`);
+        switch (kind) {
+          case "swap": if (one !== other) now = { ...now, ...photosSwapped(now, one, other) }; break;
+          case "large": if (one !== photoIds[0]) now = { ...now, layout: layouts[0]!, ...photoMadeLarge(now, one, photoIds[0]!) }; break;
+          case "lock": now = { ...now, lockedPhotoIds: lockedPhotoIds.includes(one) ? lockedPhotoIds.filter((id) => id !== one) : [...lockedPhotoIds, one] }; break;
+          case "replace": now = photoReplaced(now, one, `photo-${added++}`, shapeOf(one)); break;
+          case "remove": if (photoIds.length > 2) now = withoutPhotos(now, new Set([one])); break;
+          case "layout": now = { ...now, layout: layouts[random(layouts.length)]! };
+        }
+        if (Object.values(now.placesTaken).some((place) => !(place in now.placesTaken))) halfSwaps++;
+        const before = placeLayout(inPlaces(now, photos), collageFrom(now, now.photoIds.length));
+        const { opened, read } = await openAgain(now, createLayoutPlaces().toKeep(inPlaces(now, photos), now));
+        const large = now.photoIds.find((id) => id === now.enlargedPhotoId) ?? null; // It can have been removed.
+        expect(read, steps.join(", ")).toMatchObject({ choices: { ...now, enlargedPhotoId: large }, isRepaired: false });
+        expect(placeLayout(inPlaces(read.choices, photos), collageFrom(read.choices, now.photoIds.length)), steps.join(", ")).toEqual(before);
+        expect(opened.place(inPlaces(read.choices, photos), read.choices), steps.join(", ")).toEqual(before);
+        reopened++;
+      }
+    }
+    expect(reopened).toBe(900);
+    expect(halfSwaps).toBeGreaterThan(100);
   });
 
   it("keeps the turn of scattered photos", async () => {
