@@ -830,7 +830,7 @@ button.kept-collage:hover {
   }
 
   /* A message lies above it. */
-  #stage:has(#ticked-photos:not([hidden])) .message {
+  body:not([data-photo-look]) #stage:has(#ticked-photos:not([hidden])) .message {
     bottom: 84px;
   }
 
