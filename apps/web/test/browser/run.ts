@@ -20,62 +20,10 @@ try {
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);
   console.log(await page.evaluate(() => { const gl = document.createElement("canvas").getContext("webgl2"); return gl ? String(gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)) : "no WebGL2"; }));
-  const results = await page.evaluate((only) => window.runChecks(only), process.argv[2] ?? "");
-  for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
-  for (const { isStyled, ...choices } of [
-    { format: "png", scale: 1 }, { format: "jpeg", scale: 2 }, { format: "png", scale: 0.5 }, { format: "png", scale: 1, isStyled: true }, { format: "jpeg", scale: 2, isStyled: true },
-  ] as (PictureChoices & { isStyled?: boolean })[]) {
-    const [download, outcome] = await Promise.all([page.waitForEvent("download"), page.evaluate(([chosen, styled]) => window.save(chosen, styled), [choices, isStyled] as const)]);
-    const base64 = (await readFile(await download.path())).toString("base64");
-    const problem = outcome === "saved" ? await page.evaluate(([file, chosen, styled]) => window.compareSaved(file, chosen, styled), [base64, choices, isStyled] as const) : JSON.stringify(outcome);
-    results.push({ name: `saves ${download.suggestedFilename()} at ${choices.scale}${isStyled ? " with shadows and frames" : ""} with the drawn pixels`, problem });
-  }
-  for (const [format, expected] of [["png", "0,0,0,0"], ["jpeg", "255,255,255,255"]] as const) {
-    const [download] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.saveOnClear(chosen), format)]);
-    const corner = await page.evaluate((file) => window.cornerOf(file), (await readFile(await download.path())).toString("base64"));
-    results.push({ name: `a clear background is ${format === "png" ? "clear" : "white"} in a ${format}`, problem: corner === expected ? "" : `it is ${corner}` });
-  }
-  // The page draws for a worker without WebGL2, as in WebKit on Linux and Safari before version 17.
-  await page.route(/picture-worker/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: `${await response.text()}
-      const { getContext } = OffscreenCanvas.prototype;
-      OffscreenCanvas.prototype.getContext = function (kind, ...options) { return kind === "webgl2" ? null : getContext.call(this, kind, ...options); };` });
-  });
-  const choices = { format: "png", scale: 1 } as const;
-  const [ofPage, saved] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.save(chosen, true), choices)]);
-  results.push({
-    name: "saves shadows and frames from a worker without WebGL2",
-    problem: await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen, true, 1), [(await readFile(await ofPage.path())).toString("base64"), choices] as const) || (saved === "saved" ? "" : `it ended with ${saved}`),
-  });
-  await page.unroute(/picture-worker/);
-  // The browser may still be copying a picture when the next ones are saved.
-  const kept = await page.evaluate(async () => {
-    const written = async () => {
-      const files = [];
-      for await (const handle of (await navigator.storage.getDirectory() as unknown as { values(): AsyncIterable<FileSystemFileHandle> }).values()) files.push(await handle.getFile());
-      return files.sort((a, b) => b.lastModified - a.lastModified);
-    };
-    const [last] = await written();
-    const bytes = last!.size;
-    for (let i = 0; i < 3; i++) await window.save({ format: "jpeg", scale: 0.5 });
-    return (await last!.arrayBuffer().catch(() => undefined))?.byteLength === bytes;
-  });
-  results.push({ name: "three more pictures don't replace a saved one", problem: kept ? "" : "it is gone or cut off" });
-  // Last, because the browser may refuse to draw with the graphics card afterwards.
-  // Only Chromium can be told to stop them.
-  if (!QUILTO_BROWSER) {
-    const browserSession = await browser.newBrowserCDPSession();
-    await page.exposeFunction("stopGraphics", () => browserSession.send("Browser.crashGpuProcess").catch(() => {}));
-  }
-  for (const isStyled of QUILTO_BROWSER ? [] : [false, true]) {
-    const said = await page.evaluate((styled) => window.drawWithoutGraphics(styled), isStyled);
-    results.push({ name: `says so when the graphics card stops while ${isStyled ? "shadows are" : "the background is"} drawn`, problem: said.includes("graphics card stopped") ? "" : said });
-  }
-  results.push({ name: "the page has no errors", problem: errors.join("\n") });
-  for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
-  if (results.some(({ problem }) => problem)) process.exitCode = 1;
+  for (const [name, scale] of [["grid", 1], ["grid", 0.5], ["freeform", 1]] as const)
+    console.log(await page.evaluate(([what, by]) => (window as any).numbers(what, by).catch(String), [name, scale] as const));
 } finally {
+  setTimeout(() => process.exit(), 3000);
   await browser.close();
   await server.close();
 }

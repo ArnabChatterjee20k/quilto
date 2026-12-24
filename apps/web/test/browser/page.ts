@@ -1,3 +1,4 @@
+import { coverCrop } from "@quilto/engine";
 import { adjustmentAmounts, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
@@ -749,3 +750,63 @@ async function openSaved(base64: string): Promise<ImageData> {
   context.drawImage(bitmap, 0, 0);
   return context.getImageData(0, 0, bitmap.width, bitmap.height);
 }
+
+/** The means of `pixels` in a box, as red, green, blue. */
+function meanOf(pixels: Uint8ClampedArray, width: number, [left, top, right, bottom]: readonly number[]): string {
+  const sums = [0, 0, 0];
+  let count = 0;
+  for (let y = top!; y < bottom!; y++) for (let x = left!; x < right!; x++, count++) for (const channel of [0, 1, 2]) sums[channel]! += pixels[(y * width + x) * 4 + channel]!;
+  return sums.map((sum) => (sum / count).toFixed(1)).join(" ");
+}
+
+// Which of the two is off, in numbers. The check draws the same photos in the simplest way: shrunk in halves, on a page canvas.
+(window as any).numbers = async (name: string, scale: number): Promise<string> => {
+  const isFreeform = name === "freeform";
+  const picture = isFreeform ? await freeformPicture({ gap: 0 }) : await pictureOf({ layout: { kind: "grid", columns: 3 } });
+  const { width, height } = pictureSize(picture.collage, scale);
+  const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
+  const box = (a: Uint8ClampedArray, b: Uint8ClampedArray, tolerance: number) => {
+    let [left, top, right, bottom, most, sum] = [width, height, 0, 0, 0, 0], count = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const off = Math.max(...[0, 1, 2].map((channel) => Math.abs(a[i + channel]! - b[i + channel]!)));
+      sum += off; most = Math.max(most, off);
+      if (off <= tolerance) continue;
+      const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+      [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x + 1), Math.max(bottom, y + 1)];
+      count++;
+    }
+    return `${((count / a.length) * 400).toFixed(2)}% over ${tolerance}, most ${most}, mean ${(sum / a.length * 4).toFixed(2)}, box ${left},${top}-${right},${bottom}`;
+  };
+  const lines = [`${name} at ${scale}, ${width}x${height}`];
+  let check: Uint8ClampedArray | undefined;
+  if (!isFreeform) {
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, { width, height });
+    const context = canvas.getContext("2d")!;
+    const [red, green, blue] = picture.collage.background as unknown as number[];
+    context.fillStyle = `rgb(${red! * 255} ${green! * 255} ${blue! * 255})`;
+    context.fillRect(0, 0, width, height);
+    for (const [i, { file }] of picture.photos.entries()) {
+      const place = [...picture.placements.slice(i * 4, i * 4 + 4)] as [number, number, number, number];
+      let source: ImageBitmap | HTMLCanvasElement = await create(file);
+      const [x, y, w, h] = place.map((side) => side * scale) as [number, number, number, number];
+      let part = coverCrop(source.width, source.height, w, h, undefined, "rectangle") as unknown as [number, number, number, number];
+      while (part[2] > w * 2) {
+        const half = document.createElement("canvas");
+        Object.assign(half, { width: Math.round(part[2] / 2), height: Math.round(part[3] / 2) });
+        half.getContext("2d")!.drawImage(source, ...part, 0, 0, half.width, half.height);
+        source = half; part = [0, 0, half.width, half.height];
+      }
+      context.drawImage(source, ...part, x, y, w, h);
+    }
+    check = context.getImageData(0, 0, width, height).data;
+  }
+  const all = [["saved", saved], ["preview", shown], ...(check ? [["check", check] as const] : [])] as const;
+  for (const [i, [a, pixels]] of all.entries()) for (const [b, others] of all.slice(i + 1)) for (const tolerance of [6, 40]) lines.push(`  ${a} and ${b}: ${box(pixels, others, tolerance)}`);
+  const areas = isFreeform ? [[0, 0, width, height]] : [[0, 0, width, height], ...picture.photos.map((_, i) => {
+    const [x, y, w, h] = [...picture.placements.slice(i * 4, i * 4 + 4)] as [number, number, number, number];
+    return [(x + 4) * scale, (y + 4) * scale, (x + w - 4) * scale, (y + h - 4) * scale].map(Math.round);
+  })];
+  for (const [i, area] of areas.entries()) lines.push(`  mean of ${i === 0 ? "all" : `photo ${i} (${picture.photos[i - 1]!.width}x${picture.photos[i - 1]!.height}, box ${area})`}: ${all.map(([of, pixels]) => `${of} ${meanOf(pixels, width, area)}`).join(" | ")}`);
+  return lines.join("\n");
+};
