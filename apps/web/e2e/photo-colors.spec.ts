@@ -75,6 +75,18 @@ test("one photo has its own colors, whatever the others get, until it is the sam
   await look(page, "Black and white").click();
   await expect.poll(() => colorsOf(page), { timeout: 15_000 }).toEqual(["grey", "green", "blue"]);
   await expect(page.locator("#photo-colors-summary")).toHaveText("Original"); // Of the collage.
+  // The previews show it too.
+  await expect.poll(() => page.locator("#preset-strip canvas").first().evaluate((preview: HTMLCanvasElement) => {
+    const copy = new OffscreenCanvas(preview.width, preview.height).getContext("2d")!;
+    copy.drawImage(preview, 0, 0);
+    const { data } = copy.getImageData(0, 0, preview.width, preview.height);
+    const has = { red: false, green: false };
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! - data[i + 1]! > 100 && data[i]! - data[i + 2]! > 100) has.red = true;
+      if (data[i + 1]! - data[i]! > 60 && data[i + 1]! - data[i + 2]! > 60) has.green = true;
+    }
+    return has;
+  }), { timeout: 15_000 }).toEqual({ red: false, green: true });
 
   // The others change without it.
   await scope(page, "All photos").click();
