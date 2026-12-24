@@ -16,7 +16,7 @@ env:
 jobs:
   check:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run: { working-directory: apps/desktop/src-tauri }
@@ -39,8 +39,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The oldest one that works, because an app doesn't run on systems older than the one that built it.
-          - { system: linux, runner: ubuntu-22.04 }
+          # An app doesn't run on systems older than the one that built it, so this moves up with care.
+          - { system: linux, runner: ubuntu-24.04 }
           - { system: mac, runner: macos-latest, options: --target universal-apple-darwin }
           - { system: windows, runner: windows-latest }
     runs-on: ${{ matrix.runner }}

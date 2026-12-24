@@ -944,7 +944,7 @@ function countPictures(isWorker: boolean, mustWait = false): void {
   }) as typeof createImageBitmap;
   const transfer = OffscreenCanvas.prototype.transferToImageBitmap;
   OffscreenCanvas.prototype.transferToImageBitmap = function () {
-    count("opened");
+    count("opened", this.width);
     return transfer.call(this);
   };
   const close = ImageBitmap.prototype.close;
