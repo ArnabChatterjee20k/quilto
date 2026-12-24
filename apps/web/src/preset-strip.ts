@@ -80,11 +80,11 @@ export function createPresetStrip(
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
 
-  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), colors });
+  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
   /** The look without what stays as it is. */
-  function chosenPart({ layout, gap, margin, corners, photoStyle, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
+  function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background }: CollageLook): Partial<CollageChoices> {
+    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
   let lastChosen = { presetId: "", at: 0 };
@@ -94,7 +94,7 @@ export function createPresetStrip(
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const { choices } = editing;
     const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
-    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen }, choices)) {
+    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
       const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
       const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
       if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
@@ -230,7 +230,9 @@ export function createPresetStrip(
     if (pause !== undefined) return;
     const sampleNow = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => cropOf(id, shown.crops))]);
     for (const preview of previews) {
-      const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
+      const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
+      // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
+      const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
       const collage = drawnCollage(choices, sample.length, keepsPlaces);
       const drawnFor = JSON.stringify([collage, devicePixelRatio]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;

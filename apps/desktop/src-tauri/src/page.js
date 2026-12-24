@@ -1,5 +1,5 @@
 // Runs before the page. It is all that the page knows of this app: how to save a file,
-// how much room there is for its photos, and what it does without.
+// how much room there is for its photos, where small copies of them can stay, and what it does without.
 {
   const PART_BYTES = 4 * 1024 * 1024;
   const { invoke } = window.__TAURI_INTERNALS__;
@@ -16,6 +16,14 @@
   delete window.webkitRTCPeerConnection;
 
   window.roomToKeep = () => invoke("room_to_keep");
+
+  window.smallCopies = {
+    // Async, because a name that is no proper text can't be encoded. Then there is no copy.
+    read: async (key) => invoke("read_small_copy", { key: encodeURIComponent(key) }),
+    keep: async (key, copy) => invoke("keep_small_copy", copy, { headers: { key: encodeURIComponent(key) } }),
+    size: () => invoke("small_copies_size"),
+    removeAll: () => invoke("remove_small_copies"),
+  };
 
   window.saveFile = async (file, name, signal) => {
     const place = await ask("choose_picture_file", { name });

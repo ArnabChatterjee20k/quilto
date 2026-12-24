@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { arrangementFrom, placeLayout } from "@quilto/engine";
 import type { Layout, Photo } from "@quilto/engine";
-import { collageFrom, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { collageFrom, gapFor, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -81,6 +81,17 @@ describe("layout places", () => {
     expect(placed().placements).toEqual(older);
   });
 
+  it("keeps the old places while photos are replaced, also when none of the first ones is left", async () => {
+    const { opened } = await openAgain(choices, olderPlaces);
+    const photos = [...library, ...library.map((_, i): Photo => ({ id: `photo-${i + 5}`, width: 700 + i * 400, height: 1200 }))];
+    let now = choices;
+    for (const [i, { id, width, height }] of library.entries()) {
+      now = photoReplaced(now, id, `photo-${i + 5}`, width / height);
+      expect(opened.place(inPlaces(now, photos), now).placements, `${i + 1} replaced`).toEqual(older);
+    }
+    expect((await openAgain(now, opened.toKeep(inPlaces(now, photos), now))).opened.place(inPlaces(now, photos), now).placements).toEqual(older);
+  });
+
   it("changes nothing about a collage while the rules are the same", async () => {
     const layouts: Layout[] = [
       { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: 2 }, { kind: "mosaic", seed: 9 }, { kind: "feature", at: "corner" },
@@ -135,6 +146,33 @@ describe("layout places", () => {
     }
     expect(reopened).toBe(900);
     expect(halfSwaps).toBeGreaterThan(100);
+  });
+
+  it("finds every photo in its old place also where the automatic space was another one", async () => {
+    // 30 photos: the usual space was 13 before presets had smaller ones for many photos.
+    const photos = Array.from({ length: 30 }, (_, i): Photo => ({ id: `photo-${i}`, width: 900 + ((i * 7) % 5) * 250, height: 1200 }));
+    const { spacesFrom: _, cornersFrom: __, ...older } = { ...choices, photoIds: photos.map(({ id }) => id) };
+    const asThen = { ...older, gap: 13, spacesFrom: null, cornersFrom: null };
+    const made = createLayoutPlaces().toKeep(photos, asThen)!;
+    for (const [places, there] of [
+      [{ ...made, gap: "auto" }, made.placements],
+      // Older rules had everything a little further to the right.
+      [{ ...made, gap: "auto", placements: made.placements.map((length, i) => (i % 4 ? length : length + 9)) }, made.placements.map((length, i) => (i % 4 ? length : length + 9))],
+      [undefined, made.placements], // Kept before there were places.
+    ] as const) {
+      const { opened, read } = await openAgain(older as unknown as CollageChoices, places as KeptPlaces | undefined);
+      expect(read.isRepaired).toBe(false);
+      expect(read.choices).toMatchObject({ gap: 13, spacesFrom: null });
+      expect([...opened.place(photos, read.choices).placements]).toEqual(there.map(Math.fround));
+      // And in the next visit, by what this one keeps.
+      const next = await openAgain(read.choices, opened.toKeep(photos, read.choices));
+      expect([...next.opened.place(photos, next.read.choices).placements]).toEqual(there.map(Math.fround));
+    }
+  });
+
+  it("shows the old places in the preview of the preset that is chosen", async () => {
+    const { placed } = await openAgain(choices, olderPlaces);
+    expect(placed({ ...choices, gap: gapFor(choices, 5) }).placements).toEqual(older);
   });
 
   it("keeps the turn of scattered photos", async () => {
