@@ -79,6 +79,14 @@ test("the photo behind the collage stays reachable without being in it", () => {
 });
 
 describe("forgetPhotos", () => {
+  test("keeps the steps that changed the shadow or the frame", () => {
+    const editing = startEditing();
+    editing.change("Shadow", { photoStyle: { shadow: { strength: 0.35, softness: 26, distance: 7 } } });
+    editing.change("Frame", { photoStyle: { frame: { kind: "print", width: 9 } } });
+    editing.forgetPhotos(["a"]);
+    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Shadow", "Frame"]);
+  });
+
   test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {
     const tile = (photoId: string, x: number) => ({ photoId, x, y: 0, width: 10, height: 10, angle: 0, locked: false });
     const [a, b, c, movedC] = [tile("a", 0), tile("b", 20), tile("c", 40), tile("c", 90)];
