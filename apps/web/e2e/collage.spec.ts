@@ -1795,6 +1795,39 @@ test("previews show the photos in the collage's order, also after Shuffle and un
   expect(await seen()).toEqual(colors.slice(0, 6));
 });
 
+test("previews show swapped photos in each other's place, and Shuffle gives every photo its own shape again", async ({ page }) => {
+  const sizes = [[600, 200], [200, 400], [200, 400]] as [number, number][];
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "3 photos");
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  const canvas = { width: 1000, height: 1000 / 1.5 };
+  const [x, y, width, height] = placePhotos(
+    sizes.map(([width, height], i) => ({ id: `${i}`, width, height })),
+    { layout: startingChoices.layout, gap: 14, margin: 56, canvas, cornerRadius: 0, background: [1, 1, 1, 1] },
+  ) as unknown as [number, number, number, number];
+  const box = await wholeCanvas(page);
+  const at = (fraction: number) => ({ x: box.x + ((x + width * fraction) * box.width) / 1000, y: box.y + ((y + height / 2) * box.width) / 1000 });
+  const second = (await photoMiddles(page, 3, {}, sizes))[1]!;
+  await drag(page, at(0.5), second);
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await previewsDrawn(page);
+  // The narrow photo fills the whole wide place.
+  for (const fraction of [0.05, 0.95]) {
+    await expectColors(page, [[at(fraction), colors[1]!]]);
+    expect(await photoColorIn(page, "Gallery", (x + width * fraction) / canvas.width, (y + height / 2) / canvas.height)).toBe(colors[1]);
+  }
+
+  await page.evaluate(() => (Math.random = () => 0.99)); // Only moves the first photo to the end.
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#status")).toHaveText("Shuffled");
+  await expectPhotoColors(page, [colors[0]!, colors[2]!, colors[1]!], {}, sizes);
+  await previewsDrawn(page);
+  for (const fraction of [0.05, 0.95]) {
+    await expectColors(page, [[at(fraction), colors[0]!]]);
+    expect(await photoColorIn(page, "Gallery", (x + width * fraction) / canvas.width, (y + height / 2) / canvas.height)).toBe(colors[0]);
+  }
+});
+
 test("a preset with the first photo, blurred, behind the others shows in its preview what it gives", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
   await importFinished(page, "3 photos");

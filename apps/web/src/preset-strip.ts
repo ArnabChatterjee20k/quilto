@@ -4,7 +4,7 @@ import { collagePresets, lookOf, placePhotos, placeTiles, shuffledLook, shuffled
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor } from "./collage-choices.ts";
+import { collageFrom, gapFor, photosInPlaces } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -96,7 +96,7 @@ export function createPresetStrip(
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
     editing.change("Shuffle", {
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
-      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random) }),
+      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random), placesTaken: {} }),
     });
     if (!keep.background) onBackground();
     announce("Shuffled");
@@ -126,7 +126,7 @@ export function createPresetStrip(
     if (!isOutdated || editing.history.gesture) return false;
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return false;
-    const photos = library.photosOf(shown.photoIds);
+    const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return false;
     const keepsPlaces = shown.isFreeform && shown.keepLayout;
