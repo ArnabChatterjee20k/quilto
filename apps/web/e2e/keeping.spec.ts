@@ -539,6 +539,45 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   expect([...seen].sort()).toEqual((await sliders.evaluateAll((all) => all.map(({ id }) => id))).sort());
 });
 
+test("every layout is back after a reload", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 5));
+  const names = (await page.locator("#layout").getByRole("radio").evaluateAll((all) => all.map((radio) => (radio.closest("ui-segmented-control-item") ?? radio).textContent!.trim())));
+  expect(names.length).toBeGreaterThan(6);
+  for (const name of names) {
+    await page.locator("#layout").getByRole("radio", { name, exact: true }).click();
+    await kept(page);
+    const before = await page.locator("#layout-summary").textContent();
+    await page.reload();
+    await expectPhotos(page, 5);
+    await expect(page.locator("#layout").getByRole("radio", { name, exact: true })).toBeChecked();
+    await expect(page.locator("#layout-summary")).toHaveText(before!);
+    await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+  }
+});
+
+test("a crop is back after a reload", async ({ page }) => {
+  await choose(page, await photos(page, 2));
+  const frame = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await expect(page.locator("#crop-whole")).toBeVisible();
+    return (await page.locator("#crop-whole").boundingBox())!;
+  };
+  const whole = await frame();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("+");
+  await expect.poll(async () => (await page.locator("#crop-whole").boundingBox())!.width).toBeGreaterThan(whole.width * 1.1);
+  const cropped = (await page.locator("#crop-whole").boundingBox())!;
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 2);
+  const back = await frame();
+  for (const side of ["x", "y", "width", "height"] as const) expect(back[side]).toBeCloseTo(cropped[side], 0);
+});
+
 test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {
   test.slow();
   const swapFirstTwo = async () => {

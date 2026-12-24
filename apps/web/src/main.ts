@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -25,7 +25,9 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { createSettings } from "./settings.ts";
+import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
@@ -70,8 +72,8 @@ let timesStartedOver = 0;
 let isComingBack = false;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
-let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; angles?: Float32Array | undefined; cornerRadius: number; rowsOrColumns: number } = {
-  ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1,
+let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; cornerRadius: number } = {
+  ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1, startsInCorner: true,
 };
 
 const renderer = startRenderer();
@@ -95,20 +97,20 @@ function showChange(before: CollageChoices): void {
   const { choices } = editing;
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
-    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    settings.show(choices, drawn);
     showScreen();
     return;
   }
   if (differsOnlyInBackground(choices, before)) {
     showBackground();
-    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    settings.show(choices, drawn);
     showScreen();
     requestFrame();
     return;
   }
   if (differsOnlyInCrops(choices, before)) {
     cropsChanged = true;
-    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    settings.show(choices, drawn);
     showScreen();
     requestFrame();
     return;
@@ -193,7 +195,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   reveal,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved: () => void setAsideHidden(),
+  onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
 }, announce, requestFrame);
 
 const exporting = createExporting({
@@ -293,10 +295,10 @@ async function bringBack(): Promise<void> {
 }
 
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
-function setAsideHidden(): boolean {
+function setAsideHidden(problem: string): boolean {
   const { photoIds } = editing.choices;
   if (photoIds.length === 0 || library.isImporting || library.photosOf(photoIds).length > 0) return false;
-  void setAside(isComingBack ? "Your last collage couldn’t be opened." : "The other photos of this collage can’t be shown now.");
+  void setAside(problem);
   return true;
 }
 
@@ -463,10 +465,11 @@ function goBack(): void {
 }
 
 /** For the photo toolbar and every message that isn't about saving. */
-function roomForMessages(hasTwoRows = editing.choices.isFreeform && stage.clientWidth < 800): number {
+function roomForMessages(canHaveTwoRows = true): number {
   const { clientWidth: width, clientHeight: height } = stage;
-  // The photo toolbar has more buttons in Freeform, in two rows if the window is narrow.
-  const toolbar = hasTwoRows ? 124 : width < 600 ? 72 : 88;
+  // Below this, the buttons of the photo toolbar need two rows. These layouts have more of them.
+  const twoRowsBelow = editing.choices.isFreeform ? 800 : editing.choices.layout.kind === "feature" ? 520 : 0;
+  const toolbar = canHaveTwoRows && width < twoRowsBelow ? 124 : width < 600 ? 72 : 88;
   // On a phone the message about the kept collage takes several lines.
   return width < 600 ? Math.max(toolbar, Math.min(keptNoteHeight + 16, height / 2)) : toolbar;
 }
@@ -498,7 +501,7 @@ function idAt({ x, y }: Point): string | undefined {
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
     const at = { x: x + dx, y: y + dy };
-    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at)];
+    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at, drawn.angles)];
     if (id) return id;
   }
   return undefined;
@@ -507,7 +510,7 @@ function idAt({ x, y }: Point): string | undefined {
 function boxOf(photoId: string): ScreenBox | undefined {
   const index = drawn.indexes.get(photoId);
   if (index === undefined) return undefined;
-  return onScreen(drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles?.[index] ?? 0);
+  return onScreen(drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
 }
 
 function onScreen(placement: ArrayLike<number>, angle: number): ScreenBox {
@@ -525,14 +528,18 @@ const cropOf = (photoId: string) => editing.choices.crops[photoId];
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles?.[index] ?? 0);
+  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
 }
 
 function reveal(photoId: string): void {
   const box = boxOf(photoId)!;
+  const radians = (box.angle * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(radians)), Math.abs(Math.sin(radians))];
+  const [width, height] = [box.width * cos + box.height * sin, box.width * sin + box.height * cos];
+  const { x, y } = middleOf(box);
   const outside = (start: number, size: number, area: number) =>
     start < 0 || size > area ? -start : Math.min(0, area - start - size);
-  pan(outside(box.x, box.width, stage.clientWidth), outside(box.y, box.height, stage.clientHeight));
+  pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
 function requestFrame(): void {
@@ -592,7 +599,7 @@ function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): 
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   editing.forgetPhotos(unreadableIds);
-  if (setAsideHidden()) return;
+  if (setAsideHidden("Your last collage couldn’t be opened.")) return;
   isComingBack = false;
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
@@ -602,16 +609,15 @@ function placeAll(): void {
   layoutChanged = false;
   const photos = photosNow();
   const collage = collageFrom(editing.choices, photos.length);
-  const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
-  const placements = tiles?.placements ?? placePhotos(photos, collage);
-  const ids = tiles?.photoIds ?? photos.map((photo) => photo.id);
+  const { photoIds: ids, placements, angles } = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage);
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
-  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles: tiles?.angles, cornerRadius: collage.cornerRadius, rowsOrColumns };
+  const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles, cornerRadius: collage.cornerRadius, rowsOrColumns, startsInCorner };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
   findEdge();
-  settings.show(editing.choices, photos.length, rowsOrColumns);
+  settings.show(editing.choices, drawn);
   keepFocus(showScreen);
 }
 
