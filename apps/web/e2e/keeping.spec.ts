@@ -14,6 +14,7 @@ test.beforeEach(({ page }) => page.goto("/"));
 test("everything about a collage is back after a reload", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 5));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Its end would stop the crop.
   await setSlider(page, "Space between photos", 6);
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -52,6 +53,7 @@ test("everything about a collage is back after a reload", async ({ page }) => {
 
 test("a photo's crop is back after a reload, and a reset one is not", async ({ page }) => {
   await choose(page, await photos(page, 3));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos"); // Its end would stop the crop.
   await cropFirstPhoto(page);
   await kept(page);
   const wholePhoto = async () => {
@@ -74,6 +76,48 @@ test("a photo's crop is back after a reload, and a reset one is not", async ({ p
   expect((await wholePhoto())!.width).toBeLessThan(before!.width / 1.5);
   await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
 });
+
+for (const unreadable of [0, 2]) {
+  test(`a crop ${unreadable ? "ends when other" : "goes on when all"} photos of an earlier visit ${unreadable ? "turn out to be unreadable" : "have come back"}`, async ({ page }) => {
+    await choose(page, await photos(page, 5));
+    await expect(page.locator("#status")).toHaveText("Added 5 photos");
+    await kept(page);
+    // Their small copies wait until the crop has begun.
+    await beforeKeepingWorker(page, `{
+      const send = self.postMessage.bind(self);
+      self.postMessage = (news, options) => {
+        if (!news.thumbnails) return send(news, options);
+        for (const thumbnail of news.thumbnails.slice(0, ${unreadable})) thumbnail.bitmap = null;
+        new BroadcastChannel("crop has begun").onmessage = () => send(news);
+      };
+    }`);
+    await page.route(/photo-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, body: `self.createImageBitmap = () => Promise.reject(new Error("no"));\n${await answer.text()}` });
+    });
+    await page.reload();
+    await expectPhotos(page, 5);
+    await nextFrame(page);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await page.keyboard.press("+");
+    await nextFrame(page);
+    const cropped = page.locator("#crop-whole");
+    const before = await cropped.boundingBox();
+    expect(before).not.toBeNull();
+    expect(await page.evaluate(() => performance.getEntriesByName("import-finished").length)).toBe(0);
+
+    await page.evaluate(() => new BroadcastChannel("crop has begun").postMessage(""));
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName("import-finished").length)).toBe(1);
+    await expectPhotos(page, 5 - unreadable);
+    await nextFrame(page);
+    if (unreadable) await expect(cropped).toBeHidden();
+    else expect(await cropped.boundingBox()).toEqual(before);
+  });
+}
 
 test("a blurred photo stays behind the collage after it left the grid, and goes with the last photo", async ({ page }) => {
   test.slow();

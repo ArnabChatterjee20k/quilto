@@ -555,6 +555,33 @@ test.describe("on a phone", () => {
     }
   });
 
+  test("Tab and Shift+Tab bring each of the photo's buttons fully into sight", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
+    await importFinished(page, "4 photos");
+    await showSettings(page);
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await nextFrame(page);
+    const focused = () => page.evaluate(() => {
+      const button = document.activeElement as HTMLElement;
+      const { left, right, top, height } = button.getBoundingClientRect();
+      const isInSight = [left + 1, right - 1].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+      return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
+    });
+    const seen: string[] = [];
+    for (const [key, count] of [["Tab", 5], ["Shift+Tab", 4]] as const) {
+      for (let i = 0; i < count; i++) {
+        await page.keyboard.press(key);
+        await nextFrame(page);
+        seen.push(await focused());
+      }
+    }
+    // Front and back can't be used on this photo.
+    expect(seen).toEqual(["swap", "lock", "crop", "remove", "done", "remove", "crop", "lock", "swap"]);
+  });
+
   test("Make large is in the same one row", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(5).fill([400, 400])));
     await importFinished(page, "5 photos");
@@ -2935,6 +2962,29 @@ test("the toolbar in One large is next to the collage, in one row where it fits"
       expect(height, `${width}`).toBeLessThan(width < 520 ? 110 : 60);
       await swap.click(); // Its text is longer while the person picks the other photo.
     }
+  }
+});
+
+test("no button of a photo in Freeform lies below another one, from a usual phone to a large window", async ({ page }) => {
+  await startFreeform(page, 6);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (const [width, height] of [[390, 664], [412, 839], [430, 800], [480, 800], [600, 800], [620, 800], [740, 800], [768, 1024], [820, 1180], [834, 1194], [1024, 768], [1194, 834], [1280, 720], [1366, 768], [1510, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    await nextFrame(page);
+    const covered = () => page.locator("#photo-toolbar button:visible, #zoom button:visible").evaluateAll((all) => all.filter((button) => {
+      const { left, right, top, height } = button.getBoundingClientRect();
+      return ![left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+    }).map((button) => button.textContent));
+    expect(await covered(), `${width}`).toEqual([]);
+    const toolbar = page.locator("#photo-toolbar");
+    expect((await toolbar.boundingBox())!.height, `${width}`).toBeLessThan(64);
+    if (width < 600) continue; // Phones may scroll while its text is longer.
+    await page.locator("[data-photo=swap]").click();
+    await nextFrame(page); // Its text gets longer.
+    expect(await covered(), `${width}, swapping`).toEqual([]);
+    expect((await toolbar.boundingBox())!.height, `${width}, swapping`).toBeLessThan(64);
+    await page.locator("[data-photo=swap]").click();
   }
 });
 

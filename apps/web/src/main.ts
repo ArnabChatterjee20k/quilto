@@ -662,7 +662,8 @@ function drawFrame(): void {
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
-  if (!isComingBack) picking.stopCropping(); // Real sizes can move its frame. Kept photos have theirs already.
+  // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
+  if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
