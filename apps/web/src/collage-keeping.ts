@@ -42,6 +42,8 @@ export interface CollageKeeping {
   removeOthers(others: readonly OtherCollage[]): void;
   /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns the kept ones. */
   startAnew(): Promise<readonly OtherCollage[]>;
+  /** Removes at once what Undo could still bring back. Then the program can close. */
+  prepareToClose(): Promise<void>;
   /** Whether closing the page now would lose something. */
   readonly isUnkept: boolean;
 }
@@ -56,6 +58,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
   let opened: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let hasAskedToStay = false;
+  let onReadyToClose = () => {};
+  let hasGivenUp = false;
   let onStartedAnew: ((others: readonly OtherCollage[]) => void) | undefined;
 
   function show(news: KeepingState): void {
@@ -89,6 +93,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
       const giveUp = (hasFailed: boolean) => {
         clearTimeout(waiting);
         worker.terminate();
+        hasGivenUp = true;
+        onReadyToClose();
         show({ kind: "not kept" });
         resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, others: [], hasFailed, pictures: [] });
       };
@@ -111,6 +117,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("others" in data) onOthers(data.others, data.leftCount);
         else if ("othersAfterStart" in data) onStartedAnew?.(data.othersAfterStart);
+        else if ("isReadyToClose" in data) onReadyToClose();
         else show(data.state);
       };
       worker.onerror = () => giveUp(false);
@@ -146,6 +153,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
       written = opened = undefined;
       ask({ task: "start anew" });
       return new Promise((resolve) => (onStartedAnew = resolve));
+    },
+    prepareToClose() {
+      write();
+      ask({ task: "prepare to close" });
+      return hasGivenUp ? Promise.resolve() : new Promise((resolve) => (onReadyToClose = resolve));
     },
     get isUnkept() {
       return unwritten !== undefined || state.kind === "keeping" || state.kind === "not kept" || (state.kind === "kept" && state.partlyKept > 0);

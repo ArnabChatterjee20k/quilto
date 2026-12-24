@@ -341,6 +341,56 @@ test("Start over removes the photos, and Undo still brings them back", async ({ 
   await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
 });
 
+test("before a program closes, removed photos and saved pictures are deleted at once", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await exportPicture(page);
+  await removeFirstPhoto(page);
+  await page.evaluate(() => window.prepareToClose());
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+  expect(await savedPictures(page)).toEqual([]);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.evaluate(() => window.prepareToClose());
+  expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a photo that is being copied when a program closes is deleted too, and a long wait is explained", async ({ page }) => {
+  await beforeKeepingWorker(page, `{
+    const { slice } = Blob.prototype;
+    const goesOn = new Promise((resolve) => (new BroadcastChannel("go on").onmessage = resolve));
+    Blob.prototype.slice = function (...args) {
+      const part = slice.apply(this, args);
+      if (args[1] === 1) part.arrayBuffer = () => {
+        new BroadcastChannel("copying").postMessage("");
+        return goesOn;
+      };
+      return part;
+    };
+  }`);
+  await page.reload();
+  await page.evaluate(() => new BroadcastChannel("copying").addEventListener("message", () => document.body.setAttribute("data-copying", "")));
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("body")).toHaveAttribute("data-copying", "");
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await expect(page.locator("#kept-note")).toContainText("Removing the photos from this device. Then Quilto closes.");
+  await expect(page.locator("#removed")).toBeHidden();
+  await expect(page.locator("body")).not.toHaveAttribute("data-ready", "");
+  await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "");
+  expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a page without storage doesn't hold up a program that closes", async ({ page }) => {
+  await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => { throw new Error("no"); };`);
+  await page.reload();
+  await choose(page, await photos(page, 1));
+  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await page.evaluate(() => window.prepareToClose());
+});
+
 test("photos are deleted a minute after they left the collage, and Undo keeps them again", async ({ page }) => {
   await withShortMinute(page);
   await page.reload();

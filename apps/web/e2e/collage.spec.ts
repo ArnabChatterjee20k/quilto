@@ -173,7 +173,6 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
 test("leaving asks first while there are photos to lose, and not on an empty start screen", async ({ page }) => {
   const [photo] = await solidPhotos(page, [[60, 60]]);
   await watchPictures(page); // Nothing is decoded until letFilesDecode().
-  const undo = page.getByRole("button", { name: "Undo", exact: true }).first();
   const heading = page.getByRole("heading", { name: "Add your photos" });
   await heading.click(); // Browsers only ask after the person has done something on the page.
   expect(await asksBeforeReload(page)).toBe(false);
@@ -188,11 +187,7 @@ test("leaving asks first while there are photos to lose, and not on an empty sta
 
   await page.getByRole("button", { name: "Start over" }).click();
   await expect(heading).toBeVisible();
-  expect(await asksBeforeReload(page), "after Start over").toBe(true);
-  await undo.click();
-  await undo.click();
-  await expect(heading).toBeVisible();
-  expect(await asksBeforeReload(page), "while Redo can bring it back").toBe(true);
+  expect(await asksBeforeReload(page), "after Start over").toBe(false);
 });
 
 test("leaving doesn't ask after an import in which nothing opened", async ({ page }) => {

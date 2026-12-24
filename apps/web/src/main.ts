@@ -12,7 +12,7 @@ import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
@@ -27,6 +27,7 @@ import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
+import { removeOwnPictures } from "./picture-file.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { createSettings } from "./settings.ts";
@@ -40,12 +41,20 @@ import { listenForViewInput } from "./view-input.ts";
 const CLOSEST_SCALE = 8;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
+const SAY_CLOSING_AFTER_MS = 1000;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
 const SMALLEST_VISIBLE_PART = 1 / 4;
 /** Part of the free canvas area that a photo should fill while it is cropped. Smaller ones than half of that are shown larger. */
 const CROPPED_PART = 0.6;
+
+declare global {
+  interface Window {
+    /** For a program that shows the page and can wait before it closes, as the desktop app can. */
+    prepareToClose(): Promise<void>;
+  }
+}
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const stage = element("stage");
@@ -383,6 +392,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, library.ta
   askBeforeLosing();
 });
 const comeBack = bringBack();
+window.prepareToClose = prepareToClose;
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -921,10 +931,22 @@ function showScreen(): void {
   askBeforeLosing();
 }
 
+/** Nobody can undo anything after this, so the removed photos go at once. */
+async function prepareToClose(): Promise<void> {
+  document.body.inert = true;
+  if (exporting.isSaving) element("cancel-saving").click();
+  const timer = setTimeout(() => {
+    removed.hidden = true;
+    announce(keepingNotes.showClosing());
+  }, SAY_CLOSING_AFTER_MS);
+  await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);
+  clearTimeout(timer);
+}
+
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
-  // Photos that only undo can bring back are not kept.
-  const wouldLose = exporting.isSaving || (hasPhotosToLose(editing.history) && (keeping.isUnkept || editing.choices.photoIds.length === 0));
+  // After Start over there is nothing to lose: the person wanted it gone.
+  const wouldLose = exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept);
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
