@@ -1,6 +1,7 @@
-import type { Photo, Thumbnail } from "@quilto/engine";
+import type { FaceBox, Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import { isStandIn, likenessOf, standInFor } from "./missing-originals.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
@@ -55,6 +56,14 @@ export interface PhotoLibrary {
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
   hasThumbnail(photoId: string): boolean;
+  /** Looks for faces in this copy of the photo, or later when an import is going on. Not when that was done already. */
+  findFacesIn(photoId: string, picture: Blob): void;
+  /** Call it when the page is no longer in use. */
+  goOnFindingFaces(): void;
+  /** The largest first. Undefined until they were looked for. */
+  facesOf(photoId: string): readonly FaceBox[] | undefined;
+  /** Uses the faces that were found since the last time, so call it when photos may move in their frames. Returns the photos that have some now. */
+  takeFaces(): readonly string[];
   readonly progress: { readonly done: number; readonly total: number };
   readonly isImporting: boolean;
   readonly hasArrivals: boolean;
@@ -75,10 +84,14 @@ interface LibraryPhoto {
   /** Its size is known for certain. */
   isDecoded: boolean;
   sample: Thumbnail | undefined;
+  faces: readonly FaceBox[] | undefined;
 }
 
-/** `onShapes` runs when photos on their way turn out to have another shape than the guess. */
-export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void): PhotoLibrary {
+/** `onShapes` runs when photos on their way turn out to have another shape than the guess, `onFaces` after looking for faces, also when there are none, and `onSearched` when no photo is left to look at. While the page `isInUse`, no new photo is looked at. */
+export function createPhotoLibrary(
+  renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void, onFaces: (photoId: string, faces: readonly FaceBox[]) => void,
+  onSearched: () => void, isInUse: () => boolean,
+): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
   /** Shown photos that are still on their way. `importIds` has them and the ones that arrived with them. */
@@ -95,6 +108,42 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
   function receive(decoded: DecodedPhoto): void {
     arrivals.push(decoded);
     onArrival();
+  }
+
+  /** Photos that faces are still to be looked for in, and what to look at. */
+  const unsearched = new Map<string, Blob>();
+  /** Photos with faces that `takeFaces` hasn't taken yet. */
+  let foundFaces: { readonly photoId: string; readonly faces: readonly FaceBox[] }[] = [];
+  /** Starts with the first photo. When it can't, photos are shown as if nobody was in them. */
+  let faceWorker: Worker | undefined;
+  let isFindingFaces = false;
+
+  /** Goes on with the next photo. An import comes first: looking for faces beside it takes half as long again. So does the person, because it slows down every frame. */
+  function findFaces(): void {
+    if (loading.size > 0 || isFindingFaces || isInUse()) return;
+    const next = unsearched.entries().next().value;
+    if (!next) return;
+    const [photoId, picture] = next;
+    unsearched.delete(photoId);
+    if (!faceWorker) {
+      faceWorker = new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" });
+      faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto>) => {
+        isFindingFaces = false;
+        noteFaces(data);
+        findFaces();
+        if (!isFindingFaces && unsearched.size === 0) onSearched();
+      };
+    }
+    isFindingFaces = true;
+    faceWorker.postMessage({ photoId, picture } satisfies FaceRequest);
+  }
+
+  function noteFaces({ photoId, faces }: FacesOfPhoto): void {
+    const entry = library.get(photoId);
+    if (!entry || !faces) return;
+    if (faces.length > 0) foundFaces.push({ photoId, faces });
+    else entry.faces = faces;
+    onFaces(photoId, faces);
   }
 
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
@@ -128,18 +177,19 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, likeness: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined });
+        library.set(id, { file, likeness: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
       shapeless.push(...added);
       readNextShapes();
       return added.map(({ photoId }) => photoId);
     },
     restore(photos) {
-      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, isUnreadable = false } of photos) {
+      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, faces, isUnreadable = false } of photos) {
         everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, likeness: isStandIn(file) ? likenessOf({ name, size, lastModified }) : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample });
+        library.set(id, { file, likeness: isStandIn(file) ? likenessOf({ name, size, lastModified }) : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample, faces });
+        if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable) shapeless.push({ photoId: id, file });
       }
       readNextShapes();
@@ -164,6 +214,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
           entry.file = file;
           entry.unreadable = entry.isNamed = false;
           listed = undefined;
+          if (!entry.faces) unsearched.set(id, file);
           completedIds.push(id);
         }
         return false;
@@ -204,6 +255,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         if (photoIds.has(id)) continue;
         freeThumbnail(id);
         library.delete(id);
+        unsearched.delete(id);
       }
     },
     photosOf(photoIds) {
@@ -218,6 +270,23 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
       return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
     },
     hasThumbnail: (photoId) => withThumbnail.has(photoId),
+    findFacesIn(photoId, picture) {
+      const entry = library.get(photoId);
+      if (!entry || entry.faces || foundFaces.some((found) => found.photoId === photoId)) return;
+      unsearched.set(photoId, picture);
+      findFaces();
+    },
+    goOnFindingFaces: findFaces,
+    facesOf: (photoId) => library.get(photoId)?.faces,
+    takeFaces() {
+      const taken = foundFaces;
+      foundFaces = [];
+      for (const { photoId, faces } of taken) {
+        const entry = library.get(photoId);
+        if (entry) entry.faces = faces;
+      }
+      return taken.map(({ photoId }) => photoId);
+    },
     get progress() {
       return { done: importIds.length - loading.size, total: importIds.length };
     },
@@ -254,6 +323,7 @@ export function createPhotoLibrary(renderer: Renderer, decoder: PhotoDecoder, on
         entry.sample = result.sample ?? entry.sample;
       }
       arrivals.splice(0, taken);
+      findFaces();
       // Taking the last loading photos out of the collage completes an import too.
       if (importIds.length === 0 || loading.size > 0) return undefined;
       performance.mark("import-finished");
