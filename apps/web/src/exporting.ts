@@ -149,6 +149,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     isPrintSoft = soft.length > 0 || hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
     showSoftButton.textContent = soft.length === 1 ? "Show the photo" : "Show the first";
+    showNoteButton(); // The new text can take the same room.
   };
   const showTextNote = () => {
     const picture = collage.picture();
@@ -188,9 +189,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     note?.scrollIntoView({ block: "center" });
     note?.focus({ preventScroll: true }); // The button goes.
   });
-  // From the last button, the focus goes back to the top without scrolling there.
+  // From the last button, the focus goes back to the top without scrolling there. A press must not move what it is on, and the buttons below are always in sight.
   content.addEventListener("focusin", ({ target }) => {
-    if (target !== content) (target as HTMLElement).scrollIntoView({ block: "nearest" });
+    const focused = target as HTMLElement;
+    if (focused !== content && focused.matches(":focus-visible") && !goToNoteButton.parentElement!.contains(focused)) focused.scrollIntoView({ block: "nearest" });
   });
   const goBackTo = (pick: () => void) => {
     content.setAttribute("final-focus", "#collage");

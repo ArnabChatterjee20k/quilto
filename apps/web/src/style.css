@@ -2354,6 +2354,7 @@ body[data-keyboard] {
 
   ui-dialog-content {
     padding: 26px 18px 0;
+    scroll-padding-bottom: 144px; /* The buttons can take two rows. */
   }
 
   .dialog-buttons {
@@ -2494,6 +2495,17 @@ body[data-keyboard] {
 
   body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
     display: none;
+  }
+
+  /* Its buttons take two lines rather than two rows, which leave no room for the photo. */
+  #photo-round {
+    flex-wrap: nowrap !important;
+    padding: 2px 4px;
+
+    & button {
+      line-height: 17px;
+      white-space: normal;
+    }
   }
 }
 
