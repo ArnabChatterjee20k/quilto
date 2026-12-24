@@ -138,14 +138,25 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
   return Math.max(1, best);
 }
 
+function between(from: number, to: number, part: number): number {
+  return from + (to - from) * part;
+}
+
 /**
  * How badly cells of a given shape crop the photos on average: the squared log ratio of the shapes.
  * Losing height counts more than losing width, because that is what cuts off heads.
  */
 function averageCrop(photos: readonly Photo[]): (cellShape: number) => number {
   const count = photos.length;
-  // Wide photos count as nearly square: they look fine without their sides, but wide cells behead the upright photos among them.
-  const shapes = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.5, 1.2))).sort();
+  // From 1 when all photos are wide down to 0 when one in twenty is not, so one more photo changes little. Squares are not wide.
+  // Few photos leave too few grids to choose from: there it would trade sides for tops, or make tall strips.
+  const wide = count < 10 ? 0 : Math.max(0, 1 - (photos.filter((photo) => cellRatio(photo, 0.5, 2) < 1.1).length / count) * 20);
+  // Among upright photos, wide ones count as nearly square: they look fine without their sides, but wide cells behead the
+  // upright ones. On their own they count as they are, up to 16:9.
+  const widest = between(1.2, 16 / 9, wide);
+  // Cells for wide photos are easily stretched so far that they cut off tops.
+  const heightWeight = between(1.5, 8, wide);
+  const shapes = Float64Array.from(photos, (photo) => Math.log(cellRatio(photo, 0.5, widest))).sort();
   // Running totals over the sorted shapes give the sum for any cell shape without a look at every photo.
   const sums = new Float64Array(count + 1);
   const squares = new Float64Array(count + 1);
@@ -164,6 +175,6 @@ function averageCrop(photos: readonly Photo[]): (cellShape: number) => number {
     const crop = (photos: number, sum: number, square: number) => cell * cell * photos - 2 * cell * sum + square;
     const losingHeight = crop(narrower, sums[narrower]!, squares[narrower]!);
     const losingWidth = crop(count - narrower, sums[count]! - sums[narrower]!, squares[count]! - squares[narrower]!);
-    return (losingHeight * 1.5 + losingWidth) / count;
+    return (losingHeight * heightWeight + losingWidth) / count;
   };
 }
