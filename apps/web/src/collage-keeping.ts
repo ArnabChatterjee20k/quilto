@@ -89,7 +89,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   function show(news: KeepingState): void {
     state = news;
-    if (state.kind === "kept") noteOpen();
+    if (state.kind === "kept" && document.visibilityState === "visible") noteOpen(); // Not while it only finishes in the background.
     onState(news);
   }
 
@@ -102,7 +102,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && write());
+  document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? write() : noteOpen()));
+  // A tab that is closed doesn't always get `pagehide`, so the last one is known before.
+  addEventListener("focus", () => noteOpen());
   addEventListener("pagehide", () => {
     write();
     noteOpen();

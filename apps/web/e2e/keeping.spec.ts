@@ -807,6 +807,30 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await expect(later.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device. “New” leads to the others.");
 });
 
+for (const [how, touch] of [
+  ["came to the front", (page: Page) => page.evaluate(() => dispatchEvent(new Event("focus")))],
+  ["was changed", (page: Page) => page.getByRole("radio", { name: "Mosaic" }).click()],
+] as const)
+  test(`the next visit opens the tab that ${how} last, also when that one gets no sign that it is closed`, async ({ page, context }) => {
+    test.slow();
+    await choose(page, await photos(page, 2));
+    await kept(page);
+    const second = await openTab(context);
+    // As a busy browser does. Registered before the page's own.
+    await second.addInitScript(() => addEventListener("pagehide", (event) => event.stopImmediatePropagation()));
+    await second.reload();
+    await choose(second, await photos(second, 4, "other"));
+    await kept(second);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+    await touch(second);
+    await second.waitForTimeout(1000);
+    await kept(second);
+    await second.close();
+    await expect(page.locator("#kept-collages li")).toContainText(["4 photos", "2 photos"]);
+    await expectPhotos(await openTab(context), 4);
+  });
+
 test("only a collage that is as it was listed is deleted", async ({ page, context }) => {
   test.slow();
   await choose(page, await photos(page, 2));
@@ -2461,6 +2485,32 @@ for (const [what, method, broken] of [["reads that find nothing", "get", `get.ca
     await expectPhotos(next, 3);
     await expect(next.getByRole("radio", { name: "Grid" })).toBeChecked();
   });
+
+test("without room, it is said that photos removed from an earlier visit make some once the page is loaded again", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  await beforeKeepingWorker(page, `StorageManager.prototype.estimate = async () => {
+    const database = await new Promise((resolve) => { const request = indexedDB.open("quilto"); request.onsuccess = () => resolve(request.result); });
+    const count = await new Promise((resolve) => { const request = database.transaction("originals").objectStore("originals").count(); request.onsuccess = () => resolve(request.result); });
+    database.close();
+    return { usage: count >= 2 ? 1e9 : 0, quota: 1e9 };
+  };`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  const [added] = await photos(page, 1, "later");
+  await choose(page, [added!]);
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("There isn’t enough room on this device to keep 1 photo.");
+  await expect(note).not.toContainText("Load the page again");
+  await removeFirstPhoto(page);
+  await expect(note).toContainText("Photos you removed still take up room. Load the page again to free it, then add the same files again.");
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expectPhotos(page, 2);
+  await choose(page, [added!]);
+  await expect.poll(() => storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
+});
 
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
