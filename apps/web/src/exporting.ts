@@ -8,7 +8,8 @@ import { removeOldPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-problem.ts";
-import { printNote } from "./print-note.ts";
+import { pictureName } from "./picture-name.ts";
+import { printNote, purposeOf } from "./print-note.ts";
 import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
 import { softPhotos } from "./soft-photos.ts";
@@ -57,6 +58,14 @@ interface PictureOutdated {
   readonly folder: string | undefined;
 }
 
+type PictureScale = keyof typeof pictureScales;
+
+/** For a size in cm or inches, printing comes first. */
+const scaleOrder: Readonly<Record<"print" | "other", readonly PictureScale[]>> = {
+  print: ["full-quality", "large-print", "quick-share"],
+  other: ["quick-share", "full-quality", "large-print"],
+};
+
 /** How long the message that a picture was saved stays. */
 const SAVED_MESSAGE_MS = 6000;
 /** The same with Share in it, which takes a moment to decide. */
@@ -76,9 +85,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const content = dialog.querySelector("ui-dialog-content")!;
   const format = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-format");
   const scale = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-scale");
-  const [quickShare, largePrint] = ["quick-share", "large-print"].map((value) => scale.querySelector<HTMLElement>(`[value=${value}]`)!) as [HTMLElement, HTMLElement];
-  /** The size the person picked. It comes back when it makes sense again. */
-  let chosenScale = scale.value;
+  const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
+  /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
+  const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
+  const kindOfSize = () => (sheetOf(collage.size) ? "print" : "other");
   const saving = element("saving");
   const progress = saving.querySelector("ui-progress")!;
   const cancelButton = element<HTMLButtonElement>("cancel-saving");
@@ -95,7 +105,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let savedIds: ReadonlySet<string> = new Set();
   let isOfEarlierCollage = false;
   /** What the last save was asked for. */
-  let choices = { forSharing: false, format: format.value as PictureFormat, scale: chosenScale as keyof typeof pictureScales };
+  let choices = { forSharing: false, format: format.value as PictureFormat, scale: scale.value as PictureScale };
   /** The collage looks different than when the last save began. */
   let hasChanged = false;
   /** The device shows where to share to. */
@@ -114,13 +124,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
   const showForFormat = () => {
     element("jpeg-credit").hidden = format.value !== "jpeg";
-    element("share-picture").hidden = !canShare(pictureFile(format.value as PictureFormat, ["x"]));
+    element("share-picture").hidden = !canShare(pictureFile("collage", format.value as PictureFormat, ["x"]));
   };
 
   const showPrintNote = () => {
     const picture = collage.picture();
     if (!picture) return;
-    const factor = pictureScales[scale.value as keyof typeof pictureScales](picture.collage.canvas);
+    const factor = pictureScales[scale.value as PictureScale](picture.collage.canvas);
     const soft = softPhotos(picture, factor, pictureDpi(picture.collage, factor, sheetOf(collage.size)));
     element("print-note").textContent = printNote(picture.collage, factor, collage.size, soft.length);
     firstSoftPhoto = soft[0];
@@ -138,21 +148,24 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (!picture) return;
     content.removeAttribute("final-focus");
     collage.loadFonts();
-    Object.values(pictureScales).forEach((scaleFor, i) => {
-      const { width, height } = pictureSize(picture.collage, scaleFor(picture.collage.canvas));
-      scale.querySelectorAll(".note")[i]!.textContent = `${width} × ${height}`;
-    });
-    // Small canvases are shared at full quality already, and very large ones have no more than that for printing.
-    for (const item of [quickShare, largePrint]) {
-      item.hidden = pictureScales[item.getAttribute("value") as keyof typeof pictureScales](picture.collage.canvas) === pictureScales["full-quality"]();
+    const kind = kindOfSize();
+    for (const name of scaleOrder[kind]) {
+      const item = scaleItems[name];
+      const factor = pictureScales[name](picture.collage.canvas);
+      const { width, height } = pictureSize(picture.collage, factor);
+      item.firstElementChild!.textContent = purposeOf(collage.size, name, factor);
+      item.lastElementChild!.textContent = `${width} × ${height}`;
+      // Small canvases are shared at full quality already, and very large ones have no more than that for printing.
+      item.hidden = name !== "full-quality" && factor === 1;
       item.toggleAttribute("disabled", item.hidden); // So the arrow keys skip it.
     }
-    scale.value = [quickShare, largePrint].some((item) => item.hidden && item.getAttribute("value") === chosenScale) ? "full-quality" : chosenScale;
+    if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
+    scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     showForFormat();
     showPrintNote();
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
-    chosenScale = detail.value;
+    chosenScales[kindOfSize()] = detail.value as PictureScale;
     queueMicrotask(showPrintNote);
   });
   format.addEventListener("valuechange", () => queueMicrotask(showForFormat));
@@ -180,7 +193,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   void removeOldPictures();
 
   function saveAsChosen(forSharing: boolean): void {
-    choices = { forSharing, format: format.value as PictureFormat, scale: scale.value as keyof typeof pictureScales };
+    choices = { forSharing, format: format.value as PictureFormat, scale: scale.value as PictureScale };
     void save();
   }
 
@@ -201,7 +214,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }
     const factor = pictureScales[choices.scale](picture.collage.canvas);
     const hasFonts = hasTextFonts(picture.texts);
-    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), (part) => {
+    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), pictureName(collage.size, picture.texts, new Date()), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
     });

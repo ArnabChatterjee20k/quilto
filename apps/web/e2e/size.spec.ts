@@ -200,6 +200,48 @@ test.describe("on a small phone", () => {
   });
 });
 
+test("the size is a button next to the number of photos, which opens the shapes", async ({ page }) => {
+  const button = page.locator("#show-size");
+  await expect(button).toHaveText("Photo 3:2");
+  await openLayout(page);
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#size-section > summary")).toBeFocused();
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await expect(button).toHaveText("Story 9:16");
+  await expect(button).toHaveAccessibleName("Size: Story 9:16");
+  const [shapes, sides] = [(await page.locator("#size").boundingBox())!, (await page.locator("#size-sides").boundingBox())!];
+  expect(shapes.y + shapes.height).toBeLessThanOrEqual(sides.y);
+});
+
+for (const width of [390, 320])
+  test(`on a phone ${width} pixels wide, Story is two taps away, and Size is the first of the settings`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    const button = page.locator("#show-size");
+    await page.getByRole("radio", { name: "Presets" }).click();
+    await button.click();
+    const story = page.getByRole("radio", { name: "Story 9:16" });
+    await expect(story).toBeInViewport({ ratio: 1 });
+    await story.click();
+    await expect(button).toHaveText("Story 9:16");
+    await page.getByRole("radio", { name: "Desktop 16:10" }).click(); // The longest name.
+    const [place, zoom] = [(await button.boundingBox())!, (await page.locator("#zoom").boundingBox())!];
+    expect(place.height).toBeGreaterThanOrEqual(44);
+    expect(place.x + place.width).toBeLessThan(zoom.x);
+    expect(await button.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)).toBe(0);
+    await openLayout(page);
+    const [size, layout] = [(await page.locator("#size-section").boundingBox())!, (await page.locator("aside > details", { hasText: "Layout" }).first().boundingBox())!];
+    expect(size.y).toBeLessThan(layout.y);
+    await button.click();
+    await page.getByRole("radio", { name: "Your own" }).click();
+    await expect(page.locator("#size-sides")).toBeInViewport({ ratio: 1 });
+  });
+
+async function openLayout(page: Page): Promise<void> {
+  await page.locator("aside > details > summary", { hasText: "Layout" }).click();
+  await expect(page.locator("#layout")).toBeVisible();
+}
+
 async function showSizes(page: Page): Promise<void> {
   const settings = page.getByRole("radio", { name: "Settings" });
   if (await settings.isVisible()) await settings.click();
