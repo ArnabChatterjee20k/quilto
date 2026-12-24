@@ -38,7 +38,7 @@ function answerFirst(): void {
 }
 
 test("files go to the shape worker a few at a time, each message in its own task and several before the first answer", () => {
-  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {});
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
   library.add(files(1000));
   expect(unanswered).toHaveLength(1);
   vi.advanceTimersToNextTimer();
@@ -56,7 +56,7 @@ test("files go to the shape worker a few at a time, each message in its own task
 
 test("the layout changes once, when the shapes of all photos are known, also of ones added meanwhile", () => {
   const onShapes = vi.fn();
-  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, onShapes, () => {}, () => {});
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, onShapes, () => {}, () => {}, () => false);
   const ids = library.add(files(300));
   vi.runAllTimers();
   answerFirst();
@@ -76,7 +76,7 @@ test("the layout changes once, when the shapes of all photos are known, also of 
 
 test("photos are searched one at a time, and their faces are used when the page takes them", () => {
   const [onArrival, onSearched] = [vi.fn(), vi.fn()];
-  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, onArrival, () => {}, () => {}, onSearched);
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, onArrival, () => {}, () => {}, onSearched, () => false);
   const ids = library.add(files(4));
   vi.runAllTimers();
   const face = { x: 0, y: 0, width: 1, height: 1 };
@@ -95,4 +95,32 @@ test("photos are searched one at a time, and their faces are used when the page 
   expect(onSearched).toHaveBeenCalledTimes(1);
   expect(library.takeFaces()).toEqual([ids[3]]);
   expect(onArrival).not.toHaveBeenCalled();
+});
+
+test("no photo is searched while the page is in use, and all others are afterwards", () => {
+  let isInUse = true;
+  const onSearched = vi.fn();
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, onSearched, () => isInUse);
+  const ids = library.add(files(5));
+  vi.runAllTimers();
+  const find = () => answer({ photoId: searched.at(-1)!, faces: [{ x: 0, y: 0, width: 1, height: 1 }] });
+  for (const id of ids) library.findFacesIn(id, new Blob());
+  library.goOnFindingFaces();
+  expect(searched).toEqual([]);
+  isInUse = false;
+  library.goOnFindingFaces();
+  library.goOnFindingFaces();
+  expect(searched).toEqual(ids.slice(0, 1));
+  find();
+  isInUse = true;
+  find(); // The one it was on.
+  expect(searched).toEqual(ids.slice(0, 2));
+  expect(onSearched).not.toHaveBeenCalled();
+  isInUse = false;
+  library.goOnFindingFaces();
+  while (searched.length < 5) find();
+  find();
+  expect(searched).toEqual(ids);
+  expect(onSearched).toHaveBeenCalledTimes(1);
+  expect(library.takeFaces()).toEqual(ids);
 });

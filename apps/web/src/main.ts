@@ -8,7 +8,7 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { collageFrom, photosInPlaces, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
+import { collageFrom, photosInPlaces, placesAllAnew, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -73,6 +73,8 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
+/** Since the last frame, all photos got other places, so that they can show other parts too. */
+let allPlacesAreNew = false;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
 let facesAreDue = false;
 /** The background colors that the edge line was last shown or hidden for. */
@@ -98,8 +100,10 @@ const decoder = createPhotoDecoder(({ photoId, facePicture, ...copy }) => {
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
-}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon);
-const quietTime = createQuietTime(useFacesSoon);
+}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet);
+const quietTime = createQuietTime(1000, useFacesSoon);
+/** Looking for faces goes on sooner than they are used, because nobody sees it. */
+const searchPause = createQuietTime(500, () => library.goOnFindingFaces());
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -144,6 +148,7 @@ function showChange(before: CollageChoices): void {
     else backgroundPanel.stopOpening(); // It would end up behind the next collage.
   }
   if (choices.size !== before.size) viewIsFitted = true;
+  allPlacesAreNew ||= placesAllAnew(choices, before);
   layoutChanged = true;
   requestFrame();
 }
@@ -319,6 +324,7 @@ const makeRoomForMessages = () => {
 const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
+  library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
   makeRoomForMessages();
 });
 for (const message of [...savingMessages, element("kept-note")]) messageSizes.observe(message);
@@ -677,10 +683,10 @@ function useFacesSoon(): void {
   requestFrame();
 }
 
-/** Photos don't move in their frames while the person does something, or before a picture of them was shared. In a new layout everything moves anyway. */
+/** Photos don't move in their frames while the person does something, or before a picture of them was shared. With another layout or after a Shuffle everything moves anyway. */
 function mayUseFaces(): boolean {
   if (isPressed || editing.history.gesture || cropping.photoId !== undefined || exporting.hasPicture) return false;
-  if (!layoutChanged && !(facesAreDue && quietTime.isQuiet)) return false;
+  if (!allPlacesAreNew && !(facesAreDue && quietTime.isQuiet)) return false;
   facesAreDue = false;
   return true;
 }
@@ -767,6 +773,7 @@ function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): 
 
 function placeAll(): void {
   layoutChanged = false;
+  allPlacesAreNew = false;
   const photos = photosNow();
   const arrangement = editing.choices.isFreeform ? freeform.arrangement : undefined;
   const collage = collageFrom(editing.choices, photos.length);

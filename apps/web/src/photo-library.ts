@@ -58,6 +58,8 @@ export interface PhotoLibrary {
   hasThumbnail(photoId: string): boolean;
   /** Looks for faces in this copy of the photo, or later when an import is going on. Not when that was done already. */
   findFacesIn(photoId: string, picture: Blob): void;
+  /** Call it when the page is no longer in use. */
+  goOnFindingFaces(): void;
   /** The largest first. Undefined until they were looked for. */
   facesOf(photoId: string): readonly FaceBox[] | undefined;
   /** Uses the faces that were found since the last time, so call it when photos may move in their frames. Returns the photos that have some now. */
@@ -85,10 +87,10 @@ interface LibraryPhoto {
   faces: readonly FaceBox[] | undefined;
 }
 
-/** `onShapes` runs when photos on their way turn out to have another shape than the guess, `onFaces` after looking for faces, also when there are none, and `onSearched` when no photo is left to look at. */
+/** `onShapes` runs when photos on their way turn out to have another shape than the guess, `onFaces` after looking for faces, also when there are none, and `onSearched` when no photo is left to look at. While the page `isInUse`, no new photo is looked at. */
 export function createPhotoLibrary(
   renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void, onFaces: (photoId: string, faces: readonly FaceBox[]) => void,
-  onSearched: () => void,
+  onSearched: () => void, isInUse: () => boolean,
 ): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
@@ -116,9 +118,9 @@ export function createPhotoLibrary(
   let faceWorker: Worker | undefined;
   let isFindingFaces = false;
 
-  /** Goes on with the next photo. An import comes first: looking for faces beside it takes half as long again. */
+  /** Goes on with the next photo. An import comes first: looking for faces beside it takes half as long again. So does the person, because it slows down every frame. */
   function findFaces(): void {
-    if (loading.size > 0 || isFindingFaces) return;
+    if (loading.size > 0 || isFindingFaces || isInUse()) return;
     const next = unsearched.entries().next().value;
     if (!next) return;
     const [photoId, picture] = next;
@@ -274,6 +276,7 @@ export function createPhotoLibrary(
       unsearched.set(photoId, picture);
       findFaces();
     },
+    goOnFindingFaces: findFaces,
     facesOf: (photoId) => library.get(photoId)?.faces,
     takeFaces() {
       const taken = foundFaces;

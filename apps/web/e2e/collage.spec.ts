@@ -4606,6 +4606,102 @@ test("faces that are found during a drag wait until a moment after it", async ({
   await expect.poll(async () => (await seen()).withFaces, { timeout: 10_000 }).toBe(2);
 });
 
+test("the search for faces waits while a person zooms, scrolls, types or holds a photo, and then finds them all", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const handedOver: number[] = [];
+    Object.assign(window, { handedOver });
+    window.Worker = class extends Worker {
+      readonly isForFaces: boolean;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.isForFaces = `${url}`.includes("face-worker");
+      }
+      override postMessage(message: unknown) {
+        if (!this.isForFaces) return super.postMessage(message);
+        handedOver.push(performance.now());
+        setTimeout(() => super.postMessage(message), 200); // So that a fast machine isn't done before the test is.
+      }
+    };
+  });
+  const { bringFaceFinder, seen } = await startWithFacesToFind(page, 60);
+  const handedOver = () => page.evaluate(() => (window as unknown as { handedOver: number[] }).handedOver.length);
+  expect(await handedOver()).toBe(1); // It waits for the finder.
+
+  const { x, y } = middleOf(await boxOf(page, "#collage"));
+  /** The page itself sends the events, so that none comes late on a busy machine. */
+  const keepSending = (type: "wheel" | "scroll" | "input") => page.evaluate((type) => {
+    const send = () => document.querySelector("#collage")!.dispatchEvent(type === "wheel" ? new WheelEvent(type, { deltaY: 1, bubbles: true, cancelable: true }) : new Event(type));
+    send();
+    const timer = setInterval(send, 50);
+    Object.assign(window, { stopSending: () => clearInterval(timer) });
+  }, type);
+  const stopSending = () => page.evaluate(() => (window as unknown as { stopSending(): void }).stopSending());
+
+  await keepSending("wheel");
+  bringFaceFinder();
+  await page.waitForTimeout(3000);
+  expect(await handedOver()).toBe(1);
+  // It goes on without another event, and without a frame, which a tab in the background doesn't get.
+  await page.evaluate(() => {
+    const { requestAnimationFrame } = window;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    Object.assign(window, { bringFrames: () => {
+      window.requestAnimationFrame = requestAnimationFrame;
+      held.forEach((callback) => requestAnimationFrame(callback));
+    } });
+  });
+  await page.waitForTimeout(300); // Frames that were asked for before are over.
+  await stopSending();
+  await expect.poll(handedOver).toBeGreaterThan(1);
+  await page.evaluate(() => (window as unknown as { bringFrames(): void }).bringFrames());
+  for (const type of ["scroll", "input"] as const) {
+    await keepSending(type);
+    const before = await handedOver();
+    await page.waitForTimeout(1000);
+    expect(await handedOver(), type).toBe(before);
+    await stopSending();
+    await expect.poll(handedOver).toBeGreaterThan(before);
+  }
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  const before = await handedOver();
+  await page.waitForTimeout(1500); // A finger that rests is still down.
+  expect(await handedOver(), "held").toBe(before);
+  expect(before).toBeLessThan(60);
+  await page.mouse.up();
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 60_000 }).toBe(60);
+  expect(await handedOver()).toBe(60);
+});
+
+test("moving a photo in Freeform doesn't move others to their faces, but another layout does at once", async ({ page }) => {
+  test.slow();
+  const { bringFaceFinder, seen } = await startWithFacesToFind(page, 4);
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+  bringFaceFinder();
+  await hasCome;
+  const withFaces = await page.evaluate(async () => { // The page itself sends the keys, so that none comes late on a busy machine.
+    const seen: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      for (const type of ["keydown", "keyup"])
+        document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent(type, { key: i % 2 ? "ArrowLeft" : "ArrowRight", bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      seen.push((window as unknown as { withFaces: number }).withFaces);
+    }
+    [...document.querySelectorAll<HTMLElement>("ui-segmented-control-item")].find(({ textContent }) => textContent!.trim() === "Mosaic")!.click();
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    seen.push((window as unknown as { withFaces: number }).withFaces);
+    return seen;
+  });
+  expect(withFaces.slice(0, 20)).toEqual(Array(20).fill(0));
+  expect(withFaces[20]).toBe(1); // The one that the finder was on.
+  await expect.poll(async () => (await seen()).withFaces, { timeout: 10_000 }).toBe(4);
+});
+
 test("plus and minus equally often leave no crop", async ({ page }) => {
   test.slow();
   await choose(page, await solidPhotos(page, [[200, 200]]));
