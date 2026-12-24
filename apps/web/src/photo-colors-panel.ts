@@ -15,7 +15,11 @@ const original = { id: "original", name: "Original", adjustments: noAdjustments 
 const sliders = { brightness: "Brightness", contrast: "Contrast", saturation: "Saturation", warmth: "Warmth", fade: "Fade" } as const satisfies Record<keyof PhotoAdjustments, string>;
 
 /** The colors of all photos: ready looks, and sliders to go on from there. */
-export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges): PhotoColorsPanel {
+export function createPhotoColorsPanel(
+  editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges,
+  /** Runs when the section opens. */
+  onOpen: () => void,
+): PhotoColorsPanel {
   const section = document.querySelector<HTMLDetailsElement>("#photo-colors-section")!;
   const looks = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-looks")!;
   const noWarmth = section.querySelector<HTMLElement>("#no-warmth")!;
@@ -40,7 +44,10 @@ export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, c
     changesInDrags(control, sliders[name], (value) => ({ adjustments: { ...editing.choices.adjustments, [name]: value } }));
     return { name, control };
   });
-  section.addEventListener("toggle", drawLooks);
+  section.addEventListener("toggle", () => {
+    if (section.open) onOpen();
+    drawLooks();
+  });
 
   function drawLooks(): void {
     if (!section.open || !sample || sample === drawnSample) return;

@@ -93,6 +93,39 @@ test("every look is shown on the person's own photo", async ({ page }) => {
   expect(new Set(pictures.map(String)).size).toBe(pictures.length);
 });
 
+test("opening the section gets the graphics ready for the first change of the colors", async ({ page }) => {
+  await open(page); // Closed, and the page starts anew.
+  await page.addInitScript(() => {
+    const { linkProgram } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.linkProgram = function (program) {
+      const { dataset } = document.body;
+      if ((this.canvas as HTMLElement).id === "collage") dataset.programs = `${Number(dataset.programs ?? 0) + 1}`;
+      linkProgram.call(this, program);
+    };
+  });
+  await page.goto("/?stats");
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 15_000 });
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  const programs = () => page.evaluate(() => Number(document.body.dataset.programs));
+  const before = await programs();
+  await open(page);
+  await expect.poll(programs).toBe(before + 1);
+  const afterChange = await page.evaluate(async () => {
+    const { renderer } = window;
+    const { draw } = renderer;
+    const drawn = new Promise<string | undefined>((resolve) => {
+      renderer.draw = () => {
+        draw();
+        resolve(document.body.dataset.programs);
+      };
+    });
+    document.querySelectorAll<HTMLElement>("#photo-looks [role=radio]")[2]!.click();
+    return drawn;
+  });
+  expect(Number(afterChange)).toBe(before + 1);
+  await expect(page.locator("#photo-colors-summary")).not.toHaveText("Original");
+});
+
 const open = (page: Page) => page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
 const look = (page: Page, name: string) => page.locator("#photo-looks").getByRole("radio", { name, exact: true });
 const slider = (page: Page, name: string) => page.locator("#photo-colors-section").getByRole("slider", { name });

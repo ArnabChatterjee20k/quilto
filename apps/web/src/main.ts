@@ -196,7 +196,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
     const picture = library.pictureOf(id);
     if (picture) return picture.sample;
   }
-});
+}, () => void renderer.prepareAdjustments());
 const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {

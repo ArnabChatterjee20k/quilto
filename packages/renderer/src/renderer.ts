@@ -3,7 +3,7 @@ import {
   type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
-import { buildProgram, premultiplied } from "./program.ts";
+import { premultiplied, startProgram } from "./program.ts";
 import { fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
 import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
@@ -87,6 +87,11 @@ export interface Renderer {
   setSharperCopy(copy: SharperCopy, bitmap: ImageBitmap): void;
   /** CSS size and device pixel ratio of the canvas element. */
   resize(width: number, height: number, pixelRatio: number): void;
+  /**
+   * Gets ready for changed colors of the photos without holding anything up. The graphics compile that part when it is
+   * first used, which can take a second. Call it when the controls for the colors come in sight. Again does nothing.
+   */
+  prepareAdjustments(): Promise<void>;
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
   /**
@@ -206,6 +211,8 @@ export function createRenderer(
   warmUp(gl, plainResources);
   /** With and without a style and adjustments, each built when it is first drawn. Plain photos are always first. */
   let resources = new Map([["plain", plainResources]]);
+  /** Linked ahead of time by `prepareAdjustments`. */
+  const startedPrograms = new Map<string, StartedProgram>();
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
   let chunkTextures: WebGLTexture[] = [];
 
@@ -496,10 +503,52 @@ export function createRenderer(
   }
 
   function resourcesFor(isStyled: boolean, isAdjusted: boolean): Resources {
-    const name = (isStyled ? "styled" : "plain") + (isAdjusted ? " adjusted" : "");
+    const name = nameOfResources(isStyled, isAdjusted);
     let found = resources.get(name);
-    if (!found) resources.set(name, (found = createResources(gl!, isStyled, isAdjusted)));
+    if (!found) resources.set(name, (found = createResources(gl!, isStyled, isAdjusted, startedPrograms.get(name))));
+    startedPrograms.delete(name);
     return found;
+  }
+
+  /**
+   * Only the program that a change would need now. With two, a change right after would wait for both.
+   * Outside the element: the browser then has nothing to put on the screen, and doesn't wait for the graphics.
+   */
+  async function prepareAdjustments(): Promise<void> {
+    if (disposed || gl!.isContextLost()) return;
+    const isStyled = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
+    const name = nameOfResources(isStyled, true);
+    if (resources.has(name) || startedPrograms.has(name)) return;
+    const started = startPhotoProgram(gl!, isStyled, true);
+    startedPrograms.set(name, started);
+    const parallel = gl!.getExtension("KHR_parallel_shader_compile");
+    // A change that comes first takes it over, and a lost context ends it.
+    const isStillNeeded = () => startedPrograms.get(name) === started && !disposed && !gl!.isContextLost();
+    while (parallel && isStillNeeded() && !gl!.getProgramParameter(started.program, parallel.COMPLETION_STATUS_KHR)) await pause();
+    if (!isStillNeeded()) return;
+    const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
+    gl!.bindRenderbuffer(gl!.RENDERBUFFER, pixels);
+    gl!.renderbufferStorage(gl!.RENDERBUFFER, gl!.RGBA8, WARM_UP_SIZE, WARM_UP_SIZE);
+    gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
+    gl!.viewport(0, 0, WARM_UP_SIZE, WARM_UP_SIZE);
+    gl!.disable(gl!.SCISSOR_TEST);
+    warmUp(gl!, resourcesFor(isStyled, true));
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+    gl!.deleteFramebuffer(framebuffer);
+    gl!.deleteRenderbuffer(pixels);
+    await finished();
+  }
+
+  /** Waits until the graphics have done everything so far, without holding up the page. False when the context was lost. */
+  async function finished(): Promise<boolean> {
+    const done = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+    gl!.flush();
+    // It isn't known any more once the context was lost, even if it has come back.
+    while (gl!.isSync(done) && gl!.clientWaitSync(done, 0, 0) === gl!.TIMEOUT_EXPIRED) await pause();
+    if (!gl!.isSync(done)) return false;
+    gl!.deleteSync(done);
+    return true;
   }
 
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
@@ -584,17 +633,12 @@ export function createRenderer(
     gl!.bufferData(gl!.PIXEL_PACK_BUFFER, width * height * 4, gl!.STREAM_READ);
     gl!.readPixels(0, 0, width, height, gl!.RGBA, gl!.UNSIGNED_BYTE, 0);
     gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, null);
-    const done = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
-    gl!.flush();
-    // Neither object is known any more once the context was lost, even if it has come back.
-    while (gl!.isSync(done) && gl!.clientWaitSync(done, 0, 0) === gl!.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 4));
-    if (!gl!.isSync(done)) return undefined;
+    if (!(await finished())) return undefined;
     const bottomUp = new Uint8Array(width * height * 4);
     gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, buffer);
     gl!.getBufferSubData(gl!.PIXEL_PACK_BUFFER, 0, bottomUp);
     gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, null);
     gl!.deleteBuffer(buffer);
-    gl!.deleteSync(done);
     return uprightImage(bottomUp, width, height);
   }
 
@@ -604,6 +648,7 @@ export function createRenderer(
 
   function onContextRestored(): void {
     resources = new Map([["plain", createResources(gl!, false, false)]]);
+    startedPrograms.clear();
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunkTextures = [];
     chunkLayers.forEach((layers, chunk) => addChunkTexture(chunk, layers));
@@ -753,6 +798,8 @@ export function createRenderer(
       if (element.height !== heightPx) element.height = heightPx;
     },
 
+    prepareAdjustments,
+
     draw,
 
     drawUnderPhotos(level) {
@@ -887,34 +934,48 @@ function partlyCovered(from: number, to: number): { at: number; covered: number 
   return pixels.filter(({ covered }) => covered < 0.999);
 }
 
+const WARM_UP_SIZE = 8;
+
 /**
  * Draws one small placeholder and clears it. Graphics drivers finish compiling at the first draw, and the first frame
- * with photos would wait for that.
+ * that needs it would wait for that.
  */
-function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer }: Resources): void {
+function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer }: Resources): void {
   const crop = new Float32Array(FLOATS_PER_CROP);
   crop[4] = -1; // No chunk, so it is a placeholder.
-  for (const [buffer, values] of [[placementBuffer, new Float32Array([0, 0, 8, 8])], [cropBuffer, crop]] as const) {
+  const values: [WebGLBuffer, Float32Array][] = [[placementBuffer, new Float32Array([0, 0, WARM_UP_SIZE, WARM_UP_SIZE])], [cropBuffer, crop]];
+  if (stylingBuffer) values.push([stylingBuffer, new Float32Array(FLOATS_PER_STYLING)]);
+  if (adjustmentBuffer) values.push([adjustmentBuffer, new Float32Array(FLOATS_PER_ADJUSTMENT)]);
+  for (const [buffer, floats] of values) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, values, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, floats, gl.DYNAMIC_DRAW);
   }
   gl.useProgram(program);
   gl.bindVertexArray(vertexArray);
-  gl.uniform2f(uniforms.elementPx, 8, 8);
+  gl.uniform2f(uniforms.elementPx, WARM_UP_SIZE, WARM_UP_SIZE);
   gl.uniform3f(uniforms.viewPx, 1, 0, 0);
-  gl.uniform2f(uniforms.canvasSize, 8, 8);
+  gl.uniform2f(uniforms.canvasSize, WARM_UP_SIZE, WARM_UP_SIZE);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, VERTICES.plain, 1);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, stylingBuffer ? VERTICES.styled : VERTICES.plain, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.flush();
 }
 
+const pause = () => new Promise((resolve) => setTimeout(resolve, 4));
+
+type StartedProgram = ReturnType<typeof startProgram>;
+
+const startPhotoProgram = (gl: WebGL2RenderingContext, isStyled: boolean, isAdjusted: boolean): StartedProgram =>
+  startProgram(gl, vertexShader(isStyled, isAdjusted), fragmentShader(isStyled, isAdjusted));
+
+const nameOfResources = (isStyled: boolean, isAdjusted: boolean) => (isStyled ? "styled" : "plain") + (isAdjusted ? " adjusted" : "");
+
 /** Everything on the GPU except the thumbnails. */
 type Resources = ReturnType<typeof createResources>;
 
-function createResources(gl: WebGL2RenderingContext, isStyled: boolean, isAdjusted: boolean) {
-  const program = buildProgram(gl, vertexShader(isStyled, isAdjusted), fragmentShader(isStyled, isAdjusted));
+function createResources(gl: WebGL2RenderingContext, isStyled: boolean, isAdjusted: boolean, { program, check } = startPhotoProgram(gl, isStyled, isAdjusted)) {
+  check();
   const uniforms = {
     elementPx: gl.getUniformLocation(program, "elementPx"),
     viewPx: gl.getUniformLocation(program, "viewPx"),
