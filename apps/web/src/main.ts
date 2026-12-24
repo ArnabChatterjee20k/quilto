@@ -45,6 +45,7 @@ import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 import { middleOf } from "./tile-frame.ts";
+import { partBesidePhotos } from "./unreadable-texts.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
@@ -328,6 +329,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     const largest = clearlyLargest(drawn.placements);
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
   },
+  isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 

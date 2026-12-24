@@ -1,5 +1,6 @@
 import { breakLines, textLimits, widthsNeeded } from "@quilto/engine";
 import type { CanvasSize, CollageText, TextLine, View } from "@quilto/engine";
+import { isCutOff } from "./text-dragging.ts";
 import { cssFont, fontShapes, loadedFileCount } from "./text-fonts.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -32,6 +33,12 @@ const MOST_SHADOW_PIXELS = 500_000;
 /** Kept lines and shadows: one for each text there can be, and some for the shapes that a drag has just left. */
 const MOST_KEPT = textLimits.texts + 10;
 
+/** A sign with colors of its own. Without the mark U+FE0F, a sign like the plain heart is drawn as a letter. */
+const EMOJI = /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=[\p{Emoji_Modifier}\ufe0f\u200d])|[\d#*]\ufe0f?\u20e3)[\p{Emoji_Modifier}\ufe0f]*(?:\u200d\p{Extended_Pictographic}[\p{Emoji_Modifier}\ufe0f]*)*/u;
+/** Emoji next to each other, or letters without any. */
+const WORDS = new RegExp(`(?:${EMOJI.source})+|(?:(?!${EMOJI.source})\\S)+`, "gu");
+const RIGHT_TO_LEFT = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
+
 /** Neither depends on a text's place or turn, or on the view. */
 const keptLines = new Map<string, readonly TextLine[]>();
 const keptShadows = new Map<string, OffscreenCanvas>();
@@ -44,32 +51,80 @@ export function textFrame(text: CollageText, canvas: CanvasSize): TextFrame {
   return frameOf(text, canvas, linesOf(text).length);
 }
 
-/** Where something of a text can be seen: its box, or else its letters. Its frame can be larger. */
-export function seenFrame(text: CollageText, canvas: CanvasSize): TextFrame {
+/** Where a word's letters are. Emoji are a word of their own, because they have their own colors. */
+export interface WordFrame extends TextFrame {
+  readonly hasEmoji: boolean;
+}
+
+/** The frames of all words, with the letters' outline. Some reach out of the text's frame, and most of that can be empty. */
+export function wordFrames(text: CollageText, canvas: CanvasSize): readonly WordFrame[] {
   const lines = linesOf(text);
   const frame = frameOf(text, canvas, lines.length);
-  const perEm = (text.size * canvas.width) / EM;
+  const scale = (text.size * canvas.width) / EM;
   const context = toMeasure();
   prepare(context, text);
-  const { lineHeight, baseline } = fontShapes[text.font];
-  const widest = Math.max(...lines.map(({ width }) => width));
-  const outline = text.backing.kind === "outline" ? OUTLINE_WIDTH / 2 : 0;
-  const isBox = text.backing.kind === "box";
-  // From the middle of the frame, before it is turned.
-  const [left, right] = text.align === "center" ? [-widest / 2, widest / 2]
-    : text.align === "left" ? [PADDING_X - frame.width / perEm / 2, PADDING_X - frame.width / perEm / 2 + widest]
-      : [frame.width / perEm / 2 - PADDING_X - widest, frame.width / perEm / 2 - PADDING_X];
-  const beside = isBox ? PADDING_X : outline;
-  const half = frame.height / perEm / 2;
-  const baselineOf = (line: number) => PADDING_Y - half + ((line + 0.5) * lineHeight + baseline) * EM;
-  const [first, last] = [lines[0]!, lines.at(-1)!].map(({ words }) => context.measureText(words)) as [TextMetrics, TextMetrics];
-  const top = isBox ? -half : baselineOf(0) - first.actualBoundingBoxAscent - outline;
-  const bottom = isBox ? half : baselineOf(lines.length - 1) + last.actualBoundingBoxDescent + outline;
+  const { leftOf, baselineOf } = placesOfLines(text, frame.width / scale, frame.height / scale);
+  const outline = text.backing.kind === "outline" ? (OUTLINE_WIDTH + fontShapes[text.font].bolder * EM) / 2 : 0;
   const turn = (text.angle * Math.PI) / 180;
-  const [x, y] = [((left + right) / 2) * perEm, ((top + bottom) / 2) * perEm];
+  return lines.flatMap((line, i) => {
+    context.direction = line.rightToLeft ? "rtl" : "ltr";
+    // Words that are written from right to left can be in another order than their letters, so such a line counts as one.
+    const parts = [...line.words.matchAll(WORDS)].map(({ 0: word, index }) => ({ word, index }));
+    const words = RIGHT_TO_LEFT.test(line.words) ? [{ word: line.words, index: 0, parts }] : parts.map((part) => ({ ...part, parts: [part] }));
+    return words.map(({ word, index, parts }) => {
+      // Emoji have no outline.
+      const heights = parts.map(({ word }) => ({ ...reachOf(context.measureText(word)), beside: EMOJI.test(word) ? 0 : outline }));
+      const beside = Math.max(...heights.map(({ beside }) => beside));
+      const letters = context.measureText(word);
+      // Up to its end, so that it is as close to the one before as when it is drawn.
+      const start = leftOf(line) + context.measureText(line.words.slice(0, index + word.length)).width - letters.width;
+      const [left, right] = [start - letters.actualBoundingBoxLeft - beside, start + letters.actualBoundingBoxRight + beside];
+      const [top, bottom] = [baselineOf(i) - Math.max(...heights.map(({ up, beside }) => up + beside)), baselineOf(i) + Math.max(...heights.map(({ down, beside }) => down + beside))];
+      const [x, y] = [((left + right) / 2) * scale, ((top + bottom) / 2) * scale];
+      return {
+        x: frame.x + x * Math.cos(turn) - y * Math.sin(turn), y: frame.y + x * Math.sin(turn) + y * Math.cos(turn),
+        width: (right - left) * scale, height: (bottom - top) * scale, angle: text.angle, hasEmoji: EMOJI.test(word),
+      };
+    });
+  });
+}
+
+const reachOf = ({ actualBoundingBoxAscent: up, actualBoundingBoxDescent: down }: TextMetrics) => ({ up, down });
+
+/** Pixels on each side of the picture that `isWordCutOff` looks at. */
+const LOOKED_AT = 512;
+let looking: OffscreenCanvasRenderingContext2D | undefined;
+
+/** Whether some of a word's letters is outside of the canvas, by more than anyone sees. `word` is one of the text's `wordFrames`. Around turned letters, much of it is empty. */
+export function isWordCutOff(text: CollageText, word: TextFrame, canvas: CanvasSize): boolean {
+  if (!isCutOff(word, canvas)) return false;
+  const context = (looking ??= new OffscreenCanvas(LOOKED_AT, LOOKED_AT).getContext("2d", { willReadFrequently: true })!);
+  const scale = (LOOKED_AT - 2) / Math.hypot(word.width, word.height);
+  const view = { scale, offsetX: LOOKED_AT / 2 - word.x * scale, offsetY: LOOKED_AT / 2 - word.y * scale };
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, LOOKED_AT, LOOKED_AT);
+  context.setTransform(scale, 0, 0, scale, view.offsetX, view.offsetY);
+  const { backing } = text;
+  drawText(context, { ...text, color: [0, 0, 0, 1], backing: backing.kind === "outline" ? { ...backing, color: [0, 0, 0, 1] } : { kind: "none" } }, canvas, view);
+  const { data } = context.getImageData(0, 0, LOOKED_AT, LOOKED_AT);
+  const unseen = canvas.width / 1000;
+  const isOutside = (at: number, length: number) => at < -unseen || at > length + unseen;
+  for (let i = 0; i < LOOKED_AT * LOOKED_AT; i++) {
+    if (data[i * 4 + 3]! < 128) continue;
+    const [x, y] = [((i % LOOKED_AT) + 0.5 - view.offsetX) / scale, (Math.floor(i / LOOKED_AT) + 0.5 - view.offsetY) / scale];
+    if (isOutside(x, canvas.width) || isOutside(y, canvas.height)) return true;
+  }
+  return false;
+}
+
+/** Where lines go in a frame of this size, from its middle. */
+function placesOfLines({ align, font }: CollageText, width: number, height: number) {
+  const { lineHeight, baseline } = fontShapes[font];
+  const middleOf = (i: number) => (i + 0.5) * lineHeight * EM + PADDING_Y - height / 2;
   return {
-    x: frame.x + x * Math.cos(turn) - y * Math.sin(turn), y: frame.y + x * Math.sin(turn) + y * Math.cos(turn),
-    width: (right - left + beside * 2) * perEm, height: (bottom - top) * perEm, angle: text.angle,
+    middleOf,
+    baselineOf: (i: number) => middleOf(i) + baseline * EM,
+    leftOf: ({ width: lineWidth }: TextLine) => (align === "center" ? -lineWidth / 2 : align === "left" ? PADDING_X - width / 2 : width / 2 - PADDING_X - lineWidth),
   };
 }
 
@@ -115,7 +170,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
   const lines = linesOf(text);
   const frame = frameOf(text, canvas, lines.length);
   if (!isInside(context, frame, view)) return;
-  const { lineHeight, baseline, bolder } = fontShapes[text.font];
+  const { lineHeight, bolder } = fontShapes[text.font];
   const scale = (text.size * canvas.width) / EM;
   const [width, height] = [frame.width / scale, frame.height / scale];
   context.save();
@@ -124,13 +179,11 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
   context.scale(scale, scale);
   prepare(context, text);
 
-  const middleOf = (i: number) => (i + 0.5) * lineHeight * EM + PADDING_Y - height / 2;
-  const leftOf = ({ width: lineWidth }: TextLine) =>
-    text.align === "center" ? -lineWidth / 2 : text.align === "left" ? PADDING_X - width / 2 : width / 2 - PADDING_X - lineWidth;
+  const { middleOf, baselineOf, leftOf } = placesOfLines(text, width, height);
   const eachLine = (context: Context, draw: (words: string, x: number, y: number) => void) =>
     lines.forEach((line, i) => {
       context.direction = line.rightToLeft ? "rtl" : "ltr";
-      draw(line.words, leftOf(line), middleOf(i) + baseline * EM);
+      draw(line.words, leftOf(line), baselineOf(i));
     });
 
   const { backing } = text;
