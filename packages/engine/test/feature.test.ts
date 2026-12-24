@@ -176,3 +176,59 @@ it("feature does not cut the head off an upright photo next to a landscape one o
   const input = [3 / 4, 3 / 2].map((ratio, i) => ({ id: String(i), width: ratio * 3000, height: 3000 }));
   expect(place(input, { width: 3000, height: 600 }, centered)[0]!.heightLost).toBeLessThan(0.25);
 });
+
+describe.each(["corner", "center"] as const)("feature with several large photos at the %s", (at) => {
+  const layoutOf = (large?: number): Layout => ({ kind: "feature", at, ...(large === undefined ? {} : { large }) });
+  const uncut = ({ heightLost, widthLost }: { heightLost: number; widthLost: number }) => Math.max(heightLost, widthLost);
+
+  it("makes exactly those larger than all others, side by side, and cuts little off them", () => {
+    for (const canvas of canvases)
+      for (const count of [6, 7, 9, 12, 18, 24, 40, 60, 300])
+        for (let large = 2; large <= Math.min(6, Math.floor(count / 3)); large++)
+          for (let seed = 1; seed <= 2; seed++) {
+            const placed = place(photos(count, 3 / 4, seed * 1000 + large), canvas, layoutOf(large));
+            const label = `${large} of ${count} photos, seed ${seed}, ${canvas.width}x${canvas.height}`;
+            const favourites = placed.slice(0, large), others = placed.slice(large);
+            const smallest = Math.min(...favourites.map(({ area }) => area));
+            expect(smallest / Math.max(...others.map(({ area }) => area)), label).toBeGreaterThan(count < 18 ? 1.1 : 1.4);
+            expect(Math.max(...favourites.map(uncut)), label).toBeLessThan(0.35);
+            // They fill the smallest rectangle around them, so no other photo is between them.
+            const [left, top] = [Math.min(...favourites.map(({ x }) => x)), Math.min(...favourites.map(({ y }) => y))];
+            const [right, bottom] = [Math.max(...favourites.map(({ x, width }) => x + width)), Math.max(...favourites.map(({ y, height }) => y + height))];
+            const block = ((right - left) * (bottom - top)) / (canvas.width * canvas.height);
+            expect(favourites.reduce((sum, { area }) => sum + area, 0) / block, label).toBeCloseTo(1, 3);
+            expect(block, label).toBeLessThan(0.86);
+            expect(placed.reduce((sum, { area }) => sum + area, 0), label).toBeCloseTo(1, 3);
+          }
+  });
+
+  it("allows up to six and a third of the photos, whatever the number is", () => {
+    const [few, many] = [photos(11, 1), photos(40, 1)];
+    for (const tooMany of [4, 6, 1000, Infinity]) expect(place(few, canvases[1]!, layoutOf(tooMany))).toEqual(place(few, canvases[1]!, layoutOf(3)));
+    expect(place(many, canvases[1]!, layoutOf(7))).toEqual(place(many, canvases[1]!, layoutOf(6)));
+    for (const one of [1, 0, -3, 1.9, NaN]) expect(place(many, canvases[1]!, layoutOf(one)), String(one)).toEqual(place(many, canvases[1]!, layoutOf()));
+    for (const count of [1, 2, 5]) expect(place(photos(count, 1), canvases[1]!, layoutOf(4))).toEqual(place(photos(count, 1), canvases[1]!, layoutOf()));
+  });
+
+  it("places photos of any shape and size", () => {
+    const odd = [[1, 5000], [9000, 100], [0, 0], [NaN, 3], [1, 1], [5000, 1]].map(([width, height], i) => ({ id: String(i), width: width!, height: height! }));
+    for (const canvas of [...canvases, { width: 4000, height: 100 }, { width: 100, height: 4000 }])
+      for (const large of [2, 3, 6])
+        for (const count of [18, 90]) {
+          const placed = place([...odd, ...photos(count, 1)], canvas, layoutOf(large));
+          for (const { x, y, width, height } of placed) {
+            expect(Math.min(width, height)).toBeGreaterThan(0);
+            expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+            expect(x + width).toBeLessThan(canvas.width + 0.1);
+            expect(y + height).toBeLessThan(canvas.height + 0.1);
+          }
+        }
+  });
+
+  it("is as fast as with one", () => {
+    for (const count of [30, 200, 1000]) {
+      const input = photos(count, 3 / 4);
+      expect(partOfAllowedTime(25, 6, () => place(input, canvases[1]!, layoutOf(6))), `${count} photos`).toBeLessThan(1);
+    }
+  });
+});

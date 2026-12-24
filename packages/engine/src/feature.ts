@@ -19,6 +19,7 @@ interface Arranged {
 const FEWEST_AROUND_MIDDLE = 5;
 /** From this many photos on, the middle always works. */
 const ALWAYS_MIDDLE = 13;
+const ALWAYS_MIDDLE_OF_SEVERAL = 30;
 /** How many sizes to try for that decision, which takes a search for every count up to the number of photos. */
 const ROUGH_STEPS = 5;
 /** How much more the middle may cost than the corner. */
@@ -52,13 +53,29 @@ const CUT_BY_A_THIRD = 0.24;
 export function featureSlices(photos: readonly Photo[], layout: FeatureLayout, shape: number): Slice {
   if (photos.length === 1) return 0;
   const count = largeCount(layout, photos.length);
-  let heart = heartOfOne(photos);
-  if (count > 1) {
-    const costs = new Map(heartsOf(photos.slice(0, count), shape).map((each) => [each, bestAround(photos, each, layout.at === "center", shape, "one size")?.cost ?? Infinity]));
-    heart = [...costs].reduce((best, each) => (each[1] < best[1] ? each : best))[0];
-  }
-  const centered = layout.at === "center" && middleWorks(photos, heart, shape);
-  return bestAround(photos, heart, centered, shape)?.slice ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
+  const heart = heartOfOne(photos);
+  const arranged = count > 1
+    ? aroundSeveral(photos, heartsOf(photos.slice(0, count), shape), layout.at === "center", shape)
+    : bestAround(photos, heart, layout.at === "center" && middleWorks(photos, heart, shape), shape);
+  return arranged?.slice ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
+}
+
+/** Like around one large photo, but few photos may move the large ones out of the middle again. */
+function aroundSeveral(photos: readonly Photo[], hearts: readonly Heart[], centered: boolean, shape: number): Arranged | undefined {
+  const best = (inMiddle: boolean): Arranged | undefined => {
+    let heart = hearts[0]!;
+    let least = Infinity;
+    // Many photos fit around any of them.
+    if (photos.length <= 200) for (const each of hearts) {
+      const cost = bestAround(photos, each, inMiddle, shape, "one size")?.cost ?? Infinity;
+      if (cost < least) [heart, least] = [each, cost];
+    }
+    return bestAround(photos, heart, inMiddle, shape);
+  };
+  const middle = centered ? best(true) : undefined;
+  if (middle && photos.length >= ALWAYS_MIDDLE_OF_SEVERAL) return middle;
+  const corner = best(false);
+  return middle && (!corner || middle.cost <= corner.cost + MIDDLE_COST) ? middle : corner;
 }
 
 /** How many photos the layout makes large. Never more than a third, or there would be too few small ones to go around them. */
@@ -122,7 +139,7 @@ function waysToCut(ratios: readonly number[], start: number, end: number, across
  */
 function middleWorks(photos: readonly Photo[], heart: Heart, shape: number): boolean {
   if (photos.length >= ALWAYS_MIDDLE) return true;
-  for (let count = FEWEST_AROUND_MIDDLE - 1 + heart.count; count <= photos.length; count++) {
+  for (let count = FEWEST_AROUND_MIDDLE; count <= photos.length; count++) {
     const first = photos.slice(0, count);
     const middle = bestAround(first, heart, true, shape, ROUGH_STEPS);
     const corner = bestAround(first, heart, false, shape, ROUGH_STEPS);
@@ -157,7 +174,9 @@ function bestAround(photos: readonly Photo[], heart: Heart, centered: boolean, s
       for (const [width, tall] of sizes as [number, number][]) {
         if (width >= shape && tall >= 1) continue;
         const area = width * tall;
-        const sizeCost = Math.log(area / shape / wanted) ** 2 * (others > 12 ? 0.6 : 0.3) + cropCost(width / tall, ratio) * 2 + heart.cost;
+        // Several large ones that fill nearly everything would leave only specks to the others.
+        const isTooMuch = heart.count > 1 && area / shape > wanted;
+        const sizeCost = Math.log(area / shape / wanted) ** 2 * (isTooMuch ? 1.5 : others > 12 ? 0.6 : 0.3) + cropCost(width / tall, ratio) * 2 + heart.cost;
         if (best && sizeCost >= best.cost) continue;
         const typical = (shape - area) / others;
         const thinnest = Math.sqrt(typical) * (others > 40 ? 1.3 : 0.5);
@@ -223,9 +242,11 @@ function arrange(photos: readonly Photo[], heart: Heart, { left, right, top, bot
     : stack(true, [slices[0], stack(false, [slices[1], heart.slice, slices[2]], [top, height, bottom]), slices[3]], [left, width, right]);
   // The others should look clearly smaller.
   const rivalry = Math.max(0, Math.log(largest / (width * height * heart.smallest * 0.45))) * (largest > width * height ? rivalCost : 1);
+  // It must be clear which of several were made large. Next to a single one, that is never in doubt.
+  const doubt = heart.count === 1 ? 0 : Math.max(0, Math.log(largest / (width * height * heart.smallest * 0.67)));
   // Among many photos there is nearly always an arrangement that cuts none by more than about a third.
   if (photos.length >= ALWAYS_MIDDLE) worst += Math.max(0, worst - CUT_BY_A_THIRD) * 0.6;
-  return { slice, cost: cost / (photos.length - heart.count) + rivalry * rivalry * 0.5 + worst * worstCost };
+  return { slice, cost: cost / (photos.length - heart.count) + rivalry * rivalry * 0.5 + doubt * 1.5 + worst * worstCost };
 }
 
 /** Photos by area. Every side gets at least one, or else the sides are of no use. */
