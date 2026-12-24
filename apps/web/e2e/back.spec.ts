@@ -39,6 +39,7 @@ test("a photo removed before the page was left has its original when Back and Un
   await page.evaluate(() => void setTimeout(() => history.back()));
   await page.waitForTimeout(3000);
   const isSamePage = await page.evaluate(() => "isSamePage" in window);
+  console.log(`BACK same page ${isSamePage}, originals ${await originals()}`);
   test.skip(!isChromium && !isSamePage, "This browser loads the page again, and Undo is gone");
   expect(isSamePage).toBe(true);
   expect(await originals()).toBe(3);
