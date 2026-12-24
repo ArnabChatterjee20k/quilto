@@ -15,6 +15,12 @@ const MOST_OVERUSE = 2;
  * few of the photos have the right colors, this can cost over half of the likeness, but copies side by side are worse.
  */
 const cellsApart = (photoCount: number) => (photoCount < 4 ? 1 : photoCount < 50 ? 2 : photoCount < 150 ? 3 : 4);
+/** The same for photos that look alike: they don't touch, not even at a corner. Further apart, a long series would find no room. */
+const ALIKE_APART = 2;
+/** Cells that a photo beside one like it can go to. */
+const PARTING_TRIES = 100;
+/** More than any photo is away from any cell. */
+const BESIDE_ALIKE = 100;
 /** Tries for each cell. With 2,400 cells it ended 4 to 15% above the least difference possible without a distance between copies, measured on two pictures with 300 and 1,000 photos. */
 const TRIES = 1000;
 /** Enough for a face or a building. On a poster of 60 x 40 cm each photo is then a square centimeter. */
@@ -44,6 +50,8 @@ export interface PhotomosaicMatch extends PhotomosaicGrid {
   readonly photos: Float32Array;
   /** The cell of each locked photo, by the photo's place in `photos`. */
   readonly lockedCells?: ReadonlyMap<number, number>;
+  /** For each photo, the places in `photos` of others that look like it. They are kept from touching too, as far as there is room. */
+  readonly alike?: readonly (ReadonlySet<number> | undefined)[];
   /** A whole number. Another seed gives another mosaic, the same seed always the same. */
   readonly seed: number;
   /**
@@ -113,7 +121,7 @@ function pixelSpan(start: number, length: number, whole: number): [number, numbe
  * It starts from a mosaic that keeps to all this, and then swaps photos, or uses one more often and another less, wherever that comes
  * closer to the picture. The time depends on the cells only, not on how many photos there are.
  */
-export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lockedCells = new Map(), seed, before }: PhotomosaicMatch): Int32Array {
+export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lockedCells = new Map(), seed, before, alike = [] }: PhotomosaicMatch): Int32Array {
   const cellCount = columns * rows;
   const photoCount = photos.length / VALUES;
   if (photoCount === 0) return new Int32Array(0);
@@ -121,7 +129,7 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
   const looks = labOf(photos);
   const random = seededRandom(seed);
   const apart = cellsApart(photoCount);
-  const mended = before?.length === cellCount ? mendedMosaic(before, cells, looks, columns, apart, new Set(lockedCells.values())) : undefined;
+  const mended = before?.length === cellCount ? mendedMosaic(before, cells, looks, columns, apart, new Set(lockedCells.values()), alike) : undefined;
   const chosen = mended ?? firstMosaic(cells, looks, columns, rows, random);
   const uses = new Int32Array(photoCount);
   for (const photo of chosen) uses[photo]!++;
@@ -129,6 +137,7 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
   const isLocked = new Uint8Array(cellCount);
 
   const isNear = (photo: number, cell: number, except: number) => isCopyNear(chosen, columns, apart, photo, cell, except);
+  const isAlikeNear = (photo: number, cell: number, except: number) => alike[photo] !== undefined && isCopyNear(chosen, columns, ALIKE_APART, alike[photo], cell, except);
   const canSwap = (one: number, other: number) => !isNear(chosen[other]!, one, other) && !isNear(chosen[one]!, other, one);
   const swap = (one: number, other: number) => ([chosen[one], chosen[other]] = [chosen[other]!, chosen[one]!]);
 
@@ -158,6 +167,22 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
   if (mended) return chosen;
 
   const costs = Float64Array.from(chosen, (photo, cell) => distance(cells, cell, looks, photo));
+  /** Photos that look alike and touch are parted first, whatever that costs. After that, no swap may bring any together. */
+  for (let cell = 0; cell < cellCount; cell++) {
+    if (isLocked[cell] || !isAlikeNear(chosen[cell]!, cell, cell)) continue;
+    let [best, least] = [-1, Infinity];
+    for (let i = 0; i < PARTING_TRIES; i++) {
+      const other = Math.floor(random() * cellCount);
+      const photo = chosen[other]!;
+      if (isLocked[other] || photo === chosen[cell] || alike[chosen[cell]!]!.has(photo)) continue;
+      const cost = distance(cells, cell, looks, photo) + distance(cells, other, looks, chosen[cell]!) - costs[other]!;
+      if (cost < least && canSwap(cell, other) && !isAlikeNear(photo, cell, other) && !isAlikeNear(chosen[cell]!, other, cell)) [best, least] = [other, cost];
+    }
+    if (best < 0) continue;
+    swap(cell, best);
+    for (const at of [cell, best]) costs[at] = distance(cells, at, looks, chosen[at]!);
+  }
+
   for (let round = 0; round < TRIES; round++) {
     for (let cell = 0; cell < cellCount; cell++) {
       if (isLocked[cell]) continue;
@@ -166,7 +191,7 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
         const other = Math.floor(random() * photoCount);
         if (uses[other]! >= mostUses || other === photo) continue;
         const cost = distance(cells, cell, looks, other);
-        if (cost >= costs[cell]! || isNear(other, cell, cell)) continue;
+        if (cost >= costs[cell]! || isNear(other, cell, cell) || isAlikeNear(other, cell, cell)) continue;
         uses[photo]!--;
         uses[other]!++;
         chosen[cell] = other;
@@ -179,7 +204,7 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
       const before = costs[cell]! + costs[other]!;
       if (cost >= before) continue;
       const otherCost = distance(cells, other, looks, photo);
-      if (cost + otherCost >= before || !canSwap(cell, other)) continue;
+      if (cost + otherCost >= before || !canSwap(cell, other) || isAlikeNear(photo, other, cell) || isAlikeNear(chosen[other]!, cell, other)) continue;
       swap(cell, other);
       costs[cell] = cost;
       costs[other] = otherCost;
@@ -188,18 +213,20 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
   return chosen;
 }
 
-/** Whether a copy of the photo is too close to this cell. `except` is a cell that is about to get another photo. */
-function isCopyNear(chosen: Int32Array, columns: number, apart: number, photo: number, cell: number, except: number): boolean {
+/** Whether a copy of the photo, or one of these photos, is too close to this cell. `except` is a cell that is about to get another photo. */
+function isCopyNear(chosen: Int32Array, columns: number, apart: number, photo: number | ReadonlySet<number>, cell: number, except: number): boolean {
   const [column, row] = [cell % columns, Math.floor(cell / columns)];
   const [left, right] = [Math.max(0, column - apart + 1), Math.min(columns - 1, column + apart - 1)];
   for (let y = Math.max(0, row - apart + 1); y <= Math.min(chosen.length / columns - 1, row + apart - 1); y++) {
-    for (let at = y * columns + left; at <= y * columns + right; at++) if (chosen[at] === photo && at !== cell && at !== except) return true;
+    for (let at = y * columns + left; at <= y * columns + right; at++) {
+      if (at !== cell && at !== except && (typeof photo === "number" ? chosen[at] === photo : photo.has(chosen[at]!))) return true;
+    }
   }
   return false;
 }
 
 /** The mosaic from before with every photo of now. Undefined if copies are too close in it. */
-function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Array, columns: number, apart: number, lockedCells: ReadonlySet<number>): Int32Array | undefined {
+function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Array, columns: number, apart: number, lockedCells: ReadonlySet<number>, alike: NonNullable<PhotomosaicMatch["alike"]>): Int32Array | undefined {
   const photoCount = looks.length / VALUES;
   const chosen = Int32Array.from(before, (photo) => (photo >= 0 && photo < photoCount ? photo : -1));
   const uses = new Int32Array(photoCount);
@@ -213,6 +240,8 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
     uses[photo]!++;
     chosen[cell] = photo;
   };
+  /** Beside one like it only if there is no other place. */
+  const alikeCost = (photo: number, cell: number) => (alike[photo] && isCopyNear(chosen, columns, ALIKE_APART, alike[photo], cell, cell) ? BESIDE_ALIKE : 0);
   for (const photo of added) {
     let [best, least] = [-1, Infinity];
     const mustFill = emptyCount > 0;
@@ -220,7 +249,7 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
       const there = chosen[cell]!;
       if (mustFill ? there >= 0 : uses[there]! < 2 || lockedCells.has(cell)) continue;
       const worse = distance(cells, cell, looks, photo) - (mustFill ? 0 : distance(cells, cell, looks, there));
-      if (worse < least) [best, least] = [cell, worse];
+      if (worse < least && worse + alikeCost(photo, cell) < least) [best, least] = [cell, worse + alikeCost(photo, cell)];
     }
     if (best < 0) return undefined;
     put(photo, best);
@@ -232,7 +261,7 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
     for (let photo = 0; photo < photoCount; photo++) {
       if (uses[photo]! >= mostUses) continue;
       const cost = distance(cells, cell, looks, photo);
-      if (cost < least && !isCopyNear(chosen, columns, apart, photo, cell, cell)) [best, least] = [photo, cost];
+      if (cost < least && cost + alikeCost(photo, cell) < least && !isCopyNear(chosen, columns, apart, photo, cell, cell)) [best, least] = [photo, cost + alikeCost(photo, cell)];
     }
     if (best < 0) return undefined;
     put(best, cell);

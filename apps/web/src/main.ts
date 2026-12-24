@@ -265,7 +265,7 @@ function loadPhotos(): void {
   library.show([...replacements.keys(), ...photoIds], background.kind === "photo" ? background.photoId : undefined);
 }
 
-const photomosaics = createPhotomosaics(library, (photoId) => cropOf(photoId), () => {
+const photomosaics = createPhotomosaics(library, (photoId) => cropOf(photoId), (photoId) => alikePhotos.to(photoId), () => {
   keeping.noteImported(); // What is kept says which photo is where.
   layoutChanged = true;
   requestFrame();
