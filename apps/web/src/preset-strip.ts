@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, cornerRadiusOf, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -37,6 +37,8 @@ export interface PresetStrip {
 const PAUSE_MS = 300;
 /** How long it is said that nothing changed. */
 const NOTE_MS = 6000;
+/** So soon after a preset was chosen, clicking it again was not meant to do more. */
+const JUST_CHOSEN_MS = 1000;
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
@@ -78,27 +80,33 @@ export function createPresetStrip(
     return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
-  /** Whether the collage has the preset now. It is refused when that would change nothing and nobody would see why. */
-  function choose(presetId: string): boolean {
+  let lastChosen = { presetId: "", at: 0 };
+
+  /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
+  function choose(presetId: string, event: Event | undefined): boolean {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
-    const chosen = { ...chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))), presetId };
-    if (editing.choices.keepLayout && editing.choices.keepBackground && !changesPicture(chosen)) {
-      sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+    const { choices } = editing;
+    const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
+    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen }, choices)) {
+      const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
+      const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
+      if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
       return false;
     }
-    editing.change("Preset", chosen);
+    editing.change("Preset", { ...chosen, presetId });
+    lastChosen = { presetId, at: performance.now() };
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
     return true;
   }
   joinDrags(strip, "Preset");
   strip.addEventListener("valuechange", (event) => {
-    if (!choose(String(event.detail.value))) event.preventDefault(); // So the mark stays where it is.
+    if (!choose(String(event.detail.value), event.detail.event)) event.preventDefault(); // So the mark stays where it is.
   });
   // The marked preset can give something else by now: other photos have come, or it was chosen with a Keep box on.
-  const chooseAgain = ({ target }: Event) => {
-    const item = (target as HTMLElement).closest("ui-segmented-control-item");
-    if (item && item.value === markedBefore) choose(item.value);
+  const chooseAgain = (event: Event) => {
+    const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
+    if (item && item.value === markedBefore) choose(item.value, event);
   };
   // The strip marks another preset during the same click, and that one is chosen already.
   let markedBefore = strip.value;
@@ -122,15 +130,15 @@ export function createPresetStrip(
     });
     let next = shuffled();
     // A look can differ in what nobody sees, like the corners of hexagons.
-    let isNew = changesPicture(next);
-    for (let i = 0; i < 50 && !isNew; i++) isNew = changesPicture((next = shuffled()));
+    let isNew = isSeen(next);
+    for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
     editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");
   });
 
-  function changesPicture(changed: Partial<CollageChoices>): boolean {
+  function isSeen(changed: Partial<CollageChoices>): boolean {
     return looksDifferent(placed(editing.choices), placed({ ...editing.choices, ...changed }));
   }
 
