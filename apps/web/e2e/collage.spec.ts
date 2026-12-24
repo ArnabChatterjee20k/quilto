@@ -154,7 +154,7 @@ for (const isLost of [false, true]) {
     await page.reload();
     const html = page.locator("html");
     await expect(html).toHaveAttribute("data-styles", /made/, { timeout: 15_000 });
-    expect(await page.evaluate(() => ["collage-back", "photos-sharp"].map((name) => performance.getEntriesByName(name).length > 0))).toEqual([true, true]);
+    expect(await page.evaluate(() => ["collage-back", "first-thumbnail"].map((name) => performance.getEntriesByName(name).length > 0))).toEqual([true, true]);
     if (isLost) {
       await page.evaluate(async () => {
         const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
