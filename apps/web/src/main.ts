@@ -1,4 +1,11 @@
-import "@ui-sdk/web/progress";
+// First, each in a task of its own.
+import "./controls/segmented-control.ts";
+import "./controls/slider.ts";
+import "./controls/color-picker.ts";
+import "./controls/number-input.ts";
+import "./controls/dialog.ts";
+import "./controls/checkbox.ts";
+import "./controls/progress.ts";
 import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Outline, Photo, PhotoCrop, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
