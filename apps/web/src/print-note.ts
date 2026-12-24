@@ -1,5 +1,5 @@
 import type { Collage } from "@quilto/engine";
-import { sheetOf } from "./collage-choices.ts";
+import { sheetOf, sizeName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import { CM_PER_INCH, PRINT_DPI } from "./own-size.ts";
 import { pictureDpi, pictureSize } from "./picture.ts";
@@ -11,7 +11,7 @@ const numbers = new Intl.NumberFormat("en");
 export function purposeOf(size: ChosenSize, choice: keyof typeof pictureScales, scale: number): string {
   if (choice === "quick-share") return "Quick share, for messages";
   if (!sheetOf(size)) return choice === "large-print" ? "Large print" : "Full quality, to post or keep";
-  return choice === "large-print" ? `For a larger print, ${paperOf(size, scale)}` : `For printing, ${typeof size === "string" ? size.replace(/ print$/, "") : paperOf(size, 1)}`;
+  return choice === "large-print" ? `For a larger print, ${paperOf(size, scale)}` : `For printing, ${typeof size === "string" ? sizeName(size) : paperOf(size, 1)}`;
 }
 
 /** The paper that a size in cm or inches prints on. A file with more pixels is for larger paper. */
