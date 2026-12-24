@@ -32,6 +32,7 @@ import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createPhotosAddedTwice } from "./photos-added-twice.ts";
+import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { createPresetStrip } from "./preset-strip.ts";
@@ -51,6 +52,10 @@ const CLOSEST_SCALE = 8;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
 const SAY_CLOSING_AFTER_MS = 1000;
+/** So long after the page can be used. */
+const PREPARE_AFTER_MS = 300;
+/** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
+const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -112,6 +117,10 @@ const replacements = new Map<string, string>();
 const replaced = new Set<string>();
 /** Photos of an earlier visit are getting their thumbnails. */
 let isComingBack = false;
+/** From then on until the graphics are prepared. */
+let isOpening = false;
+/** When the collage was drawn last. */
+let drawnAt = 0;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
 let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; outline: Outline } = {
@@ -150,6 +159,16 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+/** Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. */
+const preparation = createGraphicsPreparation([
+  () => renderer.prepareStyles(),
+  () => backgroundPictures.prepare("backgrounds"),
+  () => backgroundPictures.prepare("blur"),
+], () => !isComingBack && !library.isImporting && !canvas.getContext("webgl2")!.isContextLost(),
+() => drawn.ids.length === 0 || (sharperPhotos.isDone && performance.now() - drawnAt > STILL_FOR_MS), () => {
+  isOpening = false;
+  requestPreviewFrame();
+});
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -245,7 +264,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame, () => isComingBack || (isOpening && preparation.isUnderway && !library.isImporting));
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
@@ -467,6 +486,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   askBeforeLosing();
 });
 const comeBack = bringBack();
+void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 
 /** Opens the collage of the last visit. */
@@ -520,7 +540,7 @@ function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof kee
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
     for (const image of pictures.filter(isImage)) backgroundPictures.restore(image);
-    isComingBack = true;
+    isComingBack = isOpening = true;
     layoutPlaces.open(choices, places);
     editing.startFrom(choices);
     textPanel.noteOpened(choices.texts);
@@ -533,6 +553,7 @@ function startRenderer(): Renderer {
       showsCheckerboard: true,
       onRestored() {
         backgroundPictures.showAgain();
+        preparation.startAgain();
         sharperPhotos.postpone();
         requestFrame();
       },
@@ -928,6 +949,7 @@ function makeRoomForTitle(): void {
 
 function drawCollageFrame(): void {
   isCollageDue = false;
+  drawnAt = performance.now();
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   finishReplacing();
@@ -1028,6 +1050,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   }
   if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
+  preparation.goOn();
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));

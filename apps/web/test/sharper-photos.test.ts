@@ -61,6 +61,20 @@ test("asks once everything has been still for a moment, not while something move
   expect(waiting()).toEqual([]);
 });
 
+test("is done when nothing is missing any more, until something moves", () => {
+  const { sharper, miss, finish } = setUp();
+  miss(copyOf("a", 1));
+  sharper.postpone();
+  vi.advanceTimersByTime(STILL);
+  expect(sharper.isDone).toBe(false);
+  finish();
+  expect(sharper.isDone).toBe(false);
+  sharper.uploadNext();
+  expect(sharper.isDone).toBe(true);
+  sharper.postpone();
+  expect(sharper.isDone).toBe(false);
+});
+
 test("waits for a drag to end, and for an import", () => {
   const { sharper, state, point } = setUp();
   point("pointerdown", 1);
