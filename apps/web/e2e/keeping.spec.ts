@@ -273,6 +273,34 @@ test("only a collage that takes a while to open says so", async ({ page }) => {
   await expect(page.locator("#status")).toHaveText("Your collage is open");
 });
 
+test("shadows and frames are prepared once the start screen is quiet, and not again when they are used", async ({ page }) => {
+  const prepared = await watchStyles(page);
+  await expect.poll(async () => (await prepared()).length, { timeout: 15_000 }).toBeGreaterThan(0);
+  const before = await prepared();
+  for (const { at, state } of before) {
+    expect(at).toBeGreaterThan(2000); // Photos that are chosen right away don't wait for it.
+    expect(state).toBe("start");
+  }
+  await choose(page, await photos(page, 2));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
+  await nextFrame(page);
+  expect(await prepared()).toEqual(before);
+});
+
+test("a kept collage comes back before shadows and frames are prepared, also when that takes a while", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await beforeKeepingWorker(page, `{
+    const { arrayBuffer } = Blob.prototype;
+    Blob.prototype.arrayBuffer = async function () { await new Promise((resolve) => setTimeout(resolve, 3500)); return arrayBuffer.call(this); };
+  }`);
+  const prepared = await watchStyles(page);
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+  await expect.poll(async () => (await prepared()).length, { timeout: 15_000 }).toBeGreaterThan(0); // By the previews.
+  for (const { state } of await prepared()) expect(state).toBe("photos");
+});
+
 test("a new visit says where the collage was kept, and new photos get along with the old ones", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
@@ -775,6 +803,38 @@ test("every layout is back after a reload", async ({ page }) => {
   }
 });
 
+test("the photos of a kept collage come back without a wait between frames, also where drawing is slow", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 6));
+  await kept(page);
+  await page.addInitScript(() => {
+    const busy = (ms: number) => {
+      for (const started = performance.now(); performance.now() - started < ms; );
+    };
+    const { texSubImage3D } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.texSubImage3D = function (...args: unknown[]) {
+      busy(15); // So that one frame has time for one photo.
+      return (texSubImage3D as (...args: unknown[]) => void).apply(this, args);
+    };
+    const measured = window as unknown as { breaks: number[] };
+    measured.breaks = [];
+    let endedAt: number | undefined;
+    const request = requestAnimationFrame;
+    window.requestAnimationFrame = (draw) => request((time) => {
+      const isDuringArrivals = performance.getEntriesByName("first-thumbnail").length > 0 && performance.getEntriesByName("import-finished").length === 0;
+      if (isDuringArrivals && endedAt !== undefined) measured.breaks.push(performance.now() - endedAt);
+      draw(time);
+      busy(400);
+      endedAt = performance.now();
+    });
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByName("import-finished").length), { timeout: 15_000 }).toBe(1);
+  const breaks = await page.evaluate(() => (window as unknown as { breaks: number[] }).breaks);
+  expect(breaks.length).toBeGreaterThan(2);
+  expect(breaks.sort((a, b) => a - b)[Math.floor(breaks.length / 2)]).toBeLessThan(250); // Usually, as other frames can come between. It would be 400 ms or more.
+});
+
 test("hexagons moved by hand are still hexagons after a reload, also in the previews", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [0, 1, 2].map((i) => ({ name: `photo-${i}.jpg`, width: 200, height: 200, color: colors[i]! }))));
@@ -1245,6 +1305,21 @@ async function filesWith(folder: string, traces: readonly Buffer[]): Promise<str
     traces.forEach((trace, i) => content.includes(trace) && found.push(`${path.slice(folder.length)} has trace ${i}`));
   }
   return found;
+}
+
+/** Reloads the page. Then gives when and at which moment each shader was made that can draw shadows and frames. */
+async function watchStyles(page: Page): Promise<() => Promise<{ at: number; state: string }[]>> {
+  await page.addInitScript(() => {
+    const { shaderSource } = WebGL2RenderingContext.prototype;
+    const made: { at: number; state: string }[] = ((window as unknown as { stylesMade: unknown }).stylesMade = []);
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+      const { body } = document;
+      if (source.includes("#define STYLED")) made.push({ at: performance.now(), state: body.hasAttribute("data-opening") ? "opening" : body.hasAttribute("data-empty") ? "start" : "photos" });
+      shaderSource.call(this, shader, source);
+    };
+  });
+  await page.reload();
+  return () => page.evaluate(() => (window as unknown as { stylesMade: { at: number; state: string }[] }).stylesMade);
 }
 
 async function openTab(context: BrowserContext): Promise<Page> {

@@ -13,6 +13,7 @@ import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices }
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
+import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes } from "./keeping-notes.ts";
@@ -34,6 +35,8 @@ import { listenForViewInput } from "./view-input.ts";
 const CLOSEST_SCALE = 8;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
+/** How long nothing has to happen on the start screen before `prepareStyles`. */
+const QUIET_START_MS = 2000;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -68,7 +71,6 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
-let frameRequested = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
@@ -81,17 +83,18 @@ let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Pla
   ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true,
 };
 
+const { soon: requestFrame, whenFree: requestQuietFrame } = createFramePace(drawFrame);
 const renderer = startRenderer();
 const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
 });
-const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
+const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
 });
-const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
+const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
@@ -228,7 +231,7 @@ const exporting = createExporting({
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf),
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf), adjustments: [],
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
     };
   },
@@ -292,7 +295,7 @@ const makeRoomForMessages = () => {
   requestFrame();
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
-setTimeout(prepareStyles, 2000); // Not before photos that are added or come back right away: they would have to wait for it.
+setTimeout(prepareStyles, QUIET_START_MS);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   makeRoomForMessages();
@@ -606,15 +609,8 @@ function revealWhole(photoId: string): void {
   pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
 }
 
-function requestFrame(): void {
-  if (frameRequested) return;
-  frameRequested = true;
-  requestAnimationFrame(drawFrame);
-}
-
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
-  frameRequested = false;
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
@@ -657,7 +653,13 @@ function drawFrame(): void {
   backgroundPanel.showPicked(picking.pickedId);
   showEdge();
   element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
-  if (library.hasArrivals || hasMoreCopies) requestFrame();
+  if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+}
+
+/** The small copies of a kept collage need almost no decoding, so its frames don't have to leave time for that. */
+function requestFrameForArrivals(): void {
+  if (isComingBack) requestFrame();
+  else requestQuietFrame();
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
@@ -677,10 +679,12 @@ function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): 
 
 /**
  * Draws a shadow and a frame once where nobody sees them. The graphics card prepares them the first time, which can take
- * over a second on a slow one. On the start screen that disturbs nothing, and right after the first photos it would.
+ * over a second on a slow one, and right after the first photos that would disturb. Photos that come early, or come back
+ * from an earlier visit, would have to wait for it, so it is only done when the start screen has been quiet for a while.
  */
 function prepareStyles(): void {
-  if (editing.choices.photoIds.length > 0) return; // The previews are about to do it.
+  if (editing.choices.photoIds.length > 0 || library.isImporting || library.hasArrivals) return; // The previews are about to do it.
+  if (document.body.hasAttribute("data-opening")) return void setTimeout(prepareStyles, QUIET_START_MS);
   const photoStyle = { shadow: { strength: 0.5, softness: 10, distance: 5 }, frame: { kind: "print", width: 5 } } as const;
   renderer.setCollage({ ...collageNow(), photoStyle }, ["none"], Float32Array.of(-1000, -1000, 100, 100));
   renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
