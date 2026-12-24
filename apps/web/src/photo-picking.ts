@@ -59,6 +59,8 @@ export interface PhotoPicking extends PhotoCommands {
   readonly needsPress: boolean;
   /** Whether a drag that starts here is for a handle of the picked photo. */
   hasHandleAt(point: Point, source: DragSource): boolean;
+  /** As if it was pressed, and moves the view until all of it is in sight. */
+  pick(photoId: string): void;
   unpick(): void;
   /** The photo stays picked. */
   stopCropping(): void;
@@ -431,6 +433,11 @@ export function createPhotoPicking(
       return isSwapping || cropping.photoId !== undefined;
     },
     hasHandleAt: (at, source) => handleOfPicked(at, reachOf(source)) !== undefined,
+    pick(photoId) {
+      isSwapping = false;
+      show(photoId);
+      shown.revealWhole(photoId);
+    },
     unpick() {
       freeform.drop();
       show(undefined);

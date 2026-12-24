@@ -299,6 +299,10 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 14px;
 }
 
+#show-soft-photo {
+  align-self: start;
+}
+
 #jpeg-credit {
   margin: 0;
   color: var(--quiet);
