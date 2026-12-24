@@ -35,8 +35,8 @@ export interface CollageKeeping {
   open(onComing: () => void): Promise<OpenedCollage & { readonly pictures: readonly OpenedPicture[] }>;
   /** Call it after every change. Nothing is written while `isDragging`. */
   noteChange(choices: CollageChoices, isDragging: boolean): void;
-  /** The shapes of added photos are known. They can move the others. */
-  noteImported(): void;
+  /** Photos can have other places without a change: the shapes of added ones are known, or the title's font has arrived. */
+  notePlaces(): void;
   addPicture(id: string, picture: Omit<KeptPicture, "name" | "fileSize" | "fileDate">, file: File): void;
   /** After its picture. */
   addFaces(id: string, faces: readonly FaceBox[]): void;
@@ -194,7 +194,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       if (choices.photoIds !== written?.photoIds) write();
       else timer = setTimeout(write, SETTLED_MS);
     },
-    noteImported() {
+    notePlaces() {
       // What was opened was kept with its shapes, and what is still unwritten comes soon.
       if (unwritten || written === opened) return;
       unwritten = written;
