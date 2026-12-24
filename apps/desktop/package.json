@@ -1,5 +1,5 @@
 {
   "name": "@quilto/desktop", "version": "0.0.0", "private": true, "type": "module",
-  "scripts": { "build": "tauri build" },
+  "scripts": { "build": "tauri build", "check:window": "node test/window.ts" },
   "devDependencies": { "@tauri-apps/cli": "^2.11.0" }
 }

@@ -26,12 +26,8 @@ impl From<io::Error> for Problem {
     fn from(error: io::Error) -> Self {
         eprintln!("The picture was not saved: {error}");
         match error.kind() {
-            io::ErrorKind::StorageFull
-            | io::ErrorKind::QuotaExceeded
-            | io::ErrorKind::FileTooLarge => Self::DiskIsFull,
-            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
-                Self::FolderNotWritable
-            }
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded | io::ErrorKind::FileTooLarge => Self::DiskIsFull,
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Self::FolderNotWritable,
             _ => Self::Other,
         }
     }
@@ -61,10 +57,7 @@ impl UnfinishedPicture {
         name.push(format!(".{}.unfinished", std::process::id()));
         let unfinished = chosen.with_file_name(name);
         // Never through a file or link that is already there.
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&unfinished)?;
+        let file = OpenOptions::new().write(true).create_new(true).open(&unfinished)?;
         Ok(Self {
             chosen,
             unfinished,
@@ -87,19 +80,12 @@ impl Drop for UnfinishedPicture {
 
 /// Gives the name of the folder the person picked, or nothing when they closed the dialog.
 #[tauri::command(async)]
-pub fn choose_picture_file(
-    window: Window,
-    picture: State<OpenPicture>,
-    name: &str,
-) -> Result<Option<String>, Problem> {
+pub fn choose_picture_file(window: Window, picture: State<OpenPicture>, name: &str) -> Result<Option<String>, Problem> {
     let suggested = Path::new(name)
         .file_name()
         .unwrap_or(OsStr::new("collage.png"))
         .to_string_lossy();
-    let ending = Path::new(&*suggested)
-        .extension()
-        .unwrap_or_default()
-        .to_string_lossy();
+    let ending = Path::new(&*suggested).extension().unwrap_or_default().to_string_lossy();
     let dialog = window
         .dialog()
         .file()

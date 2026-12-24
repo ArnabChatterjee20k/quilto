@@ -18,7 +18,8 @@ try {
   for (const choices of [{ format: "png", scale: 1 }, { format: "jpeg", scale: 2 }, { format: "png", scale: 0.5 }] satisfies PictureChoices[]) {
     const [download, outcome] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.save(chosen), choices)]);
     const base64 = (await readFile(await download.path())).toString("base64");
-    const problem = outcome === "saved" ? await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen), [base64, choices] as const) : JSON.stringify(outcome);
+    const isSaved = typeof outcome === "object" && outcome !== null && "folder" in outcome;
+    const problem = isSaved ? await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen), [base64, choices] as const) : JSON.stringify(outcome);
     results.push({ name: `saves ${download.suggestedFilename()} at ${choices.scale} with the drawn pixels`, problem });
   }
   for (const [format, expected] of [["png", "0,0,0,0"], ["jpeg", "255,255,255,255"]] as const) {

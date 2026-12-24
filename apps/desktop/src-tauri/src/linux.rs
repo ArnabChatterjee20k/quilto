@@ -1,21 +1,52 @@
 use std::ffi::{CStr, c_char, c_int};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use gtk::glib;
 use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use gtk::{FileChooserAction, FileChooserNative, ResponseType, Window};
+use tauri::{DragDropEvent, WindowEvent};
 use webkit2gtk::{FileChooserRequest, FileChooserRequestExt, Settings, WebView, WebViewExt};
 
 /// What the app needs from WebKitGTK that is still off by default there.
 const NEEDED: [&CStr; 3] = [c"AllowWebGLInWorkers", c"FileSystem", c"StorageAPI"];
 
 pub fn prepare(window: &tauri::WebviewWindow) -> tauri::Result<()> {
-    window.with_webview(|webview| {
+    // WebKitGTK tells the page of dropped files only as links. So a drop opens the page's own chooser for a folder,
+    // which gets the dropped files and folders as its answer, without a dialog.
+    let dropped = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+    window.on_window_event({
+        let (window, dropped) = (window.clone(), dropped.clone());
+        move |event| {
+            let WindowEvent::DragDrop(event) = event else { return };
+            let is_over = matches!(event, DragDropEvent::Enter { .. } | DragDropEvent::Over { .. });
+            let mut script = "";
+            if let DragDropEvent::Drop { paths, .. } = event {
+                // A dropped link comes as a path too.
+                let files: Vec<_> = paths.iter().filter(|path| path.exists()).cloned().collect();
+                if !files.is_empty() {
+                    *dropped.lock().unwrap() = files;
+                    script = "document.querySelector('#choose-folder').click()";
+                }
+            }
+            // Also on every move, because the page hides its hint whenever WebKitGTK says that a part was left.
+            let _ = window.eval(format!(
+                "document.body.toggleAttribute('data-dragging-files', {is_over}); {script}"
+            ));
+        }
+    });
+    window.with_webview(move |webview| {
         let webview = webview.inner();
         if let Some(settings) = WebViewExt::settings(&webview) {
             turn_on_needed(&settings);
         }
-        webview.connect_run_file_chooser(|webview, request| {
+        webview.connect_run_file_chooser(move |webview, request| {
+            let dropped = std::mem::take(&mut *dropped.lock().unwrap());
+            if !dropped.is_empty() {
+                select(request, &dropped);
+                return true;
+            }
             // WebKitGTK doesn't say that a folder is wanted and shows a dialog for files. The page's only chooser that
             // takes any kind of file is the one for a folder.
             let wants_folder = request.mime_types().is_empty();
@@ -40,14 +71,16 @@ fn choose_folder(webview: &WebView, request: &FileChooserRequest) {
     let request = request.clone();
     glib::spawn_future_local(async move {
         let response = dialog.run_future().await;
-        let folder = dialog
-            .filename()
-            .filter(|_| response == ResponseType::Accept);
-        match folder.as_deref().and_then(|path| path.to_str()) {
-            Some(path) => request.select_files(&[path]),
+        match dialog.filename().filter(|_| response == ResponseType::Accept) {
+            Some(folder) => select(&request, &[folder]),
             None => request.cancel(),
         }
     });
+}
+
+fn select(request: &FileChooserRequest, paths: &[PathBuf]) {
+    let paths: Vec<_> = paths.iter().filter_map(|path| path.to_str()).collect();
+    request.select_files(&paths);
 }
 
 #[repr(C)]

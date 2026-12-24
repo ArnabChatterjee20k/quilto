@@ -18,20 +18,18 @@ fn main() {
             picture_file::discard_picture
         ])
         .setup(|app| {
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Quilto")
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(360.0, 480.0)
                 .initialization_script(include_str!("page.js"))
-                // The page handles dropped files itself, as in a browser.
-                .disable_drag_drop_handler()
                 .on_navigation(is_own_page)
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .build()?;
+                .on_new_window(|_, _| NewWindowResponse::Deny);
             #[cfg(target_os = "linux")]
-            linux::prepare(&window)?;
+            linux::prepare(&builder.build()?)?;
+            // The page handles dropped files itself, as in a browser.
             #[cfg(not(target_os = "linux"))]
-            let _ = window;
+            builder.disable_drag_drop_handler().build()?;
             Ok(())
         })
         .run(tauri::generate_context!())
