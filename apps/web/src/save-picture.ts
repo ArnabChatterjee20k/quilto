@@ -1,23 +1,26 @@
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
-import type { Picture, PictureChoices } from "./picture.ts";
+import type { TakenPicture } from "./picture-file.ts";
+import type { Picture, PictureChoices, PictureFormat } from "./picture.ts";
 import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
 
-/** `folder` has the picture now. "canceled" is when the person didn't pick a place for it. */
-export type SavingOutcome = { readonly folder: string } | "canceled" | PictureProblem;
-
 export interface PictureSaving {
-  /** Never settles after `cancel`. */
-  readonly result: Promise<SavingOutcome>;
+  /** The finished file, or what went wrong. Never settles after `cancel`. */
+  readonly result: Promise<FinishedPicture | PictureProblem>;
   cancel(): void;
+}
+
+export interface FinishedPicture extends TakenPicture {
+  readonly kind: "finished";
+  readonly file: File;
 }
 
 const areFilesHeld = holdPictureFiles();
 
-/** Draws the picture in a worker and saves it. */
+/** Draws the picture in a worker. Call `release` when nobody needs its file any more. */
 export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, onProgress: (part: number) => void): PictureSaving {
   /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
   const stopping = new AbortController();
@@ -28,8 +31,8 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     worker.terminate();
     stopTiles();
   };
-  const result = new Promise<SavingOutcome>((resolve) => {
-    const finish = (outcome: SavingOutcome) => {
+  const result = new Promise<FinishedPicture | PictureProblem>((resolve) => {
+    const finish = (outcome: FinishedPicture | PictureProblem) => {
       if (stopping.signal.aborted) return;
       stopWorker();
       resolve(outcome);
@@ -40,7 +43,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
       else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
       else if ("file" in data) {
         stopWorker();
-        void save(data.file).then(finish, (error) => finish(problemOf(error)));
+        void take(data.file).then(finish, () => finish({ kind: "unknown" }));
       } else finish(data.problem);
     };
     worker.onerror = () => { // It crashed or did not start.
@@ -49,11 +52,9 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
       void removePicture(fileName);
     };
   });
-  const save = async (inMemory: Blob | undefined): Promise<SavingOutcome> => {
-    const file = inMemory ?? (await takePicture(fileName, `image/${choices.format}`));
-    if (stopping.signal.aborted) return "canceled";
-    const folder = await saveFile(file, `collage.${choices.format === "png" ? "png" : "jpg"}`, stopping.signal);
-    return folder === undefined ? "canceled" : { folder };
+  const take = async (inMemory: Blob | undefined): Promise<FinishedPicture> => {
+    const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
+    return { kind: "finished", file: pictureFile(choices.format, [file]), release };
   };
   const request: PictureRequest = { picture, ...choices, dpi, fileName };
   void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
@@ -65,4 +66,19 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
       void removePicture(fileName);
     },
   };
+}
+
+/** Under the name that the person sees. */
+export function pictureFile(format: PictureFormat, parts: BlobPart[]): File {
+  return new File(parts, `collage.${format === "png" ? "png" : "jpg"}`, { type: `image/${format}` });
+}
+
+/** Where the picture is now, or why it isn't. "canceled" is when the person didn't pick a place for it. */
+export async function saveToFolder(picture: File, signal: AbortSignal): Promise<{ readonly kind: "saved"; readonly folder: string } | "canceled" | PictureProblem> {
+  try {
+    const folder = await saveFile(picture, picture.name, signal);
+    return folder === undefined ? "canceled" : { kind: "saved", folder };
+  } catch (error) {
+    return problemOf(error);
+  }
 }
