@@ -253,7 +253,8 @@ test("only a collage that takes a while to open says so", async ({ page }) => {
   });
   await beforeKeepingWorker(page, `{
     const { arrayBuffer } = Blob.prototype;
-    Blob.prototype.arrayBuffer = async function () { await new Promise((resolve) => setTimeout(resolve, 2500)); return arrayBuffer.call(this); };
+    // Only whole files. Single bytes are read to see whether a file can be read at all.
+    Blob.prototype.arrayBuffer = async function () { if (this.size > 1) await new Promise((resolve) => setTimeout(resolve, 2500)); return arrayBuffer.call(this); };
     const { open } = IDBFactory.prototype;
     IDBFactory.prototype.open = function (...args) { const until = Date.now() + 1000; while (Date.now() < until); return open.apply(this, args); };
   }`);
@@ -1759,7 +1760,7 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await expectPhotos(page, 4);
   await kept(page);
   await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
-  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
   await page.reload();
   await expectPhotos(page, 2);
   await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
@@ -1787,7 +1788,7 @@ test("photos stay the same ones for the page when their small copies are made ag
   page.on("console", (message) => {
     if (message.text().startsWith("wrote picture")) written.add(message.text());
   });
-  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));
+  await beforeKeepingWorker(page, `${OLD_FILES_UNREADABLE}
     const { put } = IDBObjectStore.prototype;
     IDBObjectStore.prototype.put = function (value, key) {
       if (this.name === "pictures") console.info("wrote picture " + key[1]);
@@ -1839,7 +1840,7 @@ test("removing the only photo that can be shown leaves the others kept", async (
   await choose(page, await photos(page, 3));
   await kept(page);
   await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(1)) stores("originals").delete(key);`);
-  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
   await page.reload();
   await expectPhotos(page, 1);
   await removeFirstPhoto(page);
@@ -1874,7 +1875,7 @@ test("a photo that can't be shown in one visit keeps its place in Freeform", asy
   };
   const before = await places();
   await change(page, `stores("originals").delete((await ask(stores("originals").getAllKeys()))[0]);`);
-  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
   await page.reload();
   await expectPhotos(page, 2);
   await page.locator("#collage").focus();
@@ -2145,6 +2146,12 @@ test("a program that knows how much room the disk has is asked before each photo
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
+
+/** Files of an earlier visit are read as a whole. Of what is written now, one byte is read to see that it is there. */
+const OLD_FILES_UNREADABLE = `{
+  const { arrayBuffer } = Blob.prototype;
+  Blob.prototype.arrayBuffer = function () { return this.size > 1 ? Promise.reject(new DOMException("no", "NotReadableError")) : arrayBuffer.call(this); };
+}`;
 
 /** As in some private windows. */
 const KEEPS_NOTHING = `IDBObjectStore.prototype.put = function (value, key) { return this.getKey(key); };`;

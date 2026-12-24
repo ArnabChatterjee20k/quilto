@@ -801,7 +801,7 @@ async function keep(name: StoreName, values: readonly (readonly [IDBValidKey, Bl
 
 async function isSame(found: unknown, value: Blob | PackedCollage): Promise<boolean> {
   const [there, given] = [found, value].map((one) => (one instanceof Blob ? one : (one as PackedCollage | undefined)?.data));
-  return there instanceof Blob && there.size === given!.size && (await there.slice(0, 1).arrayBuffer().then(() => true, () => false));
+  return there instanceof Blob && there.size === given!.size && (await there.slice(-1).arrayBuffer().then(() => true, () => false));
 }
 
 /** All of it or nothing. */
