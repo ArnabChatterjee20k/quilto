@@ -23,6 +23,11 @@ export interface TextPanel {
   /** Goes to the field for the words of the picked text. Phones only open their keyboard during a tap, so call it right then. */
   startTyping(): void;
   stopTyping(): void;
+  /**
+   * Makes room for another undo step while someone types: what was typed so far becomes its own, and the field stays in use.
+   * Returns false when nothing can come between now, as in a drag or while the field is empty.
+   */
+  pauseTyping(): boolean;
   /** These come from an earlier visit, in which a font can have been missing. */
   noteOpened(texts: readonly CollageText[]): void;
   /** Another panel is shown on a narrow screen, where texts have their own. */
@@ -56,9 +61,15 @@ export function createTextPanel(
   let sectionBefore: HTMLDetailsElement | undefined;
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
+  const loadForButtons = (retries: boolean) => {
+    if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+  };
+  // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
   section.addEventListener("toggle", () => {
-    if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" }))).catch(() => undefined);
+    loadForButtons(true);
+    if (section.open) texts.loadFonts();
   });
+  addEventListener("online", () => loadForButtons(true));
   for (const name of textFonts) {
     const item = document.createElement("ui-segmented-control-item");
     item.value = name;
@@ -135,6 +146,14 @@ export function createTextPanel(
     if (typed && isTyping(typed.label)) noteEarlyFit(typed.text, typed.made, () => withNewWords(typed.text, typed.made.words));
   }
 
+  function pauseTyping(): boolean {
+    const { gesture } = editing.history;
+    if (!isTyping(gesture?.label)) return !gesture;
+    if (editing.choices.texts.some(isBlank)) return false; // The text would be gone.
+    stopTyping();
+    return true;
+  }
+
   addButton.addEventListener("click", () => {
     texts.add();
     startTyping();
@@ -164,6 +183,7 @@ export function createTextPanel(
   function withNewWords(text: CollageText, words: string): CollageText {
     return (text.words === "" ? withFirstWords : withWords)(text, words, canvasSize());
   }
+  words.addEventListener("focus", () => texts.loadFonts()); // Also for a new text.
   words.addEventListener("blur", stopTyping);
   words.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.isComposing) return;
@@ -178,7 +198,7 @@ export function createTextPanel(
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
     const chosen = (awaitedFont = { id, name });
-    await loadTextFonts([{ font: name, words }]).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
+    await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
     if (awaitedFont !== chosen) return;
     awaitedFont = undefined;
     const text = texts.picked;
@@ -313,6 +333,7 @@ export function createTextPanel(
     show,
     startTyping,
     stopTyping,
+    pauseTyping,
     noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
     noteShown(panel) {
       const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;

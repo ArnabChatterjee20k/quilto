@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -72,8 +72,9 @@ type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
-  // The entries of these three are checked below, against the photos.
+  // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
+  ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   enlargedPhotoId: (value) => (value === null ? null : photoId(value)),
@@ -81,6 +82,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
+  keepsLayoutForFreeform: yesOrNo,
   keepBackground: yesOrNo,
   size: (value) => {
     if (typeof value !== "string") return ownSize(value);
@@ -97,11 +99,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (!parsed.ok) throw new Unreadable();
     return parsed.photoStyle;
   },
-  adjustments: (value) => {
-    const adjustments = parsePhotoAdjustments(value);
-    if (!adjustments) throw new Unreadable();
-    return adjustments;
-  },
+  adjustments: photoAdjustments,
   background: (value): Background => {
     const parsed = parseBackground(value);
     if (!parsed.ok) throw new Unreadable();
@@ -157,9 +155,11 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   // Not always whole swaps: a photo that is made large gives up its place, and the one it was swapped with stays in the large one's shape.
   const placesTaken = usableEntries(inCollage, choices.placesTaken, (place) => photoIn(inCollage, place));
   const crops = usableEntries(inCollage, choices.crops, photoCrop);
+  const ownAdjustments = usableEntries(inCollage, choices.ownAdjustments, photoAdjustments);
   const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
-    || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length;
+    || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length
+    || Object.keys(ownAdjustments).length < Object.keys(choices.ownAdjustments).length;
   const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
@@ -167,6 +167,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     ...choices,
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
+    ownAdjustments,
     placesTaken,
     replacedShapes,
     enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
@@ -267,6 +268,12 @@ export function pictureIdsOf({ photoIds, background }: CollageChoices): Set<stri
 
 function fieldsOf(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function photoAdjustments(value: unknown): PhotoAdjustments {
+  const adjustments = parsePhotoAdjustments(value);
+  if (!adjustments) throw new Unreadable();
+  return adjustments;
 }
 
 function entriesOf(value: unknown): Readonly<Record<string, unknown>> {

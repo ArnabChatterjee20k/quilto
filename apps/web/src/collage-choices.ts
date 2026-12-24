@@ -34,6 +34,8 @@ export interface CollageChoices {
   readonly arrangement: Arrangement | null;
   /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
   readonly keepLayout: boolean;
+  /** Freeform turned `keepLayout` on, not the person. Then it only stays on for what was placed by hand, see `withKeepLayout`. */
+  readonly keepsLayoutForFreeform: boolean;
   readonly keepBackground: boolean;
   readonly size: ChosenSize;
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
@@ -49,6 +51,8 @@ export interface CollageChoices {
   readonly photoStyle: PhotoStyle;
   /** The colors of all photos. Presets and Shuffle leave them alone. */
   readonly adjustments: PhotoAdjustments;
+  /** By photo id, for photos that have other colors than the rest. They stay when `adjustments` changes. */
+  readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -111,6 +115,7 @@ export const startingChoices: CollageChoices = {
   isFreeform: false,
   arrangement: null,
   keepLayout: false,
+  keepsLayoutForFreeform: false,
   keepBackground: false,
   size: "Photo 3:2",
   gap: "auto",
@@ -120,6 +125,7 @@ export const startingChoices: CollageChoices = {
   cornersFrom: "gallery",
   photoStyle: {},
   adjustments: noAdjustments,
+  ownAdjustments: {},
   background: solid("#ffffff"),
   texts: [],
   presetId: "gallery",
@@ -141,6 +147,13 @@ export function clearedIfEmpty(left: CollageChoices): CollageChoices {
   if (left.photoIds.length > 0) return left;
   const cleared = { ...left, ...withoutPersonalThings(left) };
   return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
+}
+
+/** What a change means for "Keep layout" as long as Freeform has it on: it goes when Freeform ends or starts again, and comes back with the next photo that is placed. */
+export function withKeepLayout(after: CollageChoices, before: CollageChoices): CollageChoices {
+  if (!after.keepsLayoutForFreeform) return after;
+  if (!after.isFreeform) return { ...after, keepLayout: false, keepsLayoutForFreeform: false };
+  return after.arrangement === before.arrangement ? after : { ...after, keepLayout: after.arrangement !== null };
 }
 
 export const widestGap = 50;
@@ -280,17 +293,18 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   return {
     ...withSpacesFor(choices, left), lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
+    ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds),
   };
 }
 
 /** The same object if it has none of them. */
-function entriesWithout<Value>(entries: Readonly<Record<string, Value>>, goneIds: ReadonlySet<string>): Readonly<Record<string, Value>> {
+export function entriesWithout<Value>(entries: Readonly<Record<string, Value>>, goneIds: ReadonlySet<string>): Readonly<Record<string, Value>> {
   const left = Object.entries(entries).filter(([id]) => !goneIds.has(id));
   return left.length < Object.keys(entries).length ? Object.fromEntries(left) : entries;
 }
 
 /**
- * The choices with another photo in the place of one. It takes over everything but the crop, which was made for the other picture.
+ * The choices with another photo in the place of one. It takes over everything but the crop and its own colors, which were made for the other picture.
  * `shape` is the replaced photo's width divided by its height, if that is known.
  */
 export function photoReplaced(choices: CollageChoices, goneId: string, newId: string, shape: number | undefined): CollageChoices {
@@ -302,6 +316,7 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     photoIds: choices.photoIds.map(after),
     lockedPhotoIds: choices.lockedPhotoIds.map(after),
     crops: entriesWithout(choices.crops, new Set([goneId])),
+    ownAdjustments: entriesWithout(choices.ownAdjustments, new Set([goneId])),
     placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
     replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
     enlargedPhotoId: enlargedPhotoId === goneId ? newId : enlargedPhotoId,

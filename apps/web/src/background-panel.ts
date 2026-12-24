@@ -59,7 +59,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   /** The tab that was last scrolled into sight. After that, the person can scroll the row as they like. */
   let tabInSight: BackgroundTab | undefined;
   let shown: Background | undefined;
-  let shownSize: ChosenSize | undefined = "";
+  /** What the swatch next to the section's title shows. */
+  let swatchShows: { readonly background: Background; readonly size: ChosenSize } | undefined;
   let lastColor = "#ffffff";
   let pickedId: string | undefined;
   /** What the choices on screen were made for. */
@@ -373,12 +374,13 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
         builtFor = undefined;
       }
       if (shown && tabOf(shown) !== tabOf(background)) tab = choosingFrom ?? tabOf(background);
-      if (background !== shown || size !== shownSize) {
-        summarize("background", nameOf(background, nameOfColor));
+      if (background !== shown) summarize("background", nameOf(background, nameOfColor));
+      shown = background;
+      // Nothing but the collage is drawn during a drag. Letting go comes back here.
+      if (!editing.history.gesture && (swatchShows?.background !== background || swatchShows.size !== size)) {
+        swatchShows = { background, size };
         pictures.drawSwatch(element("background-swatch") as HTMLCanvasElement, background, canvasOf(size));
       }
-      shown = background;
-      shownSize = size;
       showControls();
     },
     stopOpening() {

@@ -377,7 +377,8 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 /* Start screen */
 
-#empty {
+#empty,
+#no-graphics:not([hidden]) {
   position: absolute;
   inset: 0;
   display: flex;
@@ -397,10 +398,15 @@ h1 {
   line-height: 1.1;
 }
 
-#empty p {
+:is(#empty, #no-graphics) p {
   margin: 0;
   color: #b9b7b3;
   font-size: 17px;
+}
+
+#no-graphics p {
+  max-width: 520px;
+  text-wrap: balance;
 }
 
 #kept-others:not([hidden]) {
@@ -625,6 +631,7 @@ h1 {
 }
 
 #swap-target-ring[data-takes-drop] {
+  z-index: 1; /* Over what dims the other photos while one is cropped. */
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
@@ -1398,6 +1405,7 @@ ui-checkbox svg {
   gap: 12px;
 }
 
+#own-colors-note,
 #no-warmth {
   margin: 0;
   color: var(--quiet);
@@ -1465,6 +1473,38 @@ ui-slider,
 .typed-slider {
   display: grid;
   gap: 6px;
+}
+
+#keep-shape {
+  display: flex;
+  justify-self: start;
+  align-items: center;
+  gap: 8px;
+  margin: -10px; /* The lock lines up with the names. */
+  padding: 0 10px;
+  color: var(--quiet);
+}
+
+#keep-shape[aria-pressed="true"] {
+  background: none;
+  color: var(--text);
+}
+
+#keep-shape:hover {
+  background: #ffffff12;
+}
+
+#keep-shape svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+#keep-shape[aria-pressed="true"] .open,
+#keep-shape[aria-pressed="false"] .closed {
+  display: none;
 }
 
 .typed-slider .row {
@@ -2151,13 +2191,29 @@ body[data-keyboard] {
     max-width: calc(100% - 216px);
     margin: 0;
   }
+}
 
+/* So that Done doesn't get a row of its own. */
+@container (width < 1400px) {
+  [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
+    display: none; /* The text is longer while the person picks the other photo. */
+  }
+}
+
+@container (width < 1160px) {
   #photo-toolbar {
     column-gap: 0;
   }
 
   #photo-toolbar button {
     padding: 0 9px;
+  }
+}
+
+@container (width < 1040px) {
+  #photo-toolbar {
+    max-width: calc(100% - 216px);
+    margin: 0;
   }
 }
 
@@ -2170,8 +2226,7 @@ body[data-keyboard] {
       padding: 0 9px;
     }
 
-    & [data-photo="arrange"] span,
-    & [aria-pressed="true"] ~ [data-photo="lock"] {
+    & [data-photo="arrange"] span {
       display: none;
     }
   }
@@ -2196,7 +2251,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons are in one row. */
-@container (width < 660px) {
+@container (width < 740px) {
   #photo-toolbar {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -2207,7 +2262,7 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 880px) {
+@container (width < 925px) {
   :is(#photo-toolbar, #saving-result) .more {
     display: none;
   }
@@ -2217,13 +2272,19 @@ body[data-keyboard] {
   }
 }
 
+@container (740px <= width < 925px) {
+  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) button {
+    padding: 0 6px;
+  }
+}
+
 @container (width < 600px) {
   .message,
   #zoom {
     bottom: 8px;
   }
 
-  #empty {
+  :is(#empty, #no-graphics:not([hidden])) {
     gap: 20px;
     padding: 24px 20px;
   }
@@ -2292,16 +2353,16 @@ body[data-keyboard] {
   }
 
   .hint,
-  [aria-pressed="true"] ~ [data-photo="lock"],
   .message:not([hidden]) ~ #zoom {
     display: none;
   }
 }
 
-@container (width < 520px) {
+@container (width < 600px) {
   #photo-toolbar button {
     min-width: 42px;
-    padding: 0 4px;
+    padding: 0 3px;
+    font-size: 13px;
   }
 
   [data-photo="remove"] span {
@@ -2313,21 +2374,18 @@ body[data-keyboard] {
   }
 }
 
-/* All buttons fit from 390 pixels on. */
-@container (width < 400px) {
+/* All buttons fit from 390 pixels on, and from 430 also with Make large or Bring to front. */
+@container (width < 440px) {
   #photo-toolbar {
     padding-inline: 6px;
-  }
-
-  #photo-toolbar button {
-    padding: 0 3px;
-    font-size: 13px;
   }
 
   #photo-toolbar [data-photo="done"] {
     right: -6px;
   }
+}
 
+@container (width < 400px) {
   #crop-toolbar button {
     padding: 0 10px;
   }

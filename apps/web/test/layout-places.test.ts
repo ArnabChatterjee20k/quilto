@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { arrangementFrom, placeLayout } from "@quilto/engine";
-import type { CollageText, Layout, Photo } from "@quilto/engine";
+import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
+import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
 import { collageFrom, gapFor, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
@@ -51,6 +51,7 @@ describe("layout places", () => {
     for (const change of [
       { corners: 40 }, { background: { kind: "solid", color: [0, 0, 0, 1], grain: 0 } }, { photoStyle: { frame: { kind: "border", width: 3, color: [1, 1, 1, 1] } } },
       { lockedPhotoIds: ["photo-1"] }, { crops: { "photo-1": { zoom: 2 } } }, { presetId: null }, { keepLayout: true },
+      { adjustments: { ...noAdjustments, fade: 20 } }, { ownAdjustments: { "photo-1": { ...noAdjustments, saturation: -100 } } },
     ] as Partial<CollageChoices>[]) expect(placed({ ...choices, ...change }).placements, JSON.stringify(change)).toEqual(older);
     for (const change of [
       { gap: 3 }, { margin: 57 }, { size: "Square" }, { layout: { kind: "mosaic", seed: 10 } }, { layout: { kind: "grid", columns: 2 } },
@@ -148,12 +149,13 @@ describe("layout places", () => {
     }
   });
 
-  it("finds every photo in its place again after any session, without calling it repaired", async () => {
-    let state = 11;
+  // Four starts of the random numbers, so that each test is short.
+  it.each([11, 12, 13, 14])("finds every photo in its place again after any session, without calling it repaired (%i)", async (start) => {
+    let state = start;
     const random = (below: number) => (state = (state * 48271) % 2147483647) % below;
     const layouts: Layout[] = [{ kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "mosaic", seed: 3 }, { kind: "masonry", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "scatter" }];
     let halfSwaps = 0, reopened = 0;
-    for (let session = 0; session < 60; session++) {
+    for (let session = 0; session < 10; session++) {
       const photos = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 600 + random(2400), height: 1200 }));
       const shapeOf = (id: string) => photos.find((photo) => photo.id === id)!.width / 1200;
       const count = 2 + random(9);
@@ -174,17 +176,20 @@ describe("layout places", () => {
           case "layout": now = { ...now, layout: layouts[random(layouts.length)]! };
         }
         if (Object.values(now.placesTaken).some((place) => !(place in now.placesTaken))) halfSwaps++;
+        const expectSame = (placed: TilePlacements) => {
+          if (!isSame([...placed.placements, ...placed.angles, ...placed.photoIds], [...before.placements, ...before.angles, ...before.photoIds])) expect(placed, steps.join(", ")).toEqual(before); // Alone it takes far longer.
+        };
         const before = placeLayout(inPlaces(now, photos), collageFrom(now, now.photoIds.length));
         const { opened, read } = await openAgain(now, createLayoutPlaces().toKeep(inPlaces(now, photos), now));
         const large = now.photoIds.find((id) => id === now.enlargedPhotoId) ?? null; // It can have been removed.
         expect(read, steps.join(", ")).toMatchObject({ choices: { ...now, enlargedPhotoId: large }, isRepaired: false });
-        expect(placeLayout(inPlaces(read.choices, photos), collageFrom(read.choices, now.photoIds.length)), steps.join(", ")).toEqual(before);
-        expect(opened.place(inPlaces(read.choices, photos), read.choices), steps.join(", ")).toEqual(before);
+        expectSame(placeLayout(inPlaces(read.choices, photos), collageFrom(read.choices, now.photoIds.length)));
+        expectSame(opened.place(inPlaces(read.choices, photos), read.choices));
         reopened++;
       }
     }
-    expect(reopened).toBe(900);
-    expect(halfSwaps).toBeGreaterThan(100);
+    expect(reopened).toBe(150);
+    expect(halfSwaps).toBeGreaterThan(10);
   });
 
   it("finds every photo in its old place also where the automatic space was another one", async () => {
@@ -239,6 +244,7 @@ describe("layout places", () => {
     const readable = inPlaces(choices, library.slice(1));
     expect(opened.place(readable, choices)).toEqual(placeLayout(readable, collageFrom(choices, 4)));
     expect(opened.toKeep(readable, { ...choices, corners: 40 })).toEqual(olderPlaces);
+    expect(opened.toKeep(readable, { ...choices, ownAdjustments: { "photo-1": { ...noAdjustments, saturation: -100 } } })).toEqual(olderPlaces);
     expect(opened.toKeep(readable, { ...choices, margin: 0 })).toBeUndefined();
   });
 

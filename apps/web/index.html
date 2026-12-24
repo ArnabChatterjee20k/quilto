@@ -83,6 +83,18 @@
 
       <p id="opening" hidden>Opening your collage…</p>
 
+      <section id="no-graphics" role="alert" hidden>
+        <div>
+          <h1>Quilto can’t draw here</h1>
+          <p class="in-browser">Quilto draws with your device’s graphics (WebGL&nbsp;2), and this browser doesn’t offer them right now.</p>
+          <p class="in-app">Quilto draws with your device’s graphics (WebGL&nbsp;2), and they aren’t available right now.</p>
+        </div>
+        <p class="in-browser">Starting the browser again can help, and so can switching on hardware acceleration in its settings, a newer graphics driver or another browser.</p>
+        <p class="in-app">Starting your computer again can help, and so can a newer graphics driver.</p>
+        <p>A collage you made here before is still kept.</p>
+        <button type="button" id="try-graphics-again" class="primary">Try again</button>
+      </section>
+
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div>
@@ -156,6 +168,7 @@
         <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
         <button type="button" class="quiet" data-photo="crop">Crop</button>
         <button type="button" class="quiet" data-photo="replace" aria-label="Replace with another photo">Replace</button>
+        <button type="button" class="quiet" data-photo="colors">Colors</button>
         <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
         <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
         <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
@@ -349,6 +362,10 @@
                   </ui-slider-control>
                 </ui-slider>
               </div>
+              <button type="button" id="keep-shape" class="quiet" aria-pressed="true">
+                <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="8" rx="2" /><path class="closed" d="M7 9V6.5a3 3 0 0 1 6 0V9" /><path class="open" d="M7 9V5.5a3 3 0 0 1 5.8-1" /></svg>
+                Keep shape
+              </button>
               <div class="typed-slider">
                 <div class="row">
                   <span>Photo height</span>
@@ -386,7 +403,7 @@
               <ui-checkbox checked><ui-checkbox-indicator aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></ui-checkbox-indicator></ui-checkbox>
               Snap to edges and other photos
             </label>
-            <button type="button"></button>
+            <button type="button" id="start-again"></button>
           </div>
         </div>
       </details>
@@ -600,7 +617,13 @@
       <details name="settings" id="photo-colors-section">
         <summary><span>Photo colors</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
         <div class="controls">
+          <ui-segmented-control id="colors-for" class="tabs" aria-label="Whose colors to change" default-value="all" hidden>
+            <ui-segmented-control-item value="all">All photos</ui-segmented-control-item>
+            <ui-segmented-control-item value="one">This photo</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="own-colors-note" hidden></p>
           <ui-segmented-control id="photo-looks" class="tiles" aria-label="Photo colors" default-value="original"></ui-segmented-control>
+          <button type="button" id="same-colors" hidden>Same as the collage</button>
           <ui-slider id="brightness" min="-100" max="100" default-value="0">
             <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
             <ui-slider-control>

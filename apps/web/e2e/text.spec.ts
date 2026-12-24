@@ -289,6 +289,38 @@ test("the angle stays at the end that it is dragged to", async ({ page }) => {
   }
 });
 
+for (const [what, comeBack] of [
+  ["typing starts", (page: Page) => page.locator("#text-words").focus()],
+  ["the Text section is opened", async (page: Page) => {
+    const heading = page.locator("#text-section > summary");
+    await heading.click();
+    await expect(page.locator("#text-section")).not.toHaveAttribute("open");
+    await heading.click();
+  }],
+  ["another text is added", (page: Page) => addText(page, "")],
+] as const)
+  test(`a font that failed is asked for once more when ${what}`, async ({ page }) => {
+    let [asked, isBroken] = [0, true];
+    await page.route(/pacifico-cyrillic-(?!ext)/, (route) => {
+      asked++;
+      return isBroken ? route.abort() : route.continue();
+    });
+    await addText(page, "ЛЕТО");
+    await page.getByRole("radio", { name: "Pacifico" }).click();
+    await expect.poll(() => asked).toBe(1);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+    if (what === "another text is added") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Escape");
+    }
+    const isThere = () => page.evaluate(() => [...document.fonts].some(({ family, status, unicodeRange }) => family.includes("pacifico") && status === "loaded" && /U\+0?4[0-9A-F]{2}/i.test(unicodeRange)));
+    expect(await isThere()).toBe(false);
+    isBroken = false;
+    await comeBack(page);
+    await expect.poll(isThere).toBe(true);
+    expect(asked).toBe(2);
+  });
+
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
   await addText(page, "");
   const framesIn = (ms: number) => page.evaluate(async (ms) => {
@@ -316,9 +348,20 @@ test("a waiting new text and a font that can't be loaded cost nothing", async ({
     await page.mouse.wheel(0, i % 2 ? 40 : -40);
     await nextFrame(page);
   }
-  expect(asked).toBe(1);
   await page.keyboard.press("ArrowRight"); // A change to the texts.
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+  for (let i = 0; i < 3; i++) await nextFrame(page);
+  expect(asked).toBe(1);
+
+  // Only what the person does about it, or a connection that is back, is worth another try.
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.getByRole("radio", { name: "Montserrat" }).click();
   await expect.poll(() => asked).toBe(2);
+  await expect(page.getByRole("radio", { name: "Montserrat" })).toBeChecked();
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await expect.poll(() => asked).toBe(3);
 });
 
 test("fonts, sizes, colors and what is behind a text are one step each, and typing keeps them", async ({ page }) => {

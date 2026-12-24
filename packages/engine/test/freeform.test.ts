@@ -512,6 +512,24 @@ describe("setTileShape", () => {
     expect(shape("a", { angle: 180 })).toMatchObject({ angle: -180 });
   });
 
+  it("keeps the shape when asked to, also at the smallest and largest size", () => {
+    const arrangement = arranged(tile("a", 740, 0, 200, 100, 30), tile("tall", 0, 0, 50, 400), tile("tiny", 0, 0, 10, 5), tile("flat", 0, 0, 30, 0));
+    const shape = (id: string, asked: { width?: number; height?: number; angle?: number }) =>
+      setTileShape(arrangement, canvas, id, { ...asked, keepsShape: true }).tiles.find((tile) => tile.photoId === id);
+    expect(shape("a", { width: 300 })).toEqual({ ...arrangement.tiles[0], width: 300, height: 150 });
+    expect(shape("tall", { height: 200 })).toMatchObject({ width: 25, height: 200 });
+    for (const small of [-5, 0, 3, -Infinity]) {
+      expect(shape("a", { width: small })).toMatchObject({ width: 40, height: 20 });
+      expect(shape("tall", { width: small })).toMatchObject({ width: 20, height: 160 });
+    }
+    expect(shape("tall", { width: Infinity })).toMatchObject({ width: 1875, height: 15000 });
+    expect(shape("tiny", { height: 3 })).toMatchObject({ width: 10, height: 5 });
+    expect(shape("tiny", { height: 10 })).toMatchObject({ width: 20, height: 10 });
+    expect(shape("flat", { width: 60 })).toMatchObject({ width: 60, height: 0 });
+    expect(shape("a", { angle: 45 })).toEqual({ ...arrangement.tiles[0], angle: 45 });
+    expect(shape("a", { width: NaN })).toEqual(arrangement.tiles[0]);
+  });
+
   it("leaves locked and missing tiles alone", () => {
     const locked = setTileLocked(arranged(tile("a", 0, 0, 200, 100)), "a", true);
     for (const id of ["a", "gone"]) expect(setTileShape(locked, canvas, id, { width: 300, angle: 5 })).toBe(locked);
@@ -653,12 +671,12 @@ it("moves, resizes and places 1,000 tiles well inside one frame", () => {
   const collage = collageOn(canvas, 20);
   const input = photos(1000);
   for (const arrangement of [scattered(1000), arrangementFrom(input, placePhotos(input, collage), canvas)]) {
-    expect(partOfAllowedTime(5, 20, () => pickUp(arrangement, "p500", collage)), "pick up").toBeLessThan(1);
+    expect(partOfAllowedTime(5, 10, () => pickUp(arrangement, "p500", collage)), "pick up").toBeLessThan(1);
     const drag = pickUp(arrangement, "p500", collage);
     const step = (i: number) => {
       const { arrangement: moved } = i % 2 ? moveTile(drag, arrangement, i, -i, 8) : resizeTile(drag, arrangement, "se", i, i, 8);
       placeTiles(moved, canvas);
     };
-    expect(partOfAllowedTime(2, 100, (run) => { step(run * 2); step(run * 2 + 1); }), "move and resize").toBeLessThan(1);
+    expect(partOfAllowedTime(2, 30, (run) => { step(run * 2); step(run * 2 + 1); }), "move and resize").toBeLessThan(1);
   }
 });

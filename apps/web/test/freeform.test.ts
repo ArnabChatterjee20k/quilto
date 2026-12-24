@@ -58,6 +58,38 @@ describe("freeform", () => {
     expect(editing.history.undoSteps).toHaveLength(1);
   });
 
+  it("has Keep layout on for what was placed by hand, unless the person set it", () => {
+    const { editing, freeform } = startWith(["a", "b", "c"]);
+    const keeps = () => editing.choices.keepLayout;
+    freeform.start();
+    freeform.nudge("a", { x: 1, y: 0 }, false);
+    expect(keeps()).toBe(true);
+    freeform.startAgain();
+    expect(keeps()).toBe(false);
+    freeform.nudge("a", { x: 1, y: 0 }, false);
+    expect(keeps()).toBe(true);
+    editing.change("Rows layout", { isFreeform: false, arrangement: freeform.kept });
+    expect(keeps()).toBe(false);
+    editing.undo();
+    expect(keeps()).toBe(true);
+
+    // Turned off, it stays off, also with the next photo that is placed.
+    editing.change("Keep layout", { keepLayout: false });
+    freeform.nudge("b", { x: 1, y: 0 }, false);
+    expect(keeps()).toBe(false);
+    // Turned on again, it stays on.
+    editing.change("Keep layout", { keepLayout: true });
+    freeform.startAgain();
+    expect(keeps()).toBe(true);
+    editing.change("Rows layout", { isFreeform: false });
+    expect(keeps()).toBe(true);
+    // The same when it was on before Freeform.
+    freeform.start();
+    freeform.startAgain();
+    editing.change("Rows layout", { isFreeform: false });
+    expect(keeps()).toBe(true);
+  });
+
   it("keeps the photo under the pointer when the view changes during a drag, as one undo step that can be taken back", () => {
     const { editing, now, freeform, middle } = startWith(["a", "b"]);
     freeform.snaps = false;

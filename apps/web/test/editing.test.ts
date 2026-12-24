@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
   id: "t", words: "Mia is 7!", x: 0.5, y: 0.5, width: 0.5, size: 0.1, angle: 0, font: "oswald", color: [0, 0, 0, 1], align: "center", backing: { kind: "none" },
@@ -47,22 +47,6 @@ test("redo waits while a drag has changed something", () => {
   expect(canRedo(editing.history)).toBe(true);
   editing.change("Margin", { margin: 1 });
   expect(canRedo(editing.history)).toBe(false);
-});
-
-test("there are photos to lose until neither the collage nor undo or redo has any", () => {
-  const editing = createEditing(startingChoices, () => {});
-  expect(hasPhotosToLose(editing.history)).toBe(false);
-  editing.change("Gap", { gap: 20 });
-  expect(hasPhotosToLose(editing.history)).toBe(false);
-  editing.change("Add 1 photo", { photoIds: ["a"] });
-  expect(hasPhotosToLose(editing.history)).toBe(true);
-  editing.change("Start over", { photoIds: [] });
-  expect(hasPhotosToLose(editing.history)).toBe(true);
-  editing.undo();
-  editing.undo();
-  expect(hasPhotosToLose(editing.history)).toBe(true);
-  editing.forgetPhotos(["a"]); // Its file could not be opened.
-  expect(hasPhotosToLose(editing.history)).toBe(false);
 });
 
 test("removed photos stay reachable as long as undo or redo can bring them back", () => {
@@ -121,8 +105,9 @@ describe("forgetPhotos", () => {
     const editing = startEditing();
     editing.change("Photo colors", { adjustments: { ...noAdjustments, warmth: 20 } });
     editing.change("Fade", { adjustments: { ...noAdjustments, warmth: 20, fade: 5 } });
+    editing.change("Warmth", { ownAdjustments: { b: noAdjustments } });
     editing.forgetPhotos(["a"]);
-    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade"]);
+    expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade", "Warmth"]);
   });
 
   test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {
