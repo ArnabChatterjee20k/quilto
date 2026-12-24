@@ -69,15 +69,25 @@ export const textChecks: Record<string, () => Promise<void>> = {
   "texts: a font file that can't be read is an error, and the next try works": async () => {
     const RealFont = window.FontFace;
     window.FontFace = class extends RealFont {
-      constructor(family: string, _source: string, descriptors: FontFaceDescriptors) {
-        super(family, "url(/not-there.woff2)", descriptors);
+      constructor(family: string, source: string, descriptors: FontFaceDescriptors) {
+        super(family, source.includes("latin-ext") ? "url(/not-there.woff2)" : source, descriptors);
       }
     } as typeof FontFace;
-    const failed = await loadTextFonts([{ font: "caveat", words: "Hi" }]).then(() => false, () => true);
+    await loadTextFonts([{ font: "caveat", words: "Hi" }]);
+    const failed = await loadTextFonts([{ font: "caveat", words: "Żółć" }]).then(() => false, () => true);
     window.FontFace = RealFont;
     expect(failed, "it went on without the font");
-    await loadTextFonts([{ font: "caveat", words: "Hi" }]);
-    expect(document.fonts.check(cssFont("caveat"), "Hi"), "the font is still missing");
+    const nextTry = loadTextFonts([{ font: "caveat", words: "Żółć" }]);
+    expect(document.fonts.check(cssFont("caveat"), "Hi"), "letters that were there are gone during the next try");
+    await nextTry;
+    expect(document.fonts.check(cssFont("caveat"), "Żółć"), "the letters are still missing");
+  },
+  "texts: one that was drawn before its font was there gets new lines when it is": async () => {
+    const text = { ...plain, font: "pacifico", words: "Two weeks by the sea with everyone we love", backing: backings[1]! } as const;
+    drawTexts(new OffscreenCanvas(1, 1).getContext("2d")!, [text], CANVAS, { scale: 1, offsetX: -CANVAS.width / 2, offsetY: -CANVAS.height / 2 });
+    const after = await drawn([text]);
+    const fresh = await drawn([{ ...text, words: `${text.words} ` }]); // The space can't be seen, but nothing is kept for these words.
+    expect(different(after, fresh, 8) === 0, "old lines or an old shadow are still used");
   },
   "texts: every font is drawn as itself, not as the device's font": async () => {
     const lettersIn = (cssFont: string) => {
@@ -133,10 +143,44 @@ export const textChecks: Record<string, () => Promise<void>> = {
       expect(count < 1000, `at ${small} and ${large}, ${count} pixels differ`);
     }
   },
-  "texts: a shadow grows with its text": async () => {
-    const text = { ...plain, backing: backings[1]! };
-    const [once, twice] = [await drawn([text]), await drawn([text], 2)].map((pixels) => pixels.filter((alpha, i) => i % 4 === 3 && alpha >= 8).length) as [number, number];
-    expect(Math.abs(twice / once - 4) < 0.1, `twice as large, it covers ${twice / once} times as much`);
+  "texts: the largest shadow in the largest picture looks as on screen": async () => {
+    const canvas = { width: 4961, height: 3508 }; // A3. A large print has twice as many pixels.
+    for (const size of [0.08, 0.5]) {
+      const text = { ...plain, words: "Me", size, width: 1, font: "oswald", angle: 5, backing: backings[1]! } as const;
+      await loadTextFonts([text]);
+      const [onScreen, inFile] = [800 / canvas.width, 2];
+      const [width, rows] = [canvas.width * inFile, 1500];
+      const middle = (canvas.height * inFile) / 2;
+      const screen = new OffscreenCanvas(800, Math.round((rows * onScreen) / inFile)).getContext("2d", { willReadFrequently: true })!;
+      drawTexts(screen, [text], canvas, { scale: onScreen, offsetX: 0, offsetY: ((rows / 2 - middle) * onScreen) / inFile });
+      const file = new OffscreenCanvas(width, rows).getContext("2d", { willReadFrequently: true })!;
+      drawTexts(file, [text], canvas, { scale: inFile, offsetX: 0, offsetY: rows / 2 - middle });
+      const shrunk = new OffscreenCanvas(screen.canvas.width, screen.canvas.height).getContext("2d", { willReadFrequently: true })!;
+      shrunk.imageSmoothingQuality = "high";
+      shrunk.drawImage(file.canvas, 0, 0, screen.canvas.width, screen.canvas.height);
+      const [a, b] = [screen, shrunk].map((context) => context.getImageData(0, 0, screen.canvas.width, screen.canvas.height).data) as [Uint8ClampedArray, Uint8ClampedArray];
+      expect(a.some((value, i) => i % 4 === 3 && value > 30 && value < 60), "there is no soft shadow");
+      const count = different(a, b, 40);
+      expect(count < a.length / 4 / 200, `at size ${size}, ${count} of ${a.length / 4} pixels differ`);
+    }
+  },
+  "texts: a shadow fades out instead of ending at an edge": async () => {
+    const text = { ...plain, words: "Me", size: 0.2 };
+    const [shadow, letters] = [inkOf(await drawn([{ ...text, backing: { kind: "shadow", color: [0, 0, 0, 1] } }])), inkOf(await drawn([text]))];
+    const reach = (letters.left - shadow.left) / (text.size * CANVAS.width);
+    expect(reach > 0.32 && reach < 0.5, `it reaches ${reach} times the text's size`);
+  },
+  "texts: Hebrew and Arabic are written from right to left": async () => {
+    // The mark after the last word is on the left, so the letters stay where they are without one.
+    for (const words of ["שלום", "مرحبا"]) {
+      const text = { ...plain, words: `${words}!`, align: "right" } as const;
+      const [withMark, alone] = [await drawn([text]), await drawn([{ ...text, words }])];
+      const { left } = inkOf(alone);
+      expect(inkOf(withMark).left < left - 5, "there is no mark on the left");
+      const ofLetters = (pixels: Uint8ClampedArray) => pixels.filter((_, i) => Math.floor(i / 4) % CANVAS.width >= left);
+      const count = different(ofLetters(withMark), ofLetters(alone), 128);
+      expect(count < 50, `${count} pixels of the letters moved`);
+    }
   },
   "texts: letters, outlines and boxes stay inside the frame": async () => {
     for (const font of textFonts)

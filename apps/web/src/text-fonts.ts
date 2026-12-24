@@ -12,17 +12,19 @@ export interface FontShape {
   readonly lineHeight: number;
   /** From the middle of a line down to where its letters stand. */
   readonly baseline: number;
+  /** Makes thin letters bolder inside an outline, which would swallow them. */
+  readonly bolder: number;
 }
 
 export const fontShapes: Readonly<Record<TextFont, FontShape>> = {
-  montserrat: { name: "Montserrat", weight: 700, fallback: "sans-serif", size: 0.96, lineHeight: 1.12, baseline: 0.32 },
-  oswald: { name: "Oswald", weight: 600, fallback: "sans-serif", size: 0.95, lineHeight: 1.18, baseline: 0.36 },
-  fraunces: { name: "Fraunces", weight: 700, fallback: "serif", size: 1.06, lineHeight: 1.2, baseline: 0.33 },
-  "cormorant-garamond": { name: "Cormorant Garamond", weight: 700, fallback: "serif", size: 1.22, lineHeight: 1.2, baseline: 0.33 },
-  "shantell-sans": { name: "Shantell Sans", weight: 700, fallback: "sans-serif", size: 0.96, lineHeight: 1.16, baseline: 0.32 },
-  caveat: { name: "Caveat", weight: 700, fallback: "sans-serif", size: 1.25, lineHeight: 1.18, baseline: 0.32 },
-  pacifico: { name: "Pacifico", weight: 400, fallback: "sans-serif", size: 0.98, lineHeight: 1.4, baseline: 0.29 },
-  "courier-prime": { name: "Courier Prime", weight: 700, fallback: "monospace", size: 1.08, lineHeight: 1.16, baseline: 0.29 },
+  montserrat: { name: "Montserrat", weight: 700, fallback: "sans-serif", size: 0.96, lineHeight: 1.12, baseline: 0.32, bolder: 0 },
+  oswald: { name: "Oswald", weight: 600, fallback: "sans-serif", size: 0.95, lineHeight: 1.18, baseline: 0.36, bolder: 0 },
+  fraunces: { name: "Fraunces", weight: 700, fallback: "serif", size: 1.06, lineHeight: 1.2, baseline: 0.33, bolder: 0 },
+  "cormorant-garamond": { name: "Cormorant Garamond", weight: 700, fallback: "serif", size: 1.22, lineHeight: 1.2, baseline: 0.33, bolder: 0.03 },
+  "shantell-sans": { name: "Shantell Sans", weight: 700, fallback: "sans-serif", size: 0.96, lineHeight: 1.16, baseline: 0.32, bolder: 0 },
+  caveat: { name: "Caveat", weight: 700, fallback: "sans-serif", size: 1.25, lineHeight: 1.18, baseline: 0.32, bolder: 0.03 },
+  pacifico: { name: "Pacifico", weight: 400, fallback: "sans-serif", size: 0.98, lineHeight: 1.4, baseline: 0.29, bolder: 0 },
+  "courier-prime": { name: "Courier Prime", weight: 700, fallback: "monospace", size: 1.08, lineHeight: 1.16, baseline: 0.29, bolder: 0 },
 };
 
 /** Which letters are in each file of a font, so only the files that a text needs are read. */
@@ -38,7 +40,11 @@ const files = import.meta.glob<string>("./fonts/text/*.woff2", { query: "?url&no
 
 /** The page's or the worker's fonts. */
 const known: FontFaceSet = "document" in globalThis ? document.fonts : (globalThis as unknown as { fonts: FontFaceSet }).fonts;
-const faces = new Map<TextFont, FontFace[]>();
+/** By font and by letters, as in `LETTERS`. */
+const faces = new Map<string, FontFace>();
+
+/** Goes up when letters that were drawn with the device's fonts can be drawn with ours. */
+export let fontsLoaded = 0;
 
 /** The CSS font for a text size of 100 pixels. The family name is our own, so a font of that name on the device is never used instead. */
 export function cssFont(font: TextFont): string {
@@ -57,18 +63,20 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
   await Promise.all(Array.from(words, async ([font, words]) => {
     addFaces(font);
+    if (known.check(cssFont(font), words)) return;
     await known.load(cssFont(font), words);
+    fontsLoaded++;
   }));
 }
 
 function addFaces(font: TextFont): void {
-  const added = faces.get(font);
-  if (added && !added.some(({ status }) => status === "error")) return; // One that failed never tries again.
-  for (const face of added ?? []) known.delete(face);
-  const fresh = Object.entries(LETTERS).flatMap(([letters, unicodeRange]) => {
+  for (const [letters, unicodeRange] of Object.entries(LETTERS)) {
     const url = files[`./fonts/text/${font}-${letters}.woff2`];
-    return url ? [new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange })] : [];
-  });
-  for (const face of fresh) known.add(face);
-  faces.set(font, fresh);
+    const added = faces.get(`${font} ${letters}`);
+    if (!url || (added && added.status !== "error")) continue;
+    if (added) known.delete(added); // It never tries again.
+    const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
+    known.add(face);
+    faces.set(`${font} ${letters}`, face);
+  }
 }

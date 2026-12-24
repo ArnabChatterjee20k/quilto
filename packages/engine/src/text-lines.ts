@@ -14,6 +14,8 @@ const HYPHEN = /^[-\u2010\u2012-\u2014]$/;
 /** Chinese and Japanese have no spaces: a line can break between any two characters. So it can beside an emoji. */
 const BREAKS_AROUND = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Yi}\u3000-\u303f\uff00-\uff65\p{Emoji_Presentation}\ufe0f]/u;
 const NEVER_FIRST = /^[)\]}»”’!?.,:;%…‥、。，．・：；！？）］｝〕〉》」』】〙〗〟ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ々〻ゝゞヽヾ〜～ๆฯ]/u;
+/** Marks that stay with the word before them even after a space, as French writes them. Quotes are left out, because they can open too. */
+const ENDS_PREVIOUS = /^[)\]}!?:;！？：；）］｝]/;
 const NEVER_LAST = /[([{«“‘（［｛〔〈《「『【〘〖〝$€£¥￥]$/u;
 const JOINS = /[\u00a0\u202f\u2007\u2060\ufeff]/;
 /** Languages without spaces, where only a dictionary knows the words. */
@@ -106,7 +108,7 @@ function breakPlaces(paragraph: string): number[] {
 
 function canBreak(beforePrevious: string, previous: string, next: string, startsWord: boolean): boolean {
   if (SPACE.test(next)) return false; // Spaces stay at the end of their line, where they don't count.
-  if (SPACE.test(previous)) return true;
+  if (SPACE.test(previous)) return !ENDS_PREVIOUS.test(next);
   if (JOINS.test(previous) || JOINS.test(next) || NEVER_FIRST.test(next) || NEVER_LAST.test(previous)) return false;
   if (HYPHEN.test(previous)) return !SPACE.test(beforePrevious) && /^\p{L}/u.test(next);
   if (NEEDS_DICTIONARY.test(previous) && NEEDS_DICTIONARY.test(next)) return startsWord;

@@ -1,24 +1,45 @@
 import type { Color } from "./background.ts";
-import { color, fields, id, InvalidValue, list, number, oneOf } from "./checked-values.ts";
+import { color, fields, id, InvalidValue, number, oneOf } from "./checked-values.ts";
 import { textFonts, textLimits as limits, usableWords } from "./text.ts";
 import type { CollageText, TextBacking } from "./text.ts";
 import { usualAngle } from "./arrangement.ts";
 
-export type ParsedTexts =
-  | { readonly ok: true; readonly texts: readonly CollageText[] }
-  /** error is a plain sentence that never repeats the input. */
-  | { readonly ok: false; readonly error: string };
+export interface ParsedTexts {
+  readonly texts: readonly CollageText[];
+  /** What was wrong with each text that was left out: plain sentences that never repeat the input. */
+  readonly problems: readonly string[];
+}
 
-/** Checks an unknown value, such as a saved collage's texts, and copies only the known fields out of it. Never throws. */
+/**
+ * Checks an unknown value, such as a saved collage's texts, and copies only the known fields out of it. Never throws.
+ * A text that is damaged is left out, so it doesn't take the others with it.
+ */
 export function parseTexts(value: unknown): ParsedTexts {
-  try {
-    const texts = list(value, "texts", 0, limits.texts, text);
-    if (new Set(texts.map((text) => text.id)).size < texts.length) throw new InvalidValue("Every text must have an id of its own.");
-    return { ok: true, texts };
-  } catch (error) {
-    // Anything else comes from the value itself, such as a getter that throws.
-    return { ok: false, error: error instanceof InvalidValue ? error.message : "The texts could not be read." };
-  }
+  const texts: CollageText[] = [];
+  const problems: string[] = [];
+  const attempt = (read: () => void) => {
+    try {
+      read();
+    } catch (error) {
+      // Anything else comes from the value itself, such as a getter that throws.
+      problems.push(error instanceof InvalidValue ? error.message : "A text could not be read.");
+    }
+  };
+  attempt(() => {
+    if (!Array.isArray(value)) throw new InvalidValue("The texts must be a list.");
+    const { length } = value;
+    const ids = new Set<string>();
+    for (let i = 0; i < Math.min(length, limits.texts); i++) {
+      attempt(() => {
+        const read = text(value[i], `texts[${i}]`);
+        if (ids.has(read.id)) throw new InvalidValue(`texts[${i}].id is used by another text.`);
+        ids.add(read.id);
+        texts.push(read);
+      });
+    }
+    if (length > limits.texts) problems.push(`Only the first ${limits.texts} texts can be kept.`);
+  });
+  return { texts, problems };
 }
 
 function text(value: unknown, name: string): CollageText {

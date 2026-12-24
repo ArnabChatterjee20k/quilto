@@ -1,6 +1,6 @@
-import { breakLines } from "@quilto/engine";
+import { breakLines, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, TextLine, View } from "@quilto/engine";
-import { cssFont, fontShapes } from "./text-fonts.ts";
+import { cssFont, fontShapes, fontsLoaded } from "./text-fonts.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -22,7 +22,18 @@ const PADDING_Y = 0.14 * EM;
 const BOX_RADIUS = 0.24 * EM;
 const OUTLINE_WIDTH = 0.12 * EM;
 /** Two shadows: one close to the letters that keeps their edges clear, and a wide one that calms the photo. */
-const SHADOWS = [{ blur: 0.4, down: 0.02 }, { blur: 0.14, down: 0.015 }];
+const SHADOW_BLURS = [0.4 * EM, 0.14 * EM];
+const SHADOW_DOWN = 0.02 * EM;
+/** How far the wide one can be seen. */
+const SHADOW_REACH = 0.7 * EM;
+/** For one shadow, 2 MB. A long text gets a coarser one. */
+const MOST_SHADOW_PIXELS = 500_000;
+/** Kept lines and shadows: one for each text there can be. Each frame of a drag that changes a text's shape adds one. */
+const MOST_KEPT = textLimits.texts;
+
+/** Neither depends on a text's place or turn, or on the view. */
+const keptLines = new Map<string, readonly TextLine[]>();
+const keptShadows = new Map<string, OffscreenCanvas>();
 
 const measuring = new OffscreenCanvas(1, 1).getContext("2d")!;
 
@@ -48,7 +59,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
   const lines = linesOf(text);
   const frame = frameOf(text, canvas, lines.length);
   if (!isInside(context, frame, view)) return;
-  const { lineHeight, baseline } = fontShapes[text.font];
+  const { lineHeight, baseline, bolder } = fontShapes[text.font];
   const scale = (text.size * canvas.width) / EM;
   const [width, height] = [frame.width / scale, frame.height / scale];
   context.save();
@@ -60,7 +71,7 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
   const middleOf = (i: number) => (i + 0.5) * lineHeight * EM + PADDING_Y - height / 2;
   const leftOf = ({ width: lineWidth }: TextLine) =>
     text.align === "center" ? -lineWidth / 2 : text.align === "left" ? PADDING_X - width / 2 : width / 2 - PADDING_X - lineWidth;
-  const eachLine = (draw: (words: string, x: number, y: number) => void) =>
+  const eachLine = (context: Context, draw: (words: string, x: number, y: number) => void) =>
     lines.forEach((line, i) => {
       context.direction = line.rightToLeft ? "rtl" : "ltr";
       draw(line.words, leftOf(line), middleOf(i) + baseline * EM);
@@ -76,32 +87,78 @@ function drawText(context: Context, text: CollageText, canvas: CanvasSize, view:
     })));
     context.fill();
   } else if (backing.kind === "outline") {
-    context.strokeStyle = cssColor(backing.color);
-    context.lineWidth = OUTLINE_WIDTH;
     context.lineJoin = "round";
-    eachLine((words, x, y) => context.strokeText(words, x, y));
+    context.strokeStyle = cssColor(backing.color);
+    context.lineWidth = OUTLINE_WIDTH + bolder * EM;
+    eachLine(context, (words, x, y) => context.strokeText(words, x, y));
+    if (bolder > 0) {
+      context.strokeStyle = cssColor(text.color);
+      context.lineWidth = bolder * EM;
+      eachLine(context, (words, x, y) => context.strokeText(words, x, y));
+    }
+  } else if (backing.kind === "shadow") {
+    const area = {
+      left: Math.min(...lines.map(leftOf)) - SHADOW_REACH, right: Math.max(...lines.map((line) => leftOf(line) + line.width)) + SHADOW_REACH,
+      top: -height / 2 - SHADOW_REACH, bottom: height / 2 + SHADOW_REACH,
+    };
+    const shadow = kept(keptShadows, `${shapeOf(text)} ${text.align} ${backing.color}`, () => shadowOf(text, cssColor(backing.color), area, eachLine));
+    context.save();
+    context.imageSmoothingQuality = "high";
+    context.rotate((-text.angle * Math.PI) / 180); // It falls straight down, however the text is turned.
+    context.translate(0, SHADOW_DOWN);
+    context.rotate((text.angle * Math.PI) / 180);
+    context.drawImage(shadow, area.left, area.top, area.right - area.left, area.bottom - area.top);
+    context.restore();
   }
   context.fillStyle = cssColor(text.color);
-  if (backing.kind === "shadow") {
-    // Shadows don't follow the context's scale or turn.
-    const pixels = scale * view.scale * EM;
-    context.shadowColor = cssColor(backing.color);
-    for (const { blur, down } of SHADOWS) {
-      context.shadowBlur = blur * pixels;
-      context.shadowOffsetY = down * pixels;
-      eachLine((words, x, y) => context.fillText(words, x, y));
-    }
-    context.shadowColor = "transparent";
-  }
   // All shadows and outlines are below all letters, also those of the line above.
-  eachLine((words, x, y) => context.fillText(words, x, y));
+  eachLine(context, (words, x, y) => context.fillText(words, x, y));
   context.restore();
 }
 
-function linesOf(text: CollageText): TextLine[] {
-  prepare(measuring, text);
-  const room = (text.width / text.size) * EM - PADDING_X * 2;
-  return breakLines(text.words, room, (words) => measuring.measureText(words).width);
+/**
+ * The shadow alone, always drawn at the same small size and then enlarged. A shadow is soft, so nothing is lost, and
+ * browsers can't blur widely enough for a large picture. It also saves blurring again in every frame.
+ */
+function shadowOf(
+  text: CollageText, color: string, { left, right, top, bottom }: { left: number; right: number; top: number; bottom: number },
+  eachLine: (context: Context, draw: (words: string, x: number, y: number) => void) => void,
+): OffscreenCanvas {
+  const scale = Math.min(1, Math.sqrt(MOST_SHADOW_PIXELS / ((right - left) * (bottom - top))), 8000 / (right - left), 8000 / (bottom - top));
+  const canvas = new OffscreenCanvas(Math.ceil((right - left) * scale), Math.ceil((bottom - top) * scale));
+  const context = canvas.getContext("2d", { willReadFrequently: true })!; // So it looks the same on every graphics card.
+  context.scale(canvas.width / (right - left), canvas.height / (bottom - top));
+  prepare(context, text);
+  context.shadowColor = color;
+  // The letters themselves are drawn beside the canvas. Shadows don't follow the context's scale.
+  const aside = right - left;
+  context.shadowOffsetX = canvas.width;
+  for (const blur of SHADOW_BLURS) {
+    context.shadowBlur = blur * scale;
+    eachLine(context, (words, x, y) => context.fillText(words, x - left - aside, y - top));
+  }
+  return canvas;
+}
+
+function linesOf(text: CollageText): readonly TextLine[] {
+  return kept(keptLines, shapeOf(text), () => {
+    prepare(measuring, text);
+    return breakLines(text.words, roomOf(text), (words) => measuring.measureText(words).width);
+  });
+}
+
+const roomOf = ({ width, size }: CollageText) => (width / size) * EM - PADDING_X * 2;
+
+/** Everything that decides where its letters are. Loaded fonts change it too. */
+const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, roomOf(text), fontsLoaded]);
+
+function kept<T>(all: Map<string, T>, key: string, make: () => T): T {
+  const known = all.get(key);
+  if (known) return known;
+  if (all.size >= MOST_KEPT) all.delete(all.keys().next().value!);
+  const made = make();
+  all.set(key, made);
+  return made;
 }
 
 function frameOf({ x, y, width, size, angle, font }: CollageText, canvas: CanvasSize, lineCount: number): TextFrame {

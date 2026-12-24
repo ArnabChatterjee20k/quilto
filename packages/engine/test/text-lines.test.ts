@@ -18,18 +18,24 @@ describe("breakLines", () => {
   it("makes lines about as long as each other, without using more of them", () => {
     expect(lines("Two weeks by the sea with everyone we love", 34)).toEqual(["Two weeks by the sea", "with everyone we love"]);
     expect(lines("aa bb cc dd", 9)).toEqual(["aa bb", "cc dd"]);
-    const long = "word ".repeat(40).trim();
-    expect(lines(long, 24)[0]).toBe("word word word word word"); // A long note fills its lines.
+    // Four lines are made even. A longer note fills its lines, although five times five words would fit too.
+    const wordsIn = (count: number, room: number) => lines("word ".repeat(count).trim(), room).map((line) => line.split(" ").length);
+    expect(wordsIn(16, 24)).toEqual([4, 4, 4, 4]);
+    expect(wordsIn(25, 29)).toEqual([6, 6, 6, 6, 1]);
   });
 
   it("breaks after a hyphen inside a word, not before a number or a sign", () => {
     expect(lines("twenty-second", 8)).toEqual(["twenty-", "second"]);
     expect(lines("it is -5", 6)).toEqual(["it is", "-5"]);
     expect(lines("a -b", 3)).toEqual(["a", "-b"]);
+    expect(lines("in 2020-2026", 9)).toEqual(["in", "2020-2026"]);
+    expect(lines("so -big", 4)).toEqual(["so", "-big"]);
   });
 
   it("keeps words with a no-break space together", () => {
     expect(lines("on 14\u00a0July", 8)).toEqual(["on", "14\u00a0July"]);
+    expect(lines("on a\u00a0🎂", 5)).toEqual(["on", "a\u00a0🎂"]);
+    expect(lines("July\u00a0海 ab", 6)).toEqual(["July\u00a0海", "ab"]);
   });
 
   it("breaks Chinese and Japanese anywhere, but not before a full stop or after an opening bracket", () => {
@@ -39,6 +45,18 @@ describe("breakLines", () => {
         expect(line).not.toMatch(/^[。、」）っ]/);
         expect(line).not.toMatch(/[「（]$/);
       }
+  });
+
+  it("breaks beside an emoji", () => {
+    expect(lines("party🎂🎂", 5)).toEqual(["party", "🎂🎂"]);
+    expect(lines("❤️❤️love", 4)).toEqual(["❤️❤️", "love"]);
+  });
+
+  it("starts no line with a mark that belongs to the word before, as after a space in French", () => {
+    for (const words of ["Nos vacances : la mer", "Bonne année à tous !", "Bonjour ! Ça va ? Oui ; très (bien ) !"])
+      for (let room = 10; room < 30; room++) for (const line of lines(words, room)) expect(line).not.toMatch(/^[!?:;)]/);
+    expect(lines("Er sagte »Hallo«", 9)).toEqual(["Er sagte", "»Hallo«"]);
+    expect(lines("about .5", 6)).toEqual(["about", ".5"]);
   });
 
   it("breaks Thai between words", () => {

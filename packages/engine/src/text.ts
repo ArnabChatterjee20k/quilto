@@ -1,5 +1,6 @@
 import { clamp, usualAngle } from "./arrangement.ts";
 import type { Color } from "./background.ts";
+import { isSame } from "./edit-history.ts";
 
 /** The fonts that come with the app, in the order they are offered. */
 export const textFonts = [
@@ -45,7 +46,7 @@ export interface CollageText {
   readonly backing: TextBacking;
 }
 
-/** What `parseTexts` accepts, and what `changeText` keeps a text within. */
+/** What `parseTexts` accepts, and what `addText` and `changeText` keep a text within. */
 export const textLimits = {
   /** Texts on one collage. */
   texts: 50,
@@ -76,30 +77,50 @@ function withinLength(words: string): string {
   return words.slice(0, characters.findLast(({ index }) => index <= length)!.index || length);
 }
 
-/** Puts a text on top of the others. With as many as fit already there, nothing changes. */
+/** Used for a number of a new text that isn't one. */
+const startingPlace = { x: 0.5, y: 0.5, width: 0.8, size: 0.08, angle: 0 };
+
+/**
+ * Puts a text on top of the others, kept within the limits. Nothing changes when there are as many as fit already, or
+ * when its id is used or can't be kept.
+ */
 export function addText(texts: readonly CollageText[], text: CollageText): readonly CollageText[] {
-  return texts.length < textLimits.texts ? [...texts, withinLimits(text)] : texts;
+  const isFull = texts.length >= textLimits.texts;
+  const hasUsableId = text.id.length > 0 && text.id.length <= textLimits.idLength && !texts.some(({ id }) => id === text.id);
+  return isFull || !hasUsableId ? texts : [...texts, withinLimits(text, { ...text, ...startingPlace })];
 }
 
-/** Changes one text and keeps it within the limits. What is not a number stays as it was. */
+/** Changes one text and keeps it within the limits. What is not a number stays as it was. Gives the same list when nothing changes. */
 export function changeText(
   texts: readonly CollageText[], textId: string, changes: Partial<Omit<CollageText, "id">>,
 ): readonly CollageText[] {
   const index = texts.findIndex(({ id }) => id === textId);
   const text = texts[index];
   if (!text) return texts;
-  const usable = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined && !Number.isNaN(value)));
-  return texts.with(index, withinLimits({ ...text, ...usable }));
+  const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
+  const changed = withinLimits({ ...text, ...asked, id: textId }, text);
+  return isSame(text, changed) ? texts : texts.with(index, changed);
 }
 
-function withinLimits(text: CollageText): CollageText {
+/** `before` has what to keep where a number isn't one. */
+function withinLimits(text: CollageText, before: CollageText): CollageText {
+  const number = (key: "x" | "y" | "width" | "size", min: number, max: number) =>
+    clamp(Number.isNaN(text[key]) ? before[key] : text[key], min, max);
+  const { backing } = text;
   return {
     ...text,
     words: usableWords(text.words),
-    x: clamp(text.x, 0, 1),
-    y: clamp(text.y, 0, 1),
-    width: clamp(text.width, textLimits.minWidth, textLimits.maxWidth),
-    size: clamp(text.size, textLimits.minSize, textLimits.maxSize),
-    angle: Number.isFinite(text.angle) ? usualAngle(text.angle) : 0,
+    x: number("x", 0, 1),
+    y: number("y", 0, 1),
+    width: number("width", textLimits.minWidth, textLimits.maxWidth),
+    size: number("size", textLimits.minSize, textLimits.maxSize),
+    angle: usualAngle(Number.isFinite(text.angle) ? text.angle : before.angle),
+    color: usableColor(text.color, true),
+    backing: backing.kind === "none" ? backing : { ...backing, color: usableColor(backing.color, backing.kind === "outline") },
   };
+}
+
+/** A part that isn't a number counts as 0. */
+function usableColor([red, green, blue, alpha]: Color, isOpaque: boolean): Color {
+  return [clamp(red || 0, 0, 1), clamp(green || 0, 0, 1), clamp(blue || 0, 0, 1), isOpaque ? 1 : clamp(alpha || 0, 0, 1)];
 }

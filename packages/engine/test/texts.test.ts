@@ -26,39 +26,51 @@ function* damaged(value: unknown, replacement: unknown): Generator<unknown> {
 
 describe("parseTexts", () => {
   it("reads back texts unchanged, in their order", () => {
-    expect(parseTexts(JSON.parse(JSON.stringify(texts)))).toEqual({ ok: true, texts });
-    expect(parseTexts([])).toEqual({ ok: true, texts: [] });
-    for (const font of textFonts) expect(parseTexts([{ ...title, font }]).ok).toBe(true);
+    expect(parseTexts(JSON.parse(JSON.stringify(texts)))).toEqual({ texts, problems: [] });
+    expect(parseTexts([])).toEqual({ texts: [], problems: [] });
+    for (const font of textFonts) expect(parseTexts([{ ...title, font }]).problems).toEqual([]);
   });
 
-  it("refuses texts with any one part damaged, and says what is wrong without repeating it", () => {
+  it("leaves out only the text with a damaged part, and says what is wrong without repeating it", () => {
     for (const replacement of [undefined, null, NaN, Infinity, -1e9, 1e9, "<b>text</b>", true, {}, [[]], Symbol("s"), 1n]) {
-      for (const value of damaged(texts, replacement)) {
-        const result = parseTexts(value);
-        if (result.ok) {
+      for (const value of damaged(caption, replacement)) {
+        const { texts: read, problems } = parseTexts([title, value, texts[2]]);
+        if (problems.length === 0) {
           // An id and the words may be any text.
-          expect(JSON.stringify(result.texts)).toMatch(/"(id|words)":"<b>text/);
+          expect(JSON.stringify(read[1])).toMatch(/"(id|words)":"<b>text/);
           continue;
         }
-        expect(result.error).toMatch(/^[\w\s[\].,:-]+\.$/);
-        expect(result.error).not.toContain("<b>");
+        expect(read).toEqual([title, texts[2]]);
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toMatch(/^[\w\s[\].,:-]+\.$/);
+        expect(problems[0]).not.toContain("<b>");
       }
     }
   });
 
-  it("refuses two texts with the same id, too many texts, too many words and see-through letters", () => {
-    expect(parseTexts([title, { ...caption, id: "a" }])).toEqual({ ok: false, error: "Every text must have an id of its own." });
-    const many = Array.from({ length: textLimits.texts + 1 }, (_, i) => ({ ...title, id: `${i}` }));
-    expect(parseTexts(many).ok).toBe(false);
-    expect(parseTexts(many.slice(1)).ok).toBe(true);
-    expect(parseTexts([{ ...title, words: "a".repeat(textLimits.length + 1) }]).ok).toBe(false);
-    expect(parseTexts([{ ...title, color: [1, 1, 1, 0.5] }]).ok).toBe(false);
-    expect(parseTexts([{ ...title, backing: { kind: "outline", color: [1, 1, 1, 0.5] } }]).ok).toBe(false);
+  it("refuses what isn't a list, and never throws", () => {
+    const hostile = new Proxy([], { get() { throw new Error("no"); } });
+    for (const value of [undefined, null, "texts", {}, { length: 2 }, 5, hostile]) {
+      const { texts: read, problems } = parseTexts(value);
+      expect(read).toEqual([]);
+      expect(problems).toHaveLength(1);
+    }
+    expect(parseTexts([{ ...title, get words() { throw new Error("no"); } }, caption])).toEqual({ texts: [caption], problems: ["A text could not be read."] });
   });
 
-  it("copies only what it knows, survives getters that throw, and cleans the words", () => {
-    expect(parseTexts([{ ...title, more: 1, words: "a\u0000b\r\nc\td" }])).toEqual({ ok: true, texts: [{ ...title, words: "ab\nc d" }] });
-    expect(parseTexts([{ ...title, get words() { throw new Error("no"); } }])).toEqual({ ok: false, error: "The texts could not be read." });
+  it("leaves out a used id, more texts than fit, long words, long ids and see-through letters", () => {
+    expect(parseTexts([title, { ...caption, id: "a" }])).toEqual({ texts: [title], problems: ["texts[1].id is used by another text."] });
+    const many = Array.from({ length: textLimits.texts + 1 }, (_, i) => ({ ...title, id: `${i}` }));
+    expect(parseTexts(many)).toEqual({ texts: many.slice(0, -1), problems: ["Only the first 50 texts can be kept."] });
+    for (const bad of [
+      { words: "a".repeat(textLimits.length + 1) }, { id: "a".repeat(257) }, { id: "" }, { color: [1, 1, 1, 0.5] },
+      { backing: { kind: "outline", color: [1, 1, 1, 0.5] } },
+    ]) expect(parseTexts([{ ...title, ...bad }]).texts, JSON.stringify(bad).slice(0, 60)).toEqual([]);
+    expect(parseTexts([{ ...title, id: "a".repeat(256) }]).problems).toEqual([]);
+  });
+
+  it("copies only what it knows, and cleans the words", () => {
+    expect(parseTexts([{ ...title, more: 1, words: "a\u0000b\r\nc\td" }]).texts).toEqual([{ ...title, words: "ab\nc d" }]);
   });
 });
 
@@ -86,19 +98,33 @@ describe("addText and changeText", () => {
     let all: readonly CollageText[] = [];
     for (let i = 0; i < textLimits.texts + 3; i++) all = addText(all, { ...title, id: `${i}` });
     expect(all.map(({ id }) => id)).toEqual(Array.from({ length: textLimits.texts }, (_, i) => `${i}`));
-    expect(parseTexts(all)).toEqual({ ok: true, texts: all });
+    expect(parseTexts(all)).toEqual({ texts: all, problems: [] });
   });
 
   it("only give texts that can be read back, whatever is asked for", () => {
-    for (const value of [NaN, Infinity, -Infinity, -1e9, 1e9, 0, 181, -180, undefined]) {
-      for (const key of ["x", "y", "width", "size", "angle"] as const) {
-        const changed = changeText(texts, "b", { [key]: value });
-        expect(parseTexts(changed), `${key} ${value}`).toEqual({ ok: true, texts: changed });
-        expect([changed[0], changed[2]]).toEqual([texts[0], texts[2]]);
-      }
+    const numbers = [NaN, Infinity, -Infinity, -1e9, 1e9, 0, 181, -180];
+    const changes: Partial<CollageText>[] = numbers.flatMap((value) => [
+      ...(["x", "y", "width", "size", "angle"] as const).map((key) => ({ [key]: value })),
+      { color: [value, 1, 0, 1] }, { color: [1, 1, 1, value] },
+      ...(["shadow", "outline", "box"] as const).map((kind) => ({ backing: { kind, color: [0, value, 0, value] } as const })),
+    ]);
+    for (const change of changes) {
+      const changed = changeText(texts, "b", change);
+      expect(parseTexts(changed)).toEqual({ texts: changed, problems: [] });
+      expect([changed[0], changed[2]]).toEqual([texts[0], texts[2]]);
+      const added = addText(texts, { ...title, ...change, id: "new" });
+      expect(added).toHaveLength(4);
+      expect(parseTexts(added)).toEqual({ texts: added, problems: [] });
     }
     expect(changeText(texts, "b", { x: NaN, y: undefined, size: 0.2 })[1]).toEqual({ ...caption, size: 0.2 });
+    expect(addText([], { ...title, x: NaN })[0]).toEqual({ ...title, x: 0.5 });
+  });
+
+  it("give the same list when there is nothing to do", () => {
     expect(changeText(texts, "gone", { x: 0 })).toBe(texts);
+    expect(changeText(texts, "a", { size: title.size, color: [1, 1, 1, 1], backing: { ...title.backing } })).toBe(texts);
+    expect(changeText(texts, "a", { x: NaN })).toBe(texts);
+    for (const id of ["a", "", "a".repeat(257)]) expect(addText(texts, { ...title, id })).toBe(texts);
   });
 
   it("are one undo step per action: a whole drag, and none when nothing changed", () => {
