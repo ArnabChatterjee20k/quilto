@@ -462,7 +462,8 @@ test.describe("on a phone", () => {
   test("a long message about saving stays above the two rows of buttons in Freeform, and off the collage", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
     await importFinished(page, "4 photos");
-    await startFreeformLayout(page);
+    await showSettings(page);
+    await page.getByRole("radio", { name: "Freeform" }).click();
     await page.evaluate(() => {
       document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed. Put it back or remove the photo, then export again.`;
       document.getElementById("saving-result")!.hidden = false;
@@ -630,6 +631,19 @@ test.describe("on a phone", () => {
     await page.keyboard.press("0");
     await expectPhotoColors(page, colors.slice(0, 4));
   });
+});
+
+test("with many photos, the corners slider stays where it is put and shows what is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(60).fill([60, 60])));
+  await importFinished(page, "60 photos");
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  const slider = page.getByRole("slider", { name: "Rounded corners" });
+  await slider.focus();
+  for (let i = 1; i <= 5; i++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#corners ui-slider-value")).toHaveText(`${i}`);
+    await expect(page.locator("#photo-style-summary")).toHaveText(`Corners ${i}`);
+  }
 });
 
 test("starting over during an import cancels it", async ({ page }) => {
@@ -2602,7 +2616,8 @@ test.describe("on a phone", () => {
   test("a finger moves the picked photo and the view from anywhere else", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
     await importFinished(page, "4 photos");
-    await startFreeformLayout(page);
+    await showSettings(page);
+    await page.getByRole("radio", { name: "Freeform" }).click();
     await nextFrame(page);
     const box = (await page.locator("#collage").boundingBox())!;
     const session = await page.context().newCDPSession(page);
@@ -2676,17 +2691,11 @@ async function drag(page: Page, from: Point, to: Point, button: "left" | "middle
 }
 
 /** Opens square photos, switches to Freeform and tells where their middles are. */
-/** On a phone the layouts are in the settings, which the presets hide. */
-async function startFreeformLayout(page: Page): Promise<void> {
-  const settings = page.locator("#panel-choice [value=settings]");
-  if (await settings.isVisible()) await settings.click();
-  await page.getByRole("radio", { name: "Freeform" }).click();
-}
-
 async function startFreeform(page: Page, count: number): Promise<[Point, Point, ...Point[]]> {
   await choose(page, await solidPhotos(page, Array(count).fill([200, 200])));
   await importFinished(page, `${count} photos`);
-  await startFreeformLayout(page);
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Freeform" }).click();
   await nextFrame(page);
   return (await photoMiddles(page, count)) as [Point, Point, ...Point[]];
 }

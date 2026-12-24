@@ -308,6 +308,84 @@ test("the message that a picture was saved goes away by itself, but not from und
   await expect(zoom).toHaveText(fitted!);
 });
 
+test("the saved message waits for keyboard focus, and a dismissed one doesn't take the next one along", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  const message = page.locator("#saving-result");
+  const dismiss = page.getByRole("button", { name: "Dismiss" });
+  await exportPicture(page, "PNG", "Quick share");
+  await expect(message).toBeVisible();
+  const shownAt = Date.now();
+  await dismiss.focus();
+  await page.keyboard.press("Enter");
+  await expect(message).toBeHidden();
+  await page.waitForTimeout(2500);
+  await exportPicture(page, "PNG", "Quick share");
+  await expect(message).toBeVisible();
+  await page.waitForTimeout(Math.max(0, shownAt + 6500 - Date.now())); // The first message would be gone by now.
+  await expect(message).toBeVisible();
+  await dismiss.focus();
+  await page.waitForTimeout(7500);
+  await expect(dismiss).toBeFocused();
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+
+  test("the collage keeps its size until the last finger is up", async ({ page }) => {
+    await choose(page, await generatePhotos(page, photos));
+    const zoom = page.locator("#zoom-level");
+    await exportPicture(page, "PNG", "Quick share");
+    await expect(page.locator("#saving-result")).toBeVisible();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const smaller = await zoom.textContent();
+    const session = await page.context().newCDPSession(page);
+    const { x, y } = (await page.locator("#stage").boundingBox())!;
+    const fingers = [{ x: x + 40, y: y + 40, id: 0 }, { x: x + 120, y: y + 40, id: 1 }];
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: fingers.slice(0, 1) });
+    await expect(page.locator("#saving-result")).toBeHidden({ timeout: 9000 });
+    await page.waitForTimeout(200);
+    await expect(zoom).toHaveText(smaller!);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(zoom).not.toHaveText(smaller!);
+  });
+
+  for (const [name, outcome] of [["ends", "The earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo."]] as const)
+    test(`after Start over, a save that ${name} doesn't cover the start screen or stay with the next collage`, async ({ page }) => {
+      test.slow();
+      const finish = await holdSaving(page, name === "fails");
+      await choose(page, await generatePhotos(page, photos));
+      await startExport(page, "PNG", "Quick share");
+      await expect(page.locator("#saving")).toBeVisible();
+      await page.getByRole("button", { name: "Start over" }).click();
+      const expectFreeButtons = async () => {
+        for (const [width, height] of [[568, 320], [390, 664]] as const) {
+          await page.setViewportSize({ width, height });
+          for (const name of ["Choose photos", "Choose a folder"]) {
+            await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+            await page.getByRole("button", { name }).click({ trial: true });
+          }
+        }
+      };
+      await expect(page.locator("#saving")).toContainText("Saving the earlier collage.");
+      await expectFreeButtons();
+      finish();
+      const message = page.locator("#saving-result");
+      await expect(message).toContainText(outcome);
+      await expectFreeButtons();
+      await choose(page, await generatePhotos(page, photos.slice(0, 1)));
+      await expect(message).toBeHidden({ timeout: 15_000 });
+      // The next save is about the new collage again.
+      await startExport(page, "PNG", "Quick share");
+      await expect(page.locator("#saving")).toContainText("Saving your collage.");
+      await expect(async () => {
+        finish(); // This worker may not be listening yet.
+        await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your collage is now in Downloads", { timeout: 300 });
+      }).toPass();
+    });
+});
+
 test("a message that nothing was saved stays until Start over", async ({ page }) => {
   await beforePictureWorker(page, "throw new Error('no worker');");
   await choose(page, await generatePhotos(page, photos));
@@ -514,11 +592,11 @@ async function beforePictureWorker(page: Page, script: string): Promise<void> {
 }
 
 /** Keeps the worker from decoding photos until the returned function is called. */
-async function holdSaving(page: Page): Promise<() => void> {
+async function holdSaving(page: Page, fails = false): Promise<() => void> {
   await beforePictureWorker(page, `{
     const go = new Promise((resolve) => new BroadcastChannel("saving").addEventListener("message", resolve));
     const create = createImageBitmap;
-    globalThis.createImageBitmap = async (...args) => (await go, create(...args));
+    globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new Error())" : "create(...args)"});
   }`);
   return () => void page.evaluate(() => new BroadcastChannel("saving").postMessage("go"));
 }
