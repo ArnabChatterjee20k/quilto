@@ -883,6 +883,9 @@ ui-progress-indicator {
 }
 
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
   white-space: normal;
   overflow-wrap: anywhere;
 }

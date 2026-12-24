@@ -51,6 +51,8 @@ const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
 const progress = document.querySelector("ui-progress")!;
 const skipped = element("skipped");
+/** What was picked when the message about skipped files came. */
+let skippedDuring: string | undefined;
 const removed = element("removed");
 const undoButton = element<HTMLButtonElement>("undo");
 const redoButton = element<HTMLButtonElement>("redo");
@@ -703,6 +705,7 @@ function drawFrame(): void {
   if (finished) finishImport(finished);
   finishReplacing();
   showProgress();
+  letSkippedGiveWay();
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
@@ -879,10 +882,24 @@ function showSkipped(names: readonly string[]): string {
       return item;
     }),
   );
-  // One that was there before gives way to the buttons of a picked photo, a new one is shown above them.
-  skipped.toggleAttribute("data-is-new", ["photo-toolbar", "crop-toolbar", "text-toolbar"].some((id) => !element(id).hidden));
+  skippedDuring = whatIsPicked();
+  skipped.toggleAttribute("data-is-new", skippedDuring !== undefined);
   skipped.hidden = false;
   return summary;
+}
+
+/** The photo or text whose buttons show now, and whether it is being cropped. */
+function whatIsPicked(): string | undefined {
+  const text = textPicking.picked?.id;
+  return cropping.photoId ? `cropping ${cropping.photoId}` : picking.pickedId ? `photo ${picking.pickedId}` : text && `text ${text}`;
+}
+
+/** A new message is shown above the buttons of what is picked. It gives way to the buttons of anything picked later. */
+function letSkippedGiveWay(): void {
+  if (skippedDuring !== undefined && whatIsPicked() !== skippedDuring) {
+    skippedDuring = undefined;
+    skipped.removeAttribute("data-is-new");
+  }
 }
 
 function announce(text: string): void {

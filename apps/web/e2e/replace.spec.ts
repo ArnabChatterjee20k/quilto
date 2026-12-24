@@ -121,6 +121,18 @@ test("a file that can't be opened replaces nothing", async ({ page }) => {
     }).toPass({ timeout: 10_000 });
   }
   await page.setViewportSize({ width: 1280, height: 720 });
+  await pick(page, 2); // It gives way to the buttons of another photo.
+  await expect(page.locator("#skipped")).toBeHidden();
+  await pick(page, 1);
+  await expect(page.locator("#skipped")).toBeHidden();
+  await replaceWith(page, { name: `${"long-name".repeat(26)}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from("not a photo") });
+  await expect(page.locator("#skipped")).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect.poll(async () => (await page.locator("#skipped").boundingBox())!.height).toBeLessThan(120);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "Crop" }).click();
+  await expect(page.locator("#skipped")).toBeHidden();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(page.locator("#photo-count")).toHaveText("4 photos");
   await expectColors(page, before);
@@ -283,11 +295,18 @@ async function previewsDrawn(page: Page): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
 }
 
-/** The ring is drawn a frame after the photo's buttons are there. */
+/** The ring is drawn a frame after a click or a key, so this waits until it stays where it is. */
 async function ringBox(page: Page) {
   const ring = page.locator("#picked-ring");
   await expect(ring).toBeVisible();
-  return (await ring.boundingBox())!;
+  let box = await ring.boundingBox();
+  await expect(async () => {
+    const before = box;
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    box = await ring.boundingBox();
+    expect(box).toEqual(before);
+  }).toPass({ timeout: 10_000 });
+  return box!;
 }
 
 async function colorAt(page: Page, { x, y }: { x: number; y: number }): Promise<[number, number, number]> {
