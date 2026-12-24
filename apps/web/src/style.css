@@ -1257,14 +1257,16 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
+@media (width < 800px) {
+  #keeping {
+    display: none;
+  }
+}
+
 @media (width < 680px) {
   header {
     gap: 4px;
     padding: 8px 12px;
-  }
-
-  #keeping {
-    display: none;
   }
 
   header button:not(.icon) {
@@ -1354,13 +1356,13 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #saving-result):not([hidden]) {
+  #kept-note:not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #saving-result) > span {
+  #kept-note > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }
