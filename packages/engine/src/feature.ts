@@ -29,40 +29,117 @@ const MIDDLE_COST = 0.25;
  */
 const WORST_CROP = { corner: 0.1, middle: 1 };
 
+/** Side by side, more large photos than this would no longer look large. */
+const MOST_LARGE = 6;
+/** How many ways to put the large photos together are tried with the others around them, each with another shape. */
+const WAYS_TOGETHER = 5;
+
+/** The large photos, put together without cropping any. */
+interface Heart {
+  readonly count: number;
+  readonly slice: Slice;
+  /** Width over height. */
+  readonly ratio: number;
+  /** Its smallest photo's part of the area. */
+  readonly smallest: number;
+  readonly cost: number;
+}
+
 /** What `cropCost` gives for a photo that loses a third of its height. */
 const CUT_BY_A_THIRD = 0.24;
 
-/** `shape` is the canvas width over its height. The first photo is the large one. */
+/** `shape` is the canvas width over its height. The first photos are the large ones. */
 export function featureSlices(photos: readonly Photo[], layout: FeatureLayout, shape: number): Slice {
   if (photos.length === 1) return 0;
-  const centered = layout.at === "center" && middleWorks(photos, shape);
-  return bestAround(photos, centered, shape)?.slice ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
+  const count = largeCount(layout, photos.length);
+  let heart = heartOfOne(photos);
+  if (count > 1) {
+    const costs = new Map(heartsOf(photos.slice(0, count), shape).map((each) => [each, bestAround(photos, each, layout.at === "center", shape, "one size")?.cost ?? Infinity]));
+    heart = [...costs].reduce((best, each) => (each[1] < best[1] ? each : best))[0];
+  }
+  const centered = layout.at === "center" && middleWorks(photos, heart, shape);
+  return bestAround(photos, heart, centered, shape)?.slice ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
+}
+
+/** How many photos the layout makes large. Never more than a third, or there would be too few small ones to go around them. */
+export function largeCount({ large = 1 }: FeatureLayout, photoCount: number): number {
+  return Math.max(1, Math.min(Math.floor(large) || 1, MOST_LARGE, Math.floor(photoCount / 3)));
+}
+
+const heartOfOne = (photos: readonly Photo[]): Heart => ({ count: 1, slice: 0, ratio: cellRatio(photos[0]!, 0.4, 4), smallest: 1, cost: 0 });
+
+/** The ways to put the large photos together in their order that make them most alike in size, in different shapes. */
+function heartsOf(large: readonly Photo[], shape: number): Heart[] {
+  const ratios = large.map((photo) => cellRatio(photo, 0.5, 2.5));
+  const ways = [...waysToCut(ratios, 0, ratios.length, true), ...waysToCut(ratios, 0, ratios.length, false)].map(({ slice, ratio, parts }): Heart => {
+    const smallest = Math.min(...parts);
+    // Very wide or tall ones leave only strips for the others.
+    const unlikeCanvas = Math.max(0, Math.abs(Math.log(ratio / shape)) - Math.log(1.5));
+    return { count: large.length, slice, ratio, smallest, cost: Math.log(Math.max(...parts) / smallest) ** 2 * 0.15 + unlikeCanvas ** 2 * 0.5 };
+  }).sort((one, other) => one.cost - other.cost);
+  const chosen: Heart[] = [];
+  for (const way of ways) {
+    if (chosen.length === WAYS_TOGETHER) break;
+    if (chosen.every(({ ratio }) => Math.abs(Math.log(ratio / way.ratio)) > 0.12)) chosen.push(way);
+  }
+  return chosen;
+}
+
+/** A rectangle of whole photos from `start` to `end`. `parts` are their parts of its area. */
+interface Way {
+  readonly slice: Slice;
+  readonly ratio: number;
+  readonly parts: readonly number[];
+}
+
+/** Every way to cut a rectangle into these photos, in their order, with the first cut in the given direction. */
+function waysToCut(ratios: readonly number[], start: number, end: number, across: boolean): Way[] {
+  if (end - start === 1) return [{ slice: start, ratio: ratios[start]!, parts: [1] }];
+  const ways: Way[] = [];
+  const go = (from: number, before: readonly Way[]): void => {
+    if (from === end) {
+      // Side by side they are equally tall, and stacked equally wide.
+      const lengths = before.map(({ ratio }) => (across ? ratio : 1 / ratio));
+      const total = lengths.reduce((sum, length) => sum + length, 0);
+      ways.push({
+        slice: cut(across, before.map(({ slice }) => slice), lengths), ratio: across ? total : 1 / total,
+        parts: before.flatMap(({ parts }, i) => parts.map((part) => (part * lengths[i]!) / total)),
+      });
+      return;
+    }
+    for (let to = from + 1; to <= end; to++) {
+      if (from === start && to === end) continue;
+      for (const way of waysToCut(ratios, from, to, !across)) go(to, [...before, way]);
+    }
+  };
+  go(start, []);
+  return ways;
 }
 
 /**
  * Whether the large photo can be in the middle without cutting the others much more than around the corner.
  * Once it was there for the first few photos it stays there, so adding photos one by one moves it at most once.
  */
-function middleWorks(photos: readonly Photo[], shape: number): boolean {
+function middleWorks(photos: readonly Photo[], heart: Heart, shape: number): boolean {
   if (photos.length >= ALWAYS_MIDDLE) return true;
-  for (let count = FEWEST_AROUND_MIDDLE; count <= photos.length; count++) {
+  for (let count = FEWEST_AROUND_MIDDLE - 1 + heart.count; count <= photos.length; count++) {
     const first = photos.slice(0, count);
-    const middle = bestAround(first, true, shape, ROUGH_STEPS);
-    const corner = bestAround(first, false, shape, ROUGH_STEPS);
+    const middle = bestAround(first, heart, true, shape, ROUGH_STEPS);
+    const corner = bestAround(first, heart, false, shape, ROUGH_STEPS);
     if (middle && corner && middle.cost <= corner.cost + MIDDLE_COST) return true;
   }
   return false;
 }
 
-/** The least cropped arrangement of the others around the large photo. */
-function bestAround(photos: readonly Photo[], centered: boolean, shape: number, mostSteps = 14): Arranged | undefined {
-  const others = photos.length - 1;
-  const ratio = cellRatio(photos[0]!, 0.4, 4);
-  /** The part of the canvas the large photo should have. */
-  const wanted = 0.32 + 0.6 / (others + 1);
+/** The least cropped arrangement of the others around the large photos. */
+function bestAround(photos: readonly Photo[], heart: Heart, centered: boolean, shape: number, mostSteps: number | "one size" = 14): Arranged | undefined {
+  const others = photos.length - heart.count;
+  const { ratio } = heart;
+  /** The part of the canvas the large photos should have. */
+  const wanted = (heart.count === 1 ? 0.32 : 0.66 - 0.34 / heart.count) + 0.6 / photos.length;
   // Many photos fit almost any space, so fewer sizes are worth trying.
-  const steps = others > 200 ? 3 : others > 40 ? 6 : mostSteps;
-  const stretches = others > 200 ? [1] : others > 40 ? [1, 1.12] : [1, 0.88, 1.12, 1.3];
+  const steps = mostSteps === "one size" ? 1 : others > 200 ? 3 : others > 40 ? 6 : mostSteps;
+  const stretches = others > 200 || mostSteps === "one size" ? [1] : others > 40 ? [1, 1.12] : [1, 0.88, 1.12, 1.3];
   // Around up to 40 photos each side can have its own way. Among more, one pattern all around looks calmer.
   const styles: readonly (readonly Style[])[] =
     others < 12 ? [["rows", "columns"]] : others < 40 ? [["rows"], ["columns"], ["rows", "columns"]] : [["rows"], ["columns"]];
@@ -80,13 +157,13 @@ function bestAround(photos: readonly Photo[], centered: boolean, shape: number, 
       for (const [width, tall] of sizes as [number, number][]) {
         if (width >= shape && tall >= 1) continue;
         const area = width * tall;
-        const sizeCost = Math.log(area / shape / wanted) ** 2 * (others > 12 ? 0.6 : 0.3) + cropCost(width / tall, photos[0]!) * 2;
+        const sizeCost = Math.log(area / shape / wanted) ** 2 * (others > 12 ? 0.6 : 0.3) + cropCost(width / tall, ratio) * 2 + heart.cost;
         if (best && sizeCost >= best.cost) continue;
         const typical = (shape - area) / others;
         const thinnest = Math.sqrt(typical) * (others > 40 ? 1.3 : 0.5);
         for (const around of surroundings(width, tall, shape, centered, thinnest))
           for (const style of styles) {
-            const arranged = arrange(photos, around, width, tall, shape, style, worstCost, halves ? 2 : 1);
+            const arranged = arrange(photos, heart, around, width, tall, shape, style, worstCost, halves ? 2 : 1);
             if (arranged && arranged.cost + sizeCost < (best?.cost ?? Infinity)) best = { slice: arranged.slice, cost: arranged.cost + sizeCost };
           }
       }
@@ -117,14 +194,14 @@ function surroundings(width: number, height: number, shape: number, centered: bo
   return (across > 0 && down > 0 ? [true, false] : [true]).map((bands) => ({ left, right, top, bottom, bands }));
 }
 
-function arrange(photos: readonly Photo[], { left, right, top, bottom, bands }: Surroundings, width: number, height: number, shape: number, styles: readonly Style[], worstCost: number, rivalCost: number): Arranged | undefined {
+function arrange(photos: readonly Photo[], heart: Heart, { left, right, top, bottom, bands }: Surroundings, width: number, height: number, shape: number, styles: readonly Style[], worstCost: number, rivalCost: number): Arranged | undefined {
   const sides: Side[] = bands
     ? [{ width: shape, height: top }, { width: left, height }, { width: right, height }, { width: shape, height: bottom }]
     : [{ width: left, height: 1 }, { width, height: top }, { width, height: bottom }, { width: right, height: 1 }];
-  const counts = shareOut(photos.length - 1, sides);
+  const counts = shareOut(photos.length - heart.count, sides);
   if (!counts) return undefined;
-  const typical = (shape - width * height) / (photos.length - 1);
-  let start = 1;
+  const typical = (shape - width * height) / (photos.length - heart.count);
+  let start = heart.count;
   let cost = 0;
   let largest = 0;
   let worst = 0;
@@ -142,13 +219,13 @@ function arrange(photos: readonly Photo[], { left, right, top, bottom, bands }: 
     return kept.length === 1 ? kept[0]!.part! : cut(across, kept.map(({ part }) => part!), kept.map(({ length }) => length));
   };
   const slice = bands
-    ? stack(false, [slices[0], stack(true, [slices[1], 0, slices[2]], [left, width, right]), slices[3]], [top, height, bottom])
-    : stack(true, [slices[0], stack(false, [slices[1], 0, slices[2]], [top, height, bottom]), slices[3]], [left, width, right]);
+    ? stack(false, [slices[0], stack(true, [slices[1], heart.slice, slices[2]], [left, width, right]), slices[3]], [top, height, bottom])
+    : stack(true, [slices[0], stack(false, [slices[1], heart.slice, slices[2]], [top, height, bottom]), slices[3]], [left, width, right]);
   // The others should look clearly smaller.
-  const rivalry = Math.max(0, Math.log(largest / (width * height * 0.45))) * (largest > width * height ? rivalCost : 1);
+  const rivalry = Math.max(0, Math.log(largest / (width * height * heart.smallest * 0.45))) * (largest > width * height ? rivalCost : 1);
   // Among many photos there is nearly always an arrangement that cuts none by more than about a third.
   if (photos.length >= ALWAYS_MIDDLE) worst += Math.max(0, worst - CUT_BY_A_THIRD) * 0.6;
-  return { slice, cost: cost / (photos.length - 1) + rivalry * rivalry * 0.5 + worst * worstCost };
+  return { slice, cost: cost / (photos.length - heart.count) + rivalry * rivalry * 0.5 + worst * worstCost };
 }
 
 /** Photos by area. Every side gets at least one, or else the sides are of no use. */
@@ -181,7 +258,7 @@ function fill(photos: readonly Photo[], start: number, end: number, side: Side, 
     let worst = 0;
     const visit = (slice: Slice, width: number, height: number): Slice => {
       if (typeof slice === "number") {
-        const crop = cropCost(width / height, part[slice]!);
+        const crop = cropCost(width / height, cellRatio(part[slice]!, 0.4, 4));
         cost += crop + Math.log((width * height) / typical) ** 2 * 0.1;
         worst = Math.max(worst, crop);
         largest = Math.max(largest, width * height);
@@ -200,7 +277,7 @@ function fill(photos: readonly Photo[], start: number, end: number, side: Side, 
 }
 
 /** Losing height counts more than losing width, because that is what cuts off heads. */
-function cropCost(cellShape: number, photo: Photo): number {
-  const crop = Math.log(cellShape / cellRatio(photo, 0.4, 4));
+function cropCost(cellShape: number, ratio: number): number {
+  const crop = Math.log(cellShape / ratio);
   return crop * crop * (crop > 0 ? 1.5 : 1);
 }
