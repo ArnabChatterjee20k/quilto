@@ -1795,6 +1795,38 @@ test("colors from the photos that are found late still reach the previews", asyn
   expect(redness - blueness).toBeGreaterThan(25);
 });
 
+test("a preset chosen while previews still wait for a pause has the colors from the photos", async ({ page }) => {
+  const [red] = await generatePhotos(page, [{ name: "photo.jpg", width: 200, height: 200, color: "#e02020" }]);
+  await page.evaluate(() => {
+    // The pause never ends, as if changes kept coming.
+    const wait = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number) => (ms === 300 ? 0 : wait(run, ms))) as typeof window.setTimeout;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: { id?: number; request?: { task?: string } }, ...rest: []) {
+      if (message.request?.task === "find colors")
+        this.addEventListener("message", ({ data }) => {
+          if (data.id === message.id) document.body.dataset.foundColors = "";
+        });
+      post.call(this, message, ...rest);
+    };
+  });
+  await choose(page, Array(3).fill(red!));
+  await importFinished(page, "3 photos");
+  await expect(page.locator("body")).toHaveAttribute("data-found-colors");
+  await nextFrame(page);
+  await preset(page, "Color mix").click();
+  const { x, y } = await wholeCanvas(page);
+  await expect.poll(async () => {
+    const [redness, , blueness] = await page.evaluate(async (screenshot) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${screenshot}`)).blob());
+      const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data] as [number, number, number];
+    }, (await page.screenshot({ clip: { x: Math.ceil(x) + 4, y: Math.ceil(y) + 4, width: 1, height: 1 } })).toString("base64"));
+    return redness - blueness;
+  }).toBeGreaterThan(25);
+});
+
 test("previews still get drawn after the graphics card was gone for a moment", async ({ page }) => {
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
