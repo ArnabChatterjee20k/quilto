@@ -1,15 +1,18 @@
+import { ADJUSTING } from "./photo-adjusting.ts";
 import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
 import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
-// STYLED adds shadows and frames. Without it nothing of them is in the shader, so plain photos cost what they always did.
+// STYLED adds shadows and frames, and ADJUSTED changes the colors of photos. Without them nothing of that is in the shader,
+// so plain photos cost what they always did.
 
 /** Vertices of one photo or shadow. A shadow is a ring, because nothing of it shows under its own photo. */
 export const VERTICES = { plain: 4, styled: 10 };
 
-export function vertexShader(isStyled: boolean): string {
+export function vertexShader(isStyled: boolean, isAdjusted: boolean): string {
   return `#version 300 es
 ${isStyled ? "#define STYLED" : ""}
+${isAdjusted ? "#define ADJUSTED" : ""}
 layout(location = 0) in vec4 cell;
 layout(location = 1) in vec4 crop;
 layout(location = 2) in vec2 chunkAndLayer;
@@ -28,6 +31,12 @@ flat out vec4 photoAreaPx; // center from the tile's center, and half its size
 flat out float photoRadiusPx;
 uniform float shadowReach; // in deviations
 flat out vec2 shadowPx; // deviation and distance; a deviation below 0 draws the photo
+#endif
+#ifdef ADJUSTED
+layout(location = 8) in vec4 adjustmentOfPhoto;
+layout(location = 9) in float fadeOfPhoto;
+flat out vec4 adjustment;
+flat out float fade;
 #endif
 out vec2 fromCenterPx;
 out vec2 atlasPoint;
@@ -115,6 +124,10 @@ void main() {
     sharperMipLevel = 0.0;
   }
   chunk = int(chunkAndLayer.x);
+#ifdef ADJUSTED
+  adjustment = adjustmentOfPhoto;
+  fade = fadeOfPhoto;
+#endif
   layer = chunkAndLayer.y;
 
 #ifdef STYLED
@@ -134,9 +147,11 @@ void main() {
 }`;
 }
 
-export function fragmentShader(isStyled: boolean): string {
+export function fragmentShader(isStyled: boolean, isAdjusted: boolean): string {
+  const shownColor = isAdjusted ? "adjusted(photoColor())" : "photoColor()";
   return `#version 300 es
 ${isStyled ? "#define STYLED" : ""}
+${isAdjusted ? "#define ADJUSTED" : ""}
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
@@ -193,7 +208,7 @@ vec4 photoColor() {
   vec4 copyColor = textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
   return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
 }
-
+${isAdjusted ? ADJUSTING : ""}
 #ifdef STYLED
 /** How far outside a rounded rectangle around 0 a point is. Negative inside. */
 float outsideOf(vec2 point, vec2 halfSize, float radius) {
@@ -261,7 +276,7 @@ vec4 framedColor(vec2 tilePointPx, float outsidePx) {
   // The photo drawn on top later has the same smooth edge. A pixel more of the border keeps a line from showing there.
   if (leavesOutPhotos) return isPaper ? frame : frame * clamp(1.5 + outsidePhotoPx, 0.0, 1.0);
   if (inPhoto == 0.0) return frame;
-  vec4 photo = photoColor();
+  vec4 photo = ${shownColor};
   return photo * inPhoto + frame * (1.0 - inPhoto * (isPaper ? photo.a : 1.0));
 }
 #endif
@@ -289,6 +304,6 @@ void main() {
     return;
   }
 #endif
-  color = photoColor() * coverage;
+  color = ${shownColor} * coverage;
 }`;
 }
