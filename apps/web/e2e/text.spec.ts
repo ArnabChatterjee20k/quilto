@@ -19,6 +19,19 @@ test.afterEach(() => {
   expect(pageErrors).toEqual([]);
 });
 
+test("a long text or a long word stays in one line of its section's heading", async ({ page }) => {
+  await addText(page, "Mia");
+  const heading = page.locator("#text-section > summary");
+  const { height } = (await heading.boundingBox())!;
+  for (const words of ["Our long summer by the sea with all of the cousins, and the dog. ".repeat(3).trim(), "Donaudampfschifffahrtsgesellschaftskapitän".repeat(2)]) {
+    await page.locator("#text-words").fill(words);
+    await expect(page.locator("#text-summary")).toHaveText(words);
+    expect((await heading.boundingBox())!.height).toBe(height);
+    expect(await page.locator("aside").evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+    await expect(heading.getByText("Text", { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test("a typed text is one undo step, and presets, layouts, sizes and Shuffle leave it", async ({ page }) => {
   await addText(page, "Mia is 7! 100+ - 0");
   await expect(page.locator("#text-words")).toHaveValue("Mia is 7! 100+ - 0");
@@ -1033,7 +1046,7 @@ test("an open text offers the colors of new photos as soon as they are found", a
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
       // Until nothing else asks for a frame any more.
-      if (message.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
+      if (message?.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
       else post.call(this, message, ...rest);
     };
   });

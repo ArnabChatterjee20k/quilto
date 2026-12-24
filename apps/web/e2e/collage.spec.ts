@@ -2077,7 +2077,7 @@ test("colors from the photos that are found late still reach the previews", asyn
     const post = Worker.prototype.postMessage;
     const held: (() => void)[] = [];
     Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
-      if (message.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
+      if (message?.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
       else post.call(this, message, ...rest);
     };
     (window as unknown as { findColors: () => number }).findColors = () => {
@@ -2109,7 +2109,7 @@ test("a preset chosen while previews still wait for a pause has the colors from 
     window.setTimeout = ((run: () => void, ms?: number) => (ms === 300 ? 0 : wait(run, ms))) as typeof window.setTimeout;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message: { id?: number; request?: { task?: string } }, ...rest: []) {
-      if (message.request?.task === "find colors")
+      if (message?.request?.task === "find colors")
         this.addEventListener("message", ({ data }) => {
           if (data.id === message.id) document.body.dataset.foundColors = "";
         });
@@ -2493,6 +2493,65 @@ test("only the collage is drawn while a slider is held, and previews and the bac
     if (name === "background-angle") await expect.poll(async () => (await taken()).small).toContain("background-swatch");
     if (name === "brightness" || name === "contrast") await expect.poll(async () => (await taken()).previews).toBeGreaterThan(0);
     await previewsDrawn(page);
+  }
+});
+
+test("Shuffle puts others between photos of the same thing, but doesn't move a locked one", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const [ofSeries, ofOthers] = [colors[0]!, colors[1]!];
+  const series = [{ place: 1 }, { place: 1, zoom: 1.25, x: 0.05 }, { place: 1, zoom: 1.1, x: -0.06 }, { place: 1, zoom: 0.9 }];
+  const scenes = [...series, ...[2, 3, 4, 5, 6].map((place) => ({ place }))];
+  const compared = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike") }).then((worker) => worker.waitForEvent("close"));
+  await choose(page, await generatePhotos(page, scenes.map((scene, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color: i < series.length ? ofSeries : ofOthers, scene }))));
+  await importFinished(page, "9 photos");
+  await compared;
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  const places = await photoMiddles(page, 9, { layout: { kind: "grid", columns: 3 } }, Array(9).fill([3, 2]));
+  await page.mouse.click(places[0]!.x, places[0]!.y);
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  for (let i = 0; i < 8; i++) {
+    await shuffleUnhurried(page);
+    await nextFrame(page);
+    const at = (await colorsAt(page, places)).flatMap((color, place) => (isAlmost(color, ofSeries) ? [place] : []));
+    expect(at.length).toBe(4);
+    expect(at[0]).toBe(0);
+    for (const one of at) expect(at.filter((other) => other - one === 3 || (other - one === 1 && other % 3 > 0)), `${at}`).toEqual([]);
+  }
+});
+
+test("Shuffle keeps photos of the same thing apart when one photo is much larger than the others", async ({ page }) => {
+  test.slow(); // Many screenshots.
+  const count = 12;
+  const [ofSeries, ofOthers] = [colors[0]!, colors[1]!];
+  const scenes = [{ place: 1 }, { place: 1, zoom: 1.25, x: 0.05 }, { place: 1, zoom: 1.1, x: -0.06 }, ...Array.from({ length: count - 3 }, (_, i) => ({ place: i + 2 }))];
+  const compared = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike") }).then((worker) => worker.waitForEvent("close"));
+  await choose(page, await generatePhotos(page, scenes.map((scene, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color: i < 3 ? ofSeries : ofOthers, scene }))));
+  await importFinished(page, `${count} photos`);
+  await compared;
+  await preset(page, "Spotlight").click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  const choices = { ...startingChoices, ...lookOf(collagePresets.find(({ id }) => id === "spotlight")!, { ids: [], colors: [] }) };
+  const sizes = Array(count).fill([3, 2]);
+  const middles = await photoMiddles(page, count, choices, sizes);
+  const placements = placePhotos(sizes.map(([width, height], i) => ({ id: `${i}`, width, height })), collageFrom(choices, count));
+  /** Whether two places have a side in common, by where their edges are. */
+  const haveSameSide = (one: number, other: number) => {
+    const [a, b] = [one, other].map((i) => placements.subarray(i * 4, i * 4 + 4)) as [Float32Array, Float32Array];
+    const between = (axis: 0 | 1) => Math.max(a[axis]!, b[axis]!) - Math.min(a[axis]! + a[axis + 2]!, b[axis]! + b[axis + 2]!);
+    return Math.max(between(0), between(1)) < 40 && Math.min(between(0), between(1)) < -20;
+  };
+  for (let i = 0; i < 10; i++) {
+    await shuffleUnhurried(page);
+    await nextFrame(page);
+    // The shapes in a small photo mix a little with its middle.
+    const at = (await colorsAt(page, middles)).flatMap((color, place) => (colorDistance(color, [...Buffer.from(ofSeries.slice(1), "hex")]) < 40 ? [place] : []));
+    expect(at.length).toBe(3);
+    for (const one of at) expect(at.filter((other) => other < one && haveSameSide(one, other)), `${at}`).toEqual([]);
   }
 });
 
@@ -5810,6 +5869,16 @@ async function wholeCanvas(page: Page, choices: Partial<CollageChoices> = {}, ro
   const { canvas } = collageFrom({ ...startingChoices, ...choices }, 1);
   const { scale, offsetX, offsetY } = fitView(canvas, { width: stage.width - side * 2, height: stage.height - side - below - roomForSaving }, 0);
   return { x: stage.x + side + offsetX, y: stage.y + side + offsetY, width: canvas.width * scale, height: canvas.height * scale, scale };
+}
+
+/** Shuffle looks for a good order for some milliseconds, which is long enough only on a machine that isn't busy. Here each look at the clock takes a little time instead. */
+async function shuffleUnhurried(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    let time = performance.now();
+    performance.now = () => (time += 0.02);
+    document.querySelector<HTMLElement>("#shuffle")!.click();
+    delete (performance as Partial<Performance>).now; // The browser's own is there again.
+  });
 }
 
 /** Where the middle of each photo is on the page. */

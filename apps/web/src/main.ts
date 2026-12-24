@@ -3,6 +3,7 @@ import { cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, outlineOf
 import type { CanvasSize, Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { createAlikePhotos } from "./alike-photos.ts";
 import { createAllPhotos } from "./all-photos.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
@@ -184,7 +185,12 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
 }, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
-const searchPause = createQuietTime(500, () => library.goOnFindingFaces());
+const searchPause = createQuietTime(500, () => {
+  library.goOnFindingFaces();
+  alikePhotos.goOn();
+});
+/** For Shuffle. It takes long, so it stops when the person does something. */
+const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
 const sharperPhotos = createSharperPhotos(renderer, {
   get isImporting() {
     return library.isImporting;
@@ -312,7 +318,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   nameOf: (id) => library.fileOf(id).name,
 })));
 const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame, () => !hasFirstPhotos() || (isReturning && preparation.isUnderway), () => isComingBack);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame, () => !hasFirstPhotos() || (isReturning && preparation.isUnderway), () => isComingBack);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
@@ -442,7 +448,14 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  get graphicsStops() {
+    return graphicsStops;
+  },
   loadFonts: () => textPicking.loadFonts(),
+  blurBackground(blur) {
+    const { background } = editing.choices;
+    if ("blur" in background) editing.change("Background blur", { background: { ...background, blur } });
+  },
   countCutPhotos: () => findCutPhotos().length,
   showCutPhotos() {
     everybodyNote.look();
@@ -598,6 +611,7 @@ const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
+  alikePhotos.goOn();
   makeRoomForMessages();
 });
 for (const message of [...savingMessages, element("photo-round"), element("kept-note"), element("added-twice"), element("everybody-note")]) messageSizes.observe(message);
@@ -704,10 +718,13 @@ function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof kee
   }
 }
 
+let graphicsStops = 0;
+
 /** The graphics can stop at any time, as when the driver fails. The renderer draws again once they are back. */
 function watchGraphics(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   canvas.addEventListener("webglcontextlost", () => {
+    graphicsStops++;
     timer ??= setTimeout(() => {
       showKeptWithoutGraphics();
       element("graphics-stopped").hidden = false;
@@ -718,6 +735,9 @@ function watchGraphics(): void {
     timer = undefined;
     element("graphics-stopped").hidden = true;
   });
+  // The previews, marks and texts are lost as well, and come back at other times.
+  for (const [news, isLost] of [["webglcontextlost", true], ["contextlost", true], ["webglcontextrestored", false], ["contextrestored", false]] as const)
+    addEventListener(news, ({ target }) => (target as HTMLElement).toggleAttribute?.("data-is-lost", isLost), { capture: true });
 }
 
 function showKeptWithoutGraphics(): void {
@@ -1163,8 +1183,10 @@ function drawCollageFrame(): void {
   isCollageDue = false;
   drawnAt = performance.now();
   const finished = library.takeArrivals(isComingBack);
-  if (finished) finishImport(finished);
-  else if (isComingBack && isReturning && hasFirstPhotos()) preparation.goOn();
+  if (finished) {
+    finishImport(finished);
+    alikePhotos.goOn();
+  } else if (isComingBack && isReturning && hasFirstPhotos()) preparation.goOn();
   if (isBringingBack && !library.isBringingBack) {
     isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
