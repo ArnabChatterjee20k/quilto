@@ -15,6 +15,7 @@ import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
+import type { PictureScale } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
@@ -30,6 +31,7 @@ import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
+import { createPhotoRounds } from "./photo-rounds.ts";
 import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
@@ -40,7 +42,6 @@ import { createSettings, layoutWithLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
-import { createSoftPhotosNote } from "./soft-photos-note.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
@@ -93,7 +94,7 @@ let stageResized = true;
 let savingRowHeight = 0;
 /** Of the message about the kept collage. */
 let keptNoteHeight = 0;
-let softNoteHeight = 0;
+let roundNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
 /** What the photos were last told to leave free. */
@@ -332,7 +333,10 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   loadFonts: () => textPicking.loadFonts(),
-  showSoftPhotos: (choice) => softPhotosNote.start(choice),
+  showSoftPhotos(choice) {
+    smallFor = choice;
+    smallPhotos.start();
+  },
   pickText(id) {
     picking.unpick();
     textPicking.pick(id);
@@ -342,17 +346,24 @@ const exporting = createExporting({
   if (facesAreDue) requestFrame();
 });
 
-const softPhotosNote = createSoftPhotosNote((choice) => {
-  const { choices } = editing;
-  const collage = collageNow();
-  const factor = pictureScales[choice](collage.canvas);
-  const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size)));
-  const softIds = new Set(soft.map((index) => drawn.ids[index]!));
-  return choices.photoIds.filter((id) => softIds.has(id)); // In Freeform the drawn ones are in another order.
-}, (id) => {
+const photoRounds = createPhotoRounds((id) => {
   textPicking.pick(undefined);
   picking.pick(id);
 }, keepFocus);
+/** The choice in Export whose print the small photos are too small for. */
+let smallFor: PictureScale = "full-quality";
+const smallPhotos = photoRounds.add({
+  label: "Photos too small for the print",
+  next: "Next small photo",
+  find() {
+    const { choices } = editing;
+    const collage = collageNow();
+    const factor = pictureScales[smallFor](collage.canvas);
+    const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size)));
+    const softIds = new Set(soft.map((index) => drawn.ids[index]!));
+    return choices.photoIds.filter((id) => softIds.has(id)); // In Freeform the drawn ones are in another order.
+  },
+});
 
 const dropTargets: DropTargets = {
   photoAt({ target, clientX, clientY }) {
@@ -409,10 +420,10 @@ const savingMessages = [element("saving"), element("saving-result")];
 const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
   const height = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
-  const softHeight = element("soft-photos").offsetHeight;
-  savingRoomChanged ||= height !== savingRowHeight || softHeight !== softNoteHeight;
+  const roundHeight = element("photo-round").offsetHeight;
+  savingRoomChanged ||= height !== savingRowHeight || roundHeight !== roundNoteHeight;
   savingRowHeight = height;
-  softNoteHeight = softHeight;
+  roundNoteHeight = roundHeight;
   keptNoteHeight = Math.max(element("kept-note").offsetHeight, element("added-twice").offsetHeight);
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
@@ -423,7 +434,7 @@ listenForPress((nowPressed) => {
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
   makeRoomForMessages();
 });
-for (const message of [...savingMessages, element("soft-photos"), element("kept-note"), element("added-twice")]) messageSizes.observe(message);
+for (const message of [...savingMessages, element("photo-round"), element("kept-note"), element("added-twice")]) messageSizes.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -673,9 +684,9 @@ function freeArea(messagesHeight: number, rowsHeight = heightOfRows()) {
   return { x: side, y: side, width: width - side * 2, height: height - side - bottom };
 }
 
-/** Of the messages above the usual ones: about saving, and about photos that are too small. */
+/** Of the messages above the usual ones: about saving, and the one that leads through photos. */
 function heightOfRows(): number {
-  return [savingRowHeight, softNoteHeight].reduce((sum, height) => sum + (height > 0 ? height + 10 : 0), 0);
+  return [savingRowHeight, roundNoteHeight].reduce((sum, height) => sum + (height > 0 ? height + 10 : 0), 0);
 }
 
 /** For the photo toolbar and all other messages. */
@@ -1015,7 +1026,7 @@ function sendCollage(): void {
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
   renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf));
-  softPhotosNote.follow();
+  photoRounds.follow();
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */

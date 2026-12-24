@@ -993,9 +993,9 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* One at a time. These last, so they wait. */
-#stage:has(#soft-photos:not([hidden])) :is(#added-twice, #kept-note),
-#stage:has(#skipped[data-is-new]:not([hidden])) #soft-photos,
-#stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #soft-photos,
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note),
+#stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
+#stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
@@ -1047,7 +1047,7 @@ ui-progress-indicator {
 }
 
 /* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #soft-photos) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #photo-round) {
   bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
 }
 
@@ -1980,7 +1980,7 @@ body[data-keyboard] {
   height: var(--visible-height);
 
   & > :is(header, #panel-choice, #presets),
-  & :is(#text-toolbar, #soft-photos, #zoom, #collage-facts),
+  & :is(#text-toolbar, #photo-round, #zoom, #collage-facts),
   & aside > details:not(#text-section),
   & #text-section > summary,
   & #text-section .controls > :not(#text-controls),
