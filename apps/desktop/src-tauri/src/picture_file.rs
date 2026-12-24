@@ -9,8 +9,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request};
-use tauri::{State, Window};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{State, WebviewWindow};
+
+use crate::closing::Questions;
+#[cfg(target_os = "linux")]
+use crate::linux::ask_for_file;
 
 /// Why nothing was saved, in the names that the page's `saveFile` promises.
 #[derive(Debug, PartialEq, Serialize)]
@@ -126,28 +129,27 @@ pub struct ChosenPlace {
     folder: String,
 }
 
-/// Gives nothing when the person closed the dialog.
+/// The ending of a file name. Nothing when this is no name for a file.
+fn ending_of(name: &str) -> Option<&str> {
+    let path = Path::new(name);
+    if path.file_name() != Some(OsStr::new(name)) || name.contains(char::is_control) {
+        return None;
+    }
+    path.extension()?.to_str()
+}
+
+/// Gives nothing when the person closed the dialog, or the app.
 #[tauri::command(async)]
 pub fn choose_picture_file(
-    window: Window,
+    window: WebviewWindow,
+    questions: State<Questions>,
     open: State<OpenPicture>,
     name: &str,
 ) -> Result<Option<ChosenPlace>, Problem> {
-    let suggested = Path::new(name)
-        .file_name()
-        .unwrap_or(OsStr::new("collage.png"))
-        .to_string_lossy();
-    let ending = Path::new(&*suggested).extension().unwrap_or_default().to_string_lossy();
-    let dialog = window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_file_name(&*suggested)
-        .add_filter(ending.to_uppercase(), &[&*ending]);
-    let Some(chosen) = dialog.blocking_save_file() else {
+    let ending = ending_of(name).ok_or(io::Error::from(io::ErrorKind::InvalidFilename))?;
+    let Some(chosen) = questions.ask_for_file(|| ask_for_file(&window, name, ending))? else {
         return Ok(None);
     };
-    let chosen = chosen.into_path().map_err(|_| Problem::Other)?;
     let folder = chosen
         .parent()
         .and_then(Path::file_name)
@@ -156,6 +158,17 @@ pub fn choose_picture_file(
         .into_owned();
     let picture = open.open(chosen)?;
     Ok(Some(ChosenPlace { picture, folder }))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ask_for_file(window: &WebviewWindow, name: &str, ending: &str) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let dialog = window.dialog().file().set_parent(window).set_file_name(name);
+    let chosen = dialog
+        .add_filter(ending.to_uppercase(), &[ending])
+        .blocking_save_file()?;
+    chosen.into_path().ok()
 }
 
 /// Adds the bytes in the request's body to the end. The header `picture` has the number.
@@ -277,6 +290,17 @@ mod tests {
         let first = UnfinishedPicture::create(chosen.clone()).unwrap();
         assert!(UnfinishedPicture::create(chosen).is_err());
         assert!(first.unfinished.exists());
+    }
+
+    #[test]
+    fn takes_only_names_that_a_file_can_have() {
+        assert_eq!(ending_of("Lake days, story.png"), Some("png"));
+        assert_eq!(ending_of("Été 🎉 v1.2.jpg"), Some("jpg"));
+        for name in [
+            "", ".", "..", "collage", ".png", "a/b.png", "/b.png", "b.png/", "a\0b.png", "a\nb.png", "b.png\0",
+        ] {
+            assert_eq!(ending_of(name), None, "{name:?}");
+        }
     }
 
     #[test]

@@ -243,6 +243,9 @@ test("only locks and settings for later changes leave the picture as it was", ()
   const before = editing.choices;
   editing.startDrag("Gap");
   expect(looksTheSame(editing.choices, before)).toBe(true);
-  for (const unseen of [{ lockedPhotoIds: ["a"] }, { keepLayout: true }, { keepBackground: true }, { presetId: "classic" }, { enlargedPhotoId: "a" }]) expect(looksTheSame({ ...before, ...unseen }, before)).toBe(true);
+  for (const unseen of [{ lockedPhotoIds: ["a"] }, { keepLayout: true }, { keepBackground: true }, { presetId: "classic" }, { largePhotoIds: ["a"] }]) expect(looksTheSame({ ...before, ...unseen }, before)).toBe(true);
+  const large = { ...before, photoIds: [..."abcdef"], layout: { kind: "feature", at: "corner" }, largePhotoIds: ["a", "b"] } as const;
+  expect(looksTheSame({ ...large, largePhotoIds: ["a"] }, large)).toBe(false);
+  expect(looksTheSame({ ...large, layout: before.layout, largePhotoIds: ["a"] }, { ...large, layout: before.layout })).toBe(true);
   for (const seen of [{ photoIds: ["a"] }, { gap: 20 }, { crops: { a: { zoom: 2 } } }, { size: "A4 print" }, { texts: [title] }, { later: 1 }]) expect(looksTheSame(before, { ...before, ...seen } as typeof before)).toBe(false);
 });
