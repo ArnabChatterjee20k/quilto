@@ -1202,6 +1202,9 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   await expect(page.getByRole("button", { name: "Swap" })).toBeDisabled();
   await page.getByRole("button", { name: "Done" }).click();
   await drag(page, first, second);
+  const note = page.locator("#locked-note");
+  await expect(note).toBeVisible();
+  await expect(note).toBeHidden(); // It covers the middle of the photo.
   await expectPhotoColors(page, [blue, green, red, yellow]);
   await page.keyboard.press("0");
   // The lock and the three swaps. The refused swap left no step.
