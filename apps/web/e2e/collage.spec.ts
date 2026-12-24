@@ -5099,6 +5099,7 @@ async function startCropping(page: Page): Promise<{ frame: Box; whole: Box }> {
 }
 
 async function boxOf(page: Page, selector: string): Promise<Box> {
+  await expect(page.locator(selector)).toBeVisible(); // The ring comes with the next frame, for example.
   return (await page.locator(selector).boundingBox())!;
 }
 
