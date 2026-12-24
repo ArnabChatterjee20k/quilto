@@ -1,7 +1,7 @@
 import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
-import type { KeptPicture } from "./kept-collage.ts";
+import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import type { KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 
 /** How long nothing must change before the choices are written. */
@@ -31,6 +31,8 @@ export interface CollageKeeping {
   open(onComing: () => void): Promise<OpenedCollage & { readonly pictures: readonly OpenedPicture[] }>;
   /** Call it after every change. Nothing is written while `isDragging`. */
   noteChange(choices: CollageChoices, isDragging: boolean): void;
+  /** The shapes of added photos are known. They can move the others. */
+  noteImported(): void;
   addPicture(id: string, picture: Omit<KeptPicture, "name" | "fileSize" | "fileDate">, file: File): void;
   /** After its picture. */
   addFaces(id: string, faces: readonly FaceBox[]): void;
@@ -46,7 +48,7 @@ export interface CollageKeeping {
   readonly isUnkept: boolean;
 }
 
-export function createCollageKeeping(nameOf: (photoId: string) => string, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[], leftCount: number) => void, onState: (state: KeepingState) => void): CollageKeeping {
+export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[], leftCount: number) => void, onState: (state: KeepingState) => void): CollageKeeping {
   const worker = new Worker(new URL("./keeping-worker.ts", import.meta.url), { type: "module" });
   const ask = (request: KeepingRequest) => worker.postMessage(request);
   const pictures: OpenedPicture[] = [];
@@ -66,7 +68,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
   function write(): void {
     clearTimeout(timer);
     if (!unwritten) return;
-    ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf) });
+    ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten) });
     written = unwritten;
     unwritten = undefined;
   }
@@ -129,6 +131,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
       // Photos come and go in one step.
       if (choices.photoIds !== written?.photoIds) write();
       else timer = setTimeout(write, SETTLED_MS);
+    },
+    noteImported() {
+      // What was opened was kept with its shapes, and what is still unwritten comes soon.
+      if (unwritten || written === opened) return;
+      unwritten = written;
+      write();
     },
     addPicture(id, picture, file) {
       ask({ task: "keep picture", id, picture: { ...picture, name: file.name }, file });

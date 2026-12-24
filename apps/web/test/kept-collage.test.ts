@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { collagePresets, lookOf } from "@quilto/engine";
 import type { Background, CollageText, Layout } from "@quilto/engine";
-import { cornersChoice, mostSpacing, startingChoices, widestMargin } from "../src/collage-choices.ts";
+import { cornersChoice, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
 import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
@@ -16,7 +16,7 @@ const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, enlargedPhotoId: "photo-3",
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground, presetId: null,
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }],
@@ -58,40 +58,20 @@ describe("readCollage", () => {
       }
   });
 
-  it("loses only the swap that is broken", () => {
-    const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4", "photo-5", "photo-6"];
-    const fine = { "photo-0": "photo-1", "photo-1": "photo-0" }, turn = { "photo-2": "photo-3", "photo-3": "photo-4", "photo-4": "photo-2" };
+  it("loses only the taken place that is broken", () => {
+    const photoIds = ["photo-0", "photo-1", "photo-2", "photo-3", "photo-4"];
     const opened = (placesTaken: unknown) => read({ ...stored, choices: { ...choices, photoIds, crops: {}, placesTaken } });
-    expect(opened({ ...fine, ...turn })).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: false });
-    for (const broken of [
-      { "photo-5": 7 }, { "photo-5": null }, { "photo-5": "photo-5" }, { "photo-5": "photo-99", "photo-99": "photo-5" }, { "image-1": "photo-5", "photo-5": "image-1" },
-      { "photo-5": "photo-6" }, JSON.parse('{ "__proto__": "photo-5", "photo-5": "__proto__" }'), { ...turn, "photo-4": "photo-5" },
-    ]) {
-      const { choices: { placesTaken }, isRepaired } = opened({ ...fine, ...broken });
-      expect(placesTaken).toEqual(fine);
-      expect(isRepaired).toBe(true);
-    }
-    // Who claims a place that a good swap has loses only its own.
-    for (const broken of [{ "photo-5": "photo-2" }, { "photo-5": "photo-2", "photo-6": "photo-5" }, { "photo-5": "photo-2", "photo-6": "photo-0" }])
-      for (const placesTaken of [{ ...broken, ...fine, ...turn }, { ...fine, ...turn, ...broken }])
-        expect(opened(placesTaken)).toMatchObject({ choices: { placesTaken: { ...fine, ...turn } }, isRepaired: true });
-  });
-
-  it("never gives two photos one place, however broken the swaps are", () => {
-    let state = 7;
-    const random = (below: number) => (state = (state * 16807) % 2147483647) % below;
-    const photoIds = Array.from({ length: 8 }, (_, i) => `photo-${i}`);
-    for (let i = 0; i < 500; i++) {
-      const claims = Object.fromEntries(photoIds.filter(() => random(4) > 0).map((id) => [id, `photo-${random(9)}`]));
-      const { placesTaken } = read({ ...stored, choices: { ...choices, photoIds, crops: {}, placesTaken: claims } }).choices;
-      const places = Object.values(placesTaken);
-      expect(new Set(places)).toEqual(new Set(Object.keys(placesTaken)));
-      expect(new Set(places).size).toBe(places.length);
-      // Nothing good is lost: following a photo that lost its place never leads back to it.
-      for (const id of Object.keys(claims).filter((id) => !(id in placesTaken))) {
-        let at: string | undefined = claims[id];
-        for (let steps = 0; steps < 9 && at !== id; steps++) at = at === undefined ? undefined : claims[at];
-        if (claims[id] !== id) expect(at).not.toBe(id);
+    const swap = { "photo-0": "photo-1", "photo-1": "photo-0" };
+    // Half a swap, after the other photo was made large, and two in the shape of one, after that one was swapped again.
+    for (const fine of [swap, { "photo-0": "photo-1" }, { "photo-0": "photo-1", "photo-1": "photo-2", "photo-2": "photo-1" }]) {
+      expect(opened(fine)).toMatchObject({ choices: { placesTaken: fine }, isRepaired: false });
+      for (const broken of [
+        { "photo-4": 7 }, { "photo-4": null }, { "photo-4": "photo-99" }, { "photo-99": "photo-4" }, { "photo-4": "image-1" }, { "image-1": "photo-4" },
+        JSON.parse('{ "__proto__": "photo-4", "photo-4": "__proto__" }'),
+      ]) {
+        const { choices: { placesTaken }, isRepaired } = opened({ ...fine, ...broken });
+        expect(placesTaken).toEqual(fine);
+        expect(isRepaired).toBe(true);
       }
     }
   });
@@ -159,6 +139,25 @@ describe("readCollage", () => {
     }
   });
 
+  it("keeps which look the spaces came with, only while they are as they were stored", () => {
+    const own = { ...choices, gap: 9, margin: 40, corners: 12, spacesFrom: "circles", cornersFrom: "blush" };
+    const opened = (changed: object) => { const { spacesFrom, cornersFrom } = read({ ...stored, choices: { ...own, ...changed } }).choices; return [spacesFrom, cornersFrom]; };
+    expect(opened({})).toEqual(["circles", "blush"]);
+    for (const broken of [{ gap: -1 }, { margin: "wide" }, { spacesFrom: "from a later Quilto" }, { spacesFrom: 3 }, { spacesFrom: "__proto__" }]) expect(opened(broken)).toEqual([null, "blush"]);
+    for (const broken of [{ corners: -1 }, { cornersFrom: "from a later Quilto" }, { cornersFrom: {} }]) expect(opened(broken)).toEqual(["circles", null]);
+  });
+
+  it("takes the spaces of a collage from before that for the person's own, and shows them as before", () => {
+    const { spacesFrom: _, cornersFrom: __, ...older } = { ...startingChoices, photoIds: [] as string[] };
+    for (const [count, gap] of [[3, "auto"], [24, "auto"], [40, 11], [200, 5], [1000, 2]] as const) {
+      const photoIds = Array.from({ length: count }, (_, i) => `photo-${i}`);
+      const { choices: opened, isRepaired } = read({ ...stored, photoNames: [], choices: { ...older, photoIds } }, new Set(photoIds));
+      expect(opened).toMatchObject({ gap, margin: 56, spacesFrom: null, cornersFrom: null });
+      expect(isRepaired).toBe(false);
+      expect(withSpacesFor(opened, [...photoIds, "photo-5000"])).toEqual({ ...opened, photoIds: [...photoIds, "photo-5000"] });
+    }
+  });
+
   it("keeps every kind of layout", () => {
     const layouts: { [Kind in Layout["kind"]]: Extract<Layout, { kind: Kind }> } = {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
@@ -201,6 +200,8 @@ describe("readCollage", () => {
       adjustments: [null, 4, "vivid", []],
       texts: [null, "Hi", {}, { length: 1 }],
       presetId: [3, {}],
+      spacesFrom: [3, {}],
+      cornersFrom: [3, {}],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {
