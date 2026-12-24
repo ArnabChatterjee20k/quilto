@@ -260,7 +260,7 @@ const exporting = createExporting({
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf),
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf), adjustments: [],
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
     };
   },
@@ -332,7 +332,6 @@ const makeRoomForMessages = () => {
   requestFrame();
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
-setTimeout(prepareStyles, 300); // When the page has been shown.
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   makeRoomForMessages();
@@ -769,20 +768,6 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   isComingBack = false;
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
-}
-
-/**
- * Draws a shadow and a frame once where nobody sees them. The graphics card prepares them the first time, which can take
- * over a second on a slow one. On the start screen that disturbs nothing, and right after the first photos it would.
- */
-function prepareStyles(): void {
-  if (editing.choices.photoIds.length > 0) return; // The previews are about to do it.
-  const photoStyle = { shadow: { strength: 0.5, softness: 10, distance: 5 }, frame: { kind: "print", width: 5 } } as const;
-  renderer.setCollage({ ...collageNow(), photoStyle }, ["none"], Float32Array.of(-1000, -1000, 100, 100));
-  renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
-  renderer.draw();
-  layoutChanged = true;
-  requestFrame();
 }
 
 function placeAll(): void {
