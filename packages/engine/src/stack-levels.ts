@@ -6,7 +6,8 @@ const TOUCHING = 0.005;
 /**
  * How high each tile lies: 0 on the canvas, otherwise one more than the highest tile it covers a part of. Tiles on the
  * same level never overlap. Drawing level by level, first all shadows of a level and then its photos, keeps the stacking
- * order and lets no shadow fall on a neighbour that only touches. Photos in a grid are all on level 0.
+ * order, and tiles on the same level never shade each other. Photos in a grid are all on level 0. A tile that lies on
+ * another one is raised, so it shades every lower tile near it, also one it only touches.
  */
 export function stackLevels(placements: Placements, angles?: Float32Array): Uint32Array {
   const count = Math.floor(placements.length / 4);
