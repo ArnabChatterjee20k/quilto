@@ -1264,6 +1264,14 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 }
 
 @media (width < 360px) {
+  .message .row > :first-child {
+    height: auto; /* The text can need two lines. */
+  }
+
+  .message .hint {
+    display: none;
+  }
+
   header {
     gap: 2px;
     padding: 8px;

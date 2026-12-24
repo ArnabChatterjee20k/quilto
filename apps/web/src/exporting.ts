@@ -16,10 +16,11 @@ export interface ExportedCollage {
 }
 
 export interface Exporting {
-  /** Whether there is something to export. */
-  allow(isPossible: boolean): void;
-  /** The collage is gone. A save of it goes on, but its messages say which collage they are about and don't stay. */
-  startOver(): void;
+  /**
+   * The photos in the collage now, and whether it can be exported. Once none of the saved photos are left, as after Start
+   * over, a save goes on, but its messages say that they are about the earlier collage and don't stay. Undo ends that.
+   */
+  follow(photoIds: readonly string[], isPossible: boolean): void;
 }
 
 /** How long the message that a picture was saved stays. */
@@ -46,8 +47,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const names = element<HTMLDetailsElement>("unreadable-names");
   let isPossible = false;
   let current: PictureSaving | undefined;
-  /** Whether it saves the collage from before Start over. */
+  let photoIds: readonly string[] = [];
+  /** The ones in the last save. */
+  let savedIds: ReadonlySet<string> = new Set();
   let isOfEarlierCollage = false;
+  /** Of the last save, while its message is there. */
+  let shownOutcome: "saved" | PictureProblem | undefined;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showButton = () => (button.disabled = !isPossible || current !== undefined);
@@ -97,8 +102,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     progress.value = 0;
     element("saving-percent").textContent = "0%";
     dismissResult();
-    isOfEarlierCollage = false;
-    element("saving-text").textContent = "Saving your collage.";
+    savedIds = new Set(photoIds);
+    showWhichCollage();
     saving.hidden = false;
     content.setAttribute("final-focus", "#cancel-saving"); // The Export button is about to be off.
     dialog.open = false;
@@ -107,6 +112,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const outcome = await thisSaving.result; // Never settles when it is canceled.
     stop();
     showResult(outcome);
+  }
+
+  function showWhichCollage(): void {
+    isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
+    element("saving-text").textContent = isOfEarlierCollage ? "Saving the earlier collage." : "Saving your collage.";
   }
 
   function stop(): void {
@@ -123,9 +133,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   function showResult(outcome: "saved" | PictureProblem): void {
+    clearTimeout(resultTimer);
+    shownOutcome = outcome;
     const isSaved = outcome === "saved";
     const text = isOfEarlierCollage
-      ? isSaved ? "The earlier collage is now in Downloads" : "The earlier collage was not saved. To try again, bring it back with Undo."
+      ? isSaved ? "The earlier collage is now in Downloads" : "The earlier collage was not saved. To try again, bring it back with Undo or Redo."
       : isSaved ? "Your collage is now in Downloads" : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
     const unreadable = !isOfEarlierCollage && typeof outcome === "object" && outcome.kind === "unreadable photos" ? outcome.names : [];
@@ -148,18 +160,20 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   function dismissResult(): void {
     clearTimeout(resultTimer);
+    shownOutcome = undefined;
     result.hidden = true;
   }
 
   return {
-    allow(nowPossible) {
+    follow(nowIds, nowPossible) {
+      photoIds = nowIds;
       isPossible = nowPossible;
       showButton();
-    },
-    startOver() {
-      dismissResult();
-      isOfEarlierCollage = true;
-      element("saving-text").textContent = "Saving the earlier collage.";
+      const wasOfEarlier = isOfEarlierCollage;
+      showWhichCollage();
+      if (isOfEarlierCollage === wasOfEarlier || !shownOutcome) return;
+      if (isOfEarlierCollage) dismissResult();
+      else showResult(shownOutcome); // Its advice to use Undo would now take back another step.
     },
   };
 }
