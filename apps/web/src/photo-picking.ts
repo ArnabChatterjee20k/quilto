@@ -439,9 +439,10 @@ export function createPhotoPicking(
   }
 
   function rememberPick(): () => void {
-    const [id, wasSwapping] = [picked, isSwapping];
+    const [id, wasSwapping, noted] = [picked, isSwapping, notedPhoto];
     return () => {
       isSwapping = wasSwapping;
+      notedPhoto = noted;
       show(id);
     };
   }

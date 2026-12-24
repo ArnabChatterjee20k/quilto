@@ -530,6 +530,73 @@ test.describe("on a phone", () => {
     expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", steps);
   });
+
+  /** A swipe of 40 pixels to the right that the page only hears of after `noticed`, when it has taken the finger for one that rests. */
+  async function lateSwipe(page: Page, from: { x: number; y: number }, noticed: () => Promise<unknown>) {
+    const collage = page.locator("#collage");
+    await collage.evaluate((element, { x, y }) => {
+      element.setPointerCapture = () => {};
+      const make = (type: string, x: number, coalescedEvents: PointerEvent[] = []) =>
+        new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true, coalescedEvents });
+      element.dispatchEvent(make("pointerdown", x));
+      const events = [make("pointermove", x + 40, [make("pointermove", x + 40)]), make("pointerup", x + 40), make("lostpointercapture", x + 40)];
+      Object.assign(window, { goOn: () => events.forEach((event) => element.dispatchEvent(event)) });
+    }, from);
+    await noticed();
+    await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+  }
+
+  test("a late swipe over a locked photo leaves the picked text and says nothing, but a finger that rests there is told", async ({ page }) => {
+    const collage = await edge(page);
+    const onPhoto = { x: collage.x + collage.width * 0.17, y: collage.y + collage.height * 0.2 };
+    await page.touchscreen.tap(onPhoto.x, onPhoto.y);
+    await page.getByRole("button", { name: "Lock place" }).tap();
+    await page.locator("[data-photo=done]").tap();
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const [before, text] = [await edge(page), await ring(page)];
+    await lateSwipe(page, onPhoto, () => expect(page.locator("#locked-note")).toBeVisible());
+    await expect(page.locator("#locked-note")).toBeHidden({ timeout: 500 }); // It would go by itself, but later.
+    await expect(page.locator("#text-ring")).toBeVisible();
+    expect((await edge(page)).x).toBeCloseTo(before.x + 40, 0);
+    expect((await ring(page)).x).toBeCloseTo(text.x + 40, 0);
+
+    await page.locator("#collage").dispatchEvent("pointerdown", { pointerId: 1, clientX: onPhoto.x + 40, clientY: onPhoto.y, pointerType: "touch", bubbles: true });
+    await expect(page.locator("#locked-note")).toBeVisible();
+    await expect(page.locator("#text-ring")).toBeHidden();
+  });
+
+  test("typing goes on after a late swipe, in one undo step, and a finger that rests on a photo ends it when it is lifted", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    const words = page.locator("#text-words");
+    const before = await edge(page);
+    const onPhoto = { x: before.x + before.width * 0.17, y: before.y + before.height * 0.2 };
+    await lateSwipe(page, onPhoto, () => page.waitForTimeout(700));
+    expect((await edge(page)).x).toBeCloseTo(before.x + 40, 0);
+    await expect(words).toBeFocused();
+    await page.keyboard.type("!?");
+    await expect(words).toHaveValue("Mia!?");
+    await page.locator("#undo").evaluate((button: HTMLElement) => button.click());
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add 6 photos");
+    await page.locator("#redo").evaluate((button: HTMLElement) => button.click());
+    await expect(page.locator("#text-summary")).toHaveText("Mia!?");
+
+    await page.locator("#add-text").evaluate((button: HTMLElement) => button.click());
+    await page.keyboard.type("Leo");
+    const touch = (type: string) => page.locator("#collage").dispatchEvent(type, { pointerId: 1, clientX: onPhoto.x + 40, clientY: onPhoto.y, pointerType: "touch", bubbles: true });
+    await touch("pointerdown");
+    await page.waitForTimeout(700);
+    await expect(words).toBeFocused();
+    await touch("pointerup");
+    await touch("lostpointercapture");
+    await expect(page.locator("#text-ring")).toBeHidden();
+    await expect(page.locator("#picked-ring")).toBeHidden();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+  });
 });
 
 test("a title gets a strip of its own from the start, and photos move only when its height changes", async ({ page }) => {
