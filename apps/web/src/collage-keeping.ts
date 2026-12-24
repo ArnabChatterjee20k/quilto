@@ -108,6 +108,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   function show(news: KeepingState): void {
     state = news;
+    if (state.kind === "kept") noteOpen();
     onState(news);
   }
 
@@ -117,7 +118,6 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten) });
     written = unwritten;
     unwritten = undefined;
-    noteOpen();
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
@@ -149,9 +149,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     } catch {} // Turned off. Then a reload opens the latest collage.
   }
 
-  /** An empty one only counts when the person asked for it, not when a tab was opened beside another one. */
+  /**
+   * An empty one only counts when the person asked for it, not when a tab was opened beside another one. One that isn't
+   * kept never does, or the next visit would look for it instead of opening the last one that is.
+   */
   function noteOpen(isAskedFor = false): void {
-    if (!isAskedFor && !written?.photoIds.length) return;
+    if (state.kind === "not kept" || (!isAskedFor && !written?.photoIds.length)) return;
     try {
       localStorage.setItem(LAST_OPEN_ID, collageId);
     } catch {} // Turned off. Then the next visit opens the collage that was changed last.
