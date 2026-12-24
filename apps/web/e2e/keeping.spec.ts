@@ -2259,27 +2259,86 @@ for (const [what, change, left] of [
     expect(await storedIds(later)).toEqual({ collages: 1, pictures: 3, originals: 3 });
   });
 
-for (const [when, wait] of [["right then", 0], ["later", 1500]] as const)
-  test(`no photo is deleted when its collage isn't stored without it, although the browser says it is, and the page closes ${when}`, async ({ page, context }) => {
-    await withShortMinute(page, `{
-      const { put } = IDBObjectStore.prototype;
-      let drops = false;
-      new BroadcastChannel("drops").onmessage = () => (drops = true);
-      IDBObjectStore.prototype.put = function (value, key) { return drops && this.name === "collages" ? this.getKey(key) : put.call(this, value, key); };
-    }`);
+test("no photo is deleted when its collage isn't stored without it, although the browser says it is", async ({ page, context }) => {
+  // WebKit does that when a file can't be stored. The page closes while the worker is busy with the change.
+  await withShortMinute(page, `{
+    const { put } = IDBObjectStore.prototype;
+    let drops = false, isFirst = true;
+    new BroadcastChannel("drops").onmessage = () => (drops = true);
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (!drops || this.name !== "collages") return put.call(this, value, key);
+      new BroadcastChannel("dropped").postMessage("");
+      for (const until = Date.now() + 1000; isFirst && Date.now() < until; );
+      isFirst = false;
+      return this.getKey(key);
+    };
+  }`);
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page, 2000);
+  await page.evaluate(() => {
+    new BroadcastChannel("dropped").addEventListener("message", () => dispatchEvent(new Event("pagehide")), { once: true });
+    new BroadcastChannel("drops").postMessage("");
+  });
+  await removeFirstPhoto(page);
+  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await page.waitForTimeout(1000); // More than the short minute.
+  await page.close();
+  const later = await openTab(context);
+  await expectPhotos(later, 3);
+  await kept(later, 2000);
+  expect(await storedIds(later)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+});
+
+/** Reads of one value that was just written find nothing: the first `times`, or all until told to stop. */
+const notFound = (store: string, times: number) => `{
+  const { get } = IDBObjectStore.prototype;
+  let left = ${times};
+  new BroadcastChannel("found again").onmessage = () => (left = 0);
+  IDBObjectStore.prototype.get = function (key) { return get.call(this, this.name === "${store}" && left-- > 0 ? "nothing" : key); };
+}`;
+
+for (const [what, store] of [["an original", "originals"], ["a small copy", "pictures"], ["the choices", "collages"]] as const) {
+  test(`${what} that can't be read back once is read again, and the collage is kept`, async ({ page }) => {
+    test.slow();
+    await beforeKeepingWorker(page, notFound(store, 1));
     await page.reload();
+    await noteKeeping(page);
     await choose(page, await photos(page, 3));
     await kept(page, 2000);
-    await page.evaluate(() => new BroadcastChannel("drops").postMessage(""));
-    await removeFirstPhoto(page);
-    await page.waitForTimeout(wait); // More than the short minute.
-    if (wait) await expect(page.locator("#keeping")).toHaveText("Not kept");
-    await page.close();
-    const later = await openTab(context);
-    await expectPhotos(later, 3);
-    await kept(later, 2000);
-    expect(await storedIds(later)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+    expect(await said(page)).not.toContain("Not kept");
+    await expect(page.locator("#kept-note")).toBeHidden();
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
   });
+
+  test(`${what} that can't be read back again and again makes the collage not kept, until it can`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await withShortMinute(page, notFound(store, 1e9));
+    await page.reload();
+    await noteKeeping(page);
+    await choose(page, await photos(page, 3));
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
+    expect(await page.evaluate(() => localStorage.getItem("last-open-collage"))).toBeNull();
+    // A change doesn't make it sound better, and New doesn't wait for what doesn't come.
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await page.waitForTimeout(6000); // It is written again, and read back until that ends.
+    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    expect((await said(page)).filter((text) => text === "Kept on this device")).toEqual([]);
+    await page.locator("#new-collage").click();
+    await expect(page.getByRole("dialog")).toContainText("It can’t be kept on this device");
+    await page.keyboard.press("Escape");
+
+    await page.evaluate(() => new BroadcastChannel("found again").postMessage(""));
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+    await expect(page.locator("#kept-note")).toBeHidden();
+    await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
+  });
+}
 
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
@@ -2388,6 +2447,17 @@ const OLD_FILES_UNREADABLE = `{
   Blob.prototype.arrayBuffer = function () { return this.size > 1 ? Promise.reject(new DOMException("no", "NotReadableError")) : arrayBuffer.call(this); };
 }`;
 
+/** What the page says about keeping from now on, for `said`. */
+function noteKeeping(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    const keeping = document.querySelector("#keeping")!;
+    new MutationObserver(() => said.push(keeping.textContent!)).observe(keeping, { childList: true });
+  });
+}
+const said = (page: Page) => page.evaluate(() => (window as unknown as { said: string[] }).said);
+
 /** As in some private windows. */
 const KEEPS_NOTHING = `IDBObjectStore.prototype.put = function (value, key) { return this.getKey(key); };`;
 
@@ -2411,11 +2481,7 @@ for (const [name, script] of [
 test("a window that keeps nothing says so once, and asks before it is closed or reloaded", async ({ page }) => {
   await beforeKeepingWorker(page, KEEPS_NOTHING);
   await page.reload();
-  await page.evaluate(() => {
-    const said: string[] = [];
-    Object.assign(window, { said });
-    new MutationObserver(() => said.push(document.querySelector("#keeping")!.textContent!)).observe(document.querySelector("#keeping")!, { childList: true });
-  });
+  await noteKeeping(page);
   await choose(page, await photos(page, 2));
   await expect(page.locator("#keeping")).toHaveText("Not kept");
   await page.getByRole("button", { name: "Dismiss" }).click();
@@ -2423,7 +2489,7 @@ test("a window that keeps nothing says so once, and asks before it is closed or 
   await page.waitForTimeout(1500); // Changes are written after half a second.
   await expect(page.locator("#kept-note")).toBeHidden();
   await expect(page.locator("#keeping")).toHaveText("Not kept");
-  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).not.toContain("Kept on this device");
+  expect(await said(page)).not.toContain("Kept on this device");
   for (const leave of [() => page.close({ runBeforeUnload: true }), () => page.evaluate(() => location.reload())]) {
     const asked = page.waitForEvent("dialog");
     void leave().catch(() => {});
