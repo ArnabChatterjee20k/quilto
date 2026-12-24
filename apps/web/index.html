@@ -41,8 +41,8 @@
           <button type="button" id="show-soft-photo" hidden></button>
           <p id="faces-note" aria-live="polite"></p>
           <button type="button" id="show-cut-faces" hidden>See who is missing</button>
-          <p id="cut-note" aria-live="polite"></p>
-          <button type="button" id="show-cut-text" hidden></button>
+          <p id="text-note" aria-live="polite"></p>
+          <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -109,7 +109,7 @@
 
       <p id="opening" hidden>Opening your collage…</p>
 
-      <section id="no-graphics" role="alert" hidden>
+      <section id="no-graphics" class="no-drawing" role="alert" hidden>
         <div>
           <h1>Quilto can’t draw here</h1>
           <p class="in-browser">Quilto draws with your device’s graphics (WebGL&nbsp;2), and this browser doesn’t offer them right now.</p>
@@ -118,7 +118,16 @@
         <p class="in-browser">Starting the browser again can help, and so can switching on hardware acceleration in its settings, a newer graphics driver or another browser.</p>
         <p class="in-app">Starting your computer again can help, and so can a newer graphics driver.</p>
         <p>A collage you made here before is still kept.</p>
-        <button type="button" id="try-graphics-again" class="primary">Try again</button>
+        <button type="button" class="primary">Try again</button>
+      </section>
+
+      <section id="graphics-stopped" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1></h1>
+          <p>The graphics of this device stopped, and they didn’t come back on their own.</p>
+        </div>
+        <p id="kept-without-graphics"></p>
+        <button type="button" class="primary">Try again</button>
       </section>
 
       <section id="empty">
@@ -140,7 +149,7 @@
       </section>
 
       <ui-progress id="import-progress" class="message" aria-label="Adding photos" value="0" max="1" hidden>
-        <div class="row"><span>Adding photos. <span class="hint">You can keep editing while they load.</span></span><span id="import-count"></span></div>
+        <div class="row"><span><span id="import-label">Adding photos.</span> <span class="hint">You can keep editing while they load.</span></span><span id="import-count"></span></div>
         <ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track>
       </ui-progress>
 
@@ -151,6 +160,11 @@
           <ul></ul>
         </details>
         <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
+      </div>
+
+      <div id="without-room" class="message" hidden>
+        <span></span>
+        <button type="button" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="added-twice" class="message" hidden>
