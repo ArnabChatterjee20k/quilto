@@ -2,7 +2,7 @@ import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withoutPhotos } from "./collage-choices.ts";
 import { KEPT_FORMAT, pictureIdOf, pictureIdsOf, readCollage } from "./kept-collage.ts";
-import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
+import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
 
@@ -14,7 +14,7 @@ export type KeepingRequest =
   | { readonly task: "open"; readonly wantedId: string | undefined; readonly asksForRoom: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
-  | { readonly task: "keep choices"; readonly choices: CollageChoices; readonly photoNames: readonly string[] }
+  | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
   /** The page may be gone in a moment. */
   | { readonly task: "finish" }
   /** The program closes, and waits for `isReadyToClose`: everything that Undo could bring back is removed by then. */
@@ -83,6 +83,7 @@ export interface OpenedCollage {
   readonly collageId: string;
   /** Undefined when there is nothing to bring back. */
   readonly choices?: CollageChoices;
+  readonly places?: KeptPlaces | undefined;
   /** Names of photos of which nothing is left. An empty name is one that isn't known. */
   readonly missing: readonly string[];
   /** This tab had it before. */
@@ -305,6 +306,7 @@ async function openCollage(wantedId: string | undefined): Promise<OpenedCollage>
   const { nameOf } = read;
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
+  const places = missing.length > 0 ? undefined : read.places; // The others close up.
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
   await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id)));
@@ -320,10 +322,10 @@ async function openCollage(wantedId: string | undefined): Promise<OpenedCollage>
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
-  if (missing.length > 0 || read.isRepaired) waitingChoices = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? "") };
+  if (missing.length > 0 || read.isRepaired) waitingChoices = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places };
   const missingNames = missing.map((id) => nameOf.get(id) ?? "");
   if (choices.photoIds.length === 0) return { ...found, missing: missingNames, isRepaired: false };
-  return { ...found, choices, missing: missingNames, isRepaired: read.isRepaired };
+  return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired };
 }
 
 /** All but the deleted ones, the last changed first. Without reading what is in them, because there can be many. */
@@ -516,10 +518,10 @@ function removeCollage(id: string): Promise<void> {
 
 // Keeping
 
-function keepChoices({ choices, photoNames }: Extract<KeepingRequest, { task: "keep choices" }>): void {
+function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { task: "keep choices" }>): void {
   const before = needed;
   needed = pictureIdsOf(choices);
-  waitingChoices = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames };
+  waitingChoices = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places };
   // Photos that came or went can have changed what fits.
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
   isFailing &&= !database;

@@ -357,7 +357,8 @@ test("before a program closes, removed photos and saved pictures are deleted at 
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
 });
 
-test("a photo that is being copied when a program closes is deleted too, and a long wait is explained", async ({ page }) => {
+/** Three photos, while the first original is being copied until `goOn`. */
+async function chooseWhileCopying(page: Page): Promise<{ goOn: () => Promise<void> }> {
   await beforeKeepingWorker(page, `{
     const { slice } = Blob.prototype;
     const goesOn = new Promise((resolve) => (new BroadcastChannel("go on").onmessage = resolve));
@@ -374,13 +375,38 @@ test("a photo that is being copied when a program closes is deleted too, and a l
   await page.evaluate(() => new BroadcastChannel("copying").addEventListener("message", () => document.body.setAttribute("data-copying", "")));
   await choose(page, await photos(page, 3));
   await expect(page.locator("body")).toHaveAttribute("data-copying", "");
+  return { goOn: () => page.evaluate(() => new BroadcastChannel("go on").postMessage("")) };
+}
+
+test("a photo that is being copied when a program closes is deleted too, nothing can be changed anymore, and a long wait is explained", async ({ page }) => {
+  const { goOn } = await chooseWhileCopying(page);
+  const [picture] = await photos(page, 1);
   await removeAllPhotos(page);
   await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.evaluate((base64) => {
+    for (const type of ["paste", "drop"]) {
+      const files = new DataTransfer();
+      files.items.add(new File([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], "late.jpg", { type: "image/jpeg" }));
+      const event = type === "paste" ? new ClipboardEvent(type, { clipboardData: files, bubbles: true, cancelable: true }) : new DragEvent(type, { dataTransfer: files, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+    }
+  }, picture!.buffer.toString("base64"));
   await expect(page.locator("#kept-note")).toContainText("Removing the photos from this device. Then Quilto closes.");
+  await expect(page.locator("#empty")).toBeVisible();
   await expect(page.locator("body")).not.toHaveAttribute("data-ready", "");
-  await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
+  await goOn();
   await expect(page.locator("body")).toHaveAttribute("data-ready", "");
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a collage that stays is not said to be removed when a program closes", async ({ page }) => {
+  const { goOn } = await chooseWhileCopying(page);
+  await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await expect(page.locator("#kept-note")).toContainText("Saving the last changes. Then Quilto closes.");
+  await goOn();
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "");
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 1 });
 });
 
 test("a page without storage doesn't hold up a program that closes", async ({ page }) => {
@@ -1337,6 +1363,90 @@ test("swapped photos are back where they were, also after all photos were remove
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
+test("a photo that was swapped with one that is large now stays where it is after a reload", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 1500, 450, 800][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
+  await page.locator("#layout").getByRole("radio", { name: "One large" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Swap" }).press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await page.locator("#collage").blur(); // Without its outline.
+  await kept(page);
+  const { placesTaken } = (await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`)) as { placesTaken: object };
+  expect(Object.keys(placesTaken)).toHaveLength(1);
+  await nextFrame(page);
+  const before = await screenshotOf(page);
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 5);
+  await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 20_000 }).toBeLessThan(0.005);
+});
+
+test("a collage from older layout rules looks the same in every visit, until its layout changes", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos");
+  await kept(page);
+  const today = await screenshotOf(page);
+  // As if older rules had put every photo on the other side.
+  await change(page, `
+    const [collage] = await ask(stores("collages").getAll()), [key] = await ask(stores("collages").getAllKeys());
+    const reading = collage.data.text();
+    later = async () => {
+      const data = JSON.parse(await reading), { placements, canvas } = data.places;
+      for (let i = 0; i < placements.length; i += 4) placements[i] = canvas.width - placements[i] - placements[i + 2];
+      const writing = database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(data)]) }, key);
+      await ask(writing);
+    };
+  `);
+  const open = async () => {
+    await page.reload();
+    await kept(page, 0); // Opening can take a while.
+    await expectPhotos(page, 5);
+    await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+  };
+  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  await open();
+  const mirrored = await page.evaluate(async (file) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext("2d")!;
+    context.scale(-1, 1);
+    context.drawImage(bitmap, -bitmap.width, 0);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    return btoa(String.fromCharCode(...bytes));
+  }, today.toString("base64"));
+  // One color in each photo, so only the edges between pixels can differ.
+  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.05);
+  const old = await screenshotOf(page);
+  expect(await differentPart(page, today, old)).toBeGreaterThan(0.2);
+
+  await section(page, "Photo style");
+  await setSlider(page, "Rounded corners", 1);
+  await kept(page);
+  const rounded = await screenshotOf(page);
+  expect(await differentPart(page, old, rounded)).toBeLessThan(0.05);
+  await open();
+  await expectSame(rounded);
+
+  await setSlider(page, "Space around the edge", 1);
+  await kept(page);
+  expect(await differentPart(page, today, await screenshotOf(page))).toBeLessThan(0.1);
+  await page.keyboard.press("Control+z");
+  await expectSame(rounded);
+  await kept(page);
+  await open();
+  await expectSame(rounded);
+});
+
 test("photos that can't be decoded in one visit stay kept, and are back in the next", async ({ page }) => {
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
@@ -1759,6 +1869,39 @@ async function removeFirstPhoto(page: Page): Promise<void> {
 }
 
 /** Enlarges it twice and moves it down and to the right. */
+test("spaces follow the number of photos after a reload too, until the person moves a slider", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 12));
+  await expectPhotos(page, 12);
+  await page.locator("#preset-strip").getByText("Exhibition").click();
+  const margin = () => page.locator("#margin").evaluate((slider) => (slider as HTMLElement & { value: number }).value);
+  await expect.poll(margin).toBe(76);
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 12);
+  await expect.poll(margin).toBe(76);
+  await choose(page, await photos(page, 48, "more"));
+  await expectPhotos(page, 60);
+  await expect.poll(margin).toBeLessThan(45);
+  await expect(page.locator("#preset-name")).toHaveText("Exhibition");
+  await page.locator("#undo").click();
+  await expectPhotos(page, 12);
+  await expect.poll(margin).toBe(76);
+
+  await setSlider(page, "Space around the edge", 1);
+  await expect.poll(margin).toBe(77);
+  await page.locator("#undo").click();
+  await expect.poll(margin).toBe(76);
+  await page.locator("#redo").click();
+  await expect.poll(margin).toBe(77);
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 12);
+  await choose(page, await photos(page, 48, "more"));
+  await expectPhotos(page, 60);
+  await expect.poll(margin).toBe(77);
+});
+
 async function cropFirstPhoto(page: Page): Promise<void> {
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -1820,6 +1963,11 @@ async function expectPhotos(page: Page, count: number): Promise<void> {
 
 async function kept(page: Page, settledMs = 600): Promise<void> {
   await page.waitForTimeout(settledMs); // A change is written half a second later.
+  // On a slow machine that comes later, and until it is written, leaving asks.
+  await expect.poll(() => page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    return dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  }), { timeout: 10_000 }).toBe(true);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
 }
 

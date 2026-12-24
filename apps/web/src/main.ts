@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Outline, Photo, PhotoCrop, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -9,7 +9,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices } from "./collage-choices.ts";
+import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -19,6 +19,7 @@ import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
+import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
@@ -35,6 +36,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { middleOf } from "./tile-frame.ts";
@@ -119,12 +121,14 @@ const requestQuietFrame = (): void => {
   startWhenFree();
 };
 const renderer = startRenderer();
-const decoder = createPhotoDecoder(({ photoId, facePicture, ...copy }) => {
+const noteSmallCopy = createSmallCopiesNote(announce);
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
-  if (facePicture) library.findFacesIn(photoId, facePicture);
-});
+  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  library.findFacesIn(photoId, facePicture ?? file);
+}, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
@@ -187,6 +191,8 @@ function loadPhotos(): void {
   library.show([...photoIds, ...replacements.keys()], background.kind === "photo" ? background.photoId : undefined);
 }
 
+const layoutPlaces = createLayoutPlaces();
+const placesToKeep = (choices: CollageChoices) => layoutPlaces.toKeep(photosInPlaces(library.photosOf(choices.photoIds), choices), choices);
 let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
 
 /** The readable photos as the engine should arrange them. The same list until something changes. */
@@ -198,7 +204,7 @@ function photosNow(): readonly Photo[] {
   return inPlaces.photos;
 }
 
-const freeform = createFreeform(editing, {
+const freeform = createFreeform(editing, layoutPlaces, {
   get photos() {
     return photosNow();
   },
@@ -232,7 +238,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
     if (picture) return picture.sample;
   }
 });
-const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf: photoWith,
@@ -326,6 +332,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
   const chosen = await files.finally(() => choicesBeingRead--);
   await comeBack;
+  if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
@@ -393,7 +400,7 @@ const showCollages = createCollageList({
   delete: (collage) => keeping.deleteOther(collage),
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, library.takeThumbnail, showCollages, (state) => {
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, showCollages, (state) => {
   keepingNotes.showState(state);
   askBeforeLosing();
 });
@@ -442,12 +449,13 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
+function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
     for (const image of pictures.filter(isImage)) backgroundPictures.restore(image);
     isComingBack = true;
+    layoutPlaces.open(choices, places);
     editing.startFrom(choices);
     textPanel.noteOpened(choices.texts);
   }
@@ -474,7 +482,7 @@ function addPhotos(files: readonly File[]): void {
   keepingNotes.hideOpened();
   keepFocus(() => (skipped.hidden = true));
   if (canvas.hidden) viewIsFitted = true; // An import in which nothing opened can leave it moved.
-  editing.change(`Add ${photoCountText(files.length)}`, { photoIds: [...editing.choices.photoIds, ...library.add(files)], arrangement: freeform.kept });
+  editing.change(`Add ${photoCountText(files.length)}`, { ...withSpacesFor(editing.choices, [...editing.choices.photoIds, ...library.add(files)]), arrangement: freeform.kept });
   // Only here, because it goes through up to 200 steps and memory only grows by adding.
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
@@ -867,6 +875,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of unreadableIds) replacements.delete(id);
   editing.forgetPhotos(unreadableIds);
+  keeping.noteImported();
   if (editing.choices.photoIds.length === 0) {
     textPanel.stopTyping();
     textPicking.pick(undefined);
@@ -885,7 +894,7 @@ function placeAll(): void {
   const collage = collageFrom(editing.choices, photos.length);
   // An arrangement can have started from another layout than the one that is chosen now.
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
-  const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : placeLayout(photos, collage);
+  const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : layoutPlaces.place(photos, editing.choices);
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
@@ -945,12 +954,13 @@ function showScreen(): void {
   askBeforeLosing();
 }
 
-/** Nobody can undo anything after this, so the removed photos go at once. */
+/** Nothing can be changed or undone after this, so the removed photos go at once. */
 async function prepareToClose(): Promise<void> {
   document.body.inert = true;
+  addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true }); // The page listens for some everywhere.
   if (exporting.isSaving) element("cancel-saving").click();
   const timer = setTimeout(() => {
-    announce(keepingNotes.showClosing());
+    announce(keepingNotes.showClosing(editing.choices.photoIds.length > 0));
   }, SAY_CLOSING_AFTER_MS);
   await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);
   clearTimeout(timer);

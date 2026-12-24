@@ -1,4 +1,5 @@
 import type { SharperCopy } from "@quilto/renderer";
+import type { KeptCopy } from "./small-copies.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
 /** Each worker decodes one photo at a time and a 12 MP photo takes about 48 MB, so this caps memory too. */
@@ -23,7 +24,8 @@ interface Waiting<Request> {
   onDecoded(decoded: DecodedPhoto): void;
 }
 
-export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}): PhotoDecoder {
+/** `readKept` finds the small copy from an earlier import. Without it, all are made from the photos. */
+export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}, readKept?: (file: File) => Promise<KeptCopy | undefined>): PhotoDecoder {
   const workerCount = Math.min(MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
   /** One worker stays free, so photos that are added now don't wait for a copy. */
   const mostCopiesAtOnce = Math.max(1, workerCount - 1);
@@ -73,7 +75,8 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       worker.terminate();
       finish({ photoId: request.photoId, bitmap: null });
     };
-    worker.postMessage(request);
+    if (request.copy || !readKept) worker.postMessage(request);
+    else void readKept(request.file).then((kept) => worker.postMessage({ ...request, kept } satisfies PhotoRequest));
   }
 
   return {
