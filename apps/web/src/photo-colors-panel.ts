@@ -67,6 +67,7 @@ export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, c
       for (const { name, control } of controls) {
         control.disabled = false; // A disabled slider ignores a new value.
         showWithin(control, adjustments[name], 100);
+        control.style.setProperty("--place", `${50 + adjustments[name] / 2}%`);
         control.disabled = name === "warmth" && isGrey;
       }
       summarize("photo-colors", current?.name ?? "Your own");
