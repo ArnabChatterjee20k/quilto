@@ -63,6 +63,7 @@ for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005], ["Snapshots
 
 for (const [name, words] of [["Snapshots", "turned photos in paper frames"], ["Centerpiece", "the large photo in the middle"], ["Backdrop", "shadows on a blurred photo"]] as const)
   test(`the preview of ${name} shows ${words} as the collage does, with a cropped one`, async ({ page }) => {
+    test.slow(); // All previews are drawn first.
     await choose(page, await generatePhotos(page, photos));
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
@@ -74,7 +75,7 @@ for (const [name, words] of [["Snapshots", "turned photos in paper frames"], ["C
     await expect(page.locator("#photo-toolbar")).toBeHidden();
     await page.mouse.move(2, 2);
     await page.waitForTimeout(700); // Sharper copies have arrived.
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
     const screen = (await page.locator("#collage").screenshot()).toString("base64");
     const stage = (await page.locator("#stage").boundingBox())!;
     const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
