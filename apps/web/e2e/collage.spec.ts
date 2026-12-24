@@ -829,6 +829,7 @@ test("a hidden folder the person picks themselves is read, without the hidden on
 });
 
 test("a big drop keeps photos and folders in order and doesn't ask about every photo", async ({ page }) => {
+  await watchPictures(page);
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
     const files = await solidPhotos(page, colors.map(() => [60, 60]));
@@ -850,6 +851,8 @@ test("a big drop keeps photos and folders in order and doesn't ask about every p
       };
     });
     await drop(page, paths);
+    await expect(page.locator("#photo-count")).toHaveText("120 photos"); // Nobody knows yet that one won't open.
+    await page.evaluate(() => window.letFilesDecode());
     await importFinished(page, "119 photos");
     await expect(page.locator("#skipped li")).toHaveText(["broken.jpg"]);
     await page.getByRole("button", { name: "Dismiss" }).click(); // The message covers a photo.
@@ -2919,9 +2922,10 @@ async function zoomInAt(page: Page, { x, y }: Point, times: number): Promise<voi
   await nextFrame(page);
 }
 
+/** Until the end, the count includes files that turn out not to open. On a busy machine that takes longer than other waits. */
 async function importFinished(page: Page, count: string): Promise<void> {
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
   await expect(page.locator("#photo-count")).toHaveText(count);
-  await expect(page.locator("#status")).toContainText("Added");
 }
 
 /** Waits until, after this change, the app has asked for sharper copies and nothing is missing. */
