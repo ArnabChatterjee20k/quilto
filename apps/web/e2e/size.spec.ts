@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
 test.slow();
@@ -19,8 +19,9 @@ test("a size of one's own can be typed in every unit, turned, undone and found a
   await expectSides(page, "2400", "1600");
   await tile("Centimeters").click();
   await expectSides(page, "20.32", "13.55");
-  await expect(tile("Your own")).toBeChecked();
+  await expect(summary).toHaveText("Photo 3:2"); // Looking at it in cm changes nothing.
   await type(page, "Width", "40");
+  await expect(tile("Your own")).toBeChecked();
   await type(page, "Height", "30");
   await expect(summary).toHaveText("40 × 30 cm");
   await expectShape(page, 4 / 3);
@@ -30,11 +31,9 @@ test("a size of one's own can be typed in every unit, turned, undone and found a
   await expectShape(page, 3 / 4);
   await tile("Inches").click();
   await expectSides(page, "11.81", "15.75");
-  await expectShape(page, 3 / 4);
-  for (const size of ["30 × 40 cm", "40 × 30 cm"]) {
-    await page.getByRole("button", { name: "Undo" }).click();
-    await expect(summary).toHaveText(size);
-  }
+  await expect(summary).toHaveText("30 × 40 cm");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(summary).toHaveText("40 × 30 cm");
   await expectSides(page, "40", "30");
 
   // A size from the list shows its numbers, and the own one is still there afterwards.
@@ -54,10 +53,13 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
   const hint = page.locator("#size-hint");
   await type(page, "Width", "90000");
   await expectSides(page, "10000", "2500");
-  await expect(hint).toHaveText("A side can have 100 to 10000 px.");
+  await expect(hint).toHaveText("A side can have 100 to 10000 px. A side can be 4 times as long as the other, not more. So the height is 2500 px now.");
   await type(page, "Height", "300");
   await expectSides(page, "1200", "300");
   await expect(hint).toHaveText("A side can be 4 times as long as the other, not more. So the width is 1200 px now.");
+  // It is about the last change, not about the next one.
+  await page.locator("#preset-strip").getByRole("radio").nth(1).click();
+  await expect(hint).toBeEmpty();
   await type(page, "Height", "wide");
   await expectSides(page, "1200", "300");
   await type(page, "Height", "900");
@@ -76,6 +78,70 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
       expect(width).toBeGreaterThan(height * 0.2);
     }
   }
+});
+
+test("a number that is typed while the page is still drawing the one before counts", async ({ page }) => {
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await expectSides(page, "20.32", "13.55");
+  const [width, height] = ["Width", "Height"].map((name) => page.getByRole("textbox", { name, exact: true })) as [Locator, Locator];
+  // Frames come only when the test asks for one.
+  await page.evaluate(() => {
+    const waiting: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => waiting.push(callback);
+    Object.assign(window, { drawFrame: () => waiting.splice(0).forEach((callback) => callback(performance.now())) });
+  });
+  const drawFrame = () => page.evaluate(() => (window as unknown as { drawFrame(): void }).drawFrame());
+  const selected = () => page.evaluate(() => getSelection()!.toString());
+  await width.click();
+  await page.keyboard.type("40");
+  await page.keyboard.press("Tab");
+  await expect(height).toBeFocused();
+  await drawFrame();
+  expect(await selected()).toBe("13.55"); // So that typing replaces it.
+  await page.keyboard.type("30");
+  await page.keyboard.press("Tab");
+  await expectSides(page, "40", "30");
+
+  // Backwards, where the shape moves the side that is typed next.
+  await page.keyboard.press("Shift+Tab");
+  await drawFrame();
+  await page.keyboard.type("5");
+  await page.keyboard.press("Shift+Tab");
+  await expect(width).toBeFocused();
+  expect(await selected()).toBe("20");
+  await page.keyboard.type("1");
+  await drawFrame();
+  await page.keyboard.type("6");
+  await expect(width).toHaveValue("16");
+  await page.keyboard.press("Enter");
+  await drawFrame();
+  await expectSides(page, "16", "5");
+  await expect(page.locator("#size-summary")).toHaveText("16 × 5 cm");
+});
+
+test("looking at a size in another unit doesn't change it", async ({ page }) => {
+  const [summary, hint] = [page.locator("#size-summary"), page.locator("#size-hint")];
+  const unit = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+  await unit("Centimeters");
+  await type(page, "Width", "300");
+  await type(page, "Height", "200");
+  await unit("Pixels");
+  await expectSides(page, "12165", "8110"); // More than can be typed.
+  await page.getByRole("textbox", { name: "Width", exact: true }).press("Enter");
+  await expect(summary).toHaveText("300 × 200 cm");
+  await unit("Inches");
+  await expectSides(page, "118.11", "78.74");
+  await unit("Centimeters");
+  await expectSides(page, "300", "200");
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Height");
+
+  await unit("Pixels");
+  await page.getByRole("button", { name: "Turn" }).click();
+  await expectSides(page, "8110", "12165");
+  await expect(summary).toHaveText("200 × 300 cm");
+  await type(page, "Width", "8000");
+  await expect(hint).toHaveText("A side can have 100 to 10000 px. So the height is 10000 px now.");
+  await expect(summary).toHaveText("8000 × 10000 px");
 });
 
 test("holding an arrow key in a side is one undo step", async ({ page }) => {

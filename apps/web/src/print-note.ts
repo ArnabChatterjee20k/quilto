@@ -9,7 +9,10 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize): st
   const sheet = sheetOf(size);
   if (!sheet) {
     const { width, height } = pictureSize(collage, scale);
-    const inCm = (pixels: number) => Math.floor((pixels * CM_PER_INCH) / PRINT_DPI);
+    const inCm = (pixels: number) => {
+      const cm = (pixels * CM_PER_INCH) / PRINT_DPI;
+      return cm < 10 ? Math.floor(cm * 10) / 10 : Math.floor(cm);
+    };
     return `Prints sharply up to ${inCm(width)} × ${inCm(height)} cm.`;
   }
   const dpi = pictureDpi(collage, scale, sheet);

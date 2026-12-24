@@ -35,6 +35,8 @@ describe("pictureDpi", () => {
     expect(dpiOf(poster, 1)).toBe(146);
     expect(printNote(collageOf(poster), 1, poster)).toBe("Prints 200 × 150 cm at 146 dpi, a little soft up close, good on a wall.");
     expect(printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm")).toBe("Prints 40 × 30 cm at 300 dpi, enough to look sharp up close.");
+    const small = { width: 400, height: 100, unit: "px" } as const;
+    expect(printNote(collageOf(small), 1, small)).toBe("Prints sharply up to 3.3 × 0.8 cm.");
     expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2")).toBe("Prints sharply up to 40 × 27 cm.");
   });
 

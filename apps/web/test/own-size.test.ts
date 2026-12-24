@@ -44,9 +44,21 @@ describe("withSide", () => {
           if (!isAllowed(size)) expect(size).toBe("allowed");
         }
         expect(isAllowed(turned(size))).toBe(true);
-        for (const other of units) if (!isAllowed(inUnit(ownCanvas(size), sheetOf(size), other))) expect([size, other]).toBe("allowed");
       }
   });
+});
+
+it("reads every size in the narrowest shape back as it was", () => {
+  for (const unit of units) {
+    const { min, max, steps } = sideLimits[unit];
+    for (let short = min * steps; short <= (max * steps) / 4; short++) {
+      const size: OwnSize = { width: (short * 4) / steps, height: short / steps, unit };
+      for (const side of ["width", "height"] as const) for (const same of [size, turned(size)]) {
+        const read = withSide(same, side, same[side]);
+        if (read.width !== same.width || read.height !== same.height) expect(read).toEqual(same);
+      }
+    }
+  }
 });
 
 describe("inUnit", () => {
@@ -56,6 +68,12 @@ describe("inUnit", () => {
     expect(inInches).toEqual({ width: 15.75, height: 11.81, unit: "in" });
     expect(inUnit(ownCanvas(size), sheetOf(size), "px")).toEqual({ width: 4724, height: 3543, unit: "px" });
     expect(inUnit({ width: 3000, height: 1500 }, undefined, "in")).toEqual({ width: 10, height: 5, unit: "in" });
+  });
+
+  it("tells the real size, also outside the limits", () => {
+    const poster: OwnSize = { width: 300, height: 200, unit: "cm" };
+    expect(inUnit(ownCanvas(poster), sheetOf(poster), "px")).toEqual({ ...ownCanvas(poster), unit: "px" });
+    expect(inUnit({ width: 100, height: 100 }, undefined, "cm")).toEqual({ width: 0.85, height: 0.85, unit: "cm" });
   });
 });
 

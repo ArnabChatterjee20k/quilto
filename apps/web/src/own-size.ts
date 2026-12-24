@@ -35,24 +35,23 @@ export function ownCanvas({ width, height, unit }: OwnSize): CanvasSize {
 /** The size with this side as near to `value` as the limits allow. The other side follows only when the shape would get too narrow. */
 export function withSide(size: OwnSize, side: "width" | "height", value: number): OwnSize {
   const { min, max, steps } = sideLimits[size.unit];
-  const typed = Math.min(max, Math.max(min, Math.round(value * steps) / steps));
+  // In whole steps, because 8.8 / 4 * 100 is a little more than 220 for a computer.
+  const between = (least: number, value: number, most: number) => Math.min(most, max * steps, Math.max(least, min * steps, Math.round(value * steps)));
+  const typed = between(0, value, Infinity);
   const other = side === "width" ? "height" : "width";
-  const least = Math.max(min, Math.ceil((typed / NARROWEST_SHAPE) * steps) / steps);
-  const most = Math.min(max, Math.floor(typed * NARROWEST_SHAPE * steps) / steps);
-  return { ...size, [side]: typed, [other]: Math.min(most, Math.max(least, size[other])) };
+  const followed = between(Math.ceil(typed / NARROWEST_SHAPE), size[other], typed * NARROWEST_SHAPE);
+  return { ...size, [side]: typed / steps, [other]: followed / steps };
 }
 
 export function turned({ width, height, unit }: OwnSize): OwnSize {
   return { width: height, height: width, unit };
 }
 
-/** A canvas in another unit, 300 pixels to an inch unless it is for a `sheet` in cm. Its shape stays when it has to shrink or grow into the limits. */
+/** A canvas in another unit, 300 pixels to an inch unless it is for a `sheet` in cm. For reading: it can be outside the unit's limits. */
 export function inUnit(canvas: CanvasSize, sheet: CanvasSize | undefined, unit: SizeUnit): OwnSize {
-  const { min, max, steps } = sideLimits[unit];
+  const { steps } = sideLimits[unit];
   const inCm = (pixels: number) => (pixels / PRINT_DPI) * CM_PER_INCH;
   const [width, height] = unit === "px" ? [canvas.width, canvas.height]
     : [sheet?.width ?? inCm(canvas.width), sheet?.height ?? inCm(canvas.height)].map((side) => (unit === "in" ? side / CM_PER_INCH : side)) as [number, number];
-  const fit = Math.max(min / Math.min(width, height), Math.min(1, max / Math.max(width, height)));
-  const rounded = { width: Math.round(width * fit * steps) / steps, height: Math.round(height * fit * steps) / steps, unit };
-  return withSide(rounded, "width", rounded.width); // Rounding can make it a little too narrow.
+  return { width: Math.round(width * steps) / steps, height: Math.round(height * steps) / steps, unit };
 }

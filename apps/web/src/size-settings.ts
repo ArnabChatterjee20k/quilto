@@ -1,6 +1,6 @@
 import "@ui-sdk/web/segmented-control";
 import { canvasOf, sheetOf } from "./collage-choices.ts";
-import type { ChosenSize } from "./collage-choices.ts";
+import type { ChosenSize, CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { inUnit, NARROWEST_SHAPE, sideLimits, turned, withSide } from "./own-size.ts";
 import type { OwnSize, SizeUnit } from "./own-size.ts";
@@ -10,7 +10,7 @@ import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
 
 export interface SizeSettings {
-  show(size: ChosenSize): void;
+  show(choices: CollageChoices): void;
 }
 
 /** Of the longer side of "Your own" on its tile. */
@@ -26,20 +26,33 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   /** The person's own size, to come back to after another one. */
   let lastOwn: OwnSize | undefined;
   let shown: ChosenSize | undefined;
-  /** What the hint is about. */
-  let explained: { readonly size: ChosenSize; readonly text: string } | undefined;
+  /** What the hint is about. It goes away with the next change to the collage. */
+  let explained: CollageChoices | undefined;
+  /** The unit that the person looks at this size in. That alone doesn't change the size. */
+  let looked: { readonly size: ChosenSize; readonly unit: SizeUnit } | undefined;
 
   const inOwnNumbers = (size: ChosenSize) => (typeof size === "string" ? inUnit(canvasOf(size), sheetOf(size), sheetOf(size) ? "cm" : "px") : size);
+  /** In the numbers that the fields show. */
+  const asSeen = (size: ChosenSize) => {
+    const own = inOwnNumbers(size);
+    return looked?.size === size && looked.unit !== own.unit ? inUnit(canvasOf(size), sheetOf(size), looked.unit) : own;
+  };
 
   tiles.addEventListener("valuechange", ({ detail }) => {
     const name = String(detail.value);
     resize("Size", name === "own" ? lastOwn ?? inOwnNumbers(editing.choices.size) : name);
   });
   unit.addEventListener("valuechange", ({ detail }) => {
-    const { size } = editing.choices;
-    resize("Unit", inUnit(canvasOf(size), sheetOf(size), detail.value as SizeUnit));
+    looked = { size: editing.choices.size, unit: detail.value as SizeUnit };
+    hint.textContent = "";
+    showNumbers(asSeen(looked.size));
   });
-  turn.addEventListener("click", () => resize("Turn collage", turned(inOwnNumbers(editing.choices.size))));
+  turn.addEventListener("click", () => {
+    const { size } = editing.choices;
+    const after = turned(inOwnNumbers(size));
+    looked = { size: after, unit: asSeen(size).unit };
+    resize("Turn collage", after);
+  });
   for (const side of ["width", "height"] as const) {
     const label = side === "width" ? "Width" : "Height";
     joinDrags(fields[side], label);
@@ -47,12 +60,13 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     for (const [type, isPressed] of [["keydown", true], ["keyup", false], ["focusout", false]] as const)
       fields[side].addEventListener(type, ({ key }: Partial<KeyboardEvent>) => setStep(fields[side], isPressed && /^(Arrow|Page)/.test(key ?? "")), { capture: true });
     createTypedNumber(fields[side], { maximumFractionDigits: 2, useGrouping: false }, (value) => {
-      const before = inOwnNumbers(editing.choices.size);
-      const after = withSide(before, side, value);
+      const before = asSeen(editing.choices.size);
+      const after = value === before[side] ? before : withSide(before, side, value);
       const isSame = after.width === before.width && after.height === before.height;
-      explained = { size: isSame ? editing.choices.size : after, text: whyNot(before, after, side, value) };
-      hint.textContent = explained.text;
       if (!isSame) resize(label, after);
+      hint.textContent = whyNot(before, after, side, value);
+      explained = editing.choices;
+      fields[side].value = null; // The same number alone would leave text that wasn't taken.
       showNumbers(after);
     });
   }
@@ -63,23 +77,24 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {
-    field.step = isWhole ? 1 : 1 / sideLimits[inOwnNumbers(editing.choices.size).unit].steps;
+    field.step = isWhole ? 1 : 1 / sideLimits[asSeen(editing.choices.size).unit].steps;
   }
 
+  /** Doesn't write a number that is already there: the next one may be typed or selected in that field by now. */
   function showNumbers(size: OwnSize): void {
     for (const side of ["width", "height"] as const) {
       setStep(fields[side], false);
-      fields[side].value = null; // The same number alone would leave text that wasn't taken.
-      fields[side].value = size[side];
+      if (fields[side].value !== size[side]) fields[side].value = size[side];
     }
   }
 
   return {
-    show(size) {
+    show(choices) {
+      if (choices !== explained) hint.textContent = "";
+      const { size } = choices;
       if (size === shown) return;
       shown = size;
-      hint.textContent = explained?.size === size ? explained.text : "";
-      const own = inOwnNumbers(size);
+      const own = asSeen(size);
       if (typeof size !== "string") lastOwn = size;
       const tile = typeof size === "string" ? size : "own";
       if (tiles.value !== tile) tiles.value = tile;
@@ -95,10 +110,12 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
 
 /** What the limits changed about the number that was typed. */
 function whyNot(before: OwnSize, after: OwnSize, side: "width" | "height", value: number): string {
-  const { min, max, steps } = sideLimits[after.unit];
-  if (value < min || value > max) return `A side can have ${min} to ${max} ${after.unit}.`;
+  if (value === before[side]) return "";
+  const { min, max } = sideLimits[after.unit];
   const other = side === "width" ? "height" : "width";
-  if (after[other] === before[other]) return "";
-  const shape = `A side can be ${NARROWEST_SHAPE} times as long as the other, not more.`;
-  return `${shape} So the ${other} is ${Math.round(after[other] * steps) / steps} ${after.unit} now.`;
+  const isOutside = (side: number) => side < min || side > max;
+  const reasons = isOutside(value) || isOutside(before[other]) ? [`A side can have ${min} to ${max} ${after.unit}.`] : [];
+  if (after[other] === before[other]) return reasons.join(" ");
+  if (!isOutside(before[other])) reasons.push(`A side can be ${NARROWEST_SHAPE} times as long as the other, not more.`);
+  return [...reasons, `So the ${other} is ${after[other]} ${after.unit} now.`].join(" ");
 }

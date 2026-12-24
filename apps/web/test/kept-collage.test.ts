@@ -38,7 +38,7 @@ describe("readCollage", () => {
   });
 
   it("gives back a size of the person's own", () => {
-    for (const size of [{ width: 40, height: 30, unit: "cm" }, { width: 118, height: 29.5, unit: "in" }, { width: 100, height: 400, unit: "px" }] as const) {
+    for (const size of [{ width: 40, height: 30, unit: "cm" }, { width: 8.8, height: 2.2, unit: "cm" }, { width: 118, height: 29.5, unit: "in" }, { width: 100, height: 400, unit: "px" }] as const) {
       const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, size } });
       expect(opened.size).toEqual(size);
       expect(isRepaired).toBe(false);

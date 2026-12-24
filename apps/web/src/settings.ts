@@ -121,7 +121,7 @@ export function createSettings(
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
-      sizeSettings.show(choices.size);
+      sizeSettings.show(choices);
 
       count.hidden = choices.isFreeform || counts === undefined;
       margin.hidden = choices.isFreeform;
