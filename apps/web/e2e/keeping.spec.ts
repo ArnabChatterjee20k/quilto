@@ -14,6 +14,7 @@ test.beforeEach(({ page }) => page.goto("/"));
 test("everything about a collage is back after a reload", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 5));
+  await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Its end would stop the crop.
   await setSlider(page, "Space between photos", 6);
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -22,6 +23,7 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   await page.keyboard.press("Shift+ArrowDown");
   await page.getByRole("button", { name: "Lock place" }).click();
   await page.keyboard.press("Escape");
+  await cropFirstPhoto(page);
   await section(page, "Size");
   await page.getByRole("radio", { name: "Post 4:5" }).click();
   await section(page, "Photo style");
@@ -48,6 +50,74 @@ test("everything about a collage is back after a reload", async ({ page }) => {
   await page.getByRole("radio", { name: "Image", exact: true }).click();
   await expect(page.getByRole("radio", { name: "behind.jpg" })).toBeChecked();
 });
+
+test("a photo's crop is back after a reload, and a reset one is not", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos"); // Its end would stop the crop.
+  await cropFirstPhoto(page);
+  await kept(page);
+  const wholePhoto = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await expect(page.locator("#crop-whole")).toBeVisible();
+    return page.locator("#crop-whole").boundingBox();
+  };
+  const [before, picture] = [await wholePhoto(), await screenshotOf(page)];
+  await page.reload();
+  await expectPhotos(page, 3);
+  expect(await wholePhoto()).toEqual(before);
+  await expect.poll(async () => differentPart(page, picture, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+
+  await page.getByRole("button", { name: "Reset" }).click();
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 3);
+  expect((await wholePhoto())!.width).toBeLessThan(before!.width / 1.5);
+  await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
+});
+
+for (const unreadable of [0, 2]) {
+  test(`a crop ${unreadable ? "ends when other" : "goes on when all"} photos of an earlier visit ${unreadable ? "turn out to be unreadable" : "have come back"}`, async ({ page }) => {
+    await choose(page, await photos(page, 5));
+    await expect(page.locator("#status")).toHaveText("Added 5 photos");
+    await kept(page);
+    // Their small copies wait until the crop has begun.
+    await beforeKeepingWorker(page, `{
+      const send = self.postMessage.bind(self);
+      self.postMessage = (news, options) => {
+        if (!news.thumbnails) return send(news, options);
+        for (const thumbnail of news.thumbnails.slice(0, ${unreadable})) thumbnail.bitmap = null;
+        new BroadcastChannel("crop has begun").onmessage = () => send(news);
+      };
+    }`);
+    await page.route(/photo-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, body: `self.createImageBitmap = () => Promise.reject(new Error("no"));\n${await answer.text()}` });
+    });
+    await page.reload();
+    await expectPhotos(page, 5);
+    await nextFrame(page);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await page.keyboard.press("+");
+    await nextFrame(page);
+    const cropped = page.locator("#crop-whole");
+    const before = await cropped.boundingBox();
+    expect(before).not.toBeNull();
+    expect(await page.evaluate(() => performance.getEntriesByName("import-finished").length)).toBe(0);
+
+    await page.evaluate(() => new BroadcastChannel("crop has begun").postMessage(""));
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName("import-finished").length)).toBe(1);
+    await expectPhotos(page, 5 - unreadable);
+    await nextFrame(page);
+    if (unreadable) await expect(cropped).toBeHidden();
+    else expect(await cropped.boundingBox()).toEqual(before);
+  });
+}
 
 test("a blurred photo stays behind the collage after it left the grid, and goes with the last photo", async ({ page }) => {
   test.slow();
@@ -791,28 +861,6 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expect(centerpiece).not.toBeChecked();
 });
 
-test("a crop is back after a reload", async ({ page }) => {
-  await choose(page, await photos(page, 2));
-  const frame = async () => {
-    await page.locator("#collage").focus();
-    await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Crop" }).click();
-    await expect(page.locator("#crop-whole")).toBeVisible();
-    return (await page.locator("#crop-whole").boundingBox())!;
-  };
-  const whole = await frame();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("+");
-  await expect.poll(async () => (await page.locator("#crop-whole").boundingBox())!.width).toBeGreaterThan(whole.width * 1.1);
-  const cropped = (await page.locator("#crop-whole").boundingBox())!;
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
-  await kept(page);
-  await page.reload();
-  await expectPhotos(page, 2);
-  const back = await frame();
-  for (const side of ["x", "y", "width", "height"] as const) expect(back[side]).toBeCloseTo(cropped[side], 0);
-});
-
 test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {
   test.slow();
   const swapFirstTwo = async () => {
@@ -1203,6 +1251,18 @@ async function removeFirstPhoto(page: Page): Promise<void> {
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Delete");
+}
+
+/** Enlarges it twice and moves it down and to the right. */
+async function cropFirstPhoto(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Crop" }).click();
+  for (let i = 0; i < 8; i++) await page.keyboard.press("+");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowDown");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
 }
 
 function savedPictures(page: Page): Promise<string[]> {

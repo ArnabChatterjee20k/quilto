@@ -514,7 +514,98 @@ test.describe("on a phone", () => {
     await expect(count).toBeVisible();
   });
 
-  test("a long message about saving stays above the two rows of buttons in Freeform, and off the collage", async ({ page }) => {
+  test("on a small phone the photo's buttons are one row that scrolls, and a save leaves the collage large enough to use", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(12).fill([400, 400])));
+    await importFinished(page, "12 photos");
+    await showSettings(page);
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    for (const [width, height, smallest] of [[390, 664, 11], [320, 568, 7]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => (document.getElementById("saving")!.hidden = true));
+      await nextFrame(page);
+      const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
+      expect(toolbar.height).toBeLessThan(64);
+      const names = await page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => button.ariaLabel ?? button.textContent));
+      expect(names).toEqual(["Swap", "Lock place", "Crop", "Bring to front", "Send to back", "Remove", "Done"]);
+      const done = page.getByRole("button", { name: "Done" });
+      for (const name of names) {
+        // Its middle takes a tap once it is scrolled to, and Done is there all the time.
+        const button = page.getByRole("button", { name: name!, exact: true });
+        const isOnTop = await button.evaluate((element) => {
+          element.scrollIntoView({ inline: "nearest", block: "nearest" });
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [0.1, 0.5, 0.9].every((part) => element.contains(document.elementFromPoint(x + width * part, y + height / 2)));
+        });
+        expect(isOnTop, `${name} at ${width}`).toBe(true);
+        const [box, doneBox] = [(await button.boundingBox())!, (await done.boundingBox())!];
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(42);
+        expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(width - 12);
+      }
+      await page.evaluate(() => (document.getElementById("saving")!.hidden = false));
+      await expect(page.locator("#saving")).toBeVisible();
+      await nextFrame(page);
+      await nextFrame(page);
+      expect(await zoomLevel(page)).toBeGreaterThanOrEqual(smallest);
+      const [message, ring] = [(await page.locator("#saving").boundingBox())!, (await page.locator("#picked-ring").boundingBox())!];
+      expect(message.y + message.height).toBeLessThan(toolbar.y);
+      expect(ring.y + ring.height).toBeLessThan(message.y);
+    }
+  });
+
+  test("Tab and Shift+Tab bring each of the photo's buttons fully into sight", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
+    await importFinished(page, "4 photos");
+    await showSettings(page);
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await nextFrame(page);
+    const focused = () => page.evaluate(() => {
+      const button = document.activeElement as HTMLElement;
+      const { left, right, top, height } = button.getBoundingClientRect();
+      const isInSight = [left + 1, right - 1].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+      return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
+    });
+    const seen: string[] = [];
+    for (const [key, count] of [["Tab", 5], ["Shift+Tab", 4]] as const) {
+      for (let i = 0; i < count; i++) {
+        await page.keyboard.press(key);
+        await nextFrame(page);
+        seen.push(await focused());
+      }
+    }
+    // Front and back can't be used on this photo.
+    expect(seen).toEqual(["swap", "lock", "crop", "remove", "done", "remove", "crop", "lock", "swap"]);
+  });
+
+  test("Make large is in the same one row", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(5).fill([400, 400])));
+    await importFinished(page, "5 photos");
+    await showSettings(page);
+    await page.getByRole("radio", { name: "One large" }).click();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowRight");
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 664 });
+      await nextFrame(page);
+      const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
+      expect(toolbar.height).toBeLessThan(64);
+      expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(width);
+      await expect(page.getByRole("button", { name: "Done" })).toBeInViewport({ ratio: 1 });
+      const hiddenPart = await page.locator("#photo-toolbar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
+      if (width === 390) expect(hiddenPart).toBe(0);
+    }
+    const large = page.getByRole("button", { name: "Make large" });
+    await large.click();
+    await expect(large).toBeDisabled();
+  });
+
+  test("a long message about saving stays above the buttons in Freeform, and off the collage", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
     await importFinished(page, "4 photos");
     await showSettings(page);
@@ -2932,6 +3023,29 @@ test("the toolbar in One large is next to the collage, in one row where it fits"
   }
 });
 
+test("no button of a photo in Freeform lies below another one, from a usual phone to a large window", async ({ page }) => {
+  await startFreeform(page, 6);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (const [width, height] of [[390, 664], [412, 839], [430, 800], [480, 800], [600, 800], [620, 800], [740, 800], [768, 1024], [820, 1180], [834, 1194], [1024, 768], [1194, 834], [1280, 720], [1366, 768], [1510, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    await nextFrame(page);
+    const covered = () => page.locator("#photo-toolbar button:visible, #zoom button:visible").evaluateAll((all) => all.filter((button) => {
+      const { left, right, top, height } = button.getBoundingClientRect();
+      return ![left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+    }).map((button) => button.textContent));
+    expect(await covered(), `${width}`).toEqual([]);
+    const toolbar = page.locator("#photo-toolbar");
+    expect((await toolbar.boundingBox())!.height, `${width}`).toBeLessThan(64);
+    if (width < 600) continue; // Phones may scroll while its text is longer.
+    await page.locator("[data-photo=swap]").click();
+    await nextFrame(page); // Its text gets longer.
+    expect(await covered(), `${width}, swapping`).toEqual([]);
+    expect((await toolbar.boundingBox())!.height, `${width}, swapping`).toBeLessThan(64);
+    await page.locator("[data-photo=swap]").click();
+  }
+});
+
 test("Move and resize from Scatter leaves every photo where it is", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");
@@ -3036,6 +3150,11 @@ test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds
   await page.getByRole("slider", { name: "Space between photos" }).press("Home");
   await page.getByRole("radio", { name: "Freeform" }).click();
   await expect(page.locator("#photo-style-summary")).toHaveText("Corners 0");
+  // Some looks have square corners and another frame or shadow, so this picks one with round corners.
+  const photos = { ids: Array<string>(6).fill(""), colors: [] };
+  const luck = Array.from({ length: 100 }, (_, i) => i / 100)
+    .find((random) => shuffledLook({ ...startingChoices, gap: 1 }, photos, { layout: true, background: false }, () => random).corners > 0)!;
+  await page.evaluate((random) => (Math.random = () => random), luck);
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(page.locator("#photo-style-summary")).toHaveText(/^Corners [1-9]/);
   await page.getByRole("radio", { name: "Rows" }).click();
@@ -3696,7 +3815,7 @@ test.describe("on a phone", () => {
       await nextFrame(page);
     };
     const ring = page.locator("#picked-ring");
-    await page.touchscreen.tap(box.x + box.width * 0.3, box.y + (box.height - 124) * 0.45);
+    await page.touchscreen.tap(box.x + box.width * 0.3, box.y + (box.height - 72) * 0.45);
     await nextFrame(page);
     const start = (await ring.boundingBox())!;
     const photo = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
