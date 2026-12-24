@@ -274,6 +274,7 @@ export function createAllPhotos(
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (key === " " && event.repeat) return event.preventDefault(); // Holding it would tick and untick in turn, or scroll.
     const isRemoving = key === "Delete" || key === "Backspace";
     const isForCurrent = isRemoving || key === "Enter" || key === " ";
     if (isDue && !placePhotos() && isForCurrent) return event.preventDefault(); // Another photo was just read out.

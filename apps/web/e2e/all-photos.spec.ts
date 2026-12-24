@@ -457,6 +457,15 @@ test("a held key removes only once, and the next press names a photo first", asy
   await hold("Backspace");
   await expect(count).toHaveText("16 photos");
 
+  // Space ticks once, however long it is held, and the list doesn't scroll.
+  await hold("Space");
+  await expect(page.locator("#remove-ticked")).toHaveText("Remove 1 photo");
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  expect(await scrolled(page)).toBe(0);
+
   // One that was looked at before is not removed without being named.
   await clickPhoto(page, 4, "middle");
   await page.getByRole("button", { name: "Back to all photos" }).click();
