@@ -534,6 +534,7 @@ test("photos are deleted a minute after they left the collage, and Undo keeps th
 });
 
 test("photos of an earlier visit keep their originals when Undo brings them back late, and are gone after the next start", async ({ page }) => {
+  test.slow();
   await withShortMinute(page);
   await page.reload();
   await choose(page, await photos(page, 3));
@@ -550,14 +551,21 @@ test("photos of an earlier visit keep their originals when Undo brings them back
   await expectPhotos(page, 3);
   await exportPicture(page);
 
+  // Without a sign that the page goes, only the next start can delete them.
+  const reloadUnnoticed = async () => {
+    await page.evaluate(() => addEventListener("pagehide", (event) => event.stopImmediatePropagation(), true));
+    await page.reload();
+  };
   await removeFirstPhoto(page);
   await kept(page);
-  await page.reload();
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  await reloadUnnoticed();
   await expectPhotos(page, 2);
   await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
   await removeAllPhotos(page);
-  await expect.poll(() => storedIds(page)).toMatchObject({ collages: 0 });
-  await page.reload();
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 2, originals: 2 });
+  await reloadUnnoticed();
+  await expect(page.locator("#empty")).toBeVisible();
   await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
 });
 
