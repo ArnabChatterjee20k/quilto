@@ -325,6 +325,20 @@ h1 {
   font-size: 17px;
 }
 
+#kept-others:not([hidden]) {
+  display: flex;
+  gap: 0 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  color: #b9b7b3;
+}
+
+#kept-others a {
+  padding: 10px 14px;
+  color: var(--accent-text);
+}
+
 /* Messages never cover its buttons. */
 #stage:has(.message:not([hidden])) #empty {
   bottom: calc(var(--room-for-messages, 88px) + var(--room-for-saving, 0px));
@@ -332,18 +346,18 @@ h1 {
 
 /* On a small screen the drawing makes way, so the buttons can be seen as well. */
 @media (height < 760px) {
-  #stage:has(.message:not([hidden])) #empty {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #empty {
     gap: 14px;
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #sample-photos {
     display: none;
   }
 }
 
 @media (height < 420px) {
-  #stage:has(.message:not([hidden])) #empty :is(h1, p) {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #empty :is(h1, p) {
     display: none;
   }
 }
@@ -920,12 +934,18 @@ aside > details > summary:focus-visible {
   padding: 4px 20px 22px;
 }
 
+#large-photo {
+  display: grid;
+  gap: 8px;
+}
+
 #freeform-settings,
 #tile-shape {
   display: grid;
   gap: 18px;
 }
 
+#large-photo p,
 #freeform-settings p {
   margin: 0;
   color: var(--quiet);
@@ -984,6 +1004,10 @@ ui-checkbox svg {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+#layout {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .tiles ui-segmented-control-item {
@@ -1391,6 +1415,33 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
+/* With Make large in it, the toolbar fits in one row from 520px on. */
+@container (width < 1180px) {
+  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+    column-gap: 0;
+
+    & button {
+      padding: 0 9px;
+    }
+
+    & [data-photo="arrange"] span,
+    & [aria-pressed="true"] ~ [data-photo="lock"] {
+      display: none;
+    }
+  }
+}
+
+@container (width < 740px) {
+  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+    max-width: calc(100% - 24px);
+    margin: 0 auto;
+  }
+
+  #photo-toolbar:not([hidden]):has([data-photo="enlarge"]:not([hidden])) ~ #zoom {
+    display: none;
+  }
+}
+
 @container (width < 800px) {
   #photo-toolbar {
     column-gap: 0;
@@ -1415,6 +1466,11 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
     bottom: 8px;
   }
 
+  #empty {
+    gap: 20px;
+    padding: 24px 20px;
+  }
+
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
@@ -1431,6 +1487,18 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 
   #saving-result {
     padding-block: 0;
+  }
+
+  /* The text above its buttons, so it needs fewer lines. */
+  #kept-note:not([hidden]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 10px 6px 2px 14px;
+  }
+
+  #kept-note > span {
+    flex: 1 0 100%;
+    padding: 0 8px 0 0;
   }
 
   .hint,

@@ -9,13 +9,13 @@ export interface PictureRequest extends PictureChoices {
   readonly picture: Picture;
   readonly dpi: number;
   /** The file on disk that has to go if this worker is stopped. */
-  readonly unfinishedName: string;
+  readonly fileName: string;
 }
 
 export type PictureNews =
   /** 0 to 1. */
   | { readonly progress: number }
-  /** Complete. Without a `file`, it is on disk under its unfinished name. */
+  /** Complete. Without a `file`, it is on disk. */
   | { readonly file: Blob | undefined }
   | { readonly problem: PictureProblem };
 
@@ -36,12 +36,12 @@ addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
   }
 }, { once: true });
 
-async function writePicture({ picture, format, scale, dpi, unfinishedName }: PictureRequest): Promise<Blob | undefined> {
+async function writePicture({ picture, format, scale, dpi, fileName }: PictureRequest): Promise<Blob | undefined> {
   const size = pictureSize(picture.collage, scale);
   const module = await WebAssembly.compile(await (await fetch(imagingUrl)).arrayBuffer());
   // JPEG can't be see-through: a clear background comes out white.
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
-  const file = await openPictureFile(unfinishedName);
+  const file = await openPictureFile(fileName);
   try {
     await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }));
     file.write(encoder.finish());

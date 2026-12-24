@@ -2,6 +2,7 @@ import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } f
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, SwatchPicture } from "./background-worker.ts";
+import { standInFor } from "./missing-originals.ts";
 
 /** What it needs to know about the photos in the collage. */
 export interface BackgroundPhotos {
@@ -151,7 +152,7 @@ export function createBackgroundPictures(
       justRead = { id, decoded };
       return id;
     },
-    restore({ id, name, file = new File([], name), width, height, sample }) {
+    restore({ id, name, file = standInFor(name), width, height, sample }) {
       everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
       images.set(id, { file, width: width!, height: height!, sample: sample! });
     },

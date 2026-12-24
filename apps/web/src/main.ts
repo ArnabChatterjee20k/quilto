@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -16,6 +16,7 @@ import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes } from "./keeping-notes.ts";
+import { isStandIn } from "./missing-originals.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -24,7 +25,9 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { createSettings } from "./settings.ts";
+import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
 const CLOSEST_SCALE = 8;
@@ -56,6 +59,8 @@ let cropsChanged = false;
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
 let savingRowHeight = 0;
+/** Of the message about the kept collage. */
+let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
 let frameRequested = false;
@@ -67,22 +72,22 @@ let timesStartedOver = 0;
 let isComingBack = false;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
-let drawn: { ids: readonly string[]; indexes: ReadonlyMap<string, number>; placements: Placements; angles?: Float32Array | undefined; cornerRadius: number; rowsOrColumns: number } = {
-  ids: [], indexes: new Map(), placements: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1,
+let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; cornerRadius: number } = {
+  ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1, startsInCorner: true,
 };
 
 const renderer = startRenderer();
 const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
-  keeping.addPicture(photoId, { name: file.name, ...copy }, file);
+  keeping.addPicture(photoId, copy, file);
 });
 const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   layoutChanged = true;
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
-const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, { name: file.name, ...picture }, file));
+const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
 const editing = createEditing(startingChoices, (before) => {
   showChange(before);
   keeping.noteChange(editing.choices, editing.history.gesture !== null);
@@ -92,20 +97,20 @@ function showChange(before: CollageChoices): void {
   const { choices } = editing;
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
-    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    settings.show(choices, drawn);
     showScreen();
     return;
   }
   if (differsOnlyInBackground(choices, before)) {
     showBackground();
-    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    settings.show(choices, drawn);
     showScreen();
     requestFrame();
     return;
   }
   if (differsOnlyInCrops(choices, before)) {
     cropsChanged = true;
-    settings.show(choices, drawn.ids.length, drawn.rowsOrColumns);
+    settings.show(choices, drawn);
     showScreen();
     requestFrame();
     return;
@@ -190,6 +195,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   },
   reveal,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
+  onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
 }, announce, requestFrame);
 
 const exporting = createExporting({
@@ -205,13 +211,18 @@ const exporting = createExporting({
   get sizeName() {
     return editing.choices.size;
   },
-}, announce);
+}, announce, () => askBeforeLosing());
 
 listenForFiles(async (files) => {
   const timesBefore = timesStartedOver;
   const chosen = await files;
   await comeBack;
-  if (chosen.length > 0 && timesStartedOver === timesBefore) addPhotos(chosen);
+  if (chosen.length === 0 || timesStartedOver !== timesBefore) return;
+  const { photoIds, background } = editing.choices;
+  const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
+  const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
+  if (others.length > 0) addPhotos(others);
+  if (completedIds.length > 0) finishPhotos(completedIds);
 });
 listenForViewInput(canvas, { pan, zoom, fit }, picking);
 element("start-over").addEventListener("click", startOver);
@@ -233,33 +244,37 @@ addEventListener("keydown", (event) => {
   } else return;
   event.preventDefault();
 });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && document.body.hasAttribute("data-empty")) keeping.findOthers(); // Their tabs may have closed.
+});
 const noteResize = () => {
   stageResized = true;
   requestFrame();
 };
 new ResizeObserver(noteResize).observe(stage);
 const savingMessages = [element("saving"), element("saving-result")];
-const makeRoomForSaving = () => {
+const makeRoomForMessages = () => {
   if (isPressed) return; // The collage must not move under a drag.
   const height = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
   savingRoomChanged ||= height !== savingRowHeight;
   savingRowHeight = height;
+  keptNoteHeight = element("kept-note").offsetHeight;
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
-const roomForSaving = new ResizeObserver(makeRoomForSaving);
+const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
-  makeRoomForSaving();
+  makeRoomForMessages();
 });
-for (const message of savingMessages) roomForSaving.observe(message);
+for (const message of [...savingMessages, element("kept-note")]) messageSizes.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
 if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { renderer, rendererStats: () => renderer.stats });
 
-const keepingNotes = createKeepingNotes(() => keeping.removeOthers(), keepFocus);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, library.takeThumbnail, (state) => {
+const keepingNotes = createKeepingNotes((others) => keeping.removeOthers(others), keepFocus);
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, library.takeThumbnail, (others, leftCount) => keepFocus(() => keepingNotes.showOthers(others, leftCount)), (state) => {
   keepingNotes.showState(state);
   askBeforeLosing();
 });
@@ -268,7 +283,34 @@ const comeBack = bringBack();
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
   const opened = await keeping.open();
-  const { choices, pictures } = opened;
+  document.body.removeAttribute("data-opening");
+  try {
+    showOpened(opened);
+  } catch (error) {
+    console.warn("The last collage can’t be shown:", error);
+    return setAside("Your last collage couldn’t be opened.");
+  }
+  const news = keepingNotes.showOpened(opened);
+  if (news) announce(news);
+}
+
+/** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
+function setAsideHidden(problem: string): boolean {
+  const { photoIds } = editing.choices;
+  if (photoIds.length === 0 || library.isImporting || library.photosOf(photoIds).length > 0) return false;
+  void setAside(problem);
+  return true;
+}
+
+/** The collage stays stored, and the page starts another one. */
+async function setAside(problem: string): Promise<void> {
+  isComingBack = false;
+  const startedAnew = keeping.startAnew(); // First, or emptying the page would delete what is stored.
+  editing.startFrom(startingChoices);
+  announce(keepingNotes.showFailed(await startedAnew, problem));
+}
+
+function showOpened({ choices, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
@@ -276,9 +318,6 @@ async function bringBack(): Promise<void> {
     isComingBack = true;
     editing.startFrom(choices);
   }
-  const news = keepingNotes.showOpened(opened);
-  if (news) announce(news);
-  document.body.removeAttribute("data-opening");
 }
 
 function startRenderer(): Renderer {
@@ -309,13 +348,25 @@ function addPhotos(files: readonly File[]): void {
   keepFocus(showScreen);
 }
 
+/** These photos have their originals now. */
+function finishPhotos(completedIds: readonly string[]): void {
+  for (const id of completedIds) keeping.addOriginal(id, library.fileOf(id));
+  const { photoIds, background } = editing.choices;
+  library.show(photoIds, background.kind === "photo" ? background.photoId : undefined); // Some may have been unreadable.
+  layoutChanged = true;
+  requestFrame();
+  sharperPhotos.tryAgain();
+  backgroundPictures.showAgain();
+  announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
+}
+
 function startOver(): void {
   timesStartedOver++;
   keepingNotes.hideOpened();
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, background: backgroundWithoutPhotos(editing.choices) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, background: backgroundWithoutPhotos(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -393,7 +444,9 @@ function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
 
 /** For the photo toolbar and every message that isn't about saving. */
 function roomForMessages(): number {
-  return stage.clientWidth < 600 ? 72 : 88;
+  const { clientWidth: width, clientHeight: height } = stage;
+  // On a phone the message about the kept collage takes several lines.
+  return width < 600 ? Math.max(72, Math.min(keptNoteHeight + 16, height / 2)) : 88;
 }
 
 /** Shows a small photo larger and one outside the window in it, until `goBack`. */
@@ -445,7 +498,7 @@ function idAt({ x, y }: Point): string | undefined {
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
     const at = { x: x + dx, y: y + dy };
-    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at)];
+    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at, drawn.angles)];
     if (id) return id;
   }
   return undefined;
@@ -454,7 +507,7 @@ function idAt({ x, y }: Point): string | undefined {
 function boxOf(photoId: string): ScreenBox | undefined {
   const index = drawn.indexes.get(photoId);
   if (index === undefined) return undefined;
-  return onScreen(drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles?.[index] ?? 0);
+  return onScreen(drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
 }
 
 function onScreen(placement: ArrayLike<number>, angle: number): ScreenBox {
@@ -472,14 +525,18 @@ const cropOf = (photoId: string) => editing.choices.crops[photoId];
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles?.[index] ?? 0);
+  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
 }
 
 function reveal(photoId: string): void {
   const box = boxOf(photoId)!;
+  const radians = (box.angle * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(radians)), Math.abs(Math.sin(radians))];
+  const [width, height] = [box.width * cos + box.height * sin, box.width * sin + box.height * cos];
+  const { x, y } = middleOf(box);
   const outside = (start: number, size: number, area: number) =>
     start < 0 || size > area ? -start : Math.min(0, area - start - size);
-  pan(outside(box.x, box.width, stage.clientWidth), outside(box.y, box.height, stage.clientHeight));
+  pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
 function requestFrame(): void {
@@ -532,12 +589,14 @@ function drawFrame(): void {
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
+function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
   if (!isComingBack) picking.stopCropping(); // Real sizes can move its frame. Kept photos have theirs already.
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
+  if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   editing.forgetPhotos(unreadableIds);
+  if (setAsideHidden("Your last collage couldn’t be opened.")) return;
   isComingBack = false;
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
@@ -547,16 +606,15 @@ function placeAll(): void {
   layoutChanged = false;
   const photos = photosNow();
   const collage = collageFrom(editing.choices, photos.length);
-  const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
-  const placements = tiles?.placements ?? placePhotos(photos, collage);
-  const ids = tiles?.photoIds ?? photos.map((photo) => photo.id);
+  const { photoIds: ids, placements, angles } = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage);
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
-  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles: tiles?.angles, cornerRadius: collage.cornerRadius, rowsOrColumns };
+  const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles, cornerRadius: collage.cornerRadius, rowsOrColumns, startsInCorner };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
   findEdge();
-  settings.show(editing.choices, photos.length, rowsOrColumns);
+  settings.show(editing.choices, drawn);
   keepFocus(showScreen);
 }
 
@@ -589,6 +647,7 @@ function showEdge(): void {
 /** Switches between the start screen and the editor, and shows what undo and redo would do. */
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
+  if (count === 0 && !document.body.hasAttribute("data-empty")) keeping.findOthers();
   document.body.toggleAttribute("data-empty", count === 0);
   element("empty").hidden = count > 0;
   canvas.hidden = count === 0;
@@ -597,6 +656,7 @@ function showScreen(): void {
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
+  keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting);
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
@@ -607,7 +667,7 @@ function showScreen(): void {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   // Photos that only undo can bring back are not kept.
-  const wouldLose = hasPhotosToLose(editing.history) && (keeping.isUnkept || editing.choices.photoIds.length === 0);
+  const wouldLose = exporting.isSaving || (hasPhotosToLose(editing.history) && (keeping.isUnkept || editing.choices.photoIds.length === 0));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }

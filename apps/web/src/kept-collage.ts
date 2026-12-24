@@ -1,7 +1,7 @@
 import { parseBackground, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, Layout, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
-import { canvasSizes, roundestCorners, startingChoices, widestGap } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
@@ -19,6 +19,9 @@ export interface KeptCollage {
 /** What is stored of a photo or background image, besides its original. */
 export interface KeptPicture extends SwatchPicture {
   readonly name: string;
+  /** Bytes, and when it was last changed. To know the original again when it is added once more. */
+  readonly fileSize: number;
+  readonly fileDate: number;
   /** The thumbnail as a JPEG or PNG file. A background image has none. */
   readonly small?: Uint8Array<ArrayBuffer>;
 }
@@ -35,7 +38,6 @@ export type ReadCollage =
   };
 
 const MOST_PHOTOS = 100_000;
-const LONGEST_ID = 256;
 const LONGEST_NAME = 1000;
 const LARGEST_NUMBER = 1e7;
 
@@ -45,10 +47,11 @@ type Reader<Value> = (value: unknown) => Value;
 
 /** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
-  photoIds: ids,
-  lockedPhotoIds: ids,
-  crops,
-  placesTaken,
+  photoIds,
+  lockedPhotoIds: photoIds,
+  // The entries of these two are checked below, against the photos.
+  crops: (value) => entriesOf(value) as CollageChoices["crops"],
+  placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -58,11 +61,13 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     return value;
   },
   gap: (value) => (value === "auto" ? value : number(value, 0, widestGap)),
-  margin: (value) => number(value, 0, 500),
-  corners: (value) => number(value, 0, roundestCorners),
+  margin: (value) => number(value, 0, widestMargin),
+  corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
   background: (value): Background => {
     const parsed = parseBackground(value);
     if (!parsed.ok) throw new Unreadable();
+    if (parsed.background.kind === "photo") photoId(parsed.background.photoId);
+    if (parsed.background.kind === "image" && !/^image-\d{1,15}$/.test(parsed.background.imageId)) throw new Unreadable();
     return parsed.background;
   },
 };
@@ -95,6 +100,9 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     choices.photoIds.forEach((id, i) => typeof names[i] === "string" && nameOf.set(id, names[i].slice(0, LONGEST_NAME)));
 
   const inCollage = new Set(choices.photoIds);
+  const placesTaken = swapsAmong(inCollage, choices.placesTaken);
+  const crops = cropsOf(inCollage, choices.crops);
+  isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length;
   const { background } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
@@ -103,8 +111,8 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     choices: {
       ...choices,
       lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
-      crops: Object.fromEntries(Object.entries(choices.crops).filter(([id]) => inCollage.has(id))),
-      placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).filter(([id, place]) => inCollage.has(id) && inCollage.has(place))),
+      crops,
+      placesTaken,
       background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
     },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
@@ -113,18 +121,54 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   };
 }
 
+/** A broken one costs only itself. */
+function cropsOf(photoIds: ReadonlySet<string>, crops: Readonly<Record<string, unknown>>): Record<string, PhotoCrop> {
+  return Object.fromEntries(Object.entries(crops).flatMap(([id, crop]) => {
+    try {
+      return photoIds.has(id) ? [[id, photoCrop(crop)] as const] : [];
+    } catch {
+      return [];
+    }
+  }));
+}
+
+/** The swaps in which every photo is in the collage and has another one's place, and nobody else has that place. */
+function swapsAmong(photoIds: ReadonlySet<string>, placesTaken: Readonly<Record<string, unknown>>): Record<string, string> {
+  let swaps = Object.entries(placesTaken).filter((swap): swap is [string, string] => photoIds.has(swap[0]) && swap[0] !== swap[1]);
+  for (let count = -1; count !== swaps.length; ) {
+    count = swaps.length;
+    const takers = new Map<string, number>();
+    for (const [, place] of swaps) takers.set(place, (takers.get(place) ?? 0) + 1);
+    const moved = new Set(swaps.map(([id]) => id));
+    swaps = swaps.filter(([id, place]) => moved.has(place) && takers.get(id) === 1);
+  }
+  return Object.fromEntries(swaps);
+}
+
 /** Undefined when a part of it is broken. */
 export function readPicture(value: unknown): KeptPicture | undefined {
   try {
-    const { name, width, height, sample, small } = fieldsOf(value) ?? {};
+    const { name, width, height, fileSize, fileDate, sample, small } = fieldsOf(value) ?? {};
     if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
+      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }),
     };
   } catch {
     return undefined;
   }
+}
+
+/** Photos that can't be shown in this visit aren't in the arrangement that it makes. They keep the place they had in `opened`. */
+export function withHiddenTiles(choices: CollageChoices, opened: Arrangement | null | undefined): CollageChoices {
+  const { arrangement, photoIds } = choices;
+  if (!arrangement || !opened || arrangement.width !== opened.width || arrangement.height !== opened.height) return choices;
+  const inCollage = new Set(photoIds);
+  const placed = new Set(arrangement.tiles.map(({ photoId }) => photoId));
+  const tiles = [...arrangement.tiles];
+  opened.tiles.forEach((tile, i) => inCollage.has(tile.photoId) && !placed.has(tile.photoId) && tiles.splice(i, 0, tile));
+  return tiles.length === arrangement.tiles.length ? choices : { ...choices, arrangement: { ...arrangement, tiles } };
 }
 
 /** The photo or image behind the collage. */
@@ -143,6 +187,12 @@ function fieldsOf(value: unknown): Readonly<Record<string, unknown>> | undefined
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+function entriesOf(value: unknown): Readonly<Record<string, unknown>> {
+  const fields = fieldsOf(value);
+  if (!fields) throw new Unreadable();
+  return fields;
+}
+
 function number(value: unknown, min: number, max: number): number {
   if (typeof value !== "number" || !(value >= min && value <= max)) throw new Unreadable();
   return value;
@@ -158,30 +208,16 @@ function yesOrNo(value: unknown): boolean {
   return value;
 }
 
-function id(value: unknown): string {
-  if (typeof value !== "string" || value === "" || value.length > LONGEST_ID) throw new Unreadable();
+function photoId(value: unknown): string {
+  if (typeof value !== "string" || !/^photo-\d{1,15}$/.test(value)) throw new Unreadable();
   return value;
 }
 
-function ids(value: unknown): string[] {
+function photoIds(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > MOST_PHOTOS) throw new Unreadable();
-  const read = Array.from(value, id);
+  const read = Array.from(value, photoId);
   if (new Set(read).size < read.length) throw new Unreadable();
   return read;
-}
-
-function crops(value: unknown): Record<string, PhotoCrop> {
-  const entries = Object.entries(fieldsOf(value) ?? {});
-  if (!fieldsOf(value) || entries.length > MOST_PHOTOS) throw new Unreadable();
-  return Object.fromEntries(entries.map(([photoId, crop]) => [id(photoId), photoCrop(crop)]));
-}
-
-function placesTaken(value: unknown): Record<string, string> {
-  const entries = Object.entries(fieldsOf(value) ?? {});
-  if (!fieldsOf(value) || entries.length > MOST_PHOTOS) throw new Unreadable();
-  const read = entries.map(([photoId, place]) => [id(photoId), id(place)] as const);
-  if (new Set(read.map(([, place]) => place)).size < read.length) throw new Unreadable();
-  return Object.fromEntries(read);
 }
 
 function photoCrop(value: unknown): PhotoCrop {
@@ -221,7 +257,7 @@ function tile(value: unknown): Tile {
   const place = (part: unknown) => number(part, -LARGEST_NUMBER, LARGEST_NUMBER);
   const side = (part: unknown) => number(part, Number.MIN_VALUE, LARGEST_NUMBER);
   return {
-    photoId: id(from.photoId), x: place(from.x), y: place(from.y), width: side(from.width), height: side(from.height),
+    photoId: photoId(from.photoId), x: place(from.x), y: place(from.y), width: side(from.width), height: side(from.height),
     angle: number(from.angle, -180, 180), locked: yesOrNo(from.locked),
   };
 }

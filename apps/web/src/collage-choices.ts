@@ -69,6 +69,7 @@ export function backgroundWithoutPhotos({ background }: CollageChoices): Backgro
 }
 
 export const widestGap = 50;
+export const widestMargin = 140;
 export const roundestCorners = 80;
 
 /** How large the gap and corners can get before more would only shrink the photos to slivers. */
@@ -179,4 +180,15 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: Collage
     photoIds: photoIds.map((id) => (id === first ? second : id === second ? first : id)),
     placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
   };
+}
+
+/**
+ * Trades two places like `photosSwapped`, but arranges both photos in their own shapes: the large photo should show as much
+ * of itself as it can, although that moves others. Other swapped photos keep the places they took.
+ */
+export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
+  const { photoIds } = photosSwapped(choices, photoId, largeId);
+  if (photoIds === choices.photoIds) return choices;
+  const { [photoId]: _, [largeId]: __, ...placesTaken } = choices.placesTaken;
+  return { photoIds, placesTaken };
 }
