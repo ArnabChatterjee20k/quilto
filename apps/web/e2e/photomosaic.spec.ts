@@ -1,0 +1,134 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+import type { PhotoSpec } from "./generated-photos.ts";
+
+let pageErrors: Error[];
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+  await page.goto("/");
+});
+test.afterEach(() => expect(pageErrors).toEqual([]));
+
+/** The first is dark above and light below, with a face. The others have a color each, from all over. */
+function specs(count: number, from = 0): PhotoSpec[] {
+  return Array.from({ length: count }, (_, i) => i + from).map((i) => (i === 0
+    ? { name: "formed.jpg", width: 600, height: 400, color: "#f0e0c0", topColor: "#102040", face: [0.5, 0.5, 0.2] }
+    : { name: `photo-${i}.jpg`, width: 90, height: 60, color: `hsl(${(i * 137) % 360} ${30 + ((i * 31) % 60)}% ${8 + ((i * 53) % 85)}%)` }));
+}
+
+async function open(page: Page, count: number): Promise<void> {
+  await add(page, specs(count), count);
+  await layoutButton(page).click();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+}
+
+async function add(page: Page, photos: readonly PhotoSpec[], total: number): Promise<void> {
+  await page.locator("input[type=file][multiple]").first().setInputFiles(await generatePhotos(page, photos));
+  await expect(page.locator("#photo-count")).toHaveText(`${total} photos`);
+  await expect(page.locator("#status")).toContainText(`Added ${photos.length} photo`);
+}
+
+const layoutButton = (page: Page) => page.locator('#layout [value="photomosaic"]');
+const formed = (page: Page, name: string) => page.locator("#formed-photos").getByRole("radio", { name });
+const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
+
+/** The collage as it is drawn, without what is around it. */
+async function collagePicture(page: Page): Promise<Buffer> {
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(400);
+  return page.locator("#collage").screenshot({ animations: "disabled" });
+}
+/** How many tiles changed. They are 10 pixels wide, and small copies of an earlier visit can be off by a little. */
+async function changedTiles(page: Page, before: Buffer, after: Buffer): Promise<number> {
+  return page.evaluate(async (pictures) => {
+    const [one, other] = await Promise.all(pictures.map(async (base64) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }));
+    let changed = 0;
+    for (let i = 0; i < one!.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(one![i + channel]! - other![i + channel]!) > 8)) changed++;
+    return changed / 100;
+  }, [before.toString("base64"), after.toString("base64")]);
+}
+/** Average brightness of the upper and lower half of the collage, beside the face. */
+async function halves(page: Page): Promise<[upper: number, lower: number]> {
+  const picture = (await collagePicture(page)).toString("base64");
+  return page.evaluate(async (base64) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const average = (y: number) => {
+      const { data } = context.getImageData(image.width * 0.17, image.height * y, image.width * 0.12, image.height * 0.1);
+      return data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75);
+    };
+    return [average(0.25), average(0.65)] as [number, number];
+  }, picture);
+}
+
+test("many small photos form one of them, more so with the slider, and undo brings each step back", async ({ page }) => {
+  test.slow();
+  await open(page, 70);
+  await expect(formed(page, "formed.jpg")).toBeChecked(); // The one with a face.
+  await expect(page.locator("#photomosaic-note")).toBeHidden();
+  await expect(page.locator("#photomosaic-preview")).toBeVisible();
+  const [upper, lower] = await halves(page);
+  expect(lower - upper).toBeGreaterThan(60);
+  const first = await collagePicture(page);
+
+  await page.getByRole("slider", { name: "Likeness" }).press("End");
+  const [moreUpper, moreLower] = await halves(page);
+  expect(moreLower - moreUpper).toBeGreaterThan(lower - upper + 5);
+  await expect(page.locator("#export")).toBeEnabled(); // Nothing is matched again.
+
+  await page.locator("#formed-photos").getByRole("radio").nth(3).check();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await undo(page).click();
+  expect(await halves(page)).toEqual([moreUpper, moreLower]);
+  await undo(page).click();
+  expect(await changedTiles(page, first, await collagePicture(page))).toBe(0);
+  await undo(page).click();
+  await expect(page.locator("#photomosaic")).toBeHidden();
+});
+
+test("a photo in the mosaic can be locked, and it stays there through Shuffle", async ({ page }) => {
+  test.slow();
+  await open(page, 40);
+  await expect(page.locator("#photomosaic-note")).toContainText("better with more photos");
+  await page.locator("#keep-layout").click();
+  await page.locator("#keep-background").click();
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  const at = { x: x + width / 2 + 30, y: y + height / 2 - 20 };
+  await page.mouse.click(at.x, at.y);
+  const lock = page.locator('[data-photo="lock"]');
+  await expect(page.getByRole("button", { name: "Swap", exact: true })).toBeHidden();
+  await lock.click();
+  await expect(lock).toHaveAccessibleName("Unlock");
+  await page.locator("[data-photo=done]").click();
+  const before = await collagePicture(page);
+  await page.locator("#shuffle").click();
+  await expect(page.locator("#export")).toBeEnabled();
+  expect(await changedTiles(page, before, await collagePicture(page))).toBeGreaterThan(500);
+  await page.mouse.click(at.x, at.y);
+  await expect(lock).toHaveAccessibleName("Unlock");
+});
+
+test("adding a photo leaves the mosaic nearly as it was, and it is the same after a visit", async ({ page }) => {
+  test.slow();
+  await open(page, 65);
+  const first = await collagePicture(page);
+  await add(page, specs(1, 65), 66);
+  await expect(page.locator("#export")).toBeEnabled();
+  const before = await collagePicture(page);
+  expect(await changedTiles(page, first, before)).toBeLessThan(3);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("66 photos");
+  await expect(page.locator("#export")).toBeEnabled();
+  expect(await changedTiles(page, before, await collagePicture(page))).toBe(0);
+  await expect(formed(page, "formed.jpg")).toBeChecked();
+});
