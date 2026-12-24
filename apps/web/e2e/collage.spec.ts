@@ -3556,6 +3556,7 @@ test("cropping shows and moves the part of the photo that its paper frame leaves
 async function startWithTallPhotos(page: Page, count: number, height = 2400): Promise<void> {
   await choose(page, await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `tall ${i}.jpg`, width: 400, height, color: BOTTOM, topColor: TOP }))));
   await importFinished(page, count === 1 ? "1 photo" : `${count} photos`);
+  await showSettings(page);
   await page.getByRole("radio", { name: "Grid" }).click();
   await page.locator("#collage").focus();
 }
