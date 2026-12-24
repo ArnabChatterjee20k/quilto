@@ -29,8 +29,8 @@ const SHADOW_REACH = 0.7 * EM;
 const ROOM_STEP = EM / 200;
 /** For one shadow, 2 MB. A long text gets a coarser one. */
 const MOST_SHADOW_PIXELS = 500_000;
-/** Kept lines and shadows: one for each text there can be. Each frame of a drag that changes a text's shape adds one. */
-const MOST_KEPT = textLimits.texts;
+/** Kept lines and shadows: one for each text there can be, and some for the shapes that a drag has just left. */
+const MOST_KEPT = textLimits.texts + 10;
 
 /** Neither depends on a text's place or turn, or on the view. */
 const keptLines = new Map<string, readonly TextLine[]>();
@@ -179,7 +179,11 @@ const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, ro
 
 function kept<T>(all: Map<string, T>, key: string, make: () => T): T {
   const known = all.get(key);
-  if (known) return known;
+  if (known) {
+    all.delete(key); // Moves to the end, so what is still used isn't the oldest.
+    all.set(key, known);
+    return known;
+  }
   if (all.size >= MOST_KEPT) all.delete(all.keys().next().value!);
   const made = make();
   all.set(key, made);

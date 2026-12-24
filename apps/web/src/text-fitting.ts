@@ -1,6 +1,6 @@
 import type { CanvasSize, CollageText } from "@quilto/engine";
 import { changeText, textLimits } from "@quilto/engine";
-import { placeOnCanvas } from "./text-dragging.ts";
+import { EDGE_MARGIN, placeOnCanvas, SMALLEST_TEXT } from "./text-dragging.ts";
 import { textFit, textFrame } from "./text-drawing.ts";
 
 /** As wide as a text gets by itself, as a share of the canvas's width. Only the person makes it wider. */
@@ -19,15 +19,17 @@ export function withWords(before: CollageText, words: string, canvas: CanvasSize
   return onCanvas(before, snug(withWholeWords(textFit(before).isBroken ? text : { ...text, width: Math.min(widest, widthForLines) }, widest), canvas), canvas);
 }
 
-/** Words for a new text. A long one gets smaller, so that it doesn't cover the whole collage. */
+/** Words for a new text. A long one gets smaller, so that it doesn't cover the whole collage, or reach out of it. */
 export function withFirstWords(empty: CollageText, words: string, canvas: CanvasSize): CollageText {
   const mostLines = Math.max(MOST_FIRST_LINES, words.split("\n").length);
   let text = withWords(empty, words, canvas);
-  for (let { size } = empty; textFit(text).lineCount > mostLines && size > SMALLEST_FIRST_SIZE; ) {
-    size = Math.max(SMALLEST_FIRST_SIZE, size * 0.9);
+  const isTooTall = () => textFrame(text, canvas).height > canvas.height - canvas.width * EDGE_MARGIN * 2;
+  for (let { size } = empty; ; ) {
+    const smallest = isTooTall() ? SMALLEST_TEXT : textFit(text).lineCount > mostLines ? SMALLEST_FIRST_SIZE : size;
+    if (size <= smallest) return text;
+    size = Math.max(smallest, size * 0.9);
     text = withWords({ ...empty, size }, words, canvas);
   }
-  return text;
 }
 
 /** The text in another font, with as many lines as before if they fit on the canvas. */
@@ -72,7 +74,8 @@ export function snug(text: CollageText, canvas: CanvasSize): CollageText {
   return { ...text, width, x: text.x + by * Math.cos(turn), y: text.y + (by * Math.sin(turn) * canvas.width) / canvas.height };
 }
 
-function withWholeWords(text: CollageText, widest: number): CollageText {
+/** The text made wide enough for its longest word, or smaller when that is too wide. */
+export function withWholeWords(text: CollageText, widest: number): CollageText {
   const { widthForWords } = textFit(text);
   if (widthForWords <= text.width) return text;
   const width = Math.min(widest, widthForWords);

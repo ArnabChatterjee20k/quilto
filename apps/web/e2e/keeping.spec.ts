@@ -702,6 +702,46 @@ test("every layout is back after a reload", async ({ page }) => {
   }
 });
 
+test("a text is back after a reload, is kept while it is still being typed, and a damaged one costs only itself", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  const add = async (words: string) => {
+    if (!(await page.locator("#add-text").isVisible())) await section(page, "Text");
+    await page.locator("#add-text").click();
+    await page.keyboard.type(words);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Escape");
+  };
+  await add("Mia is 7!");
+  await add("שלום 🎉");
+  await kept(page);
+  const picture = () => page.locator("#texts").evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Mia is 7!"))).toBe(true);
+  const before = await picture();
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#text-summary")).toHaveText("2 texts");
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await expect.poll(picture).toBe(before);
+
+  // Nobody left the field.
+  await section(page, "Text");
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Still typing");
+  await kept(page);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe("text-words");
+  const words = () => read(page, `(async () => JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.texts.map(({ words }) => words))()`);
+  expect(await words()).toEqual(["Mia is 7!", "שלום 🎉", "Still typing"]);
+
+  await changeCollage(page, `choices.texts[1].size = "large";`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#kept-note")).toContainText("Some settings couldn’t be read");
+  await section(page, "Text");
+  await expect(page.locator("#text-list button")).toHaveText(["Mia is 7!", "Still typing"]);
+});
+
 test("a crop is back after a reload", async ({ page }) => {
   await choose(page, await photos(page, 2));
   const frame = async () => {

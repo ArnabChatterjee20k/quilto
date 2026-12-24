@@ -1,5 +1,5 @@
 import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
-import type { EditHistory, EditStep, Tile } from "@quilto/engine";
+import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
 import { withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
@@ -18,6 +18,8 @@ export interface Editing {
   redo(): void;
   /** Starts from these choices, with nothing to undo. */
   startFrom(choices: CollageChoices): void;
+  /** Corrects texts in every step, so it is no step of its own. The same text if there is nothing to correct. */
+  correctTexts(correct: (text: CollageText) => CollageText): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -63,6 +65,18 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     startFrom: (choices) => moveTo(startHistory(choices)),
     undo: () => moveTo(undo(history)),
     redo: () => moveTo(redo(history)),
+    correctTexts(correct) {
+      const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
+      const corrected = (choices: CollageChoices) => {
+        const texts = choices.texts.map(correct);
+        if (texts.every((text, i) => text === choices.texts[i])) return choices;
+        if (!known.has(choices)) known.set(choices, { ...choices, texts });
+        return known.get(choices)!;
+      };
+      const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });
+      const { current, undoSteps, redoSteps, gesture } = history;
+      moveTo({ ...history, current: corrected(current), undoSteps: undoSteps.map(inStep), redoSteps: redoSteps.map(inStep), gesture: gesture && inStep(gesture) });
+    },
     forgetPhotos(photoIds) {
       if (photoIds.length > 0) moveTo(historyWithoutPhotos(history, new Set(photoIds)));
     },

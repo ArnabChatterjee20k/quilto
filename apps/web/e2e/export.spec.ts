@@ -127,6 +127,28 @@ test("texts are saved as they are on screen", async ({ page }) => {
   await expectSavedAsShown(page, 0.008); // The edges of many small letters.
 });
 
+test("a text whose font can't be loaded is saved as it is on screen, and that is said", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [{ name: "a.jpg", width: 900, height: 700, color: "#305080" }]));
+  await page.route(/fonts?.*woff2|montserrat.*woff2/, (route) => route.abort());
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Summer 2026");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-ring")).toBeHidden();
+  await expectSavedAsShown(page, 0.008);
+  const result = page.locator("#saving-result-text");
+  await expect(result).toContainText("the font of a text couldn’t be loaded");
+  await page.unroute(/fonts?.*woff2|montserrat.*woff2/);
+  // Following the advice works.
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Summer 2026"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expectSavedAsShown(page, 0.008);
+  await expect(result).toHaveText("Your collage is now in Downloads");
+});
+
 test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.getByRole("radio", { name: "Freeform" }).click();

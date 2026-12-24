@@ -164,3 +164,25 @@ describe("forgetPhotos", () => {
     expect(editing.choices.photoIds).toEqual(["b", "a", "c"]);
   });
 });
+
+test("a correction of a text is in every step and is none itself", () => {
+  const editing = startEditing();
+  editing.change("Add text", { texts: [title] });
+  editing.change("Gap", { gap: 20 });
+  editing.change("Remove text", { texts: [] });
+  editing.undo();
+  const steps = editing.history.undoSteps.length;
+  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text));
+  expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
+  expect(editing.history.undoSteps).toHaveLength(steps);
+  editing.undo();
+  expect(editing.choices).toMatchObject({ gap: startingChoices.gap, texts: [{ width: 0.7 }] });
+  editing.undo();
+  expect(editing.choices.texts).toEqual([]);
+  editing.redo();
+  editing.redo();
+  editing.redo();
+  expect(editing.choices.texts).toEqual([]);
+  editing.undo();
+  expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
+});

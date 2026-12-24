@@ -139,6 +139,164 @@ test("a text is picked, moved, resized and removed with the keyboard", async ({ 
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Remove text");
 });
 
+test("arrow keys say where a text is and how large", async ({ page }) => {
+  await addText(page, "Kraków");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#status")).toHaveText(/^Moved to 50% across, 5[12]% down$/);
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(page.locator("#status")).toHaveText(/^Now \d+% wide, \d+% high$/);
+  const share = Number((await page.locator("#status").textContent())!.match(/\d+/)![0]) / 100;
+  expect(share).toBeCloseTo((await ring(page)).width / (await edge(page)).width, 2);
+});
+
+test("Escape while an input method composes ends only that", async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  const words = page.locator("#text-words");
+  const compose = async () => {
+    await client.send("Input.imeSetComposition", { text: "とうきょう", selectionStart: 5, selectionEnd: 5 });
+    await words.evaluate((field) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: true })));
+    await page.keyboard.press("Escape");
+    // Safari has ended the composition by then.
+    await words.evaluate((field) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true } as KeyboardEventInit)));
+    await nextFrame(page);
+  };
+  await addText(page, "Tokyo ");
+  await compose();
+  await expect(words).toHaveValue(/^Tokyo /);
+  await words.fill("Tokyo ");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("2026 with everyone ");
+  await compose();
+  await expect(words).toHaveValue(/^Tokyo 2026 with everyone /);
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Edit text");
+});
+
+test("a text whose font comes after typing gets the lines it would have had", async ({ page, browser, baseURL }) => {
+  test.slow();
+  const texts = ["ПУТЕШЕСТВИЕ НА МОРЕ", "ЛЕТО\nВСЕЙ СЕМЬЁЙ"];
+  const add = async (page: Page) => {
+    for (const words of texts) {
+      await addText(page, words);
+      await page.keyboard.press("Escape");
+    }
+  };
+  const hasFont = (page: Page) => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "П"));
+  const frames = async (page: Page) => {
+    const all = [];
+    for (const i of texts.keys()) {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Escape");
+      await page.locator("#text-list button").nth(i).click();
+      all.push(await ring(page));
+    }
+    return all;
+  };
+  await add(page);
+  await expect.poll(() => hasFont(page)).toBe(true);
+  // Typed once more, now that the font is there for certain.
+  while ((await page.locator("#text-summary").textContent()) !== "None") await page.locator("#undo").click();
+  await add(page);
+  const expected = await frames(page);
+
+  // Another visitor, with a slow connection.
+  const context = await browser.newContext({ baseURL: baseURL!, viewport: page.viewportSize() });
+  const slow = await context.newPage();
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await slow.route(/montserrat-cyrillic/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await slow.goto("/");
+  await slow.locator("#choose-photos").setInputFiles(await generatePhotos(slow, [{ name: "a.jpg", width: 640, height: 480, color: "#305080" }]));
+  await expect(slow.locator("#collage")).toBeVisible();
+  await add(slow);
+  await slow.getByRole("radio", { name: "Red", exact: true }).click();
+  expect((await frames(slow))[0]!.width).not.toBeCloseTo(expected[0]!.width, 0);
+  letGo();
+  await expect.poll(() => hasFont(slow)).toBe(true);
+  const after = await frames(slow);
+  after.forEach((frame, i) => {
+    for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(frame[side] - expected[i]![side]), `${side} of text ${i + 1}`).toBeLessThan(1);
+  });
+  // It was no step, and is in the ones before.
+  await expect(slow.locator("#undo")).toHaveAttribute("title", "Undo: Text color");
+  await slow.locator("#undo").click();
+  await expect(slow.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+  expect(Math.abs((await frames(slow))[1]!.width - expected[1]!.width)).toBeLessThan(1);
+  await context.close();
+});
+
+test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
+  for (const [size, lineCount] of [["Photo 3:2", 10], ["Banner 2:1", 10], ["Banner 2:1", 25], ["Story 9:16", 30]] as const) {
+    if (!(await page.getByRole("radio", { name: size }).isVisible())) await page.locator("summary", { hasText: "Size" }).click();
+    await page.getByRole("radio", { name: size }).click();
+    await addText(page, "");
+    await page.locator("#text-words").fill(Array.from({ length: lineCount }, (_, i) => `Line ${i + 1}`).join("\n"));
+    const [text, collage] = [await ring(page), await edge(page)];
+    expect(text.y - text.height / 2, `${lineCount} lines on ${size}`).toBeGreaterThanOrEqual(collage.y - 0.5);
+    expect(text.y + text.height / 2, `${lineCount} lines on ${size}`).toBeLessThanOrEqual(collage.y + collage.height + 0.5);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Delete");
+  }
+});
+
+test("the field for Hebrew words goes from right to left", async ({ page }) => {
+  await addText(page, "שלום, עולם! 2026");
+  const direction = (selector: string) => page.locator(selector).evaluate((element) => getComputedStyle(element).direction);
+  expect(await direction("#text-words")).toBe("rtl");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  expect(await direction("#text-list button")).toBe("rtl");
+  await addText(page, "Kraków");
+  expect(await direction("#text-words")).toBe("ltr");
+});
+
+test("the angle stays at the end that it is dragged to", async ({ page }) => {
+  await addText(page, "Kraków");
+  const angle = page.getByRole("slider", { name: "Text angle" });
+  for (const [key, value] of [["End", 180], ["Home", -180], ["End", 180]] as const) {
+    await angle.focus();
+    await page.keyboard.press(key);
+    await nextFrame(page);
+    await expect(angle).toHaveValue(`${value}`);
+  }
+});
+
+test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
+  await addText(page, "");
+  await page.waitForLoadState("networkidle");
+  const framesIn = (ms: number) => page.evaluate(async (ms) => {
+    let count = 0;
+    const real = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => (count++, real(callback));
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    window.requestAnimationFrame = real;
+    return count;
+  }, ms);
+  expect(await framesIn(1000)).toBeLessThan(3);
+
+  let asked = 0;
+  await page.route(/montserrat-cyrillic/, (route) => {
+    asked++;
+    return route.abort();
+  });
+  await page.keyboard.insertText("ЛЕТО");
+  await expect.poll(() => asked).toBe(1);
+  await page.keyboard.press("Escape");
+  const { x, y } = await ring(page);
+  await page.mouse.move(x, y);
+  for (let i = 0; i < 20; i++) {
+    await page.mouse.wheel(0, i % 2 ? 40 : -40);
+    await nextFrame(page);
+  }
+  expect(asked).toBe(1);
+  await page.keyboard.press("ArrowRight"); // A change to the texts.
+  await expect.poll(() => asked).toBe(2);
+});
+
 test("fonts, sizes, colors and what is behind a text are one step each, and typing keeps them", async ({ page }) => {
   await addText(page, "Hello");
   await page.getByRole("radio", { name: "Pacifico" }).click();

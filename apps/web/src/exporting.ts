@@ -8,6 +8,7 @@ import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-worker.ts";
 import { savePicture } from "./save-picture.ts";
 import type { PictureSaving } from "./save-picture.ts";
+import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
 export interface ExportedCollage {
@@ -15,6 +16,8 @@ export interface ExportedCollage {
   picture(): Picture | undefined;
   /** A name in `canvasSizes`. */
   readonly sizeName: string;
+  /** Tries again to load the fonts of the texts that are missing. */
+  loadFonts(): void;
 }
 
 export interface Exporting {
@@ -26,7 +29,7 @@ export interface Exporting {
   readonly isSaving: boolean;
 }
 
-type Outcome = "saved" | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
+type Outcome = "saved" | "saved in another font" | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
 
 /** How long the message that a picture was saved stays. */
 const SAVED_MESSAGE_MS = 6000;
@@ -71,6 +74,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const picture = detail.value ? collage.picture() : undefined;
     if (!picture) return;
     content.removeAttribute("final-focus");
+    collage.loadFonts();
     Object.values(pictureScales).forEach((scaleFor, i) => {
       const { width, height } = pictureSize(picture.collage, scaleFor(picture.collage.canvas));
       scale.querySelectorAll(".note")[i]!.textContent = `${width} × ${height}`;
@@ -111,6 +115,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       return;
     }
     const factor = pictureScales[scale.value as keyof typeof pictureScales](picture.collage.canvas);
+    const hasFonts = hasTextFonts(picture.texts);
     const thisSaving = savePicture(picture, { format: format.value as PictureFormat, scale: factor }, pictureDpi(collage.sizeName, factor), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
@@ -128,7 +133,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     announce("Saving your collage");
     const outcome = await thisSaving.result; // Never settles when it is canceled.
     stop();
-    showResult(outcome);
+    showResult(outcome === "saved" && !hasFonts ? "saved in another font" : outcome);
   }
 
   function showWhichCollage(): void {
@@ -152,10 +157,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   function showResult(outcome: Outcome): void {
     clearTimeout(resultTimer);
     shownOutcome = outcome;
-    const isSaved = outcome === "saved";
+    const isSaved = typeof outcome === "string";
     const text = isOfEarlierCollage
       ? isSaved ? "The earlier collage is now in Downloads" : "The earlier collage was not saved. To try again, bring it back with Undo or Redo."
-      : isSaved ? "Your collage is now in Downloads" : `Nothing was saved. ${explanationOf(outcome)}`;
+      : outcome === "saved" ? "Your collage is now in Downloads" : isSaved ? "Your collage is now in Downloads, but the font of a text couldn’t be loaded. It was saved in the font you see now. Check your connection, then export again." : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
     const unreadable = !isOfEarlierCollage && typeof outcome === "object" && "names" in outcome ? outcome.names : [];
     names.hidden = unreadable.length < 2;
@@ -167,7 +172,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }));
     result.hidden = false;
     announce(text);
-    if (isSaved || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, isSaved ? SAVED_MESSAGE_MS : EARLIER_PROBLEM_MS);
+    if (outcome === "saved" || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, isSaved ? SAVED_MESSAGE_MS : EARLIER_PROBLEM_MS);
   }
 
   function dismissWhenLeftAlone(): void {
@@ -198,7 +203,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
-function explanationOf(problem: Exclude<Outcome, "saved">): string {
+function explanationOf(problem: Exclude<Outcome, string>): string {
   switch (problem.kind) {
     case "unreadable photos": {
       const { names } = problem;
@@ -208,6 +213,7 @@ function explanationOf(problem: Exclude<Outcome, "saved">): string {
     }
     case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return "There isn’t enough free space on this device. Free some space or pick a smaller size.";
+    case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
     case "unknown": return "Something went wrong. Try again, or pick a smaller size.";
   }
 }

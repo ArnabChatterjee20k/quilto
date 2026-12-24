@@ -55,6 +55,8 @@ export interface TextPicking extends PhotoCommands {
   /** Changes the picked text. One undo step with this label, or part of the open drag with the same one. */
   change(label: string, changes: Partial<Omit<CollageText, "id">>): void;
   remove(): void;
+  /** Tries again to load the fonts that the texts need. */
+  loadFonts(): void;
   /** Ends a drag before undo or redo. */
   settle(): void;
   /** Lets go of the picked text. Returns false if there is none. */
@@ -80,12 +82,14 @@ export function createTextPicking(
   let drag: { readonly label: string; readonly text: CollageText; readonly handle: FrameHandle | undefined; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
   let guides: readonly SnapGuide[] = [];
   let heldKey: string | undefined;
+  /** The picked text when the key went down. */
+  let heldFrom: CollageText | undefined;
   /** A press beside a text that was being typed only ends the typing. */
   let wasTyping = false;
   /** A press on the picked text starts typing on the click that follows, because a tap first moves the focus to the canvas. */
   let typesOnClick = false;
   let drawnFor: readonly unknown[] = [];
-  let fontsFor: readonly CollageText[] = [];
+  let fontsFor: readonly [texts: readonly CollageText[], draft: CollageText | undefined] = [[], undefined];
 
   const picked = () => draft ?? editing.choices.texts.find(({ id }) => id === pickedId);
   const seen = (text: CollageText): CollageText => (text.id === draft?.id ? { ...text, words: PLACEHOLDER } : text);
@@ -201,6 +205,7 @@ export function createTextPicking(
     if (heldKey !== undefined && editing.history.gesture?.label !== label) endKeyDrag();
     if (heldKey === undefined) {
       heldKey = key;
+      heldFrom = text;
       if (!draft) editing.startDrag(label);
     }
     const { canvas } = shown;
@@ -220,6 +225,13 @@ export function createTextPicking(
     if (heldKey === undefined) return;
     heldKey = undefined;
     editing.endDrag();
+    const text = picked();
+    if (!text || text === heldFrom) return;
+    const { x, y, width, height } = textFrame(seen(text), shown.canvas);
+    const share = (length: number, side: "width" | "height") => `${Math.round((length / shown.canvas[side]) * 100)}%`;
+    announce(text.size === heldFrom!.size && text.width === heldFrom!.width
+      ? `Moved to ${share(x, "width")} across, ${share(y, "height")} down`
+      : `Now ${share(width, "width")} wide, ${share(height, "height")} high`);
   }
   addEventListener("keyup", ({ key }) => {
     if (key === heldKey) endKeyDrag();
@@ -266,6 +278,13 @@ export function createTextPicking(
     canvas.focus({ preventScroll: true });
   });
 
+  function loadFonts(): void {
+    const { texts } = editing.choices;
+    fontsFor = [texts, draft];
+    const all = draft ? [...texts, seen(draft)] : texts;
+    if (all.length > 0) void loadTextFonts(all).then(requestFrame, requestFrame); // The others can have arrived.
+  }
+
   function draw(view: View): void {
     // A photo that is being cropped is over everything.
     const texts = photos.isCropping ? [] : editing.choices.texts;
@@ -274,11 +293,8 @@ export function createTextPicking(
       drawnFor = [];
       return;
     }
-    const all = draft ? [...texts, seen(draft)] : texts;
-    if (fontsFor !== texts || draft) {
-      fontsFor = texts;
-      void loadTextFonts(all).then(requestFrame, () => (fontsFor = [])); // Tried again with the next change.
-    }
+    // Only after a change, and not for every step of a drag, or a file that can't be read is asked for all the time.
+    if ((fontsFor[0] !== texts || fontsFor[1] !== draft) && !drag && heldKey === undefined) loadFonts();
     const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
     const needed = [texts, draft, view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
     if (needed.every((value, i) => value === drawnFor[i])) return;
@@ -319,6 +335,7 @@ export function createTextPicking(
     pick,
     change,
     remove,
+    loadFonts,
     settle() {
       endKeyDrag();
       endDrag();

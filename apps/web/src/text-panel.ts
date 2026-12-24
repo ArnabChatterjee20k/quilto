@@ -1,5 +1,5 @@
 import "@ui-sdk/web/segmented-control";
-import { textFonts, textLimits } from "@quilto/engine";
+import { changeText, textFonts, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -7,8 +7,8 @@ import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { textFit } from "./text-drawing.ts";
-import { withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
-import { fontShapes, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { onCanvas, WIDEST, withFirstWords, withFont, withSize, withWholeWords, withWords } from "./text-fitting.ts";
+import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
@@ -48,6 +48,8 @@ export function createTextPanel(
   let shownPhotoColors: readonly PhotoColor[] | undefined;
   /** The text as it was before typing or a drag of a slider, and what it became. */
   let start: { readonly label: string; readonly text: CollageText; made: CollageText } | undefined;
+  /** What was fitted to the device's font because ours wasn't there yet, and how to do that again. */
+  let fittedEarly: readonly { readonly before: CollageText; readonly made: CollageText; again(): CollageText }[] = [];
   let sectionBefore: HTMLDetailsElement | undefined;
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
@@ -79,19 +81,48 @@ export function createTextPanel(
    */
   function changeFromStart(label: string, changed: (text: CollageText) => CollageText): void {
     const text = texts.picked!;
-    if (start?.label !== label || start.made !== text || (editing.history.gesture && editing.history.gesture.label !== label)) start = { label, text, made: text };
+    if (start?.label !== label || start.made !== text || (editing.history.gesture && editing.history.gesture.label !== label)) {
+      // Typed again before the font came: that is one fit, from where the first began.
+      const { before = text } = isTyping(label) ? fittedEarly.find(({ made, before }) => made === text && before.font === text.font) ?? {} : {};
+      start = { label, text: before, made: text };
+    }
     texts.change(label, changesOf(changed(start.text)));
     start.made = texts.picked!;
   }
 
+  function noteEarlyFit(before: CollageText, made: CollageText, again: () => CollageText): void {
+    if (!hasTextFonts([made])) fittedEarly = [...fittedEarly, { before, made, again }];
+  }
+
+  /** Our letters can be wider than the device's, and break a line or cut a word. It is part of the steps that are there. */
+  function fitToArrivedFonts(): void {
+    if (editing.history.gesture) return;
+    const arrived = fittedEarly.filter(({ made }) => hasTextFonts([made]));
+    if (arrived.length === 0) return;
+    fittedEarly = fittedEarly.filter((fit) => !arrived.includes(fit));
+    for (const { made, again } of arrived) {
+      const fitted = again();
+      editing.correctTexts((text) => {
+        if (text.id !== made.id || text.words !== made.words || text.font !== made.font) return text;
+        // Resized since, so its size is the person's own.
+        const { x, y, width, size } = text.width === made.width && text.size === made.size
+          ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
+          : onCanvas(text, withWholeWords(text, Math.max(WIDEST, text.width)), canvasSize());
+        return changeText([text], text.id, { x, y, width, size })[0]!;
+      });
+    }
+  }
+
   /** What was typed becomes one undo step. A text that has lost all its words is gone. */
   function stopTyping(): void {
+    const typed = start;
     start = undefined;
     const { gesture } = editing.history;
     if (!gesture || !isTyping(gesture.label)) return;
     const { texts } = editing.choices;
     if (texts.some(isBlank)) editing.change(gesture.label, { texts: texts.filter((text) => !isBlank(text)) });
     editing.endDrag();
+    if (typed && isTyping(typed.label)) noteEarlyFit(typed.text, typed.made, () => withNewWords(typed.text, typed.made.words));
   }
 
   addButton.addEventListener("click", () => {
@@ -113,7 +144,10 @@ export function createTextPanel(
   });
   function fitWords(label: string): void {
     fittedFiles = loadedFileCount();
-    changeFromStart(label, (text) => (text.words === "" ? withFirstWords : withWords)(text, words.value, canvasSize()));
+    changeFromStart(label, (text) => withNewWords(text, words.value));
+  }
+  function withNewWords(text: CollageText, words: string): CollageText {
+    return (text.words === "" ? withFirstWords : withWords)(text, words, canvasSize());
   }
   words.addEventListener("blur", stopTyping);
   words.addEventListener("keydown", (event) => {
@@ -128,7 +162,10 @@ export function createTextPanel(
     const { id, words } = texts.picked!;
     await loadTextFonts([{ font: name, words }]).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
     const text = texts.picked;
-    if (text?.id === id && font.value === name) texts.change("Font", changesOf(withFont(text, name, canvasSize())));
+    if (text?.id !== id || font.value !== name) return;
+    const again = () => withFont(text, name, canvasSize());
+    texts.change("Font", changesOf(again()));
+    noteEarlyFit(text, texts.picked!, again);
   });
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
   backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
@@ -201,6 +238,7 @@ export function createTextPanel(
     const { choices } = editing;
     // The file with the letters that were typed has arrived.
     if (start && isTyping(start.label) && start.label === editing.history.gesture?.label && start.made === texts.picked && fittedFiles !== loadedFileCount()) fitWords(start.label);
+    if (fittedEarly.length > 0) fitToArrivedFonts();
     const text = texts.picked;
     const hasNewColors = section.open && shownPhotoColors !== photoColors();
     if (text === shownText && choices === shownChoices && !hasNewColors) return;
@@ -222,6 +260,7 @@ export function createTextPanel(
       list.replaceChildren(...choices.texts.map(({ id, words }) => {
         const button = document.createElement("button");
         button.type = "button";
+        button.dir = "auto";
         button.textContent = words;
         button.addEventListener("click", () => {
           texts.pick(id);
@@ -236,7 +275,9 @@ export function createTextPanel(
     if (align.value !== text.align) align.value = text.align;
     align.hidden = textFit(text).lineCount < 2; // It does nothing for one line.
     showWithin(size, Math.round(text.size * 200) / 2, Math.max(30, Math.ceil(text.size * 100)));
-    showWithin(angle, Math.round(text.angle), 180);
+    const degrees = Math.round(text.angle);
+    // Both ends are the same angle, so the slider stays at the one that it was dragged to.
+    showWithin(angle, Math.abs(degrees) < 180 ? degrees : Number(angle.value) === -180 ? -180 : 180, 180);
     showColors();
   }
 
@@ -254,7 +295,8 @@ export function createTextPanel(
   };
 }
 
-const isTyping = (label: string | undefined) => label === "Add text" || label === "Edit text";
+/** Whether this names a gesture that lasts as long as the field for words is used. */
+export const isTyping = (label: string | undefined) => label === "Add text" || label === "Edit text";
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

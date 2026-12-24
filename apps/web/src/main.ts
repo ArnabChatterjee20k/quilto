@@ -29,7 +29,7 @@ import { createPresetStrip } from "./preset-strip.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
-import { createTextPanel } from "./text-panel.ts";
+import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
@@ -101,7 +101,8 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
 const editing = createEditing(startingChoices, (before) => {
   showChange(before);
-  keeping.noteChange(editing.choices, editing.history.gesture !== null);
+  const { gesture } = editing.history;
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
 });
 
 function showChange(before: CollageChoices): void {
@@ -249,6 +250,7 @@ const exporting = createExporting({
   get sizeName() {
     return editing.choices.size;
   },
+  loadFonts: () => textPicking.loadFonts(),
 }, announce, () => askBeforeLosing());
 
 listenForFiles(async (files) => {
@@ -273,7 +275,8 @@ element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
 addEventListener("keydown", (event) => {
-  if (event.defaultPrevented) return;
+  // While an input method composes, its keys are its own. Safari ends composing before it tells the key, which only has this code then.
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
     if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;

@@ -1,5 +1,6 @@
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
+import { loadedFontFiles } from "./text-fonts.ts";
 import type { PictureNews, PictureProblem, PictureRequest } from "./picture-worker.ts";
 
 export interface PictureSaving {
@@ -39,7 +40,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     const file = inMemory ?? (await takePicture(fileName, `image/${choices.format}`));
     if (!isStopped) download(file, `collage.${choices.format === "png" ? "png" : "jpg"}`);
   };
-  const request: PictureRequest = { picture, ...choices, dpi, fileName };
+  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles(picture.texts) };
   void areFilesHeld.then(() => !isStopped && worker.postMessage(request));
   return {
     result,

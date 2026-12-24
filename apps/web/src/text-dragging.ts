@@ -47,7 +47,7 @@ export function resizedText(text: CollageText, frame: TextFrame, canvas: CanvasS
 }
 
 /** Between a text that was moved back onto the canvas and its edge, as a share of the canvas's width. */
-const EDGE_MARGIN = 0.015;
+export const EDGE_MARGIN = 0.015;
 
 /**
  * Where a text has to go to be whole on the canvas after it grew from `before` to `after`: as near as possible, and in the
