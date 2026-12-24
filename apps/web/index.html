@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/src/style.css" />
     <script type="module" src="/src/main.ts"></script>
   </head>
-  <body data-empty>
+  <body data-empty data-opening>
     <header>
       <strong>Quilto</strong>
       <button type="button" id="undo" class="icon" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>
@@ -20,6 +20,7 @@
       </button>
       <span id="photo-count" hidden><span></span><span></span></span>
       <span class="spacer"></span>
+      <span id="keeping"></span>
       <button type="button" id="start-over" class="quiet">Start over</button>
       <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
       <ui-dialog id="export-dialog">
@@ -52,26 +53,39 @@
       <i class="guide" hidden></i>
       <i class="guide" hidden></i>
       <div id="picked-ring" class="ring" hidden>
+        <svg class="hexagon" viewBox="0 0 4 4" preserveAspectRatio="none" aria-hidden="true"><path d="M2 0 4 1V3L2 4 0 3V1z" vector-effect="non-scaling-stroke"/></svg>
         <i data-handle="turn"></i>
         <i data-handle="n"></i><i data-handle="e"></i><i data-handle="s"></i><i data-handle="w"></i>
         <i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="se"></i><i data-handle="sw"></i>
       </div>
-      <div id="swap-target-ring" class="ring" hidden></div>
+      <div id="swap-target-ring" class="ring" hidden>
+        <svg class="hexagon" viewBox="0 0 4 4" preserveAspectRatio="none" aria-hidden="true"><path d="M2 0 4 1V3L2 4 0 3V1z" vector-effect="non-scaling-stroke"/></svg>
+      </div>
       <canvas id="carried-photo" aria-hidden="true" hidden></canvas>
       <div id="crop-whole" aria-hidden="true" hidden></div>
-      <div id="crop-frame" aria-hidden="true" hidden></div>
+      <div id="crop-frame" aria-hidden="true" hidden>
+        <svg viewBox="0 0 4 4" preserveAspectRatio="none"><path d="M2 0 4 1V3L2 4 0 3V1zM-400-400H400V400H-400z" vector-effect="non-scaling-stroke"/></svg>
+      </div>
       <div id="crop-note" aria-hidden="true" hidden></div>
       <div id="locked-note" aria-hidden="true" hidden>This photo is locked</div>
+
+      <p id="opening" hidden>Opening your collage…</p>
 
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div>
           <h1>Add your photos</h1>
-          <p>One photo or a thousand. They never leave your device.</p>
+          <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
         </div>
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
+        </div>
+        <div id="kept-others" hidden>
+          <span id="kept-others-text"></span>
+          <a id="open-kept-other" href="./" target="_blank" rel="noopener"></a>
+          <button type="button" id="remove-kept-others" class="quiet accent"></button>
+          <button type="button" id="keep-others" class="quiet" hidden>Keep</button>
         </div>
       </section>
 
@@ -92,6 +106,16 @@
       <div id="removed" class="message" hidden>
         <span>All photos removed</span>
         <button type="button" id="undo-removal" class="quiet accent">Undo</button>
+      </div>
+
+      <div id="kept-note" class="message" hidden>
+        <span id="kept-note-text"></span>
+        <details id="kept-note-names" class="names">
+          <summary>Show names</summary>
+          <ul></ul>
+        </details>
+        <button type="button" id="remove-others" class="quiet accent" hidden></button>
+        <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 
       <div id="saving" class="message" hidden>
@@ -145,6 +169,23 @@
       </div>
       <p id="status" role="status" class="visually-hidden"></p>
     </main>
+
+    <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
+      <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
+      <ui-segmented-control-item value="settings">Settings</ui-segmented-control-item>
+    </ui-segmented-control>
+
+    <section id="presets" aria-labelledby="presets-title">
+      <div id="preset-controls">
+        <h2 id="presets-title">Presets</h2>
+        <span id="preset-name"></span>
+        <span class="spacer"></span>
+        <label><ui-checkbox id="keep-layout"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep layout</label>
+        <label><ui-checkbox id="keep-background"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep background</label>
+        <button type="button" id="shuffle">Shuffle</button>
+      </div>
+      <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
+    </section>
 
     <aside aria-label="Settings">
       <details name="settings" open>
@@ -206,6 +247,18 @@
               <rect x="45" y="190" width="170" height="135" rx="15" transform="rotate(5 130 257.5)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
               <rect x="205" y="105" width="215" height="215" rx="15" transform="rotate(-4 312.5 212.5)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
             </svg>Scatter</ui-segmented-control-item>
+            <ui-segmented-control-item value="honeycomb"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <path d="M158 0l54 31v62l-54 31l-54 -31v-62zM282 0l54 31v62l-54 31l-54 -31v-62zM96 108l54 31v62l-54 31l-54 -31v-62zM220 108l54 31v62l-54 31l-54 -31v-62zM344 108l54 31v62l-54 31l-54 -31v-62zM158 215l54 31v62l-54 31l-54 -31v-62zM282 215l54 31v62l-54 31l-54 -31v-62z" />
+            </svg>Honeycomb</ui-segmented-control-item>
+            <ui-segmented-control-item value="circles"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <circle cx="155" cy="58" r="57" />
+              <circle cx="285" cy="58" r="57" />
+              <circle cx="90" cy="170" r="57" />
+              <circle cx="220" cy="170" r="57" />
+              <circle cx="350" cy="170" r="57" />
+              <circle cx="155" cy="282" r="57" />
+              <circle cx="285" cy="282" r="57" />
+            </svg>Circles</ui-segmented-control-item>
             <ui-segmented-control-item value="freeform"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
               <rect x="20" y="40" width="200" height="150" rx="15" transform="rotate(-8 120 115)" />
               <rect x="235" y="10" width="180" height="130" rx="15" transform="rotate(6 325 75)" />
@@ -454,8 +507,10 @@
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
+          <p id="no-corners" hidden></p>
         </div>
       </details>
+      <p id="keeping-where"></p>
     </aside>
 
     <div id="drop-hint" aria-hidden="true">Drop to add photos</div>

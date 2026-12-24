@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeLayout, placePhotos } from "@quilto/engine";
+import { collagePresets, lookOf, placeLayout, placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
@@ -61,6 +61,19 @@ describe("cornersFor", () => {
   });
 });
 
+it("the spacing of presets shrinks once for the number of photos", () => {
+  for (const preset of collagePresets) {
+    for (const count of [12, 100, 1000]) {
+      const smaller = Math.min(1, Math.sqrt(24 / count));
+      const choices = { ...startingChoices, ...lookOf(preset, { ids: Array<string>(count).fill(""), colors: [] }) };
+      const { canvas, gap, cornerRadius } = collageFrom(choices, count);
+      const drawn = [gap, cornerRadius].map((length) => Math.round((length / canvas.width) * 1000));
+      const once = [preset.gap, preset.corners].map((length) => (length === 0 ? 0 : Math.max(1, Math.round(length * smaller))));
+      expect(drawn, `${preset.name} with ${count} photos`).toEqual(once);
+    }
+  }
+});
+
 describe("gapFor", () => {
   it("starts smaller with many photos, with room to go both ways", () => {
     expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 11, 4, 2]);
@@ -81,7 +94,7 @@ describe("photoMadeLarge", () => {
   const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"], layout: { kind: "feature", at: "corner" } };
 
   it("trades the places, and forgets only which ones these two took before", () => {
-    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {} });
+    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {}, enlargedPhotoId: "c" });
     const chained = { ...choices, placesTaken: { a: "b", b: "c", c: "a" } };
     expect(photoMadeLarge(chained, "c", "a").placesTaken).toEqual({ b: "c" });
     expect(withoutPhotos({ ...chained, ...photoMadeLarge(chained, "c", "a") }, new Set(["c"])).placesTaken).toEqual({});
@@ -112,7 +125,15 @@ describe("photosSwapped", () => {
   const remove = (now: CollageChoices, ...ids: string[]) => withoutPhotos(now, new Set(ids));
 
   it("trades two places and keeps the rest", () => {
-    expect(photosSwapped(choices, "a", "c")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: { a: "c", c: "a" } });
+    expect(photosSwapped(choices, "a", "c")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: { a: "c", c: "a" }, enlargedPhotoId: null });
+  });
+
+  it("ends the hold on the large photo when that is swapped, but not for other swaps or when it is locked", () => {
+    const large = { ...choices, enlargedPhotoId: "a" };
+    expect(swap(large, "a", "c").enlargedPhotoId).toBeNull();
+    expect(swap(large, "c", "a").enlargedPhotoId).toBeNull();
+    expect(swap(large, "b", "c").enlargedPhotoId).toBe("a");
+    expect(swap({ ...large, lockedPhotoIds: ["a"] }, "a", "c").enlargedPhotoId).toBe("a");
   });
 
   it("keeps a locked photo where it is, whichever way it is swapped", () => {

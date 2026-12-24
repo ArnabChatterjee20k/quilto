@@ -1,4 +1,4 @@
-import { photoShadow, stackLevels, visiblePhotoStyle } from "@quilto/engine";
+import { outlineOf, photoShadow, stackLevels, visiblePhotoStyle } from "@quilto/engine";
 import type { Background, Collage } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, turnOf } from "@quilto/renderer";
 import { copyForGraphicsCard } from "./picture-copy.ts";
@@ -77,7 +77,7 @@ export async function createPictureBackground(
     tiles.dispose();
     throw error;
   }
-  const levels = isStyled ? stackLevels(placements, angles) : new Uint32Array(photos.length);
+  const levels = isStyled ? stackLevels(placements, angles, outlineOf(collage)) : new Uint32Array(photos.length);
   /** What the shadows and frames of each level can touch, in pixels of the file. */
   const boxesOf: { left: number; right: number; top: number; bottom: number }[][] = [];
   levels.forEach((level, i) => {

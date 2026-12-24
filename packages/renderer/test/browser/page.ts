@@ -949,6 +949,51 @@ const checks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "hexagons and circles have smooth edges and their exact size, also turned or stretched"() {
+    const stage = openStage(200, 200);
+    await stage.set("a", photo(64, 64, () => WHITE));
+    for (const [outline, width, height, partOfBox] of [
+      ["hexagon", 100, 115.5, 0.75], ["hexagon", 130, 60, 0.75], ["circle", 110, 110, Math.PI / 4], ["circle", 120, 60, (1 + Math.PI / 4) / 2],
+    ] as const) {
+      for (const angle of [0, 17, 90]) {
+        for (const shift of [0, 0.3]) {
+          stage.renderer.setCollage(collageOf(200, 200, { outline, gap: 3 }), ["a"], Float32Array.of(35 + shift, 40 + shift, width, height), Float32Array.of(angle));
+          const pixels = stage.pixels();
+          let area = 0, partlyCovered = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const covered = pixels[i]! / 255;
+            area += covered;
+            if (covered > 0.02 && covered < 0.98) partlyCovered++;
+          }
+          const expected = width * height * partOfBox;
+          const what = `${outline} ${width} x ${height}, angle ${angle}, shift ${shift}`;
+          if (Math.abs(area - expected) > expected * 0.004) throw new Error(`${what}: covers ${area} px, expected ${expected}`);
+          if (partlyCovered < 100) throw new Error(`${what}: only ${partlyCovered} smooth edge pixels`);
+        }
+      }
+    }
+  },
+
+  async "no line shows between hexagons without a gap, at any zoom"() {
+    const stage = openStage(240, 240);
+    for (const id of ids(23)) await stage.set(id, photo(64, 64, () => WHITE));
+    const collage = collageOf(240, 240, { layout: { kind: "honeycomb" } });
+    const placements = placePhotos(ids(23).map((id) => ({ id, width: 64, height: 64 })), collage);
+    stage.renderer.setCollage(collage, ids(23), placements);
+    for (const scale of [0.37, 1, 1.61]) {
+      stage.renderer.setView({ scale, offsetX: 0.4, offsetY: 0.7 });
+      const pixels = stage.pixels();
+      // Between the leftmost and rightmost photo of each middle row there is nothing but photos.
+      const [, top, width, height] = placements as unknown as [number, number, number, number];
+      const rows = Math.round((240 - top * 2 - height) / (height * 0.75));
+      for (let row = 1; row < rows; row++) {
+        for (let y = Math.ceil((top + row * height * 0.75) * scale + 1); y < (top + height * (row * 0.75 + 0.25)) * scale; y++) {
+          for (let x = Math.ceil(width * 1.6 * scale); x < Math.min(239, (240 - width * 1.6) * scale); x++) expectPixel(stage, pixels, x, y, WHITE, 2);
+        }
+      }
+    }
+  },
+
   async "a tile that only its turn brings on screen gets a sharper copy"() {
     const stage = openStage(300, 300);
     const large = smoothOriginal(1600, 1200);
@@ -1166,6 +1211,46 @@ const checks: Record<string, () => Promise<void>> = {
     expectEqual(first.renderer.stats.thumbnailCount, 0, "thumbnail count after dispose");
     expectEqual(second.element.width, 50, "element width");
     expectPixel(second, second.pixels(), 25, 25, BLUE);
+  },
+
+  async "readDrawing gives the top left of what was drawn, upright and with its own colors"() {
+    const stage = openStage(40, 30);
+    await stage.set("a", photo(4, 4, (_, y) => y < 2 ? RED : GREEN));
+    await stage.set("b", photo(4, 4, () => BLUE));
+    stage.renderer.setCollage(collageOf(40, 20, { background: { kind: "transparent" } }), ["a", "b"], new Float32Array([0, 0, 20, 20, 20, 0, 20, 20]));
+    stage.renderer.draw();
+    const reading = stage.renderer.readDrawing(24, 24);
+    // What is drawn next doesn't change it.
+    stage.renderer.setCollage(collageOf(40, 20), [], new Float32Array());
+    stage.renderer.draw();
+    const image = (await reading)!;
+    expectEqual(`${image.width} x ${image.height}`, "24 x 24", "size");
+    for (const [x, y, color] of [[3, 2, RED], [3, 17, GREEN], [22, 10, BLUE], [3, 22, CLEAR]] as const) {
+      const at = (y * 24 + x) * 4;
+      if (color.some((value, channel) => Math.abs(image.data[at + channel]! - value) > 1)) throw new Error(`pixel ${x},${y} is ${image.data.subarray(at, at + 4)}, expected ${color}`);
+    }
+    stage.renderer.setCollage(collageOf(40, 30, { background: [1, 0.5, 0, 0.5] }), [], new Float32Array());
+    stage.renderer.draw();
+    const seeThrough = (await stage.renderer.readDrawing(1, 1))!.data;
+    if ([255, 128, 0, 128].some((value, channel) => Math.abs(seeThrough[channel]! - value) > 2)) throw new Error(`half see-through orange is ${seeThrough}`);
+  },
+
+  async "readDrawing gives nothing for too large an area or a lost context, and frees its buffers"() {
+    const stage = openStage(40, 30);
+    const calls = countCalls(stage.gl, ["createBuffer", "deleteBuffer", "fenceSync", "deleteSync"]);
+    stage.renderer.draw();
+    expectEqual(await stage.renderer.readDrawing(41, 10), undefined, "too wide");
+    expectEqual(await stage.renderer.readDrawing(10, 31), undefined, "too high");
+    await stage.renderer.readDrawing(40, 30);
+    expectEqual(calls.deleteBuffer, calls.createBuffer, "deleted buffers");
+    expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
+    expectEqual(calls.createBuffer, 1, "buffers for one read");
+    stage.renderer.draw();
+    const reading = stage.renderer.readDrawing(40, 30);
+    await loseAndRestore(stage, async () => expectEqual(await stage.renderer.readDrawing(10, 10), undefined, "while lost"));
+    expectEqual(await reading, undefined, "begun before the loss");
+    stage.renderer.draw();
+    expectEqual((await stage.renderer.readDrawing(40, 30))?.width, 40, "width after the context returned");
   },
 
   async "dispose frees every GPU object"() {

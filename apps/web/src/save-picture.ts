@@ -1,5 +1,5 @@
 import { drawTilesFor } from "./page-tiles.ts";
-import { newUnfinishedName, removePictures, removeUnfinishedPicture, removeUnfinishedPictures, takeFinishedPicture } from "./picture-file.ts";
+import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
 import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
@@ -15,20 +15,13 @@ export interface PictureSaving {
   cancel(): void;
 }
 
-/** Long enough for any download to have copied its file. */
-const KEEP_MS = 60 * 60 * 1000;
-
-/** Frees the disk space of pictures from an earlier visit. */
-export async function removeSavedPictures(): Promise<void> {
-  await removeUnfinishedPictures();
-  await removePictures((writtenAt) => Date.now() - writtenAt > KEEP_MS);
-}
+const areFilesHeld = holdPictureFiles();
 
 /** Draws the picture in a worker and saves it. */
 export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, onProgress: (part: number) => void): PictureSaving {
   /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
   const stopping = new AbortController();
-  const unfinishedName = newUnfinishedName();
+  const fileName = newPictureName();
   const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
   let stopTiles = () => {};
   const stopWorker = () => {
@@ -53,23 +46,23 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     worker.onerror = () => { // It crashed or did not start.
       finish({ kind: "unknown" });
       stopping.abort();
-      void removeUnfinishedPicture(unfinishedName);
+      void removePicture(fileName);
     };
   });
   const save = async (inMemory: Blob | undefined): Promise<SavingOutcome> => {
-    const file = inMemory ?? (await takeFinishedPicture(unfinishedName, `image/${choices.format}`));
+    const file = inMemory ?? (await takePicture(fileName, `image/${choices.format}`));
     if (stopping.signal.aborted) return "canceled";
     const folder = await saveFile(file, `collage.${choices.format === "png" ? "png" : "jpg"}`, stopping.signal);
     return folder === undefined ? "canceled" : { folder };
   };
-  const request: PictureRequest = { picture, ...choices, dpi, unfinishedName };
-  worker.postMessage(request);
+  const request: PictureRequest = { picture, ...choices, dpi, fileName };
+  void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
   return {
     result,
     cancel() {
       stopping.abort();
       stopWorker();
-      void removeUnfinishedPicture(unfinishedName);
+      void removePicture(fileName);
     },
   };
 }

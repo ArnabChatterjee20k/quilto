@@ -1,10 +1,12 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
+import { isStandIn } from "./missing-originals.ts";
+import { removeOldPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-problem.ts";
-import { removeSavedPictures, savePicture } from "./save-picture.ts";
+import { savePicture } from "./save-picture.ts";
 import type { PictureSaving, SavingOutcome } from "./save-picture.ts";
 
 /** What the export dialog needs to know about the collage. */
@@ -21,9 +23,10 @@ export interface Exporting {
    * over, a save goes on, but its messages say that they are about the earlier collage and don't stay. Undo ends that.
    */
   follow(photoIds: readonly string[], isPossible: boolean): void;
+  readonly isSaving: boolean;
 }
 
-type ShownOutcome = Exclude<SavingOutcome, "canceled">;
+type ShownOutcome = Exclude<SavingOutcome, "canceled"> | { readonly kind: "only small copies"; readonly names: readonly string[] };
 
 /** How long the message that a picture was saved stays. */
 const SAVED_MESSAGE_MS = 6000;
@@ -33,7 +36,7 @@ const EARLIER_PROBLEM_MS = 12_000;
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
 /** The export dialog, and the messages while a picture is being saved and after it. The collage can be edited meanwhile. */
-export function createExporting(collage: ExportedCollage, announce: (text: string) => void): Exporting {
+export function createExporting(collage: ExportedCollage, announce: (text: string) => void, onSaving: () => void): Exporting {
   const button = element<HTMLButtonElement>("export");
   const dialog = document.querySelector("ui-dialog")!;
   const content = dialog.querySelector("ui-dialog-content")!;
@@ -58,6 +61,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showButton = () => (button.disabled = !isPossible || current !== undefined);
+  const setCurrent = (saving: PictureSaving | undefined) => {
+    current = saving;
+    onSaving();
+  };
   const showCredit = () => (element("jpeg-credit").hidden = format.value !== "jpeg");
 
   dialog.addEventListener("openchange", ({ detail }) => {
@@ -87,7 +94,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     dismissResult();
     focusNext();
   });
-  void removeSavedPictures();
+  void removeOldPictures();
 
   async function save(): Promise<void> {
     const picture = collage.picture();
@@ -95,12 +102,20 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       announce("Photos are still being added");
       return;
     }
+    const incomplete = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])].filter(({ file }) => isStandIn(file));
+    if (incomplete.length > 0) {
+      dialog.open = false;
+      savedIds = new Set(photoIds);
+      showWhichCollage();
+      showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
+      return;
+    }
     const factor = pictureScales[scale.value as keyof typeof pictureScales](picture.collage.canvas);
     const thisSaving = savePicture(picture, { format: format.value as PictureFormat, scale: factor }, pictureDpi(collage.sizeName, factor), (part) => {
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
     });
-    current = thisSaving;
+    setCurrent(thisSaving);
     progress.value = 0;
     element("saving-percent").textContent = "0%";
     dismissResult();
@@ -124,7 +139,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   function stop(): void {
     const hadFocus = saving.contains(document.activeElement);
-    current = undefined;
+    setCurrent(undefined);
     saving.hidden = true;
     showButton();
     if (hadFocus) focusNext();
@@ -143,7 +158,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       ? isSaved ? `The earlier collage is now in ${outcome.folder}` : "The earlier collage was not saved. To try again, bring it back with Undo or Redo."
       : isSaved ? `Your collage is now in ${outcome.folder}` : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
-    const unreadable = !isOfEarlierCollage && !isSaved && outcome.kind === "unreadable photos" ? outcome.names : [];
+    const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
     names.hidden = unreadable.length < 2;
     names.open = false;
     names.querySelector("ul")!.replaceChildren(...unreadable.map((name) => {
@@ -178,10 +193,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (isOfEarlierCollage) dismissResult();
       else showResult(shownOutcome); // Its advice to use Undo would now take back another step.
     },
+    get isSaving() {
+      return current !== undefined;
+    },
   };
 }
 
-function explanationOf(problem: PictureProblem): string {
+function explanationOf(problem: Exclude<ShownOutcome, { readonly folder: string }>): string {
   switch (problem.kind) {
     case "unreadable photos": {
       const { names } = problem;
@@ -189,6 +207,7 @@ function explanationOf(problem: PictureProblem): string {
         ? `The file ${names[0]} was moved, deleted or changed. Put it back or remove the photo, then export again.`
         : `The files of ${names.length} photos were moved, deleted or changed. Put them back or remove the photos, then export again.`;
     }
+    case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return "There isn’t enough free space on this device. Free some space or pick a smaller size.";
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "unknown": return "Something went wrong. Try again, or pick a smaller size.";

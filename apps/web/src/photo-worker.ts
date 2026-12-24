@@ -16,9 +16,26 @@ export type DecodedPhoto =
   | { readonly photoId: string; readonly bitmap: ImageBitmap; readonly width: number; readonly height: number; readonly sample?: Thumbnail }
   | { readonly photoId: string; readonly bitmap: null };
 
+/** Comes a little after the thumbnail, so that doesn't wait for it. */
+export interface SmallCopy {
+  readonly photoId: string;
+  /** The thumbnail as a JPEG or PNG file. */
+  readonly small: Uint8Array<ArrayBuffer>;
+  readonly width: number;
+  readonly height: number;
+  readonly sample: Thumbnail;
+}
+
 addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
   const decoded = await decode(data);
-  postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
+  if (!decoded.bitmap || !decoded.sample) return postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
+  const { photoId, bitmap, width, height, sample } = decoded;
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext("2d", { willReadFrequently: true })!.drawImage(bitmap, 0, 0); // Encoding reads it.
+  postMessage(decoded, { transfer: [bitmap] });
+  const isOpaque = sample.pixels.every((value, i) => i % 4 !== 3 || value === 255);
+  const small = await canvas.convertToBlob(isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+  postMessage({ photoId, small: new Uint8Array(await small.arrayBuffer()), width, height, sample } satisfies SmallCopy);
 });
 
 async function decode({ photoId, file, copy }: PhotoRequest): Promise<DecodedPhoto> {

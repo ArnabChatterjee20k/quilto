@@ -8,7 +8,8 @@ import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
 import type { OpenTiles } from "../../src/picture-tiles.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
-import { removeSavedPictures, savePicture } from "../../src/save-picture.ts";
+import { removeOldPictures } from "../../src/picture-file.ts";
+import { savePicture } from "../../src/save-picture.ts";
 import { textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -274,36 +275,35 @@ const checks: Record<string, () => Promise<void>> = {
       expect(open.size === 0, `${open.size} pictures were not closed`);
     }
   },
-  "removes pictures of an earlier visit, and no newer ones": async () => {
-    const folder = await navigator.storage.getDirectory();
-    const exists = () => folder.getFileHandle("picture-1").then(() => true, () => false);
-    await folder.getFileHandle("picture-1", { create: true });
-    await removeSavedPictures();
-    expect(await exists(), "a new picture is gone");
+  "removes pictures of earlier visits once they were downloaded, but none of an open tab": async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const names = async () => {
+      const found: string[] = [];
+      for await (const name of folder.keys()) found.push(name);
+      return found.sort().join();
+    };
+    // The last two are what older versions left.
+    const all = ["picture_closed_0", "picture_open_0", "picture-1", "unfinished-5-0.5"];
+    for (const name of all) await folder.getFileHandle(name, { create: true });
+    let closeTab = () => {};
+    await new Promise<void>((resolve) => void navigator.locks.request("quilto-pictures-open", () => {
+      resolve();
+      return new Promise<void>((close) => (closeTab = close));
+    }));
     const { now } = Date;
-    Date.now = () => now() + 61 * 60 * 1000;
-    await removeSavedPictures().finally(() => (Date.now = now));
-    expect(!(await exists()), "an old picture is still there");
-  },
-  "removes what a stopped worker left, but not what another tab is writing": async () => {
-    const folder = await navigator.storage.getDirectory();
-    const exists = (name: string) => folder.getFileHandle(name).then(() => true, () => false);
-    const script = `onmessage = async () => {
-      const handle = await (await navigator.storage.getDirectory()).getFileHandle("unfinished-other", { create: true });
-      self.file = await handle.createSyncAccessHandle();
-      postMessage("");
-    }`;
-    const otherTab = new Worker(URL.createObjectURL(new Blob([script], { type: "text/javascript" })));
-    await new Promise((resolve) => {
-      otherTab.onmessage = resolve;
-      otherTab.postMessage("");
-    });
-    await folder.getFileHandle("unfinished-left", { create: true });
-    await removeSavedPictures();
-    expect(!(await exists("unfinished-left")), "the one that was left is still there");
-    expect(await exists("unfinished-other"), "the other tab's is gone");
-    otherTab.terminate();
-    while (await exists("unfinished-other")) await removeSavedPictures();
+    try {
+      await removeOldPictures();
+      expect((await names()) === all.toSorted().join(), `new pictures are gone, ${await names()} are left`);
+      Date.now = () => now() + 61_000;
+      await removeOldPictures();
+      expect((await names()) === "picture_open_0", `${await names()} are left while a tab is open`);
+      closeTab();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await removeOldPictures();
+      expect((await names()) === "", `${await names()} are left`);
+    } finally {
+      Date.now = now;
+    }
   },
   "leaves nothing behind after Cancel just before the end": async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
@@ -328,9 +328,11 @@ const checks: Record<string, () => Promise<void>> = {
   },
   "leaves nothing behind after Cancel at any moment, also when the browser is slow to let go": async () => {
     const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> };
+    const before: string[] = [];
+    for await (const name of folder.keys()) before.push(name);
     const unfinished = async () => {
       let count = 0;
-      for await (const name of folder.keys()) if (name.startsWith("unfinished-")) count++;
+      for await (const name of folder.keys()) if (!before.includes(name)) count++;
       return count;
     };
     const picture = await pictureOf({ cornerRadius: 20 });
@@ -409,7 +411,7 @@ const checks: Record<string, () => Promise<void>> = {
     expect((error as UnreadablePhotos).names.includes("photo-1.png"), `it names ${(error as UnreadablePhotos).names}`);
   },
 };
-for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 3 }] as const)
+for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 2 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 3 }, { kind: "honeycomb" }, { kind: "circles" }] as const)
   for (const scale of [0.5, 1])
     checks[`looks like the preview: ${layout.kind} at ${scale}`] = async () => {
       for (const [gap, cornerRadius] of [[13.3, 0], [13.3, 45], [0, 0], [0, 45]] as const) {
@@ -491,7 +493,8 @@ checks["names a background photo that can't be read, and shows the color without
 };
 for (const [name, changes] of Object.entries({
   "on a plain color": {}, "with round corners": { cornerRadius: 40 }, "without spacing": { gap: 0 }, "on a clear background": { background: { kind: "transparent" } },
-  "with photos that were cropped": { cornerRadius: 40 },
+  "in hexagons": { outline: "hexagon" }, "in hexagons without spacing": { outline: "hexagon", gap: 0 }, "in circles": { outline: "circle" },
+  "with photos that were cropped": { cornerRadius: 40 }, "in hexagons that were cropped": { outline: "hexagon" },
 } satisfies Record<string, Partial<Collage>>))
   checks[`looks like the preview: Freeform ${name}`] = async () => {
     const picture = { ...(await freeformPicture(changes)), crops: name.includes("cropped") ? chosenCrops : [] };
@@ -532,11 +535,12 @@ function compareAround(saved: Uint8ClampedArray, shown: Uint8ClampedArray, width
   return result;
 }
 for (const [name, photoStyle] of Object.entries(styles))
-  for (const layout of ["Grid", "Freeform"])
+  for (const layout of ["Grid", "Honeycomb", "Circles", "Freeform"])
     checks[`looks like the preview: ${layout} with ${name}`] = async () => {
       for (const [cornerRadius, gap, scale, rows] of [[0, 13.3, 1, 301], [40, 0, 0.5, 400], [40, 13.3, 2, 700]] as const) {
         const changes: Partial<Collage> = { photoStyle, cornerRadius, gap };
-        const uncropped = layout === "Grid" ? await pictureOf({ ...changes, layout: { kind: "grid", columns: 3 } }) : await freeformPicture(changes);
+        const uncropped = layout === "Freeform" ? await freeformPicture(changes)
+          : await pictureOf({ ...changes, layout: layout === "Grid" ? { kind: "grid", columns: 3 } : { kind: layout === "Circles" ? "circles" : "honeycomb" } });
         const picture = { ...uncropped, crops: scale === 1 ? [] : chosenCrops };
         const { width } = pictureSize(picture.collage, scale);
         const [saved, shown] = [premultiplied(await drawn(picture, scale, width * rows)), premultiplied(await preview(picture, scale))];

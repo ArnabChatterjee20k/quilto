@@ -1,6 +1,8 @@
 import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
+import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture } from "./background-worker.ts";
+import { standInFor } from "./missing-originals.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
 import type { Swatch, SwatchPicture } from "./swatch-drawing.ts";
@@ -18,6 +20,8 @@ export interface BackgroundPictures {
   addImage(file: File): Promise<string | undefined>;
   /** Of a small copy, when the background is a picture. */
   pixelsOf(background: Background): Thumbnail["pixels"] | undefined;
+  /** Brings back an image from an earlier visit. */
+  restore(image: OpenedPicture): void;
   imageName(imageId: string): string;
   /** The whole original and its size, for a saved picture. Undefined for backgrounds without a picture. */
   originalOf(background: Background): { readonly file: File; readonly width: number; readonly height: number } | undefined;
@@ -28,6 +32,8 @@ export interface BackgroundPictures {
   /** Gives it again, after the renderer lost everything. */
   showAgain(): void;
   findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
+  /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
+  drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
   /** Draws what the background looks like. Of several calls for one swatch, only the last one counts. */
   drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void;
 }
@@ -38,9 +44,11 @@ interface AddedImage extends SwatchPicture {
 
 export function createBackgroundPictures(
   renderer: Renderer, photos: BackgroundPhotos, requestFrame: () => void, onUnreadable: (background: Background) => void,
+  onAdded: (imageId: string, image: SwatchPicture & { readonly file: File }) => void,
 ): BackgroundPictures {
   /** Kept as long as the page is open, because undo can bring any of them back. Only the file and a small copy. */
   const images = new Map<string, AddedImage>();
+  let everAdded = 0;
   /** An image that was just read, so it isn't read twice. */
   let justRead: { readonly id: string; readonly decoded: DecodedPicture } | undefined;
   let shown: Background = { kind: "transparent" };
@@ -120,9 +128,27 @@ export function createBackgroundPictures(
     else if (asked === request) onUnreadable(background);
   }
 
-  function pageSwatchDrawing(): NonNullable<typeof pageSwatches> {
-    const element = document.createElement("canvas");
-    return { element, draw: createSwatchDrawing(element) };
+  /** Null when it can't be done. */
+  async function draw(swatch: Swatch): Promise<ImageBitmap | null> {
+    if (!pageSwatches) {
+      const drawn = await ask<"draw swatch">({ task: "draw swatch", ...swatch });
+      if (drawn !== "no graphics") return drawn;
+    }
+    await new Promise(requestAnimationFrame); // One in each frame.
+    try {
+      if (!pageSwatches) {
+        const element = document.createElement("canvas");
+        pageSwatches = { element, draw: createSwatchDrawing(element) };
+      }
+      const { element } = pageSwatches;
+      pageSwatches.draw(swatch);
+      const copy = new OffscreenCanvas(element.width, element.height);
+      copy.getContext("2d")!.drawImage(element, 0, 0);
+      return copy.transferToImageBitmap();
+    } catch (error) {
+      console.warn("A small picture was not drawn:", error);
+      return null;
+    }
   }
 
   async function drawWaitingSwatches(): Promise<void> {
@@ -133,24 +159,10 @@ export function createBackgroundPictures(
         const [swatch, { background, canvas }] = next;
         waitingSwatches.delete(swatch);
         const call = swatchCalls.get(swatch);
-        const wanted: Swatch = { background, canvas, picture: pictureOf(background) };
-        const show = (drawn: CanvasImageSource) => {
-          if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
-        };
-        const drawn = pageSwatches ? "no graphics" : await ask<"draw swatch">({ task: "draw swatch", ...wanted });
-        if (drawn === "no graphics") {
-          await new Promise(requestAnimationFrame); // One in each frame.
-          try {
-            pageSwatches ??= pageSwatchDrawing();
-            pageSwatches.draw(wanted);
-            show(pageSwatches.element);
-          } catch (error) {
-            console.warn("A small picture was not drawn:", error);
-          }
-        } else if (drawn) {
-          show(drawn);
-          drawn.close();
-        }
+        const drawn = await draw({ background, canvas, picture: pictureOf(background) });
+        if (!drawn) continue;
+        if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
+        drawn.close();
       }
     } finally {
       isDrawingSwatches = false;
@@ -162,12 +174,17 @@ export function createBackgroundPictures(
       // Decoding a video as an image would read all of it into memory first.
       const decoded = file.type === "" || file.type.startsWith("image/") ? await read(file) : null;
       if (!decoded) return undefined;
-      const id = `image-${images.size}`;
+      const id = `image-${everAdded++}`;
       const { width, height, sample } = decoded;
       images.set(id, { file, width, height, sample });
+      onAdded(id, { file, width, height, sample });
       justRead?.decoded.bitmap.close();
       justRead = { id, decoded };
       return id;
+    },
+    restore({ id, name, file = standInFor(name), width, height, sample }) {
+      everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
+      images.set(id, { file, width: width!, height: height!, sample: sample! });
     },
     originalOf(background) {
       const picture = pictureOf(background);
@@ -195,6 +212,7 @@ export function createBackgroundPictures(
       void load(shown);
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
+    drawWhole: (background, canvas, size) => draw({ background, canvas, size, picture: pictureOf(background) }),
     drawSwatch(swatch, background, canvas) {
       swatchCalls.set(swatch, (swatchCalls.get(swatch) ?? 0) + 1);
       // A plain color doesn't need the worker, so the page starts without one.
