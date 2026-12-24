@@ -328,7 +328,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const timesBefore = timesStartedOver;
   const chosen = await files;
   await comeBack;
-  if (chosen.length === 0 || timesStartedOver !== timesBefore) return;
+  if (chosen.length === 0 || document.body.inert || timesStartedOver !== timesBefore) return;
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
@@ -934,13 +934,18 @@ function showScreen(): void {
   askBeforeLosing();
 }
 
-/** Nobody can undo anything after this, so the removed photos go at once. */
+/** Nothing can be changed or undone after this, so the removed photos go at once. */
 async function prepareToClose(): Promise<void> {
   document.body.inert = true;
+  // It doesn't stop these, which don't need a focused element.
+  for (const type of ["keydown", "keyup", "paste", "dragover", "drop"]) addEventListener(type, (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true });
   if (exporting.isSaving) element("cancel-saving").click();
   const timer = setTimeout(() => {
     removed.hidden = true;
-    announce(keepingNotes.showClosing());
+    announce(keepingNotes.showClosing(editing.choices.photoIds.length > 0));
   }, SAY_CLOSING_AFTER_MS);
   await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);
   clearTimeout(timer);

@@ -17,8 +17,8 @@ export interface KeepingNotes {
   /** A message about photos goes with them, and comes back with them. */
   follow(hasPhotos: boolean): void;
   hideOpened(): void;
-  /** The program closes when the photos are gone. Returns what to announce. */
-  showClosing(): string;
+  /** The program closes when everything is written and removed. Returns what to announce. */
+  showClosing(hasPhotos: boolean): string;
   /** After files were added again. `incomplete` are names of photos that are still small copies. Returns what to announce. */
   showCompleted(count: number, incomplete: readonly string[]): string;
   /** On the start screen, because the next visit would open one of them. */
@@ -189,9 +189,9 @@ export function createKeepingNotes(removeOthers: (others: readonly OtherCollage[
         putAside = text;
       }
     },
-    showClosing() {
+    showClosing(hasPhotos) {
       removeButton.hidden = true;
-      const text = "Removing the photos from this device. Then Quilto closes.";
+      const text = `${hasPhotos ? "Saving the last changes." : "Removing the photos from this device."} Then Quilto closes.`;
       say(text);
       return text;
     },

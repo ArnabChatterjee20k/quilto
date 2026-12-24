@@ -356,7 +356,8 @@ test("before a program closes, removed photos and saved pictures are deleted at 
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
 });
 
-test("a photo that is being copied when a program closes is deleted too, and a long wait is explained", async ({ page }) => {
+/** Three photos, while the first original is being copied until `goOn`. */
+async function chooseWhileCopying(page: Page): Promise<{ goOn: () => Promise<void> }> {
   await beforeKeepingWorker(page, `{
     const { slice } = Blob.prototype;
     const goesOn = new Promise((resolve) => (new BroadcastChannel("go on").onmessage = resolve));
@@ -373,14 +374,39 @@ test("a photo that is being copied when a program closes is deleted too, and a l
   await page.evaluate(() => new BroadcastChannel("copying").addEventListener("message", () => document.body.setAttribute("data-copying", "")));
   await choose(page, await photos(page, 3));
   await expect(page.locator("body")).toHaveAttribute("data-copying", "");
+  return { goOn: () => page.evaluate(() => new BroadcastChannel("go on").postMessage("")) };
+}
+
+test("a photo that is being copied when a program closes is deleted too, nothing can be changed anymore, and a long wait is explained", async ({ page }) => {
+  const { goOn } = await chooseWhileCopying(page);
+  const [picture] = await photos(page, 1);
   await page.getByRole("button", { name: "Start over" }).click();
   await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.evaluate((base64) => {
+    for (const type of ["paste", "drop"]) {
+      const files = new DataTransfer();
+      files.items.add(new File([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], "late.jpg", { type: "image/jpeg" }));
+      const event = type === "paste" ? new ClipboardEvent(type, { clipboardData: files, bubbles: true, cancelable: true }) : new DragEvent(type, { dataTransfer: files, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+    }
+  }, picture!.buffer.toString("base64"));
   await expect(page.locator("#kept-note")).toContainText("Removing the photos from this device. Then Quilto closes.");
   await expect(page.locator("#removed")).toBeHidden();
+  await expect(page.locator("#empty")).toBeVisible();
   await expect(page.locator("body")).not.toHaveAttribute("data-ready", "");
-  await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
+  await goOn();
   await expect(page.locator("body")).toHaveAttribute("data-ready", "");
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a collage that stays is not said to be removed when a program closes", async ({ page }) => {
+  const { goOn } = await chooseWhileCopying(page);
+  await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await expect(page.locator("#kept-note")).toContainText("Saving the last changes. Then Quilto closes.");
+  await goOn();
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "");
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 1 });
 });
 
 test("a page without storage doesn't hold up a program that closes", async ({ page }) => {
@@ -1664,6 +1690,11 @@ async function expectPhotos(page: Page, count: number): Promise<void> {
 
 async function kept(page: Page, settledMs = 600): Promise<void> {
   await page.waitForTimeout(settledMs); // A change is written half a second later.
+  // On a slow machine that comes later, and until it is written, leaving asks.
+  await expect.poll(() => page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    return dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  }), { timeout: 10_000 }).toBe(true);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
 }
 
