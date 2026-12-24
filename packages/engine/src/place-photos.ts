@@ -5,7 +5,7 @@ import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
 import { mosaicBlocks } from "./mosaic.ts";
 import { scatterPhotos } from "./scatter.ts";
-import { cellRatio, placeSlices } from "./slices.ts";
+import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
 /** Computes every photo's rectangle and angle, in photo order. Only the scatter layout turns photos. */
@@ -31,13 +31,15 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   const height = canvasHeight - margin * 2;
   const requestedGap = lengthOrZero(collage.gap);
 
-  if (collage.layout.kind !== "grid") {
+  const { layout } = collage;
+  if (layout.kind !== "grid") {
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
-    if (collage.layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
-    return { placements: placeSlices(arrange(photos, collage.layout, shape), count, margin, margin, width, height, requestedGap) };
+    if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, margin, width, height);
+    const slices = arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
+    return { placements: placeSlices(slices, count, margin, margin, width, height, requestedGap) };
   }
 
-  const requested = collage.layout.columns;
+  const requested = layout.columns;
   const columns =
     typeof requested === "number" && requested >= 1
       ? Math.min(Math.floor(requested), count)

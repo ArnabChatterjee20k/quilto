@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { Layout } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { gapFor, mostSpacing } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, mostSpacing } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
@@ -50,6 +50,7 @@ export function createSettings(
   const corners = slider("corners");
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
   let shownCount = "";
+  let shownPhotoCount = 0;
   /** The key that began the current drag. */
   let heldKey: string | undefined;
   /** The open drag is one of these controls'. Photo drags end by themselves. */
@@ -65,7 +66,7 @@ export function createSettings(
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
-  changesInDrags(corners, "Rounded corners", (value) => ({ corners: value }));
+  changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -104,6 +105,7 @@ export function createSettings(
     changesInDrags,
     joinDrags,
     show(choices, photoCount, drawnCount) {
+      shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
@@ -127,11 +129,12 @@ export function createSettings(
       const drawnGap = gapFor(choices, photoCount);
       showWithin(gap, drawnGap, most.gap);
       showWithin(margin, choices.margin, margin.max ?? 140);
-      showWithin(corners, choices.corners, most.corners);
+      const drawnCorners = cornersFor(choices, photoCount);
+      showWithin(corners, drawnCorners, most.corners);
 
       summarize("layout", choices.isFreeform ? "Freeform" : `${name}, gap ${drawnGap}`);
       summarize("size", choices.size);
-      summarize("photo-style", `Corners ${Math.min(choices.corners, most.corners)}`);
+      summarize("photo-style", `Corners ${drawnCorners}`);
       backgroundPanel.show(choices);
     },
   };

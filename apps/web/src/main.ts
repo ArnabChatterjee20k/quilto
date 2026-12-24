@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
 import { fitView, keepCanvasInView, panView, photoIndexAt, placePhotos, placeTiles, tileAt, zoomViewAt } from "@quilto/engine";
-import type { Placements, Point, View } from "@quilto/engine";
+import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -8,7 +8,8 @@ import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
-import { backgroundWithoutPhotos, collageFrom, startingChoices } from "./collage-choices.ts";
+import { backgroundWithoutPhotos, collageFrom, photosInPlaces, startingChoices } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInBackground, hasPhotosToLose, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
@@ -19,6 +20,7 @@ import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
+import { listenForPress } from "./pointer-press.ts";
 import { createSettings } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { listenForViewInput } from "./view-input.ts";
@@ -45,6 +47,8 @@ let drawnView = view;
 let viewIsFitted = true;
 let layoutChanged = true;
 let stageResized = true;
+let savingRowHeight = 0;
+let isPressed = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
@@ -88,9 +92,20 @@ const editing = createEditing(startingChoices, (before) => {
   layoutChanged = true;
   requestFrame();
 });
+let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: readonly Photo[] } | undefined;
+
+/** The readable photos as the engine should arrange them. The same list until something changes. */
+function photosNow(): readonly Photo[] {
+  const { choices } = editing;
+  const readable = library.photosOf(choices.photoIds);
+  if (inPlaces?.readable !== readable || inPlaces.choices.placesTaken !== choices.placesTaken)
+    inPlaces = { choices, readable, photos: photosInPlaces(readable, choices) };
+  return inPlaces.photos;
+}
+
 const freeform = createFreeform(editing, {
   get photos() {
-    return library.photosOf(editing.choices.photoIds);
+    return photosNow();
   },
   get collage() {
     return collageNow();
@@ -129,7 +144,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, {
     return { x: view.offsetX, y: view.offsetY, width: width * view.scale, height: height * view.scale, angle: 0 };
   },
   get isZoomedIn() {
-    return view.scale > fittedView().scale * 1.001;
+    return view.scale > fittedView(0).scale * 1.001; // A message about saving doesn't zoom in.
   },
   reveal,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
@@ -180,6 +195,19 @@ const noteResize = () => {
   requestFrame();
 };
 new ResizeObserver(noteResize).observe(stage);
+const savingMessages = [element("saving"), element("saving-result")];
+const makeRoomForSaving = () => {
+  if (isPressed) return; // The collage must not move under a drag.
+  savingRowHeight = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
+  requestFrame();
+};
+const roomForSaving = new ResizeObserver(makeRoomForSaving);
+listenForPress((nowPressed) => {
+  isPressed = nowPressed;
+  makeRoomForSaving();
+});
+for (const message of savingMessages) roomForSaving.observe(message);
 addEventListener("resize", noteResize); // Also fires when only the pixel ratio changes.
 
 // For the benchmark: open the page with ?stats to read the renderer's counters.
@@ -274,14 +302,23 @@ function fit(): void {
   requestFrame();
 }
 
-/** Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage. */
-function fittedView(): View {
+/**
+ * Shows the whole canvas. The bottom stays free for the photo toolbar and messages, so they never cover the collage.
+ * A message about saving can come on top of those. It gets its room at once, so picking a photo moves nothing.
+ */
+function fittedView(savingHeight = savingRowHeight): View {
   const { clientWidth: width, clientHeight: height } = stage;
   const side = width < 600 ? 16 : 28;
-  // The toolbar has more buttons in Freeform, in two rows if the window is narrow.
-  const bottom = editing.choices.isFreeform && width < 800 ? 124 : width < 600 ? 72 : 88;
+  const bottom = roomForMessages() + (savingHeight > 0 ? savingHeight + 10 : 0);
   const fitted = fitView(collageNow().canvas, { width: width - side * 2, height: height - side - bottom }, 0);
   return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
+}
+
+/** For the photo toolbar and every message that isn't about saving. */
+function roomForMessages(): number {
+  const { clientWidth: width } = stage;
+  // The toolbar has more buttons in Freeform, in two rows if the window is narrow.
+  return editing.choices.isFreeform && width < 800 ? 124 : width < 600 ? 72 : 88;
 }
 
 /** The photos stay as they are, so this can follow a slider. */
@@ -348,6 +385,7 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
+  stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
@@ -375,7 +413,7 @@ function finishImport({ openedCount, unreadableIds }: FinishedImport): void {
 
 function placeAll(): void {
   layoutChanged = false;
-  const photos = library.photosOf(editing.choices.photoIds);
+  const photos = photosNow();
   const collage = collageFrom(editing.choices, photos.length);
   const tiles = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : undefined;
   const placements = tiles?.placements ?? placePhotos(photos, collage);
@@ -419,7 +457,7 @@ function showScreen(): void {
   element("photo-count").firstElementChild!.textContent = number;
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
-  exporting.allow(count > 0 && !library.isImporting);
+  exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting);
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
