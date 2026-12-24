@@ -2650,6 +2650,7 @@ body[data-keyboard] {
 
 @container (345px <= width < 375px) {
   #photo-toolbar button {
+    min-width: 34px;
     padding: 0 1px;
     font-size: 12px;
   }
