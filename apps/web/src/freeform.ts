@@ -1,8 +1,9 @@
-import { arrangementFrom, matchPhotos, moveTile, outlineOf, placeLayout, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
+import { arrangementFrom, matchPhotos, moveTile, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
 import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
 import { collageFrom } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import type { LayoutPlaces } from "./layout-places.ts";
 import { directionFrom } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 
@@ -66,7 +67,7 @@ export interface Freeform {
   swapped(first: string, second: string): Arrangement;
 }
 
-export function createFreeform(editing: Editing, now: ArrangedCollage): Freeform {
+export function createFreeform(editing: Editing, places: LayoutPlaces, now: ArrangedCollage): Freeform {
   let snaps = true;
   let guides: readonly SnapGuide[] = [];
   let drag: { tile: TileDrag; label: string; from: Point; step(to: Point): Arrangement } | undefined;
@@ -78,7 +79,7 @@ export function createFreeform(editing: Editing, now: ArrangedCollage): Freeform
     const { photos } = now;
     if (laidOut?.choices !== choices || laidOut.photos !== photos) {
       const collage = collageFrom(choices, photos.length); // `now.collage` can still be for the number drawn before.
-      const { placements, angles } = placeLayout(photos, collage);
+      const { placements, angles } = places.place(photos, choices);
       laidOut = { choices, photos, arrangement: arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage)) };
     }
     return laidOut.arrangement;

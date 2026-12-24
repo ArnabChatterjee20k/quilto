@@ -31,9 +31,14 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
 }
 
 /** Arrangements that only Shuffle and the layout buttons have. Their gaps are for up to 24 photos, like a preset's. */
-const ownArrangements: readonly Omit<CollagePreset, "id" | "name">[] = [
-  { layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
+const ownArrangements: readonly Omit<CollagePreset, "name">[] = [
+  { id: "circles", layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
 ];
+
+/** The one that a look has its spaces from. */
+export function arrangementOf(id: string | null): Omit<CollagePreset, "name"> | undefined {
+  return [...collagePresets, ...ownArrangements].find((arrangement) => arrangement.id === id);
+}
 
 /** Another look: one preset's arrangement in front of a background that suits it. */
 export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: KeptParts, random: Random): CollageLook {
@@ -49,7 +54,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   const arrangements = [...collagePresets, ...ownArrangements].map((preset) => {
     const look = lookOf(preset, photos);
     const layout: Layout = look.layout.kind === "feature" ? { kind: "feature", at: largeAt } : look.layout;
-    return { suits: preset.suits, look: { ...look, layout, corners: staysSquare ? 0 : look.corners } };
+    return { suits: preset.suits, look: { ...look, layout, ...(staysSquare ? { corners: 0, cornersFrom: null } : {}) } };
   }).filter(({ suits, look }) => {
     const hasSameStyle = look.corners === current.corners && JSON.stringify(look.photoStyle) === JSON.stringify(current.photoStyle);
     if (keep.layout) return suits.length > 0 && !hasSameStyle;
@@ -60,11 +65,11 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   const { suits, look } = pick(arrangements);
 
   const layout = look.layout.kind === "mosaic" ? { ...look.layout, seed: Math.floor(random() * 1_000_000) } : look.layout;
-  const { gap, margin } = keep.layout ? current : look;
+  const { gap, margin, spacesFrom } = keep.layout ? current : look;
   const background = keep.background ? current.background
     : suits.length === 0 ? look.background
     : pick(pick(suits.map((suit) => backdrops.get(suit)!.filter((choice) => !isSameBackground(choice, current.background))).filter(({ length }) => length > 0)));
-  return { layout: keep.layout ? current.layout : layout, gap, margin, corners: look.corners, photoStyle: look.photoStyle, background };
+  return { layout: keep.layout ? current.layout : layout, gap, margin, spacesFrom, corners: look.corners, cornersFrom: look.cornersFrom, photoStyle: look.photoStyle, background };
 }
 
 function isSameArrangement(one: Layout, other: Layout): boolean {

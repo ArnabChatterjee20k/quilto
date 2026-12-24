@@ -5,8 +5,9 @@ use std::path::Path;
 
 use tauri::{AppHandle, Manager};
 
-/// Left free, or a twentieth of the disk if that is more. Often it is the disk of the whole system.
+/// A twentieth of the disk is left free, within these limits. Often it is the disk of the whole system.
 const LEAST_LEFT_FREE: u64 = 2_000_000_000;
+const MOST_LEFT_FREE: u64 = 10_000_000_000;
 
 /// In bytes, for the disk with the app's data.
 #[tauri::command(async)]
@@ -15,7 +16,7 @@ pub fn room_to_keep(app: AppHandle) -> Result<u64, String> {
     room_in(&folder).map_err(|error| error.to_string())
 }
 
-fn room_in(folder: &Path) -> io::Result<u64> {
+pub fn room_in(folder: &Path) -> io::Result<u64> {
     // The folder itself may not be there yet.
     let folder = folder
         .ancestors()
@@ -25,7 +26,7 @@ fn room_in(folder: &Path) -> io::Result<u64> {
 }
 
 fn room(free: u64, total: u64) -> u64 {
-    free.saturating_sub(LEAST_LEFT_FREE.max(total / 20))
+    free.saturating_sub((total / 20).clamp(LEAST_LEFT_FREE, MOST_LEFT_FREE))
 }
 
 #[cfg(test)]
@@ -35,9 +36,11 @@ mod tests {
     const GB: u64 = 1_000_000_000;
 
     #[test]
-    fn leaves_two_gigabytes_or_a_twentieth_free() {
+    fn leaves_a_twentieth_free_but_two_to_ten_gigabytes() {
         assert_eq!(room(10 * GB, 20 * GB), 8 * GB);
-        assert_eq!(room(100 * GB, 1000 * GB), 50 * GB);
+        assert_eq!(room(50 * GB, 100 * GB), 45 * GB);
+        assert_eq!(room(40 * GB, 1000 * GB), 30 * GB);
+        assert_eq!(room(9 * GB, 1000 * GB), 0);
         assert_eq!(room(2 * GB, 20 * GB), 0);
         assert_eq!(room(0, 20 * GB), 0);
     }

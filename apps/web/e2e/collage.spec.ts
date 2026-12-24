@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Dialog, Locator, Page } from "@playwright/test";
-import { collagePresets, fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, shuffledLook } from "@quilto/engine";
+import { collagePresets, fitView, lookOf, photoArea, photoIndexAt, placeLayout, placePhotos, shuffledLook, spacesOf } from "@quilto/engine";
 import type { Point } from "@quilto/engine";
 import type { RendererStats } from "@quilto/renderer";
-import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import { collageFrom, startingChoices, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
@@ -301,7 +301,7 @@ test("arrow keys move over the collage, but typing a color doesn't", async ({ pa
   await expect.poll(() => zoomLevel(page)).toBeGreaterThan(fitted);
   const closer = await zoomLevel(page);
   await openSection(page, "Background");
-  await page.getByText("Your own color").click();
+  await page.locator("#background-color").getByText("Your own color").click();
   await page.getByRole("textbox").focus();
   for (const key of ["-", "+", "0"]) {
     await page.keyboard.press(key);
@@ -1851,7 +1851,7 @@ test("Ctrl+Z in the color field undoes typing, not the collage", async ({ page }
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
   await openSection(page, "Background");
-  await page.getByText("Your own color").click();
+  await page.locator("#background-color").getByText("Your own color").click();
   await page.getByRole("textbox").press("a");
   await page.keyboard.press("Control+z");
   await nextFrame(page);
@@ -2135,24 +2135,39 @@ test("during an import, previews wait until all their photos have arrived", asyn
   expect(new Set(await Promise.all([0.25, 0.75].flatMap((x) => [0.3, 0.7].map((y) => photoColorIn(page, "Gallery", x, y))))).size).toBe(4);
 });
 
-test("spacing gets smaller with many photos for presets and Shuffle, but not in previews", async ({ page }) => {
+test("spacing gets smaller with many photos for presets and Shuffle, and previews show as much background as the collage", async ({ page }) => {
   const [photo] = (await solidPhotos(page, [[60, 60]])) as [PhotoFile];
   await choose(page, Array(12).fill(photo));
   await importFinished(page, "12 photos");
-  const drawn = await countPreviews(page);
+  await preset(page, "Sunshine").click();
+  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 26");
   await choose(page, Array(84).fill(photo));
   await importFinished(page, "96 photos");
-  expect(await drawn()).toBe(0); // They show 12 photos, as before.
-  await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 13");
+  await expect(preset(page, "Sunshine")).toBeChecked();
+  await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 7");
+  await previewsDrawn(page);
+  const { x, y, width, height } = await wholeCanvas(page);
+  const screenshot = await page.screenshot({ clip: { x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width) - 1, height: Math.floor(height) - 1 } });
+  const preview = await preset(page, "Sunshine").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const [inCollage, inPreview] = (await page.evaluate((images) => Promise.all(images.map(async (image) => {
+    const bitmap = await createImageBitmap(await (await fetch(image)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let yellow = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i]! > 235 && data[i + 1]! > 190 && data[i + 2]! < 110) yellow++;
+    return yellow / (bitmap.width * bitmap.height);
+  })), [`data:image/png;base64,${screenshot.toString("base64")}`, preview])) as [number, number];
+  expect(inCollage).toBeGreaterThan(0.1);
+  expect(inCollage).toBeLessThan(0.27);
+  expect(Math.abs(inPreview - inCollage)).toBeLessThan(0.06);
   await preset(page, "Pebbles").click();
-  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 40"); // 80 with up to 24 photos.
+  await expect(page.locator("#photo-style-summary")).toHaveText(`Corners ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
   await preset(page, "Gallery").click();
   await page.evaluate(() => (Math.random = () => 0.5));
   await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
   const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.5);
-  expect(expected.gap).toBeGreaterThan(5);
   await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`gap ${expected.gap}$`));
   await expect(page.locator("#photo-style-summary")).toHaveText(`Corners ${Math.round(expected.corners / 2)}`);
 });
@@ -2196,11 +2211,13 @@ test("during an import, previews follow Shuffle, but not a photo that arrives am
   await page.mouse.click(second.x, second.y);
   await page.keyboard.press("Delete");
   await expect(page.locator("#photo-count")).toHaveText("13 photos");
-  const drawn = await countPreviews(page);
+  await previewsDrawn(page);
   expect(await photoColorIn(page, "Gallery", 0.1, 0.2)).toBe(colors[0]);
 
   await page.locator("#undo").click();
   await expect(page.locator("#photo-count")).toHaveText("14 photos");
+  await page.waitForTimeout(700); // Previews show the spaces for one more photo.
+  const drawn = await countPreviews(page);
   await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
   await expect(page.locator("#import-count")).toContainText("13 of 14");
   expect(await previewsAfterPause(page)).toBe(0);
@@ -3652,6 +3669,40 @@ test("a padlock is never beside the collage", async ({ page }) => {
     [{ x: middle.x + width / 2 - 17, y: y - height / 2 + 19 }, "#161617"],
     [{ x: middle.x - width / 2 + 17, y: y - height / 2 + 19 }, "#f4f3f1"],
   ]);
+});
+
+test("a turned photo in a paper frame is outlined where it shows, and follows the pointer while it is cropped", async ({ page }) => {
+  await startWithOnePhoto(page);
+  await openSection(page, "Photo style");
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  const ring = await boxOf(page, "#picked-ring");
+  await dragHandle(page, "turn", { x: ring.height / 2 + 30, y: ring.height / 2 + 30 });
+  const paper = await boxOf(page, "#picked-ring");
+  expect(paper.width / paper.height).toBeCloseTo(ring.height / ring.width, 1); // By a quarter.
+  await page.getByRole("button", { name: "Crop" }).click();
+  await page.locator("#crop-toolbar").getByRole("slider").focus();
+  for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowRight");
+  await nextFrame(page);
+  const [frame, whole] = [await boxOf(page, "#crop-frame"), await boxOf(page, "#crop-whole")];
+  expect(whole.width).toBeGreaterThan(frame.width + 40);
+  await drag(page, middleOf(frame), { x: middleOf(frame).x + 15, y: middleOf(frame).y - 10 });
+  await nextFrame(page);
+  const moved = await boxOf(page, "#crop-whole");
+  expect(Math.abs(moved.x - whole.x - 15)).toBeLessThan(1);
+  expect(Math.abs(moved.y - whole.y + 10)).toBeLessThan(1);
+
+  const zoom = await zoomLevel(page);
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.keyboard.press("Escape");
+  await nextFrame(page);
+  expect(await zoomLevel(page)).toBe(zoom); // So that the outline can be compared with what is drawn now.
+  const { x, y } = middleOf(frame);
+  const [left, right, top, bottom] = [frame.x, frame.x + frame.width, frame.y, frame.y + frame.height];
+  await expectColors(page, [
+    ...[{ x: left + 3, y }, { x: right - 3, y }, { x, y: top + 3 }, { x, y: bottom - 3 }].map((point) => [point, colors[0]!] as const),
+    ...[{ x: left - 3, y }, { x: right + 2, y }, { x, y: top - 2 }, { x, y: bottom + 2 }].map((point) => [point, "#fbf9f2"] as const),
+  ]);
+  expect(left - paper.x).toBeGreaterThan((paper.x + paper.width - right) * 1.5); // The wide edge was below the photo.
 });
 
 test("the padlock of a turned photo is in the first of its own corners that is on the collage", async ({ page }) => {
@@ -5218,7 +5269,7 @@ async function wholeCanvas(page: Page, choices: Partial<CollageChoices> = {}, ro
 /** Where the middle of each photo is on the page. */
 async function photoMiddles(page: Page, count: number, choices: Partial<CollageChoices> = {}, sizes: readonly (readonly number[])[] = []): Promise<Point[]> {
   const photos = Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: sizes[i]?.[0] ?? 1, height: sizes[i]?.[1] ?? 1 }));
-  const placements = placePhotos(photos, collageFrom({ ...startingChoices, ...choices }, count));
+  const placements = placePhotos(photos, collageFrom({ ...withSpacesFor(startingChoices, Array(count).fill("")), ...choices }, count));
   const { x, y, scale } = await wholeCanvas(page, choices);
   return photos.map((_, i) => ({
     x: x + (placements[i * 4]! + placements[i * 4 + 2]! / 2) * scale,
@@ -5235,7 +5286,7 @@ async function expectPhotoColors(page: Page, expected: readonly string[], choice
 /** Which photo is at a point once this many square photos are in the collage, or -1. */
 async function placesOf(page: Page, count: number): Promise<(at: Point) => number> {
   const { x, y, scale } = await wholeCanvas(page);
-  const placements = placePhotos(Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom(startingChoices, count));
+  const placements = placePhotos(Array.from({ length: count }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom(withSpacesFor(startingChoices, Array(count).fill("")), count));
   return (at) => Array.from({ length: count }).findIndex((_, i) => {
     const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
     const [across, down] = [(at.x - x) / scale - left, (at.y - y) / scale - top];
