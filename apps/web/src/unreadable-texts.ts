@@ -3,23 +3,24 @@ import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from ".
 import type { Picture } from "./picture.ts";
 import type { TextFrame } from "./text-drawing.ts";
 
-/** Points across and down a text that are looked at. */
+/** Points across and down a frame that are looked at. */
 const [ACROSS, DOWN] = [15, 3];
 /** With more of a text on the background than this, words get lost there. */
 const MOST_ON_BACKGROUND = 0.25;
 
 /**
- * Whether the letters have nearly the color of the background that they are on. `frame` is where they can be seen.
+ * Whether letters have nearly the color of the background that they are on. `words` is where each word is.
  * Only what is certain counts: not on a photo, not on a background that is a photo, and only when no color of a gradient makes them clear.
  */
-export function isLostOnBackground({ color, backing }: CollageText, frame: TextFrame, { collage, placements, angles }: Pick<Picture, "collage" | "placements" | "angles">): boolean {
+export function isLostOnBackground({ color, backing }: CollageText, words: readonly TextFrame[], { collage, placements, angles }: Pick<Picture, "collage" | "placements" | "angles">): boolean {
   const { background } = collage;
   const behind = "kind" in background ? knownColors(background) : [background];
   if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(color, one) >= READABLE_CONTRAST)) return false;
-  return partBesidePhotos(frame, placements, angles) > MOST_ON_BACKGROUND;
+  const [all, beside] = words.reduce(([all, beside], word) => [all + word.width, beside + word.width * partBesidePhotos(word, placements, angles)], [0, 0]);
+  return beside > all * MOST_ON_BACKGROUND;
 }
 
-/** Which part of a text's frame has no photo behind it, from 0 to 1. */
+/** Which part of a frame has no photo behind it, from 0 to 1. */
 export function partBesidePhotos(frame: TextFrame, placements: Picture["placements"], angles: Picture["angles"]): number {
   let count = 0;
   for (let i = 0; i < ACROSS * DOWN; i++) {
@@ -48,7 +49,7 @@ export function lookWhereItLands(last: Pick<CollageText, "color" | "backing">, i
 /** The corners that an outline cuts off count as the photo's. */
 function isOnPhoto(x: number, y: number, placements: Picture["placements"], angles: Picture["angles"]): boolean {
   for (let i = 0; i * 4 < placements.length; i++) {
-    const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const [left, top, width, height] = [placements[i * 4]!, placements[i * 4 + 1]!, placements[i * 4 + 2]!, placements[i * 4 + 3]!];
     const from = turned(x - left - width / 2, y - top - height / 2, -(angles?.[i] ?? 0));
     if (Math.abs(from.x) <= width / 2 && Math.abs(from.y) <= height / 2) return true;
   }

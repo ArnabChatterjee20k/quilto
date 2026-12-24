@@ -172,12 +172,17 @@ export function createTextPanel(
   });
   element("stop-typing").addEventListener("click", () => words.blur());
 
+  /** Chosen, but its file isn't there yet. */
+  let awaitedFont: { readonly id: string; readonly name: TextFont } | undefined;
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
+    const chosen = (awaitedFont = { id, name });
     await loadTextFonts([{ font: name, words }]).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
+    if (awaitedFont !== chosen) return;
+    awaitedFont = undefined;
     const text = texts.picked;
-    if (text?.id !== id || font.value !== name) return;
+    if (text?.id !== id) return;
     const again = () => withFont(text, name, canvasSize());
     texts.change("Font", changesOf(again()));
     noteEarlyFit(text, texts.picked!, again);
@@ -288,7 +293,8 @@ export function createTextPanel(
       }));
     if (!text) return;
     if (words.value !== text.words) words.value = text.words;
-    if (font.value !== text.font) font.value = text.font;
+    const shownFont = awaitedFont?.id === text.id ? awaitedFont.name : text.font;
+    if (font.value !== shownFont) font.value = shownFont;
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
     titlePlace.hidden = !text.titleAt && (hasTitle || choices.isFreeform);

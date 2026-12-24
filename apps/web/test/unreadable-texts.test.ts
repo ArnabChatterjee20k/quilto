@@ -2,14 +2,18 @@ import type { Background, Collage, CollageText, Color } from "@quilto/engine";
 import { expect, it } from "vitest";
 import { INK, WHITE } from "../src/background-choices.ts";
 import { textNote } from "../src/print-note.ts";
-import { isLostOnBackground, lookWhereItLands } from "../src/unreadable-texts.ts";
+import { isLostOnBackground, lookWhereItLands, partBesidePhotos } from "../src/unreadable-texts.ts";
 
 const red: Color = [0.42, 0.14, 0.2, 1];
 const solid = (color: Color): Background => ({ kind: "solid", color, grain: 0 });
 /** One photo in the middle of a canvas of 1000 by 1000. */
 const picture = (background: Background, angle = 0) => ({ collage: { background } as Collage, placements: Float32Array.of(200, 200, 600, 600), angles: Float32Array.of(angle) });
 const letters = (color: Color, kind: CollageText["backing"]["kind"] = "none") => ({ color, backing: kind === "none" ? { kind } : { kind, color: WHITE } }) as CollageText;
-const at = (y: number, x = 500, angle = 0) => ({ x, y, width: 500, height: 80, angle });
+/** Ten letters in a row of 500, turned around its middle. */
+const at = (y: number, x = 500, angle = 0) => Array.from({ length: 10 }, (_, i) => {
+  const [from, turn] = [i * 50 - 225, (angle * Math.PI) / 180];
+  return { x: x + from * Math.cos(turn), y: y + from * Math.sin(turn), width: 40, height: 80, angle };
+});
 
 it("finds dark letters on a dark background, and none that can be read", () => {
   expect(isLostOnBackground(letters(INK), at(100), picture(solid(red)))).toBe(true);
@@ -21,10 +25,10 @@ it("finds dark letters on a dark background, and none that can be read", () => {
 it("only looks at what is beside the photos", () => {
   expect(isLostOnBackground(letters(INK), at(500), picture(solid(red)))).toBe(false);
   expect(isLostOnBackground(letters(INK), at(500, 200), picture(solid(red)))).toBe(true); // Half of it.
-  expect(isLostOnBackground(letters(INK), at(500, 100, 90), picture(solid(red)))).toBe(true);
+  expect(isLostOnBackground(letters(INK), at(500, 370), picture(solid(red)))).toBe(false); // A little of it.
+  expect(isLostOnBackground(letters(INK), at(500, 230, 90), picture(solid(red)))).toBe(false);
   expect(isLostOnBackground(letters(INK), at(150), picture(solid(red)))).toBe(true);
-  expect(isLostOnBackground(letters(INK), at(150), picture(solid(red), 45))).toBe(true); // The turned photo's corner covers some of it.
-  expect(isLostOnBackground(letters(INK), { ...at(150), width: 100 }, picture(solid(red), 45))).toBe(false);
+  expect(isLostOnBackground(letters(INK), at(150).slice(4, 6), picture(solid(red), 45))).toBe(false); // On the turned photo's corner.
 });
 
 it("says nothing when the background can be clear there", () => {
@@ -32,6 +36,14 @@ it("says nothing when the background can be clear there", () => {
   expect(isLostOnBackground(letters(INK), at(100), picture(gradient(red, WHITE)))).toBe(false);
   expect(isLostOnBackground(letters(INK), at(100), picture(gradient(red, INK)))).toBe(true);
   expect(isLostOnBackground(letters(WHITE), at(100), picture({ kind: "transparent" } as Background))).toBe(false);
+});
+
+it("knows how much of a frame is beside the photos", () => {
+  const part = (y: number, angles?: Float32Array) => partBesidePhotos({ x: 500, y, width: 500, height: 90, angle: 0 }, Float32Array.of(200, 200, 600, 600), angles);
+  expect(part(100)).toBe(1);
+  expect(part(500)).toBe(0);
+  expect(part(170)).toBeCloseTo(2 / 3, 9); // One of three rows is on it.
+  expect(part(170, Float32Array.of(45))).toBeLessThan(0.7);
 });
 
 it("makes a new text readable where it lands", () => {

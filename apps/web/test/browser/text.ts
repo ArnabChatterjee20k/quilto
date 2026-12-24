@@ -1,7 +1,8 @@
 import { textFonts, textLimits } from "@quilto/engine";
 import type { Color, CollageText, TextBacking } from "@quilto/engine";
-import { drawTexts, textFrame } from "../../src/text-drawing.ts";
+import { drawTexts, isWordCutOff, textFrame, wordFrames } from "../../src/text-drawing.ts";
 import { cssFont, loadTextFonts } from "../../src/text-fonts.ts";
+import { placeTitle } from "../../src/title-strip.ts";
 
 const CANVAS = { width: 1200, height: 800 };
 const DARK: Color = [0.1, 0.1, 0.1, 1];
@@ -242,6 +243,44 @@ export const textChecks: Record<string, () => Promise<void>> = {
           if (align === "left") expect(left - (frame.x - frame.width / 2) < 50, `it starts ${left} from the left`);
           if (align === "right") expect(frame.x + frame.width / 2 - right < 50, `it ends at ${right}`);
         }
+  },
+  "texts: one counts as cut off when something of its letters is": async () => {
+    const [size, early] = [0.06, new Map<string, number>()];
+    for (const font of textFonts)
+      for (const angle of [0, 10, 30, 45, 90, -160])
+        for (const [backing, words] of [[0, "Wave ẤQ"], [2, "Wave"], [3, "Seaside"], [3, "Way\n\nat the sea\nfly"]] as const) {
+          const text = { ...plain, font, angle, words, size, width: 0.5, backing: backings[backing]!, align: "left" } as const;
+          // A box without a letter in it can be cut off.
+          const ink = inkOf(await drawn([backing === 3 ? { ...text, backing: backings[0]! } : text]));
+          const sides = [["x", ink.left, -1], ["x", ink.right - CANVAS.width, 1], ["y", ink.top, -1], ["y", ink.bottom - CANVAS.height, 1]] as const;
+          for (const [axis, from, side] of sides) {
+            const isCutWith = (over: number) => {
+              const by = -from + side * over;
+              const moved = { ...text, [axis]: text[axis] + by / (axis === "x" ? CANVAS.width : CANVAS.height) };
+              return wordFrames(moved, CANVAS).some((word) => isWordCutOff(moved, word, CANVAS));
+            };
+            const what = `${font}, ${JSON.stringify(words)}, turned by ${angle}, ${axis} ${side}`;
+            expect(isCutWith(3), `cut by 3 pixels, but not said: ${what}`);
+            let free = 0;
+            while (isCutWith(-free)) free++;
+            early.set(what, free / (size * CANVAS.width));
+          }
+        }
+    for (const [what, free] of early) expect(free < 0.06, `said ${free} of the text's size too early: ${what}`);
+  },
+  "texts: a title is whole, between the canvas's edge and the photos": async () => {
+    const margin = 40;
+    for (const font of textFonts)
+      for (const words of ["ĂẤ Việt Nam", "ÅÉÎÖ gypsy", "Two\nlines, Ấ"])
+        for (const size of [0.05, 0.14])
+          for (const titleAt of ["top", "bottom"] as const) {
+            await loadTextFonts([{ font, words }]);
+            const { text, room } = placeTitle({ ...plain, font, words, size, titleAt }, CANVAS, margin);
+            const { top, bottom } = inkOf(await drawn([text]));
+            const strip = margin + room.height;
+            const [from, to] = titleAt === "top" ? [0, strip] : [CANVAS.height - strip, CANVAS.height];
+            expect(top > from && bottom < to, `${font}, ${JSON.stringify(words)} at the ${titleAt} is from ${top} to ${bottom}, and its strip from ${from} to ${to}`);
+          }
   },
   "texts: nothing is drawn off the canvas, or for a text without words": async () => {
     const context = new OffscreenCanvas(1600, 1000).getContext("2d")!;

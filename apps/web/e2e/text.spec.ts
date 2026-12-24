@@ -625,6 +625,10 @@ test("a title that is dragged out is a text on the photos, which get the room ba
   await page.getByRole("radio", { name: "Top", exact: true }).click();
   expect(await photosOf(page)).toEqual(withTitle);
   expect(await ring(page)).toEqual(title);
+  await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+  const [atBottom, collage] = [await ring(page), await edge(page)];
+  expect(atBottom.y - atBottom.height / 2).toBeGreaterThan((await photosOf(page)).bottom - 1);
+  expect(atBottom.y + atBottom.height / 2).toBeLessThan(collage.y + collage.height);
 });
 
 test("in Freeform, no title moves a photo", async ({ page }) => {
@@ -712,6 +716,38 @@ test("a dragged text catches at the edge, and Export names one that was pulled o
   await page.getByRole("button", { name: "Show the text" }).click();
   await expect(page.locator("#text-ring")).toBeVisible();
   await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("a text at the edge isn't called cut off when only its empty corner is, after a turn", async ({ page }) => {
+  await addText(page, "Seaside");
+  await page.locator("#collage").focus();
+  const [start, collage] = [await ring(page), await edge(page)];
+  await drag(page, start, { x: collage.x + start.width / 2 + 6, y: start.y });
+  expect((await ring(page)).x - start.width / 2).toBeCloseTo(collage.x, 0);
+  await page.getByRole("slider", { name: "Text angle" }).focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+  await page.locator("#export").click();
+  await expect(page.locator("#save-picture")).toBeVisible();
+  await expect(page.locator("#text-note")).toBeHidden();
+});
+
+test("a chosen font arrives also when something else changes while its file is loading", async ({ page }) => {
+  await addText(page, "Seaside");
+  let letIn = () => {};
+  const isHeld = new Promise<void>((resolve) => (letIn = resolve));
+  await page.route(/pacifico.*woff2/, async (route) => {
+    await isHeld;
+    await route.continue();
+  });
+  const asked = page.waitForRequest(/pacifico.*woff2/);
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await asked;
+  await page.getByRole("radio", { name: "Shadow", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  letIn();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Shadow", exact: true })).toBeChecked();
 });
 
 test("a text after a title gets a box on the photos, in the title's font and color", async ({ page }) => {
