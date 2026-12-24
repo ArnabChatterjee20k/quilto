@@ -105,6 +105,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const incomplete = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])].filter(({ file }) => isStandIn(file));
     if (incomplete.length > 0) {
       dialog.open = false;
+      savedIds = new Set(photoIds);
+      showWhichCollage();
       showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
       return;
     }

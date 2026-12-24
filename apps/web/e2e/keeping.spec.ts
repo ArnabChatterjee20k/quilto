@@ -553,11 +553,8 @@ test("photos that can't be decoded in one visit stay kept, and are back in the n
     await route.fulfill({ response: answer, body: `{ const { createImageBitmap: decode } = self; self.createImageBitmap = async (...args) => { ${script} return decode(...args); }; }\n${await answer.text()}` });
   });
 
-  // One of them, once. The small copies fail too.
-  await failing(`if (args[0] instanceof Blob && (!args[0].name || (args[0].name === "photo-1.jpg" && !self.hasFailed))) {
-    self.hasFailed = !!args[0].name;
-    throw new Error("no");
-  }`);
+  // One of them, for a while. The small copies fail too.
+  await failing(`if (args[0] instanceof Blob && (!args[0].name || (args[0].name === "photo-1.jpg" && !(await caches.has("fine"))))) throw new Error("no");`);
   await page.reload();
   await expectPhotos(page, 3);
   await expect(page.locator("#kept-note")).toContainText("1 photo can’t be shown now. It stays kept, and the next visit tries again.");
@@ -567,6 +564,7 @@ test("photos that can't be decoded in one visit stay kept, and are back in the n
   await expect(page.locator("#skipped")).toBeHidden();
   expect(await storedIds(page)).toEqual(everything);
   await exportPicture(page);
+  await page.evaluate(() => caches.open("fine"));
   await page.locator("#choose-photos").setInputFiles(paths[1]!); // Adding it again is another try, not another photo.
   await expectPhotos(page, 4);
   await kept(page);
@@ -640,6 +638,7 @@ test("a tab that opens slowly leaves a collage alone that another tab stored aga
   await page.locator("#undo-removal").click();
   await kept(page);
   await page.close();
+  await expect.poll(() => slow.evaluate(async () => (await navigator.locks.query()).held!.filter(({ name }) => name!.startsWith("quilto-collage-")).length)).toBe(0);
   await slow.evaluate(() => new BroadcastChannel("go").postMessage(""));
   await expect(slow.locator("#empty")).toBeVisible();
   await slow.waitForTimeout(1000);
