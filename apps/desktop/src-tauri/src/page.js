@@ -1,12 +1,12 @@
 // Runs before the page. It is all that the page knows of this app: how to save a file,
-// how much room there is for its photos, where small copies of them can stay, and what it does without.
+// which collage file was opened, how much room there is for its photos, where small copies of them can stay, and what it does without.
 {
   const PART_BYTES = 4 * 1024 * 1024;
   const { invoke } = window.__TAURI_INTERNALS__;
 
   /** The app rejects with the name of the exception that the page expects. */
   const ask = (command, input, options) => invoke(command, input, options).catch((name) => {
-    throw new DOMException("The picture was not saved", name);
+    throw new DOMException("The file was not saved", name);
   });
 
   // WebKit on Linux has no sharing. On a Mac and on Windows nobody has tried it in a window like this one (#419).
@@ -25,7 +25,14 @@
     removeAll: () => invoke("remove_small_copies"),
   };
 
-  window.saveFile = async (file, name, signal) => {
+  window.takeCollageFile = async () => {
+    const taken = await invoke("take_collage_file");
+    if (taken === null) return undefined;
+    const { file, size } = taken;
+    return { size, read: (start, end) => invoke("read_collage_file", { file, start, end }) };
+  };
+
+  window.saveFile = async (file, name, signal, onProgress = () => {}) => {
     const place = await ask("choose_picture_file", { name });
     if (place === null) return undefined;
     const { picture, folder } = place;
@@ -34,8 +41,10 @@
     signal.addEventListener("abort", discard);
     try {
       signal.throwIfAborted();
-      for (let start = 0; start < file.size; start += PART_BYTES)
+      for (let start = 0; start < file.size; start += PART_BYTES) {
         await ask("write_picture", await file.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture) } });
+        onProgress(Math.min(1, (start + PART_BYTES) / file.size));
+      }
       await ask("finish_picture", { picture });
     } catch (error) {
       await discard();
