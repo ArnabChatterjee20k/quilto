@@ -717,7 +717,8 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
   const sliders = page.locator("aside ui-slider");
-  const values = () => sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`));
+  const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
+    .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
   const seen = new Set<string>();
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
@@ -729,7 +730,12 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
     if (layout === "Freeform") {
       await page.locator("#collage").focus();
+      await page.keyboard.press("Escape"); // Lets go of the text.
       await page.keyboard.press("Enter");
+    } else if (layout === "Rows") {
+      await page.locator("#add-text").click();
+      await page.keyboard.type("Summer");
+      await page.keyboard.press("Escape");
     }
     for (const end of ["End", "Home"]) {
       for (const slider of await sliders.all()) {
@@ -751,6 +757,9 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await page.locator("#collage").focus();
         await page.keyboard.press("Enter");
         await expect(page.locator("#tile-width")).toBeVisible();
+      } else if (layout === "Rows") {
+        await page.locator("#text-list button").click();
+        await expect(page.locator("#text-size")).toBeVisible();
       }
       expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
     }
@@ -773,6 +782,46 @@ test("every layout is back after a reload", async ({ page }) => {
     await expect(page.locator("#layout-summary")).toHaveText(before!);
     await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
   }
+});
+
+test("a text is back after a reload, is kept while it is still being typed, and a damaged one costs only itself", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  const add = async (words: string) => {
+    if (!(await page.locator("#add-text").isVisible())) await section(page, "Text");
+    await page.locator("#add-text").click();
+    await page.keyboard.type(words);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Escape");
+  };
+  await add("Mia is 7!");
+  await add("שלום 🎉");
+  await kept(page);
+  const picture = () => page.locator("#texts").evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
+  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Mia is 7!"))).toBe(true);
+  const before = await picture();
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#text-summary")).toHaveText("2 texts");
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await expect.poll(picture).toBe(before);
+
+  // Nobody left the field.
+  await section(page, "Text");
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Still typing");
+  await kept(page);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe("text-words");
+  const words = () => read(page, `(async () => JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.texts.map(({ words }) => words))()`);
+  expect(await words()).toEqual(["Mia is 7!", "שלום 🎉", "Still typing"]);
+
+  await changeCollage(page, `choices.texts[1].size = "large";`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#kept-note")).toContainText("Some settings couldn’t be read");
+  await section(page, "Text");
+  await expect(page.locator("#text-list button")).toHaveText(["Mia is 7!", "Still typing"]);
 });
 
 test("the photos of a kept collage come back without a wait between frames, also where drawing is slow", async ({ page }) => {
@@ -810,6 +859,7 @@ test("the photos of a kept collage come back without a wait between frames, also
 test("hexagons moved by hand are still hexagons after a reload, also in the previews", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [0, 1, 2].map((i) => ({ name: `photo-${i}.jpg`, width: 200, height: 200, color: colors[i]! }))));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
   await page.getByRole("radio", { name: "Honeycomb" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
@@ -844,10 +894,53 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   const before = await screenshotOf(page);
 
   await page.reload();
+  await kept(page, 0); // Opening can take a while.
   await expectPhotos(page, 3);
   await expect(page.getByRole("radio", { name: "Freeform" })).toBeChecked();
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   expect(await seenIn(preview)).toEqual([true, false]);
+});
+
+test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
+  const centerpiece = page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" });
+  await centerpiece.click();
+  await expect(page.locator("#layout-summary")).toContainText("One large");
+  await nextFrame(page);
+  // One photo made large as well: both are kept, and neither ends the other.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.keyboard.press("Escape");
+  const keepBoxes = ["Keep layout", "Keep background"].map((name) => page.getByRole("checkbox", { name }));
+  for (const box of keepBoxes) await box.click();
+  await kept(page);
+  const before = await page.locator("#background-summary").textContent();
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 3);
+  for (const box of keepBoxes) await expect(box).toBeChecked();
+  await expect(centerpiece).toBeChecked();
+  await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
+  const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
+  expect(keptChoices).toMatchObject({ presetId: "centerpiece", enlargedPhotoId: expect.stringMatching(/^photo-/), keepLayout: true, keepBackground: true });
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#status")).toHaveText("Shuffled");
+  await expect(page.locator("#background-summary")).toHaveText(before!);
+  await page.keyboard.press("Control+z");
+  await expect(centerpiece).toBeChecked();
+
+  await setSlider(page, "Space around the edge", 2);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await kept(page);
+  await page.reload();
+  await kept(page, 0); // Opening can take a while.
+  await expectPhotos(page, 3);
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  await expect(centerpiece).not.toBeChecked();
 });
 
 test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Background, Layout } from "@quilto/engine";
+import { collagePresets, lookOf } from "@quilto/engine";
+import type { Background, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, mostSpacing, startingChoices, widestMargin } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
@@ -7,12 +8,17 @@ import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } 
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
+const text: CollageText = {
+  id: "7d3c", words: "Mia is 7!\nשלום 🎉", x: 0.25, y: 0.5, width: 0.4, size: 0.09, angle: -30, font: "caveat", color: [1, 1, 1, 1], align: "left",
+  backing: { kind: "shadow", color: [0, 0, 0, 0.8] },
+};
 const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, enlargedPhotoId: "photo-3",
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
-  keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
+  keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground, presetId: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
+  texts: [text, { ...text, id: "8", backing: { kind: "none" } }],
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
 const pictures = new Set(["photo-3", "photo-0", "photo-12", "photo-7"]);
@@ -91,6 +97,16 @@ describe("readCollage", () => {
     expect(read({ ...stored, choices: { ...choices, crops: { ...fine, "photo-99": { zoom: 2 } } } }).choices.crops).toEqual(fine);
   });
 
+  it("loses only the text that is damaged, and leaves out one without words", () => {
+    const [first, second] = choices.texts;
+    const opened = (texts: unknown[]) => read({ ...stored, choices: { ...choices, texts } });
+    for (const damaged of [null, "Hi", {}, { ...text, id: "9", size: 90 }, { ...text, id: "9", font: "arial" }, { ...text, id: "9", words: 5 }, { ...text, id: "9", backing: null }, first])
+      expect(opened([first, damaged, second]), JSON.stringify(damaged)).toMatchObject({ choices, isRepaired: true });
+    // Its words were being typed again, so nothing is wrong with it.
+    for (const words of ["", " \n"]) expect(opened([first, { ...text, id: "9", words }, second])).toMatchObject({ choices, isRepaired: false });
+    expect(opened(Array.from({ length: 51 }, (_, i) => ({ ...text, id: `${i}` })))).toMatchObject({ choices: { texts: { length: 50 } }, isRepaired: true });
+  });
+
   it("keeps the places of photos that this visit doesn't show", () => {
     const tile = (n: number, x = n) => ({ photoId: `photo-${n}`, x, y: 0, width: 10, height: 10, angle: 5, locked: false });
     const opened = { width: 100, height: 50, tiles: [tile(0), tile(1), tile(2)] };
@@ -110,6 +126,28 @@ describe("readCollage", () => {
     const { choices: opened, isRepaired } = read({ ...stored, choices: { ...older, sparkles: 3 } });
     expect(opened).toEqual({ ...choices, corners: startingChoices.corners });
     expect(isRepaired).toBe(false);
+  });
+
+  it("opens a collage from before texts, marked presets and Keep background", () => {
+    const { texts: _, presetId: __, keepBackground: ___, ...older } = choices;
+    const { choices: opened, isRepaired } = read({ ...stored, choices: older });
+    expect(opened).toEqual({ ...choices, texts: [], presetId: null, keepBackground: false });
+    expect(isRepaired).toBe(false);
+  });
+
+  it("keeps the preset only while the look is as it was stored", () => {
+    for (const preset of collagePresets) {
+      const look = lookOf(preset, { ids: ["photo-3"], colors: [{ color: [0.2, 0.5, 0.9, 1], share: 1 }] });
+      const fromPreset = { ...choices, isFreeform: false, ...look, presetId: preset.id };
+      const presetIn = (changed: object, ids = pictures) => read(JSON.parse(JSON.stringify({ ...stored, choices: { ...fromPreset, ...changed } })), ids).choices.presetId;
+      expect(presetIn({}), preset.id).toBe(preset.id);
+      expect(presetIn({ corners: -1 })).toBeNull();
+      for (const id of ["matted", "carnival", "from a later Quilto"]) expect(presetIn({ presetId: id })).toBeNull(); // Not on the list, or no longer.
+      expect(presetIn({ photoStyle: { frame: { kind: "print", width: 1e9 } } })).toBeNull();
+      expect(presetIn({ enlargedPhotoId: "photo-99" })).toBe(preset.id); // Not part of the look.
+      expect(presetIn({ presetId: undefined })).toBeNull(); // Stored before it was kept.
+      if (look.background.kind === "photo") expect(presetIn({}, new Set(["photo-0"]))).toBeNull();
+    }
   });
 
   it("keeps every kind of layout", () => {
@@ -144,12 +182,15 @@ describe("readCollage", () => {
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
         { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],
       keepLayout: [null],
+      keepBackground: ["on"],
       size: ["constructor", "__proto__", 3],
       gap: ["wide", -1, NaN, 1e9],
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
       photoStyle: [null, "paper", { frame: { kind: "glow", width: 3 } }, { shadow: { strength: 2, softness: 1, distance: 1 } }, { frame: { kind: "print", width: 1e9 } }],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
+      texts: [null, "Hi", {}, { length: 1 }],
+      presetId: [3, {}],
     };
     for (const [name, values] of Object.entries(broken))
       for (const value of values) {

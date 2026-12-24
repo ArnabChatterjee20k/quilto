@@ -79,6 +79,28 @@ test("a folder dropped on a photo is added", async ({ page }) => {
   await expect(page.locator("#photo-count")).toHaveText("5 photos");
 });
 
+test("the file of a photo that was only kept small completes it, wherever it is dropped", async ({ page }) => {
+  const files = await onDisk([await photo(page, colors[0]!, 300, 200), await photo(page, colors[1]!, 200, 300)]);
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const opening = indexedDB.open("quilto");
+    opening.onsuccess = () => {
+      const transaction = opening.result.transaction("originals", "readwrite");
+      const originals = transaction.objectStore("originals");
+      originals.getAllKeys().onsuccess = ({ target }) => originals.delete((target as IDBRequest<IDBValidKey[]>).result[0]!);
+      transaction.oncomplete = () => (opening.result.close(), resolve());
+      transaction.onabort = () => reject(transaction.error);
+    };
+  }));
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 1 photo was kept");
+  const [, second] = await middles(page, 2);
+  await dragFiles(page, files.slice(0, 1), second!, ["dragEnter", "dragOver", "drop"]);
+  await expect(page.locator("#kept-note")).toContainText("1 photo is complete again.");
+  await expectColors(page, colors.slice(0, 2));
+});
+
 test("a file that can't be opened replaces nothing", async ({ page }) => {
   const before = await addPhotos(page, 4);
   await pick(page, 1);

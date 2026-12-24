@@ -13,11 +13,14 @@ const PLACES: readonly (readonly [TileHandle, number, number])[] = [
 ];
 const RESIZE_CURSORS = ["ns-resize", "nesw-resize", "ew-resize", "nwse-resize"];
 
+/** The box of a text has no handle at the top and bottom, because its height follows from its lines. */
+export type FrameKind = "photo" | "text";
+
 /**
  * The handle within `reach` of a point. Inside the photo they reach a quarter of its side at most,
  * so the middle of a small photo is still there to move it.
  */
-export function handleAt(box: ScreenBox, at: Point, reach: number, area: Element): FrameHandle | undefined {
+export function handleAt(box: ScreenBox, at: Point, reach: number, area: Element, kind: FrameKind = "photo"): FrameHandle | undefined {
   const { x, y } = fromMiddle(box, at);
   const [halfWidth, halfHeight] = [box.width / 2, box.height / 2];
   let nearest: FrameHandle | undefined;
@@ -30,7 +33,7 @@ export function handleAt(box: ScreenBox, at: Point, reach: number, area: Element
   };
   consider("turn", x, y - (halfHeight + TURN_DISTANCE) * (turnsFromBelow(box, area) ? 1 : -1));
   for (const [handle, sideX, sideY] of PLACES) {
-    if (isLeftOut(handle, box)) continue;
+    if (isLeftOut(handle, box) || (kind === "text" && sideX === 0)) continue;
     const dx = x - sideX * halfWidth;
     const dy = y - sideY * halfHeight;
     if (dx * sideX < -halfWidth / 2 || dy * sideY < -halfHeight / 2) continue;

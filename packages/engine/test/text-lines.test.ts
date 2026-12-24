@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breakLines } from "../src/index.ts";
+import { breakLines, widthsNeeded } from "../src/index.ts";
 
 /** Every character is 1 wide, however many parts it has. */
 const count = (words: string) => [...new Intl.Segmenter("und", { granularity: "grapheme" }).segment(words)].length;
@@ -94,5 +94,18 @@ describe("breakLines", () => {
     const start = performance.now();
     for (const room of [1, 7, 40]) lines("lorem ipsum dolor ".repeat(28).slice(0, 500), room);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe("widthsNeeded", () => {
+  it("tells the room that breaks no word and the room that breaks no line", () => {
+    expect(widthsNeeded("two weeks by the sea \nwith you", count)).toEqual({ word: 5, paragraph: 20 });
+    expect(widthsNeeded("", count)).toEqual({ word: 0, paragraph: 0 });
+    for (const words of ["Two weeks by the sea", "well-known sea-side", "春の海ひねもす", "a\nlonger one"]) {
+      const { word, paragraph } = widthsNeeded(words, count);
+      expect(lines(words, paragraph)).toEqual(words.split("\n"));
+      expect(lines(words, paragraph - 1).length).toBeGreaterThan(words.split("\n").length);
+      expect(lines(words, word).every((line) => count(line) <= word)).toBe(true);
+    }
   });
 });

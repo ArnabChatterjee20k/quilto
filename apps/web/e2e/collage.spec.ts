@@ -571,7 +571,7 @@ test.describe("on a phone", () => {
       return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
     });
     const seen: string[] = [];
-    for (const [key, count] of [["Tab", 5], ["Shift+Tab", 4]] as const) {
+    for (const [key, count] of [["Tab", 6], ["Shift+Tab", 5]] as const) {
       for (let i = 0; i < count; i++) {
         await page.keyboard.press(key);
         await nextFrame(page);
@@ -579,7 +579,7 @@ test.describe("on a phone", () => {
       }
     }
     // Front and back can't be used on this photo.
-    expect(seen).toEqual(["swap", "lock", "crop", "remove", "done", "remove", "crop", "lock", "swap"]);
+    expect(seen).toEqual(["swap", "lock", "crop", "replace", "remove", "done", "remove", "replace", "crop", "lock", "swap"]);
   });
 
   test("Make large is in the same one row", async ({ page }) => {
@@ -2403,7 +2403,7 @@ test("Shuffle changes the order and the look in one undo step, except for a lock
   expect(await undoTitle(page)).toBe("Undo: Shuffle");
   await page.keyboard.press("Control+z");
   await expectPhotoColors(page, colors.slice(0, 3));
-  expect(await undoTitle(page)).toBe("Undo: Keep layout");
+  expect(await undoTitle(page)).toBe("Undo: Keep background");
 });
 
 test("presets work with the keyboard, and wait while the view moves", async ({ page }) => {
@@ -2936,8 +2936,200 @@ test("Keep layout has previews with hexagons, also in front of a blurred photo",
     const channels = (hex: string) => [...Buffer.from(hex.slice(1), "hex")];
     expect(colorDistance(colors[1]!, channels(middle)), name).toBeLessThan(12);
     expect(colorDistance(colors[1]!, channels(corner)), name).toBeGreaterThan(30);
+    // Outside the hexagon it is only the background, as right next to the tile.
+    const beside = await previewColor(page, name, ...at(-0.02, 0.06));
+    expect(colorDistance(corner, channels(beside)), name).toBeLessThan(12);
   }
 });
+
+const nothingNew = "With Keep layout and Keep background on, this preset changes nothing.";
+
+for (const by of ["mouse", "finger", "arrow keys"] as const)
+  test.describe(`with both Keep boxes on, by ${by}`, () => {
+    test.use({ hasTouch: by === "finger" });
+
+    test("a preset only says that it changes nothing when that is so, and once", async ({ page }) => {
+      await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
+      await importFinished(page, "3 photos");
+      await preset(page, "Backdrop").click();
+      for (const box of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name: box }).click();
+      const said = await page.evaluateHandle(() => {
+        const texts: string[] = [];
+        const status = document.querySelector("#status")!;
+        new MutationObserver(() => texts.push(status.textContent!)).observe(status, { childList: true });
+        return texts;
+      });
+      const note = page.locator("#nothing-new-note");
+      const go = async (name: string, key: string) => {
+        await said.evaluate((texts) => void (texts.length = 0));
+        if (by === "arrow keys") await page.keyboard.press(key);
+        else if (by === "finger") await preset(page, name).tap();
+        else await preset(page, name).click();
+        await nextFrame(page);
+        return (await said.jsonValue()).filter((text) => text === nothingNew).length;
+      };
+      const expectMarked = async (name: string) => {
+        await expect(preset(page, name)).toBeChecked();
+        await expect(page.locator("#preset-strip").getByRole("radio", { checked: true })).toHaveCount(1);
+        await expect(page.locator("#preset-name")).toHaveText(name);
+      };
+      await preset(page, "Backdrop").focus();
+
+      expect(await go("Exhibition", "ArrowLeft")).toBe(0);
+      await expect(note).toBeHidden();
+      await expectMarked("Exhibition");
+      expect(await go("Backdrop", "ArrowRight")).toBe(0);
+      await expect(note).toBeHidden();
+      await expectMarked("Backdrop");
+      expect(await go("Darkroom", "ArrowRight")).toBe(0);
+      await expect(note).toBeHidden();
+      await expectMarked("Darkroom");
+
+      // It only differs in what stays as it is.
+      expect(await go("Picnic", "ArrowRight")).toBe(1);
+      await expect(note).toBeVisible();
+      await expectMarked("Darkroom");
+
+      // The marked one again. Enter does the same as a click there.
+      if (by === "arrow keys") await preset(page, "Darkroom").focus();
+      await page.waitForTimeout(1000); // Sooner, it would count as part of the choice before.
+      expect(await go("Darkroom", "Enter")).toBe(1);
+      await expectMarked("Darkroom");
+
+      await page.keyboard.press("Control+z");
+      await expectMarked("Backdrop");
+    });
+  });
+
+const keepBoth = async (page: Page) => {
+  for (const box of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name: box }).click();
+};
+
+test("with both Keep boxes on, round corners on one photo and thin lines between touching ones are a change", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await keepBoth(page);
+  await preset(page, "Blush").click();
+  await expect(preset(page, "Blush")).toBeChecked();
+  await expect(page.locator("#nothing-new-note")).toBeHidden();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await choose(page, await solidPhotos(page, Array(5).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await preset(page, "Edge to edge").click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset(page, "Spotlight").click();
+  await expect(preset(page, "Spotlight")).toBeChecked();
+  await expect(page.locator("#nothing-new-note")).toBeHidden();
+});
+
+test("the second half of a double click never says that a preset changes nothing", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
+  await importFinished(page, "3 photos");
+  await keepBoth(page);
+  const said = await page.evaluateHandle(() => {
+    const texts: string[] = [];
+    const status = document.querySelector("#status")!;
+    new MutationObserver(() => texts.push(status.textContent!)).observe(status, { childList: true });
+    return texts;
+  });
+  const saidNothingNew = async () => (await said.jsonValue()).filter((text) => text === nothingNew).length;
+  const note = page.locator("#nothing-new-note");
+
+  await preset(page, "Snapshots").dblclick();
+  await nextFrame(page);
+  await expect(preset(page, "Snapshots")).toBeChecked();
+  await expect(note).toBeHidden();
+  expect(await saidNothingNew()).toBe(0);
+  // Two clicks that are no double click, but follow each other within a second.
+  await preset(page, "Prints").evaluate((item: HTMLElement) => {
+    item.click();
+    item.click();
+  });
+  await nextFrame(page);
+  await expect(preset(page, "Prints")).toBeChecked();
+  expect(await saidNothingNew()).toBe(0);
+  await page.waitForTimeout(1000);
+  await preset(page, "Prints").click();
+  await expect(note).toBeVisible();
+  expect(await saidNothingNew()).toBe(1);
+
+  await preset(page, "Gallery").click();
+  await expect(note).toBeHidden();
+  await preset(page, "Classic").dblclick();
+  await nextFrame(page);
+  await expect(note).toBeVisible();
+  await expect(preset(page, "Gallery")).toBeChecked();
+  expect(await saidNothingNew()).toBe(2);
+});
+
+for (const { layout, count, isFreeform, from } of [
+  { layout: "Honeycomb", count: 3, isFreeform: true, from: "Edge to edge" }, { layout: "Honeycomb", count: 12, isFreeform: true, from: "Beehive" },
+  { layout: "Circles", count: 1, isFreeform: false, from: "Edge to edge" }, { layout: "Rows", count: 1, isFreeform: false, from: "Gallery" }, { layout: "Rows", count: 1, isFreeform: true, from: "Daydream" },
+])
+  test(`with both Keep boxes on, every Shuffle is seen: ${count} in ${layout}${isFreeform ? ", Freeform" : ""}, from ${from}`, async ({ page }) => {
+    test.slow();
+    await page.addInitScript(() => {
+      let state = 5;
+      Math.random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    });
+    await page.goto("/");
+    await choose(page, await solidPhotos(page, Array(count).fill([200, 200])));
+    await importFinished(page, count === 1 ? "1 photo" : `${count} photos`);
+    await preset(page, from).click();
+    await page.getByRole("radio", { name: layout }).click();
+    if (isFreeform) await page.getByRole("radio", { name: "Freeform" }).click();
+    else await page.getByRole("checkbox", { name: "Keep layout" }).click();
+    await page.getByRole("checkbox", { name: "Keep background" }).click();
+
+    await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      let before: Uint8ClampedArray | undefined;
+      Object.assign(window, {
+        // The part of the picture that has clearly changed since the last call.
+        changedPart: async (picture: string) => {
+          const image = await createImageBitmap(await (await fetch(picture)).blob());
+          [canvas.width, canvas.height] = [image.width, image.height];
+          const context = canvas.getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          const { data } = context.getImageData(0, 0, image.width, image.height);
+          let changed = 0;
+          for (let i = 0; i < data.length; i += 4) if (before && Math.max(...[0, 1, 2].map((k) => Math.abs(data[i + k]! - before![i + k]!))) > 12) changed++;
+          before = data;
+          return changed / (data.length / 4);
+        },
+      });
+    });
+    const changedPart = async () => {
+      await nextFrame(page);
+      const picture = `data:image/png;base64,${(await page.locator("#collage").screenshot()).toString("base64")}`;
+      return page.evaluate((picture) => (window as unknown as { changedPart(picture: string): Promise<number> }).changedPart(picture), picture);
+    };
+    await changedPart();
+    const parts: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      await page.getByRole("button", { name: "Shuffle" }).click();
+      parts.push(await changedPart());
+    }
+    expect(Math.min(...parts), parts.map((part) => part.toFixed(4)).join(" ")).toBeGreaterThan(0.002);
+    await expect(page.locator("#nothing-new-note")).toBeHidden();
+    expect(await undoTitle(page)).toBe("Undo: Shuffle");
+  });
+
+for (const width of [320, 390, 640, 820, 1200])
+  test(`the note that a preset changes nothing covers no zoom button, ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await choose(page, await solidPhotos(page, [[200, 200]]));
+    await importFinished(page, "1 photo");
+    for (const box of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name: box }).click();
+    await preset(page, "Classic").click();
+    const [note, zoom] = [await boxOf(page, "#nothing-new-note"), await boxOf(page, "#zoom")];
+    expect(note.x + note.width <= zoom.x || note.y + note.height <= zoom.y, JSON.stringify([note, zoom])).toBe(true);
+    expect(note.x).toBeGreaterThanOrEqual(0);
+    expect(note.x + note.width).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: `${process.env.SHOTS ?? "test-results"}/note-${width}.png` });
+  });
 
 test("zoomed in, the arrow keys bring all of a turned photo into view", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
@@ -3296,7 +3488,7 @@ test("a narrow photo has no handles on its short sides", async ({ page }) => {
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(9);
   await page.getByRole("slider", { name: "Photo width" }).press("Home");
   await expect(page.locator("#picked-ring i:visible")).toHaveCount(7);
-  for (const side of ["n", "s"]) await expect(page.locator(`[data-handle=${side}]`)).toBeHidden();
+  for (const side of ["n", "s"]) await expect(page.locator(`#picked-ring [data-handle=${side}]`)).toBeHidden();
 });
 
 test("a padlock is never beside the collage", async ({ page }) => {
@@ -3418,12 +3610,12 @@ test("a click on a handle picks the other photo that is seen there", async ({ pa
   const [first, , third] = await startFreeform(page, 4);
   await page.mouse.click(third!.x, third!.y);
   await nextFrame(page);
-  const turn = (await page.locator("[data-handle=turn]").boundingBox())!;
+  const turn = (await page.locator("#picked-ring [data-handle=turn]").boundingBox())!;
   await page.mouse.click(turn.x + turn.width / 2, turn.y + turn.height / 2);
   await expect(page.locator("#status")).toContainText("Photo 1 of 4");
   // Where there is no other photo, nothing changes.
   await nextFrame(page);
-  const corner = (await page.locator("[data-handle=nw]").boundingBox())!;
+  const corner = (await page.locator("#picked-ring [data-handle=nw]").boundingBox())!;
   await page.mouse.click(corner.x + 3, corner.y + 3);
   await expect(page.locator("#picked-ring")).toBeVisible();
   await page.mouse.click(first.x, first.y);
@@ -4403,7 +4595,7 @@ async function startWithOnePhoto(page: Page): Promise<Box> {
 }
 
 async function dragHandle(page: Page, name: string, by: Point): Promise<void> {
-  const { x, y, width, height } = (await page.locator(`[data-handle=${name}]`).boundingBox())!;
+  const { x, y, width, height } = (await page.locator(`#picked-ring [data-handle=${name}]`).boundingBox())!;
   const from = { x: x + width / 2, y: y + height / 2 };
   await drag(page, from, { x: from.x + by.x, y: from.y + by.y });
   await nextFrame(page);

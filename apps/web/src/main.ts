@@ -9,16 +9,17 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
+import { collageFrom, photoReplaced, photosInPlaces, startingChoices, withoutPersonalThings } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
-import { backgroundWithoutPhotos, collageFrom, photoReplaced, photosInPlaces, startingChoices } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes } from "./keeping-notes.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -30,6 +31,8 @@ import { createPresetStrip } from "./preset-strip.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { createTextPanel, isTyping } from "./text-panel.ts";
+import { createTextPicking } from "./text-picking.ts";
 import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
@@ -105,7 +108,8 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
-  keeping.noteChange(editing.choices, editing.history.gesture !== null);
+  const { gesture } = editing.history;
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
 });
 
 function showChange(before: CollageChoices): void {
@@ -118,8 +122,8 @@ function showChange(before: CollageChoices): void {
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
     return;
   }
-  if (differsOnlyInBackground(choices, before)) {
-    showBackground();
+  if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
+    if (choices.background !== before.background) showBackground();
     settings.show(choices, drawn);
     presetStrip.show(choices);
     showScreen();
@@ -237,6 +241,18 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
   onReplace: replacePhoto,
 }, announce, requestFrame);
+const textPicking = createTextPicking(canvas, editing, picking, {
+  get canvas() {
+    return collageNow().canvas;
+  },
+  get view() {
+    return view;
+  },
+  get windowWidth() {
+    return stage.clientWidth;
+  },
+}, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
+const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
 const exporting = createExporting({
   picture() {
@@ -245,12 +261,13 @@ const exporting = createExporting({
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
       collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf),
-      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
+      backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
     };
   },
   get sizeName() {
     return editing.choices.size;
   },
+  loadFonts: () => textPicking.loadFonts(),
 }, announce, () => askBeforeLosing());
 
 const dropTargets: DropTargets = {
@@ -273,12 +290,9 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   else if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
 });
-// Only there on a narrow screen, where presets and settings together would leave no room for the collage.
-element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => {
-  document.body.dataset.panel = detail.value ?? "presets";
-  requestFrame(); // Previews are only drawn while they show.
-});
-listenForViewInput(canvas, { pan, zoom, fit }, picking);
+element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
+listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
+makeRoomForKeyboard(element("text-words"));
 element("start-over").addEventListener("click", startOver);
 undoButton.addEventListener("click", stepBack);
 redoButton.addEventListener("click", stepForward);
@@ -287,12 +301,13 @@ element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
 addEventListener("keydown", (event) => {
-  if (event.defaultPrevented) return;
+  // While an input method composes, its keys are its own. Safari ends composing before it tells the key, which only has this code then.
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!editing.cancelDrag() && !picking.stepBack()) return;
+    if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
-    if ((event.target as HTMLElement).closest("input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
+    if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
   } else return;
@@ -382,6 +397,7 @@ function showOpened({ choices, pictures }: Awaited<ReturnType<typeof keeping.ope
     for (const image of pictures.filter(isImage)) backgroundPictures.restore(image);
     isComingBack = true;
     editing.startFrom(choices);
+    textPanel.noteOpened(choices.texts);
   }
 }
 
@@ -457,11 +473,12 @@ function finishPhotos(completedIds: readonly string[]): void {
 function startOver(): void {
   timesStartedOver++;
   keepingNotes.hideOpened();
+  textPicking.pick(undefined);
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
   replacements.clear();
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, background: backgroundWithoutPhotos(editing.choices) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {}, ...withoutPersonalThings(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -472,7 +489,7 @@ function stepBack(): void {
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
-  picking.settle();
+  settlePicked();
   editing.undo();
   backgroundPanel.stopOpening();
   afterStep(`Undone: ${label}`);
@@ -481,10 +498,16 @@ function stepBack(): void {
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
   const { label } = editing.history.redoSteps.at(-1)!;
-  picking.settle();
+  settlePicked();
   editing.redo();
   backgroundPanel.stopOpening();
   afterStep(`Redone: ${label}`);
+}
+
+function settlePicked(): void {
+  textPanel.stopTyping();
+  textPicking.settle();
+  picking.settle();
 }
 
 function afterStep(text: string): void {
@@ -541,6 +564,7 @@ function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
 
 /** For the photo toolbar and every message that isn't about saving. */
 function roomForMessages(): number {
+  if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
   const { clientWidth: width, clientHeight: height } = stage;
   // On a phone the message about the kept collage takes several lines.
   return width < 600 ? Math.max(72, Math.min(keptNoteHeight + 16, height / 2)) : 88;
@@ -647,6 +671,15 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
+/** Only narrow screens have this choice. There, presets and settings together would leave no room for the collage. */
+function showPanel(name: string): void {
+  document.body.dataset.panel = name;
+  const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
+  if (choice.value !== name) choice.value = name;
+  textPanel.noteShown(name);
+  requestFrame(); // Previews are only drawn while they show.
+}
+
 function revealWhole(photoId: string): void {
   if (viewIsFitted) return;
   if (layoutChanged) {
@@ -690,7 +723,7 @@ function drawFrame(): void {
   drawnView = view;
   // Previews wait while the view or a photo moves, so that it moves smoothly.
   if (viewMoved && presetStrip.isOutdated) requestFrame();
-  else if (!picking.isCarrying && presetStrip.drawNext()) sendCollage();
+  else if (!picking.isCarrying && !textPicking.isCarrying && presetStrip.drawNext()) sendCollage();
   viewMoved = false;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
@@ -702,6 +735,8 @@ function drawFrame(): void {
   keepFocus(() => {
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
+    textPicking.show(view);
+    textPanel.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
   showEdge();
@@ -726,6 +761,10 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of unreadableIds) replacements.delete(id);
   editing.forgetPhotos(unreadableIds);
+  if (editing.choices.photoIds.length === 0) {
+    textPanel.stopTyping();
+    textPicking.pick(undefined);
+  }
   if (setAsideHidden("Your last collage couldn’t be opened.")) return;
   isComingBack = false;
   keepFocus(showScreen);
