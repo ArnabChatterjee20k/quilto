@@ -108,6 +108,8 @@ button.icon {
 }
 
 button.icon svg,
+#show-all-photos svg,
+#back-to-all-photos svg,
 [data-photo="remove"] svg {
   display: block;
   width: 20px;
@@ -670,6 +672,81 @@ button.kept-collage:hover {
 
 #collage:focus-visible {
   outline-offset: -2px;
+}
+
+/* All photos, instead of the collage */
+
+#all-photos,
+#photo-names {
+  position: absolute;
+  inset: 0;
+}
+
+#photo-names {
+  top: 60px;
+  width: 100%;
+  height: calc(100% - 60px);
+  color: var(--soft);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+#all-photos {
+  display: flex;
+  flex-direction: column;
+}
+
+#all-photos-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  height: 60px;
+  padding: 0 14px 0 28px;
+  background: var(--stage);
+
+  & h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  & button {
+    margin-left: auto;
+  }
+}
+
+#photo-order-note {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+#photo-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+#photo-list:focus-visible {
+  outline: none; /* It goes around the current photo. */
+}
+
+[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, .message, #status) {
+  display: none;
+}
+
+#show-all-photos,
+#back-to-all-photos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Then there is no more room beside the zoom buttons than before. */
+:is(.message, #nothing-new-note):not([hidden]) ~ #zoom :is(#show-all-photos span, #zoom-level),
+#stage:has(#photo-toolbar:not([hidden]) #back-to-all-photos:not([hidden])) #show-all-photos {
+  display: none;
 }
 
 [data-empty] #collage-edge {
@@ -2084,7 +2161,7 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:has(.message:not([hidden])) #collage-facts {
+  body:is([data-all-photos], :has(.message:not([hidden]))) #collage-facts {
     display: none;
   }
 
@@ -2201,6 +2278,11 @@ body[data-keyboard] {
 
   #panel-choice ui-segmented-control-item:focus-visible {
     outline-offset: -3px;
+  }
+
+  /* They are for the collage, and the photos need the room. */
+  [data-all-photos] :is(#panel-choice, #presets, aside) {
+    display: none !important;
   }
 
   /* On the narrowest phones, in two lines. */
@@ -2330,7 +2412,7 @@ body[data-keyboard] {
 
 /* With Make large or Bring to front in it, the toolbar needs more room. */
 @container (width < 1280px) {
-  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     column-gap: 0;
 
     & button {
@@ -2344,19 +2426,19 @@ body[data-keyboard] {
 }
 
 @container (width < 1120px) {
-  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 216px);
     margin: 0;
   }
 }
 
 @container (width < 800px) {
-  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
   }
 
-  #photo-toolbar:not([hidden]):has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) ~ #zoom {
+  #photo-toolbar:not([hidden]):has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) ~ #zoom {
     display: none;
   }
 }
@@ -2383,8 +2465,34 @@ body[data-keyboard] {
   }
 }
 
+/* From the list of all photos, there is one button more beside those. */
+#photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])):has(#back-to-all-photos:not([hidden])) {
+  @container (width < 1360px) {
+    column-gap: 0;
+
+    & button {
+      padding: 0 9px;
+    }
+
+    & [data-photo="arrange"] span {
+      display: none;
+    }
+  }
+
+  @container (800px <= width < 1200px) {
+    max-width: calc(100% - 216px);
+    margin: 0;
+  }
+
+  @container (600px <= width < 1000px) {
+    & button {
+      padding: 0 6px;
+    }
+  }
+}
+
 @container (740px <= width < 925px) {
-  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) button {
+  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) button {
     padding: 0 6px;
   }
 }
@@ -2403,6 +2511,20 @@ body[data-keyboard] {
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
+  }
+
+  #show-all-photos span,
+  #zoom-level {
+    display: none;
+  }
+
+  #all-photos-bar {
+    gap: 8px;
+    padding: 0 4px 0 12px;
+
+    & h2 {
+      display: none;
+    }
   }
 
   /* One row that scrolls where it is too narrow, because a second one would shrink the collage. */
@@ -2510,6 +2632,38 @@ body[data-keyboard] {
 
     & [data-photo="done"] {
       right: -4px;
+    }
+  }
+}
+
+/* People who come from the list of all photos mostly remove some. So the way back, Remove and Done are always in sight, and the others scroll between them. */
+@container (width < 600px) {
+  #photo-toolbar:has(#back-to-all-photos:not([hidden])) {
+    padding-inline: 4px;
+    scroll-padding: 0 96px 0 48px;
+
+    & :is(#back-to-all-photos, [data-photo="remove"], [data-photo="done"]) {
+      position: sticky;
+      z-index: 1;
+      width: 44px;
+      min-width: 44px;
+      border-radius: 0;
+      background: var(--floating);
+    }
+
+    & #back-to-all-photos {
+      left: -4px;
+      box-shadow: 4px 0 4px var(--floating);
+    }
+
+    & [data-photo="remove"] {
+      right: 40px;
+      box-shadow: -4px 0 4px var(--floating);
+    }
+
+    & [data-photo="done"] {
+      right: -4px;
+      box-shadow: none;
     }
   }
 }

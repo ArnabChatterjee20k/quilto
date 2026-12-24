@@ -287,6 +287,25 @@ test("an image that is gone when undo brings it back keeps a small copy", async 
   await expectMargin(page, MARGIN_POINTS.map(() => [0x20, 0xa0, 0x40]), 4);
 });
 
+test("a photo that opens behind the collage while the list of all photos is shown is there when the list closes", async ({ page }) => {
+  await watchPictures(page);
+  await start(page, ["#d02020", "#20a040"]);
+  await openTab(page, "Photo");
+  await page.locator("#background-choices input").first().check();
+  await expect.poll(async () => (await pictureCounts(page)).reading).toBe(1);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await allowDecoding(page);
+  await expect.poll(() => pictureCounts(page)).toMatchObject({ read: 1, reading: 0 });
+  await expect.poll(async () => { const { opened, closed } = await pictureCounts(page); return opened - closed; }).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => pictureCounts(page)).toMatchObject({ read: 2, reading: 0 });
+  await expectMargin(page, MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]), 6);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-list")).toBeHidden();
+  expect(await pictureCounts(page)).toMatchObject({ read: 2, reading: 0 });
+});
+
 test("an image that opens late doesn't replace a newer choice, and every picture is closed", async ({ page }) => {
   await watchPictures(page);
   await start(page, ["#d02020", "#2050d0"]);
