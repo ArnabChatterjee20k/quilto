@@ -203,6 +203,22 @@ describe("zoomPhotoInFrame", () => {
   });
 });
 
+describe("photos in hexagons and circles", () => {
+  it("lie where they are drawn, and move and zoom from there", () => {
+    const [frame, size] = [[100, 50, 200, 250] as const, { width: 200, height: 250 }];
+    for (const outline of ["hexagon", "circle"] as const) for (const crop of [undefined, { zoom: 2 }]) {
+      const photo: Photo = { id: "a", width: 1000, height: 4000, ...(crop && { crop }) };
+      const [, top, , height] = coverCrop(photo.width, photo.height, size.width, size.height, photo.crop, outline);
+      const [, y, , wholeHeight] = wholePhotoPlacement(photo, frame, 0, outline);
+      expect((frame[1] - y) / wholeHeight).toBeCloseTo(top / photo.height, 9);
+      const moved = coverCrop(photo.width, photo.height, size.width, size.height, movePhotoInFrame(photo, size, 0, view, 0, -20, outline), outline);
+      expect(moved[1] - top).toBeCloseTo((20 / view.scale / size.height) * height, 6);
+      const nearer = coverCrop(photo.width, photo.height, size.width, size.height, zoomPhotoInFrame(photo, size, 0, view, 1.5, { x: 0, y: 0 }, outline), outline);
+      expect(nearer[1] + nearer[3] / 2).toBeCloseTo(top + height / 2, 6);
+    }
+  });
+});
+
 describe("wholePhotoPlacement", () => {
   it("has the frame's part of the photo exactly over the frame", () => {
     for (const angle of [0, 37, -90]) for (const crop of [undefined, { zoom: 3, x: 0.2, y: 0.9 }]) {

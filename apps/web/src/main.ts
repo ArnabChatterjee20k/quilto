@@ -217,6 +217,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     return view.scale > fittedView(0).scale * 1.001; // A message about saving doesn't zoom in.
   },
   reveal,
+  revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
 }, announce, requestFrame);
@@ -483,11 +484,18 @@ function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
   return { x: side, y: side, width: width - side * 2, height: height - side - bottom };
 }
 
+/** For the photo toolbar and every message that isn't about saving. */
+function roomForMessages(): number {
+  const { clientWidth: width, clientHeight: height } = stage;
+  // On a phone the message about the kept collage takes several lines.
+  return width < 600 ? Math.max(72, Math.min(keptNoteHeight + 16, height / 2)) : 88;
+}
+
 /** Shows a small photo larger and one outside the window in it, until `goBack`. */
 function comeCloser(photoId: string): void {
   if (viewIsFitted) view = fittedView();
   const { x, y, width, height, angle } = boxOf(photoId)!;
-  const [free, turn] = [freeArea(roomForMessages(false)), (angle * Math.PI) / 180];
+  const [free, turn] = [freeArea(roomForMessages()), (angle * Math.PI) / 180];
   const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
   const part = Math.max((width * cos + height * sin) / free.width, (width * sin + height * cos) / free.height);
   const middle = { x: x + width / 2, y: y + height / 2 };
@@ -503,16 +511,6 @@ function comeCloser(photoId: string): void {
 function goBack(): void {
   if (viewBeforeCropping) ({ view, isFitted: viewIsFitted } = viewBeforeCropping);
   viewBeforeCropping = undefined;
-}
-
-/** For the photo toolbar and every message that isn't about saving. */
-function roomForMessages(canHaveTwoRows = true): number {
-  const { clientWidth: width, clientHeight: height } = stage;
-  // Below this, the buttons of the photo toolbar need two rows. These layouts have more of them.
-  const twoRowsBelow = editing.choices.isFreeform ? 800 : editing.choices.layout.kind === "feature" ? 520 : 0;
-  const toolbar = canHaveTwoRows && width < twoRowsBelow ? 124 : width < 600 ? 72 : 88;
-  // On a phone the message about the kept collage takes several lines.
-  return width < 600 ? Math.max(toolbar, Math.min(keptNoteHeight + 16, height / 2)) : toolbar;
 }
 
 /** The photos stay as they are, so this can follow a slider. */
@@ -594,6 +592,20 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
+function revealWhole(photoId: string): void {
+  if (viewIsFitted) return;
+  if (layoutChanged) {
+    placeAll();
+    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+  }
+  const { x, y, width, height } = boxOf(photoId)!;
+  const free = freeArea(roomForMessages());
+  zoom(Math.min(1, free.width / width, free.height / height), { x, y });
+  const box = boxOf(photoId)!;
+  const outside = (start: number, size: number, from: number, area: number) => Math.max(0, from - start) + Math.min(0, from + area - start - size);
+  pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
+}
+
 function requestFrame(): void {
   if (frameRequested) return;
   frameRequested = true;
@@ -603,19 +615,19 @@ function requestFrame(): void {
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   frameRequested = false;
-  const hasResized = stageResized;
-  let hasMoved = hasResized;
-  if (stageResized) {
-    renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
-    document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
-    stageResized = false;
-  }
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
-  hasMoved ||= layoutChanged || cropsChanged;
+  let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
+  const hasResized = stageResized; // Only now, because the editor can have just opened.
+  if (hasResized) {
+    renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
+    stageResized = false;
+    hasMoved = true;
+  }
   const hasOtherRoom = savingRoomChanged && !isPressed;
   if (hasOtherRoom) savingRoomChanged = false;
   if ((hasResized || hasOtherRoom) && cropping.photoId) {
@@ -651,7 +663,8 @@ function drawFrame(): void {
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
-  picking.stopCropping(); // Real sizes can move its frame.
+  // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
+  if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
@@ -726,6 +739,7 @@ function showEdge(): void {
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   if (count === 0 && !document.body.hasAttribute("data-empty")) keeping.findOthers();
+  if (document.body.hasAttribute("data-empty") !== (count === 0)) stageResized = true; // The observer tells only after this frame.
   document.body.toggleAttribute("data-empty", count === 0);
   element("empty").hidden = count > 0;
   canvas.hidden = count === 0;

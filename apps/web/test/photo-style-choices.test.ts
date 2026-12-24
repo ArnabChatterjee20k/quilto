@@ -77,9 +77,10 @@ it("the width slider ends where a wider frame changes nothing", () => {
 
 it("says the style in one short line", () => {
   const print = withFrame({}, "print", light);
-  const lines: [number, PhotoStyle, string][] = [
+  const lines: [number | string, PhotoStyle, string][] = [
     [0, {}, "Corners 0"], [22, {}, "Corners 22"], [22, withShadow({}, "soft"), "Corners 22 · soft shadow"],
     [0, withShadow({}, "strong"), "Strong shadow"], [0, print, "Shadow · print"], [80, print, "Corners 80 · shadow · print"], [0, withShadow(print, "none"), "Print"],
+    ["Circles", {}, "Circles"], ["Circles", print, "Circles · shadow · print"],
   ];
   for (const [corners, photoStyle, line] of lines) expect(styleInWords(corners, photoStyle)).toBe(line);
 });

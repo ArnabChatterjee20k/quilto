@@ -52,6 +52,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   // The entries of these two are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
+  enlargedPhotoId: (value) => (value === null ? null : photoId(value)),
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -108,7 +109,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const placesTaken = swapsAmong(inCollage, choices.placesTaken);
   const crops = cropsOf(inCollage, choices.crops);
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length;
-  const { background } = choices;
+  const { background, enlargedPhotoId } = choices;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
   return {
@@ -118,6 +119,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
       lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
       crops,
       placesTaken,
+      enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
       background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
     },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,

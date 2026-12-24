@@ -71,11 +71,11 @@ function lightnessOf(background: Background): number {
   }
 }
 
-/** For next to the section's title, where there is room for one short line. */
-export function styleInWords(drawnCorners: number, photoStyle: PhotoStyle): string {
+/** For next to the section's title, where there is room for one short line. Photos in a shape have its name in place of corners. */
+export function styleInWords(corners: number | string, photoStyle: PhotoStyle): string {
   const [shadow, frame] = [shadowChoiceOf(photoStyle), photoStyle.frame?.kind];
   const words = [
-    ...(drawnCorners > 0 || (shadow === "none" && !frame) ? [`corners ${drawnCorners}`] : []),
+    ...(corners !== 0 || (shadow === "none" && !frame) ? [typeof corners === "number" ? `corners ${corners}` : corners] : []),
     ...(shadow === "none" ? [] : [frame ? "shadow" : `${shadow} shadow`]),
     ...(frame ? [frame] : []),
   ].join(" · ");

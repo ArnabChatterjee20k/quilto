@@ -1,7 +1,8 @@
 import type { Background } from "./background.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
-import { blurredPhoto, collagePresets, lookOf, presetPatterns } from "./collage-presets.ts";
-import type { Backdrop, CollageLook, PhotosToSuit } from "./collage-presets.ts";
+import { blurredPhoto, collagePresets, lookOf, planks, presetPatterns } from "./collage-presets.ts";
+import type { Backdrop, CollageLook, CollagePreset, PhotosToSuit } from "./collage-presets.ts";
+import type { Layout } from "./collage.ts";
 import { photoGradient, photoMesh } from "./photo-colors.ts";
 
 /** What Shuffle must leave as it is. */
@@ -29,6 +30,11 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
   return photoIds.map((id) => (locked.has(id) ? id : movable[next++]!));
 }
 
+/** Arrangements that only Shuffle and the layout buttons have. Their gaps are for up to 24 photos, like a preset's. */
+const ownArrangements: readonly Omit<CollagePreset, "id" | "name">[] = [
+  { layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
+];
+
 /** Another look: one preset's arrangement in front of a background that suits it. */
 export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: KeptParts, random: Random): CollageLook {
   const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
@@ -37,22 +43,32 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   const currentBackdrop = current.background.kind === "photo" ? "From photos"
     : [...backdrops].find(([, choices]) => choices.some((choice) => isSameBackground(choice, current.background)))?.[0];
 
-  const arrangements = collagePresets.map((preset) => ({ suits: preset.suits, look: lookOf(preset, photos) })).filter(({ suits, look }) => {
-    if (keep.layout) return suits.length > 0 && look.corners !== current.corners;
+  // Rounding photos that touch would only leave small holes between them, and hexagons and circles have no corners to round.
+  const staysSquare = keep.layout && photoCount > 1 && (current.gap === 0 || ["scatter", "honeycomb", "circles"].includes(current.layout.kind));
+  const largeAt = random() < 0.5 ? "corner" : "center";
+  const arrangements = [...collagePresets, ...ownArrangements].map((preset) => {
+    const look = lookOf(preset, photos);
+    const layout: Layout = look.layout.kind === "feature" ? { kind: "feature", at: largeAt } : look.layout;
+    return { suits: preset.suits, look: { ...look, layout, corners: staysSquare ? 0 : look.corners } };
+  }).filter(({ suits, look }) => {
+    const hasSameStyle = look.corners === current.corners && JSON.stringify(look.photoStyle) === JSON.stringify(current.photoStyle);
+    if (keep.layout) return suits.length > 0 && !hasSameStyle;
     // With so few photos, other layouts put them in the same places.
-    const looksAlike = look.margin === current.margin && look.corners === current.corners && (photoCount < 4 || look.layout.kind === current.layout.kind);
+    const looksAlike = look.margin === current.margin && hasSameStyle && (photoCount < 4 || isSameArrangement(look.layout, current.layout));
     return !looksAlike && (!keep.background || (suits.length > 0 && (currentBackdrop === undefined || suits.includes(currentBackdrop))));
   });
   const { suits, look } = pick(arrangements);
 
   const layout = look.layout.kind === "mosaic" ? { ...look.layout, seed: Math.floor(random() * 1_000_000) } : look.layout;
-  // Rounding photos that touch would only leave small holes between them.
-  const corners = keep.layout && current.gap === 0 && photoCount > 1 ? 0 : look.corners;
   const { gap, margin } = keep.layout ? current : look;
   const background = keep.background ? current.background
     : suits.length === 0 ? look.background
-    : pick(backdrops.get(pick(suits))!.filter((choice) => !isSameBackground(choice, current.background)));
-  return { layout: keep.layout ? current.layout : layout, gap, margin, corners, background };
+    : pick(pick(suits.map((suit) => backdrops.get(suit)!.filter((choice) => !isSameBackground(choice, current.background))).filter(({ length }) => length > 0)));
+  return { layout: keep.layout ? current.layout : layout, gap, margin, corners: look.corners, photoStyle: look.photoStyle, background };
+}
+
+function isSameArrangement(one: Layout, other: Layout): boolean {
+  return one.kind === other.kind && (one.kind !== "feature" || other.kind !== "feature" || one.at === other.at);
 }
 
 /** Bright enough to take the eye off the photos. They can still be chosen by hand. */
@@ -61,6 +77,7 @@ const tooLoud: ReadonlySet<string> = new Set(["electric", "limeade"]);
 function backdropsFor({ colors }: PhotosToSuit, photoId: string | undefined): ReadonlyMap<Backdrop, readonly Background[]> {
   const backdrops = new Map<Backdrop, Background[]>([
     ["Pattern", Object.values(presetPatterns)],
+    ["Wood", [planks]],
     ["From photos", [photoGradient(colors), photoMesh(colors), ...(photoId === undefined ? [] : [blurredPhoto(photoId)])]],
   ]);
   for (const { id, group, background } of [...gradientPresets, ...meshPresets]) if (!tooLoud.has(id)) backdrops.set(group, [...(backdrops.get(group) ?? []), background]);

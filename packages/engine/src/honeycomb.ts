@@ -1,5 +1,5 @@
 /** Height of a regular hexagon that stands on a corner, for a width of 1. */
-const HEXAGON_HEIGHT = 2 / Math.sqrt(3);
+export const HEXAGON_HEIGHT = 2 / Math.sqrt(3);
 /** Distance between the rows of a honeycomb, for photos that are 1 apart in a row. The same for circles. */
 const ROW_DISTANCE = Math.sqrt(3) / 2;
 /** Rows and columns may be this much further apart than in an even honeycomb, to come closer to the edges. */
