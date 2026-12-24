@@ -824,7 +824,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped, #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #kept-note) {
   display: none;
 }
 
@@ -871,6 +871,16 @@ ui-progress-indicator {
 /* Above any other message, so it can always be canceled and read. */
 #stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
   bottom: var(--room-for-messages);
+}
+
+/* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped {
+  bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+}
+
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 #saving {

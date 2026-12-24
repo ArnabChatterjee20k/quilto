@@ -20,7 +20,7 @@ test("a photo chosen with Replace takes the place, and all others stay, also aft
   const before = await addPhotos(page, 20);
   await expectColors(page, before);
   await pick(page, 9);
-  const ring = await page.locator("#picked-ring").boundingBox();
+  const ring = await ringBox(page);
   await replaceWith(page, await photo(page, white, 200, 500));
   await expect(page.locator("#status")).toHaveText("Photo replaced");
   await expect(page.locator("#photo-count")).toHaveText("20 photos");
@@ -107,6 +107,20 @@ test("a file that can't be opened replaces nothing", async ({ page }) => {
   await replaceWith(page, { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a photo") });
   await expect(page.locator("#status")).toHaveText("1 photo couldn’t be opened");
   await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: broken.jpg");
+  for (const width of [1280, 390, 320]) { // Above the photo's buttons, which stay.
+    await page.setViewportSize({ width, height: 720 });
+    await expect(page.locator("#photo-toolbar")).toBeVisible();
+    await expect(page.locator("#skipped")).toBeVisible();
+    await expect(async () => {
+      const message = (await page.locator("#skipped").boundingBox())!;
+      const buttons = (await page.locator("#photo-toolbar").boundingBox())!;
+      expect(message.y + message.height).toBeLessThanOrEqual(buttons.y);
+      expect(message.x).toBeGreaterThanOrEqual(0);
+      expect(await page.locator("#skipped-summary").evaluate((text) => text.scrollWidth <= text.clientWidth)).toBe(true); // The name is not cut off.
+      expect(message.x + message.width).toBeLessThanOrEqual(width);
+    }).toPass({ timeout: 10_000 });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.keyboard.press("Escape");
   await expect(page.locator("#photo-count")).toHaveText("4 photos");
   await expectColors(page, before);
@@ -132,7 +146,7 @@ test("the new photo is locked and large like the one before, but not cropped lik
   await page.getByRole("button", { name: "Crop" }).click();
   await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
   await page.keyboard.press("Escape");
-  const ring = (await page.locator("#picked-ring").boundingBox())!;
+  const ring = await ringBox(page);
   await page.keyboard.press("Escape");
   await page.getByRole("checkbox", { name: "Keep layout" }).click();
   await page.getByRole("checkbox", { name: "Keep background" }).click();
@@ -175,11 +189,11 @@ test("in Freeform, the new photo is where the other one was put", async ({ page 
   await page.getByRole("button", { name: "Move and resize" }).click();
   for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
   for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowDown");
-  const ring = await page.locator("#picked-ring").boundingBox();
+  const ring = await ringBox(page);
   await replaceWith(page, await photo(page, white, 200, 500));
   await expect(page.locator("#status")).toHaveText("Photo replaced");
   await expect.poll(() => page.locator("#picked-ring").boundingBox()).toEqual(ring);
-  await expect.poll(async () => Math.min(...(await colorAt(page, { x: ring!.x + ring!.width / 2, y: ring!.y + ring!.height / 2 })))).toBeGreaterThan(225);
+  await expect.poll(async () => Math.min(...(await colorAt(page, { x: ring.x + ring.width / 2, y: ring.y + ring.height / 2 })))).toBeGreaterThan(225);
 });
 
 test("a photo that is removed while the new one opens stays away", async ({ page }) => {
@@ -263,6 +277,19 @@ async function pick(page: Page, index: number, count?: number, choices?: Partial
   await expect(page.locator("#photo-toolbar")).toBeVisible();
 }
 
+/** Until no preset has to be drawn again. */
+async function previewsDrawn(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+}
+
+/** The ring is drawn a frame after the photo's buttons are there. */
+async function ringBox(page: Page) {
+  const ring = page.locator("#picked-ring");
+  await expect(ring).toBeVisible();
+  return (await ring.boundingBox())!;
+}
+
 async function colorAt(page: Page, { x, y }: { x: number; y: number }): Promise<[number, number, number]> {
   const screenshot = (await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } })).toString("base64");
   return page.evaluate(async (data) => {
@@ -274,6 +301,7 @@ async function colorAt(page: Page, { x, y }: { x: number; y: number }): Promise<
 
 /** The photos have the shapes and places of the ones that were added, and these colors. */
 async function expectColors(page: Page, expected: readonly string[], choices?: Partial<CollageChoices>): Promise<void> {
+  await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
   await expect(async () => {
     const places = await middles(page, expected.length, expected.length, choices);
     const { width, height } = page.viewportSize()!;

@@ -875,6 +875,8 @@ function showSkipped(names: readonly string[]): string {
       return item;
     }),
   );
+  // One that was there before gives way to the buttons of a picked photo, a new one is shown above them.
+  skipped.toggleAttribute("data-is-new", ["photo-toolbar", "crop-toolbar", "text-toolbar"].some((id) => !element(id).hidden));
   skipped.hidden = false;
   return summary;
 }
