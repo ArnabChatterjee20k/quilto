@@ -32,6 +32,9 @@ export interface PresetStrip {
   readonly photoColors: readonly PhotoColor[];
 }
 
+/** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
+const PAUSE_MS = 300;
+
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
@@ -60,7 +63,10 @@ export function createPresetStrip(
   let sample: readonly Photo[] = [];
   let colors: readonly PhotoColor[] = [];
   let colorsOf: ReadonlySet<string> = new Set();
+  let colorsFoundFor: readonly string[] | undefined;
   let isOutdated = false;
+  /** Runs while changes follow each other. */
+  let pause: number | undefined;
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
 
@@ -120,12 +126,21 @@ export function createPresetStrip(
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
     isOutdated = true;
     showBusy();
-    requestFrame();
+    clearTimeout(pause);
+    pause = window.setTimeout(() => {
+      pause = undefined;
+      requestFrame();
+    }, PAUSE_MS);
   }
 
   function drawNext(): boolean {
     // With Keep layout on, previews follow the sliders, but only once they are let go.
-    if (!isOutdated || editing.history.gesture) return false;
+    if (!isOutdated || pause !== undefined || editing.history.gesture) return false;
+    // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
+    if (!strip.checkVisibility()) {
+      findColorsForTexts();
+      return false;
+    }
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return false;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
@@ -196,6 +211,17 @@ export function createPresetStrip(
     });
   }
 
+  /** Texts offer them also while the previews don't show. Once for each list of photos, after an import. */
+  function findColorsForTexts(): void {
+    if (library.progress.total > 0 || shown.photoIds === colorsFoundFor || shown.photoIds.length === 0) return;
+    colorsFoundFor = shown.photoIds;
+    const samples = new Map(library.photosOf(shown.photoIds).slice(0, PHOTOS_IN_PREVIEW).flatMap(({ id }) => {
+      const picture = library.pictureOf(id);
+      return picture ? [[id, picture.sample]] : [];
+    }));
+    if (samples.size !== colorsOf.size || [...samples.keys()].some((id) => !colorsOf.has(id))) void findColors(samples);
+  }
+
   async function findColors(samples: ReadonlyMap<string, Thumbnail>): Promise<void> {
     const from = (colorsOf = new Set(samples.keys()));
     if (samples.size > 0) {
@@ -205,7 +231,7 @@ export function createPresetStrip(
       if (colorsOf !== from) return;
       colors = found;
     }
-    show(editing.choices);
+    requestFrame();
   }
 
   function showBusy(): void {

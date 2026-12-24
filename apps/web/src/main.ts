@@ -493,6 +493,7 @@ function showPanel(name: string): void {
   const choice = element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice");
   if (choice.value !== name) choice.value = name;
   textPanel.noteShown(name);
+  requestFrame(); // Previews are only drawn while they show.
 }
 
 function requestFrame(): void {

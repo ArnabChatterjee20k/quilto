@@ -195,6 +195,15 @@ test.describe("on a phone", () => {
     await expect(page.locator("#text-summary")).toHaveText("Mia");
   });
 
+  test("colors from the photos follow them while the presets are hidden", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#start-over").tap();
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "new.jpg", width: 640, height: 480, color: "#10c0c0" }]));
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+    await page.locator("#add-text").tap();
+    await expect(page.locator("#text-colors [aria-label*=photos]")).toHaveCount(1);
+  });
+
   test("a finger moves the picked text, and elsewhere it moves the view", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
     await page.locator("#add-text").tap();
@@ -277,8 +286,7 @@ async function swipe(page: Page, from: { x: number; y: number }, to: { x: number
   const client = await page.context().newCDPSession(page);
   const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
     client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
-  // Nothing may hold up the page, or the finger seems to rest before it moves.
-  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+  // All at once, because a finger that seems to rest before it moves picks up what is under it.
   const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
   await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
 }
