@@ -455,7 +455,7 @@ function photoOf(photoId: string) {
 const cropOf = (photoId: string) => editing.choices.crops[photoId];
 
 /** Where all of the photo would be, also what its frame cuts off. */
-function wholePlacementOf(photoId: string): number[] | undefined {
+function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
   if (!photo || index === undefined) return undefined;
   return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles?.[index] ?? 0);
@@ -549,19 +549,7 @@ function sendCollage(): void {
   cropsChanged = false;
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
-  if (!whole) {
-    renderer.setCollage(collageNow(), ids, placements, angles, ids.map(cropOf));
-    return;
-  }
-  const order = ids.map((_, i) => i).filter((i) => ids[i] !== cropping.photoId);
-  order.push(drawn.indexes.get(cropping.photoId!)!);
-  const moved = new Float32Array(placements.length);
-  order.forEach((from, to) => moved.set(placements.subarray(from * 4, from * 4 + 4), to * 4));
-  moved.set(whole, moved.length - 4);
-  renderer.setCollage(
-    collageNow(), order.map((i) => ids[i]!), moved, angles && Float32Array.from(order, (i) => angles[i]!),
-    order.map((i) => (ids[i] === cropping.photoId ? undefined : cropOf(ids[i]!))), true,
-  );
+  renderer.setCollage(collageNow(), ids, placements, angles, ids.map(cropOf), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole });
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */
