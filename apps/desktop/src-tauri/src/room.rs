@@ -15,7 +15,7 @@ pub fn room_to_keep(app: AppHandle) -> Result<u64, String> {
     room_in(&folder).map_err(|error| error.to_string())
 }
 
-fn room_in(folder: &Path) -> io::Result<u64> {
+pub fn room_in(folder: &Path) -> io::Result<u64> {
     // The folder itself may not be there yet.
     let folder = folder
         .ancestors()
