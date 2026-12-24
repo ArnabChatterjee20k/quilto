@@ -70,8 +70,10 @@ jobs:
       - run: cargo test --locked
       - run: cargo clippy --locked --release --target wasm32-unknown-unknown -- -D warnings
       - run: npm run build:imaging
-      - name: The compiled encoder in the repo matches its source
-        run: git diff --exit-code --stat || { echo "Run npm run build:imaging and commit quilto_imaging.wasm."; exit 1; }
+      - run: npm run build:faces
+      - name: The compiled crates in the repo match their source
+        run: git diff --exit-code --stat || { echo "Run npm run build:imaging and build:faces, and commit the wasm files."; exit 1; }
       - run: npm ci
       - run: npx tsc -p crates/imaging/web
+      - run: npx tsc -p crates/faces/web
       - run: node --test crates/imaging/web/picture-encoder.test.ts

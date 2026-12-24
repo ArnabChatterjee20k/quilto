@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { collagePresets, lookOf, placeLayout, placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -133,6 +133,19 @@ describe("photoMadeLarge", () => {
         expect(Math.min(shape, 1 / shape)).toBeGreaterThan(0.85); // The part of it that shows.
       }
   });
+});
+
+it("places are all new with another layout or after a Shuffle, not when a few photos move or the look changes", () => {
+  const grid: CollageChoices = { ...startingChoices, photoIds: [..."123456"], layout: { kind: "grid", columns: "auto" } };
+  const freeform = { ...grid, isFreeform: true };
+  const mosaic: CollageChoices = { ...grid, layout: { kind: "mosaic", seed: 3 } };
+  for (const [after, before] of [[mosaic, grid], [grid, freeform], [mosaic, freeform], [{ ...grid, photoIds: [..."361524"] }, grid]] as const)
+    expect(placesAllAnew(after, before)).toBe(true);
+  for (const after of [
+    { ...grid, gap: 3, layout: { ...grid.layout } }, { ...grid, ...photosSwapped(grid, "1", "5") }, { ...grid, ...photoMadeLarge(grid, "4", "1") },
+    { ...grid, photoIds: [..."12346"] }, { ...grid, photoIds: [..."1234567"] }, freeform,
+  ]) expect(placesAllAnew(after, grid)).toBe(false);
+  expect(placesAllAnew({ ...freeform, arrangement: null, gap: 2 }, freeform)).toBe(false);
 });
 
 describe("photosSwapped", () => {

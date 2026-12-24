@@ -279,6 +279,13 @@ export function photosInPlaces(photos: readonly Photo[], { placesTaken, replaced
   });
 }
 
+/** Another layout, or a Shuffle, which moves more than the two photos of a swap. In Freeform photos stay where they are. */
+export function placesAllAnew(after: CollageChoices, before: CollageChoices): boolean {
+  if (after.isFreeform) return false;
+  if (before.isFreeform || !isSame(after.layout, before.layout)) return true;
+  return after.photoIds.length === before.photoIds.length && after.photoIds.filter((id, i) => id !== before.photoIds[i]).length > 2;
+}
+
 type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "enlargedPhotoId">;
 
 export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, enlargedPhotoId }: CollageChoices, first: string, second: string): PhotoOrder {

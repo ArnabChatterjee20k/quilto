@@ -28,6 +28,16 @@ export interface PhotoCrop {
    */
   readonly x?: number;
   readonly y?: number;
+  /** Where faces are in the photo, the largest first. They stay in the frame where nothing else is chosen. Found, never chosen, so it is not kept with the rest. */
+  readonly faces?: readonly FaceBox[];
+}
+
+/** From the forehead to the chin, as parts of the upright photo's width and height. */
+export interface FaceBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 /** The finished picture's size in pixels. */
