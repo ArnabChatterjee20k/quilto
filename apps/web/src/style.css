@@ -272,8 +272,9 @@ ui-dialog-content {
   height: fit-content;
   max-height: calc(100% - 32px);
   margin: auto;
-  padding: 26px;
+  padding: 26px 26px 0;
   overflow-y: auto;
+  scroll-padding-bottom: 82px; /* What gets the focus must not stop below the buttons. */
   border: 0;
   border-radius: 18px;
   background: var(--tile);
@@ -360,10 +361,16 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 12px;
 }
 
+/* Always in sight. What scrolls below them fades out. */
 .dialog-buttons {
+  position: sticky;
+  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  padding-bottom: 26px;
+  background: var(--tile);
+  box-shadow: 0 -6px 8px var(--tile);
 }
 
 .dialog-buttons button {
@@ -1090,6 +1097,7 @@ details.names ul {
 #presets {
   grid-column: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
   padding: 8px 0 6px;
@@ -2025,7 +2033,7 @@ body[data-keyboard] {
   }
 
   ui-dialog-content {
-    padding: 26px 18px;
+    padding: 26px 18px 0;
   }
 
   .dialog-buttons {
@@ -2135,12 +2143,25 @@ body[data-keyboard] {
   }
 }
 
+/* A message about saving takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
+@media (width >= 480px) and (height <= 520px) {
+  .dialog-buttons {
+    padding-bottom: 12px;
+  }
+
+  body:has(:is(#saving, #saving-result):not([hidden])) #presets {
+    display: none;
+  }
+}
+
 /* On the smallest ones, the settings leave more room, so that Shuffle is in sight. */
-@media (480px <= width < 600px) and (height <= 520px) {
+@media (480px <= width < 620px) and (height <= 520px) {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
   }
+}
 
+@media (480px <= width < 740px) and (height <= 520px) {
   #preset-controls label {
     width: min-content;
     line-height: 18px;
@@ -2248,7 +2269,7 @@ body[data-keyboard] {
 }
 
 @container (width < 800px) {
-  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
   }
@@ -2382,31 +2403,29 @@ body[data-keyboard] {
   }
 }
 
-/* All buttons fit from 390 pixels on, and from 430 also with Bring to front. */
+/* So that all buttons fit from 346 pixels on. On narrower phones the row scrolls, and shows it by a button that is cut off. */
 @container (width < 440px) {
   #photo-toolbar {
-    padding-inline: 6px;
+    right: 6px;
+    left: 6px;
+    max-width: calc(100% - 12px);
+    padding-inline: 4px;
+  }
+
+  #photo-toolbar button {
+    min-width: 36px;
+    padding: 0 2px;
   }
 
   #photo-toolbar [data-photo="done"] {
-    right: -6px;
+    right: -4px;
   }
 }
 
-/* With Make large, all of them fit from 375 pixels on. */
-@container (width < 430px) {
-  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
-    max-width: calc(100% - 12px);
-    padding-inline: 4px;
-
-    & button {
-      min-width: 36px;
-      padding: 0 2px;
-    }
-
-    & [data-photo="done"] {
-      right: -4px;
-    }
+@container (345px <= width < 375px) {
+  #photo-toolbar button {
+    padding: 0 1px;
+    font-size: 12px;
   }
 }
 

@@ -452,6 +452,20 @@ test("Export says which photo is too small for its place in print, and shows it"
   const note = dialog.locator("#print-note");
   await exportButton.click();
   await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. 1 photo is too small to look sharp at this size.");
+  // On small phones too, both that button and the one that saves are in reach.
+  await dialog.getByRole("radio", { name: "JPEG" }).click();
+  const { width, height } = page.viewportSize()!;
+  for (const [width, height] of [[320, 568], [568, 320]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("button", { name: "Cancel" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    const show = dialog.getByRole("button", { name: "Show the photo" });
+    await expect(show).toBeFocused();
+    const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
+    expect(showBox.y + showBox.height).toBeLessThanOrEqual(saveBox.y); // Not below it.
+  }
+  await page.setViewportSize({ width, height });
   await dialog.getByRole("button", { name: "Show the photo" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#status")).toHaveText("Photo 2 of 2: small.jpg");

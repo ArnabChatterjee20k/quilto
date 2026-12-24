@@ -560,8 +560,8 @@ test.describe("on a phone", () => {
         expect(isOnTop, `${name} at ${width}`).toBe(true);
         const [box, doneBox] = [(await button.boundingBox())!, (await done.boundingBox())!];
         expect(box.height).toBeGreaterThanOrEqual(44);
-        expect(box.width).toBeGreaterThanOrEqual(42);
-        expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(width - 12);
+        expect(box.width).toBeGreaterThanOrEqual(36);
+        expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(width - 6);
       }
       await page.evaluate(() => (document.getElementById("saving")!.hidden = false));
       await expect(page.locator("#saving")).toBeVisible();
@@ -572,6 +572,31 @@ test.describe("on a phone", () => {
       expect(message.y + message.height).toBeLessThan(toolbar.y);
       expect(ring.y + ring.height).toBeLessThan(message.y);
     }
+  });
+
+  test("the row of buttons begins with Swap for the next photo, also after it was scrolled", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(4).fill([400, 400])));
+    await importFinished(page, "4 photos");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await nextFrame(page);
+    const toolbar = page.locator("#photo-toolbar");
+    const scrolled = () => toolbar.evaluate((bar) => bar.scrollLeft);
+    const scrollToEnd = () => toolbar.evaluate((bar) => (bar.scrollLeft = 1000));
+    await scrollToEnd();
+    expect(await scrolled()).toBeGreaterThan(0);
+    await page.keyboard.press("ArrowRight");
+    expect(await scrolled()).toBe(0);
+    // It stays where it is for the same photo.
+    await scrollToEnd();
+    await page.locator("[data-photo=lock]").evaluate((button: HTMLElement) => button.click());
+    await nextFrame(page);
+    expect(await scrolled()).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    expect(await scrolled()).toBe(0);
   });
 
   test("Tab and Shift+Tab bring each of the photo's buttons fully into sight", async ({ page }) => {
@@ -608,10 +633,21 @@ test.describe("on a phone", () => {
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#photo-toolbar")).toBeVisible();
-    for (const width of [375, 390, 412, 430]) {
-      await page.setViewportSize({ width, height: 664 });
-      await nextFrame(page);
-      expect(await page.locator("#photo-toolbar").evaluate((bar) => [bar.scrollWidth - bar.clientWidth, bar.querySelectorAll("button:not([hidden])").length]), `${width}`).toEqual([0, 9]);
+    for (const layout of ["Rows", "Freeform"]) {
+      if (layout === "Freeform") await page.getByRole("button", { name: "Move and resize" }).click();
+      for (const width of [320, 346, 360, 375, 390, 412, 430, 440]) {
+        await page.setViewportSize({ width, height: 664 });
+        await nextFrame(page);
+        const { hiddenPart, count, left, right } = await page.locator("#photo-toolbar").evaluate((bar) => {
+          const { left, right } = bar.getBoundingClientRect();
+          return { hiddenPart: bar.scrollWidth - bar.clientWidth, count: bar.querySelectorAll("button:not([hidden])").length, left, right: innerWidth - right };
+        });
+        expect(count).toBe(9);
+        if (width >= 346) expect(hiddenPart, `${layout} at ${width}`).toBe(0);
+        else expect(hiddenPart).toBeGreaterThan(45); // The button before Remove is cut off, which shows that there is more.
+        expect(Math.abs(left - right), `${layout} at ${width}`).toBeLessThan(1); // In the middle.
+        expect(left).toBeGreaterThanOrEqual(6);
+      }
     }
   });
 
@@ -2610,6 +2646,44 @@ for (const [size, smallest] of [[{ width: 320, height: 568 }, 110], [{ width: 36
     const { x, y, width, height } = await wholeCanvas(page, { size: "Story 9:16" });
     await expectColors(page, [[{ x: x + width / 2, y: y + height / 2 }, colors[0]!]]);
   });
+
+test("Shuffle is in sight at every width, also next to the name of the person's own mix", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  await expect(page.locator("#preset-name")).toHaveText("Your own mix");
+  for (const [width, height] of [[320, 568], [568, 320], [599, 340], [600, 340], [619, 340], [620, 340], [667, 375], [739, 360], [740, 360], [932, 430], [680, 900], [768, 1024], [880, 800], [881, 800], [900, 800], [960, 700], [1024, 768]] as const) {
+    await page.setViewportSize({ width, height });
+    const isOnTop = () => page.locator("#shuffle").evaluate((button) => {
+      const { left, right, top, height } = button.getBoundingClientRect();
+      return [left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+    });
+    await expect.poll(isOnTop, `${width} x ${height}`).toBe(true); // The settings can lie over it.
+  }
+});
+
+test("on a phone held sideways, a save leaves the collage as large as it was", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  for (const [width, height] of [[568, 320], [667, 375], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await nextFrame(page);
+    const before = await boxOf(page, "#picked-ring");
+    await page.evaluate(() => (document.getElementById("saving")!.hidden = false));
+    await expect(page.locator("#presets")).toBeHidden();
+    await nextFrame(page);
+    await nextFrame(page);
+    const [ring, message, toolbar] = [await boxOf(page, "#picked-ring"), await boxOf(page, "#saving"), await boxOf(page, "#photo-toolbar")];
+    expect(ring.height, `${width}`).toBeGreaterThanOrEqual(before.height);
+    expect(ring.y + ring.height).toBeLessThan(message.y);
+    expect(message.y + message.height).toBeLessThan(toolbar.y);
+    expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(height);
+    await page.evaluate(() => (document.getElementById("saving")!.hidden = true));
+    await expect(page.locator("#presets")).toBeVisible();
+  }
+});
 
 test("on the smallest phone held sideways, the collage is next to the settings", async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 });
