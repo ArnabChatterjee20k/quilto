@@ -62,6 +62,48 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   }
 });
 
+for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 }]) {
+  test.describe(`in a window of ${viewport.width} x ${viewport.height}`, () => {
+    test.use({ viewport });
+    test("the collage has its right shape and place from its first frame, also when it comes back", async ({ page }) => {
+      await page.goto("/");
+      await page.evaluate(() => {
+        const [canvas, edge] = [document.querySelector<HTMLCanvasElement>("#collage")!, document.querySelector<HTMLElement>("#collage-edge")!];
+        const frames: string[] = [];
+        // Observers are called when the app has drawn a frame and before it is on the screen.
+        const ticker = document.body.appendChild(document.createElement("div"));
+        ticker.style.position = "fixed";
+        const tick = () => {
+          ticker.style.width = ticker.offsetWidth === 1 ? "2px" : "1px";
+          requestAnimationFrame(tick);
+        };
+        tick();
+        new ResizeObserver(() => {
+          if (canvas.hidden) return;
+          const stretched = [canvas.clientWidth / canvas.width, canvas.clientHeight / canvas.height].map((by) => (by * devicePixelRatio).toFixed(2));
+          frames.push(`${stretched.join(" x ")}, ${edge.style.cssText}`); // The edge is at the place of the drawn collage.
+        }).observe(ticker);
+        Object.assign(window, { frames });
+      });
+      const looks = () => page.evaluate(() => [...new Set((window as unknown as { frames: string[] }).frames.splice(0))]);
+      await page.locator("#choose-photos").setInputFiles(await solidPhotos(page, Array(8).fill([200, 200])));
+      await importFinished(page, "8 photos");
+      await nextFrame(page);
+      const right = `1.00 x 1.00, ${await page.locator("#collage-edge").getAttribute("style")}`;
+      expect(await looks()).toEqual([right]);
+
+      await page.keyboard.press("Control+z");
+      await expect(page.locator("#empty")).toBeVisible();
+      await looks();
+      await page.keyboard.press("Control+Shift+z");
+      await expect(page.locator("#empty")).toBeHidden();
+      await nextFrame(page);
+      await nextFrame(page);
+      expect(await looks()).toEqual([right]);
+    });
+  });
+}
+
 test("a photo with EXIF rotation is shown upright", async ({ page }) => {
   await choose(page, await generatePhotos(page, [
     { name: "turned.jpg", width: 800, height: 600, topColor: "#d02020", color: "#2050d0", orientation: 6 },
