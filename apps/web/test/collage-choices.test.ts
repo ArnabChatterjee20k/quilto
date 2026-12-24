@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, gapFor, mostSpacing, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -46,6 +46,19 @@ describe("collageFrom", () => {
 it("mostSpacing allows the whole range with few photos", () => {
   expect(mostSpacing(startingChoices, 12)).toEqual({ gap: 50, corners: 80 });
   expect(mostSpacing(startingChoices, 1000).gap).toBeLessThan(10);
+});
+
+describe("cornersFor", () => {
+  it("looks alike with many photos, and comes back with few", () => {
+    const chosen = { ...startingChoices, size: "Post 4:5", corners: cornersChoice(25, 24) };
+    expect([0, 1, 24, 100, 1000].map((count) => cornersFor(chosen, count))).toEqual([25, 25, 25, 12, 4]);
+  });
+
+  it("draws exactly what was chosen for the current photos", () => {
+    for (const count of [1, 24, 25, 40, 333, 1000])
+      for (let corners = 0; corners <= mostSpacing(startingChoices, count).corners; corners++)
+        expect(cornersFor({ ...startingChoices, corners: cornersChoice(corners, count) }, count)).toBe(corners);
+  });
 });
 
 describe("gapFor", () => {
