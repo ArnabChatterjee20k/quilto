@@ -2841,6 +2841,8 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await page.locator("summary:has(#layout-summary)").click();
     await page.getByRole("radio", { name: "Rows" }).click();
     await page.getByRole("radio", { name: "Large photos" }).click();
+    // Shuffle can choose wide spaces, which leave less than those 6% for a large one.
+    for (const name of ["Space between photos", "Space around the edge"]) await page.getByRole("slider", { name }).press("Home");
     await expect.poll(large).toBe(3);
     await page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" }).click();
     await expect(page.locator("#layout-summary")).toContainText("Large photos");
