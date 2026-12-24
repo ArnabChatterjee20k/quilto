@@ -227,6 +227,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     startAnew() {
       write();
       written = opened = undefined;
+      collageId = ""; // What changes before the worker tells the next one doesn't belong to this collage.
       ask({ task: "start anew" });
       return new Promise((resolve) => (onStartedAnew = resolve));
     },

@@ -443,7 +443,7 @@ test("two collages are both there after going back and forth and after a reload"
   await expect(page.locator("#kept-collages-hint")).toContainText("“New” always leads back to this list.");
   const listed = page.locator("#kept-collages li");
   await expect(listed).toContainText([/2 photos, today \d\d:\d\d/]);
-  await expect(listed.locator("img")).toHaveCount(2);
+  await expect(listed.locator(".collage-picture img")).toHaveCount(1);
   await page.reload();
   await expect(listed).toHaveCount(1); // Nothing opens by itself, and the line is said only once.
   await expect(page.locator("#empty")).toBeVisible();
@@ -2159,7 +2159,7 @@ for (const makesRoom of [true, false])
     await kept(page, 2000); // The originals too.
     await hide(page);
     await expect.poll(() => storedCollagePictures(page)).toBe(1);
-    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 3 }); // One is the small picture of the collage.
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
     await page.evaluate(() => new BroadcastChannel("disk").postMessage(""));
     page.on("dialog", (dialog) => void dialog.accept());
     await removeFirstPhoto(page);
@@ -2469,8 +2469,9 @@ function hide(page: Page): Promise<void> {
 
 const storedCollagePictures = (page: Page) => read(page, `(await ask(stores("pictures").getAllKeys())).filter(([owner]) => owner === "collage picture").length`);
 
+/** Without the small pictures of whole collages. */
 async function storedIds(page: Page): Promise<{ collages: number; pictures: number; originals: number }> {
-  return (await change(page, `return { collages: await ask(stores("collages").count()), pictures: await ask(stores("pictures").count()), originals: await ask(stores("originals").count()) }`)) as never;
+  return (await change(page, `return { collages: await ask(stores("collages").count()), pictures: (await ask(stores("pictures").getAllKeys())).filter(([owner]) => owner !== "collage picture").length, originals: await ask(stores("originals").count()) }`)) as never;
 }
 
 /** What left the collage is deleted after 0.3 s instead of a minute. */
