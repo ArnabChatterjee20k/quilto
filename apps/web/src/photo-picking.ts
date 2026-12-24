@@ -47,6 +47,8 @@ export interface ShownPhotos {
   revealWhole(photoId: string): void;
   describe(photoId: string): string;
   onRemoved(): void;
+  /** The person chose a file to put in the place of this photo. */
+  onReplace(photoId: string, file: File): void;
 }
 
 export interface PhotoPicking extends PhotoCommands {
@@ -55,6 +57,10 @@ export interface PhotoPicking extends PhotoCommands {
   unpick(): void;
   /** The photo stays picked. */
   stopCropping(): void;
+  /** Lights up the photo that a dragged file would replace. */
+  showDropTarget(photoId: string | undefined): void;
+  /** The new photo is picked if the replaced one was. */
+  noteReplaced(goneId: string, newId: string): void;
   /** Ends a drag or swap before undo or redo. The photo stays picked if it is still there afterwards. */
   settle(): void;
   /** Goes one step back: out of cropping or swapping, then out of the picked photo. Returns false when nothing was picked. */
@@ -103,6 +109,7 @@ export function createPhotoPicking(
   /** Where the pointer last was on the carried photo's own place. */
   let heldAt: Point = { x: 0, y: 0 };
   let swapTarget: string | undefined;
+  let dropTarget: string | undefined;
   /** The photo under the carried one, which can't be swapped. */
   let lockedTarget: string | undefined;
   let notedPhoto: string | undefined;
@@ -309,6 +316,17 @@ export function createPhotoPicking(
   toolbar.addEventListener("focusin", ({ target }) => {
     if ((target as Element).matches(":focus-visible")) (target as Element).scrollIntoView({ inline: "nearest", block: "nearest" });
   });
+  const replacement = document.querySelector<HTMLInputElement>("#choose-replacement")!;
+  let toReplace = "";
+  button("replace").addEventListener("click", () => {
+    toReplace = picked!;
+    replacement.click();
+  });
+  replacement.addEventListener("change", () => {
+    const file = replacement.files?.[0];
+    replacement.value = ""; // So choosing the same file again counts as a change.
+    if (file) shown.onReplace(toReplace, file);
+  });
   button("remove").addEventListener("click", remove);
   button("done").addEventListener("click", () => {
     show(undefined);
@@ -411,6 +429,15 @@ export function createPhotoPicking(
     stopCropping() {
       if (cropping.photoId) stopCropping();
     },
+    showDropTarget(photoId) {
+      if (photoId === dropTarget) return;
+      dropTarget = photoId;
+      targetRing.toggleAttribute("data-takes-drop", photoId !== undefined);
+      requestFrame();
+    },
+    noteReplaced(goneId, newId) {
+      if (picked === goneId) show(newId);
+    },
     settle() {
       endKeyDrag();
       freeform.drop();
@@ -512,7 +539,7 @@ export function createPhotoPicking(
       if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
       if (isCarrying && carriedAt && isOffItsPlace) findTarget(carriedAt); // Photos that finish importing can move another one under it.
       const hasHandles = picked !== undefined && freeform.isOn && !isSwapping && !cropping.photoId && !isLocked(picked);
-      for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
+      for (const [ring, id] of [[pickedRing, picked], [targetRing, dropTarget ?? swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined || cropping.photoId !== undefined;
         if (!box) continue;

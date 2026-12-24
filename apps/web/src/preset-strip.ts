@@ -104,7 +104,7 @@ export function createPresetStrip(
     const staying = enlargedPhotoId !== null && photos[0]?.id === enlargedPhotoId ? [...choices.lockedPhotoIds, enlargedPhotoId] : choices.lockedPhotoIds;
     editing.change("Shuffle", {
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
-      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {} }),
+      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
     });
     if (!keep.background) onBackground();
     announce("Shuffled");

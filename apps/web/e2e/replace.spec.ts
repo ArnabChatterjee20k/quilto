@@ -1,0 +1,285 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { fitView, placeLayout } from "@quilto/engine";
+import type { Photo } from "@quilto/engine";
+import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { generatePhotos } from "./generated-photos.ts";
+import type { PhotoFile } from "./generated-photos.ts";
+
+const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0"];
+const white = "#f8f8f8";
+const shapes = [[300, 200], [200, 300], [300, 300], [320, 180]] as const;
+
+test.beforeEach(({ page }) => page.goto("/"));
+
+test("a photo chosen with Replace takes the place, and all others stay, also after undo and a reload", async ({ page }) => {
+  test.slow();
+  const before = await addPhotos(page, 20);
+  await expectColors(page, before);
+  await pick(page, 9);
+  const ring = await page.locator("#picked-ring").boundingBox();
+  await replaceWith(page, await photo(page, white, 200, 500));
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect(page.locator("#photo-count")).toHaveText("20 photos");
+  await expect.poll(() => page.locator("#picked-ring").boundingBox()).toEqual(ring);
+  await page.keyboard.press("Escape");
+  const after = before.with(9, white);
+  await expectColors(page, after);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#status")).toHaveText("Undone: Replace photo");
+  await expectColors(page, before);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expectColors(page, after);
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("20 photos");
+  await expectColors(page, after);
+});
+
+test("a file dropped on a photo replaces it, and that photo lights up before", async ({ page }) => {
+  const before = await addPhotos(page, 6);
+  const places = await middles(page, 6);
+  const files = await onDisk([await photo(page, white, 300, 200), await photo(page, "#101010", 300, 200)]);
+  const target = page.locator("#swap-target-ring");
+  const hint = page.locator("#drop-hint");
+
+  await dragFiles(page, files.slice(0, 1), places[2]!, ["dragEnter", "dragOver"]);
+  await expect(target).toBeVisible();
+  await expect(hint).toHaveText(/Drop on a photo to replace it/, { useInnerText: true });
+  const box = (await target.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - places[2]!.x) + Math.abs(box.y + box.height / 2 - places[2]!.y)).toBeLessThan(6);
+  await dragFiles(page, files.slice(0, 1), places[2]!, ["drop"]);
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect(target).toBeHidden();
+  await expectColors(page, before.with(2, white));
+
+  // Beside the photos, or more than one, they are added.
+  await dragFiles(page, files.slice(1), { x: 1100, y: 300 }, ["dragEnter", "dragOver"]);
+  await expect(target).toBeHidden();
+  await dragFiles(page, files.slice(1), { x: 1100, y: 300 }, ["drop"]);
+  await expect(page.locator("#photo-count")).toHaveText("7 photos");
+  const [first] = await middles(page, 1, 7);
+  await dragFiles(page, files, first!, ["dragEnter", "dragOver"]);
+  await expect(target).toBeHidden();
+  await expect(hint).toHaveText("Drop to add photos", { useInnerText: true });
+  await dragFiles(page, files, first!, ["drop"]);
+  await expect(page.locator("#photo-count")).toHaveText("9 photos");
+});
+
+test("a folder dropped on a photo is added", async ({ page }) => {
+  await addPhotos(page, 4);
+  const [file] = await onDisk([await photo(page, white, 300, 200)]);
+  const [first] = await middles(page, 4);
+  await dragFiles(page, [join(file!, "..")], first!, ["dragEnter", "dragOver", "drop"]);
+  await expect(page.locator("#photo-count")).toHaveText("5 photos");
+});
+
+test("a file that can't be opened replaces nothing", async ({ page }) => {
+  const before = await addPhotos(page, 4);
+  await pick(page, 1);
+  await replaceWith(page, { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a photo") });
+  await expect(page.locator("#status")).toHaveText("1 photo couldn’t be opened");
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: broken.jpg");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expectColors(page, before);
+  expect(await page.locator("#undo").getAttribute("title")).toBe("Undo: Add 4 photos");
+});
+
+test("the new photo is locked and large like the one before, but not cropped like it", async ({ page }) => {
+  const before = await addPhotos(page, 6);
+  const layout = { kind: "feature", at: "corner" } as const;
+  await page.getByRole("radio", { name: "One large" }).click();
+  await expectColors(page, before, { layout });
+  await pick(page, 4, 6, { layout });
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.getByRole("button", { name: "Crop" }).click();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("+");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Replace with another photo" }).waitFor();
+  // Dark below the middle, which a crop that stayed would cut off.
+  await replaceWith(page, (await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#101010", topColor: white }]))[0]!);
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect(page.getByRole("button", { name: "Unlock" })).toBeVisible();
+  await page.getByRole("button", { name: "Crop" }).click();
+  await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  const ring = (await page.locator("#picked-ring").boundingBox())!;
+  await page.keyboard.press("Escape");
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.getByRole("checkbox", { name: "Keep background" }).click();
+  for (let i = 0; i < 4; i++) {
+    for (const [down, expected] of [[0.2, 0xf8], [0.8, 0x10]] as const)
+      await expect.poll(async () => Math.abs((await colorAt(page, { x: ring.x + ring.width / 2, y: ring.y + ring.height * down }))[0] - expected)).toBeLessThan(20);
+    await page.getByRole("button", { name: "Shuffle" }).click(); // It stays the large one.
+  }
+});
+
+test("in Freeform, the new photo is where the other one was put", async ({ page }) => {
+  await addPhotos(page, 4);
+  await pick(page, 1);
+  await page.getByRole("button", { name: "Move and resize" }).click();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowDown");
+  const ring = await page.locator("#picked-ring").boundingBox();
+  await replaceWith(page, await photo(page, white, 200, 500));
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect.poll(() => page.locator("#picked-ring").boundingBox()).toEqual(ring);
+  await expect.poll(async () => Math.min(...(await colorAt(page, { x: ring!.x + ring!.width / 2, y: ring!.y + ring!.height / 2 })))).toBeGreaterThan(225);
+});
+
+test("a photo that is removed while the new one opens stays away", async ({ page }) => {
+  await holdNewPhotos(page);
+  const before = await addPhotos(page, 4, true);
+  await pick(page, 1);
+  await replaceWith(page, await photo(page, white, 300, 200));
+  await expect(page.locator("#status")).toHaveText("Replacing the photo");
+  await expectColors(page, before); // The old one stays until then.
+  await pick(page, 1);
+  await page.keyboard.press("Delete");
+  await letPhotosCome(page);
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.locator("#export")).toBeEnabled();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expectColors(page, before);
+});
+
+test("the buttons for a photo are in one row, and Replace is in sight at every width", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 6);
+  for (const layout of ["Rows", "One large", "Freeform"]) {
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.getByRole("radio", { name: layout }).click();
+    for (const [width, height] of [[320, 568], [390, 664], [600, 800], [700, 800], [1000, 800], [1200, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.locator("#collage").focus();
+      if (await page.locator("#photo-toolbar").isHidden()) await page.keyboard.press("Enter");
+      const buttons = () => page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const isInSight = [x + 1, x + width - 1].every((edge) => button.contains(document.elementFromPoint(edge, y + height / 2)));
+        return { name: button.textContent, y: Math.round(y), height, isInSight };
+      }));
+      const label = `${layout} at ${width}`;
+      await expect.poll(async () => new Set((await buttons()).map(({ y }) => y)).size, label).toBe(1);
+      const seen = await buttons();
+      expect(seen.find(({ name }) => name === "Replace"), label).toMatchObject({ isInSight: true });
+      expect(Math.min(...seen.map((button) => button.height)), label).toBeGreaterThan(43.9);
+      if (width > 600) expect(seen.filter(({ isInSight }) => !isInSight), label).toEqual([]);
+    }
+  }
+});
+
+async function photo(page: Page, color: string, width: number, height: number): Promise<PhotoFile> {
+  return (await generatePhotos(page, [{ name: "new.jpg", width, height, color }]))[0]!;
+}
+
+/** Returns their colors, in order. */
+async function addPhotos(page: Page, count: number, isHeld = false): Promise<string[]> {
+  const photos = Array.from({ length: count }, (_, i) => ({ name: `photo-${i}.jpg`, width: shapes[i % 4]![0], height: shapes[i % 4]![1], color: colors[i % 5]! }));
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, photos));
+  if (isHeld) await letPhotosCome(page);
+  await expect(page.locator("#status")).toHaveText(`Added ${count} photos`);
+  if (isHeld) await page.evaluate(() => ((window as unknown as { isHeld: boolean }).isHeld = true));
+  return photos.map(({ color }) => color);
+}
+
+async function replaceWith(page: Page, file: PhotoFile): Promise<void> {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace with another photo" }).click();
+  await (await chooser).setFiles(file);
+}
+
+/** On the page, where photos in these shapes are. */
+async function middles(page: Page, count: number, of = count, choices: Partial<CollageChoices> = {}): Promise<{ x: number; y: number }[]> {
+  const photos = Array.from({ length: of }, (_, i): Photo => ({ id: `${i}`, width: shapes[i % 4]![0], height: shapes[i % 4]![1] }));
+  const collage = collageFrom({ ...startingChoices, ...choices }, of);
+  const { placements } = placeLayout(photos, collage);
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const { scale, offsetX, offsetY } = fitView(collage.canvas, { width: stage.width - 56, height: stage.height - 116 }, 0); // What a fitted collage leaves free.
+  return photos.slice(0, count).map((_, i) => ({
+    x: stage.x + 28 + offsetX + (placements[i * 4]! + placements[i * 4 + 2]! / 2) * scale, y: stage.y + 28 + offsetY + (placements[i * 4 + 1]! + placements[i * 4 + 3]! / 2) * scale,
+  }));
+}
+
+async function pick(page: Page, index: number, count?: number, choices?: Partial<CollageChoices>): Promise<void> {
+  const total = count ?? Number.parseInt((await page.locator("#photo-count").textContent())!, 10);
+  const { x, y } = (await middles(page, total, total, choices))[index]!;
+  await page.mouse.click(x, y);
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+}
+
+async function colorAt(page: Page, { x, y }: { x: number; y: number }): Promise<[number, number, number]> {
+  const screenshot = (await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } })).toString("base64");
+  return page.evaluate(async (data) => {
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()), 0, 0);
+    return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)] as [number, number, number];
+  }, screenshot);
+}
+
+/** The photos have the shapes and places of the ones that were added, and these colors. */
+async function expectColors(page: Page, expected: readonly string[], choices?: Partial<CollageChoices>): Promise<void> {
+  await expect(async () => {
+    const places = await middles(page, expected.length, expected.length, choices);
+    const { width, height } = page.viewportSize()!;
+    const screenshot = (await page.screenshot({ clip: { x: 0, y: 0, width, height } })).toString("base64");
+    const seen = await page.evaluate(async ([data, points]) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(bitmap, 0, 0);
+      return points.map(({ x, y }) => [...context.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)]);
+    }, [screenshot, places] as const);
+    const wrong = seen.flatMap((color, i) => (color.some((channel, k) => Math.abs(channel - parseInt(expected[i]!.slice(1 + k * 2, 3 + k * 2), 16)) > 24) ? [`${i}: ${color} instead of ${expected[i]}`] : []));
+    expect(wrong).toEqual([]);
+  }).toPass({ timeout: 10_000 });
+}
+
+async function onDisk(files: readonly PhotoFile[]): Promise<string[]> {
+  const folder = test.info().outputPath("dragged");
+  await mkdir(folder, { recursive: true });
+  return Promise.all(files.map(async ({ buffer }, i) => {
+    const path = join(folder, `dragged-${i}.jpg`);
+    await writeFile(path, buffer);
+    return path;
+  }));
+}
+
+async function dragFiles(page: Page, files: string[], { x, y }: { x: number; y: number }, types: readonly ("dragEnter" | "dragOver" | "drop")[]): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  for (const type of types) await session.send("Input.dispatchDragEvent", { type, x, y, data: { items: [], files, dragOperationsMask: 1 } });
+}
+
+/** Decoded photos wait until `letPhotosCome`. */
+async function holdNewPhotos(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const state = window as unknown as { isHeld: boolean; held: (() => void)[] };
+    state.isHeld = true;
+    state.held = [];
+    const { set, get } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
+    Object.defineProperty(Worker.prototype, "onmessage", {
+      get,
+      set(this: Worker, listener: ((event: MessageEvent) => void) | null) {
+        set!.call(this, listener && ((event: MessageEvent) => {
+          if (state.isHeld && event.data && "bitmap" in event.data) state.held.push(() => listener.call(this, event));
+          else listener.call(this, event);
+        }));
+      },
+    });
+  });
+  await page.reload();
+}
+
+async function letPhotosCome(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = window as unknown as { isHeld: boolean; held: (() => void)[] };
+    state.isHeld = false;
+    for (const receive of state.held.splice(0)) receive();
+  });
+}
