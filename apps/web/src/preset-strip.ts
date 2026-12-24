@@ -100,9 +100,11 @@ export function createPresetStrip(
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
+    const { enlargedPhotoId } = choices;
+    const staying = enlargedPhotoId !== null && photos[0]?.id === enlargedPhotoId ? [...choices.lockedPhotoIds, enlargedPhotoId] : choices.lockedPhotoIds;
     editing.change("Shuffle", {
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
-      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, choices.lockedPhotoIds, Math.random), placesTaken: {} }),
+      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {} }),
     });
     if (!keep.background) onBackground();
     announce("Shuffled");
