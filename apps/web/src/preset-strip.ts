@@ -38,7 +38,7 @@ export interface PresetStrip {
   drawNext(): void;
   /** Whether some of the previews that can be seen are still to come. */
   readonly isDrawing: boolean;
-  /** Some have been empty for so long that they don't wait for anyone who keeps moving things. */
+  /** The next one is empty for so long that it doesn't wait for anyone who keeps moving things. */
   readonly isOverdue: boolean;
   /** Leaves the graphics card alone for a moment. Call it while something moves. */
   wait(): void;
@@ -50,6 +50,8 @@ export interface PresetStrip {
 const PAUSE_MS = 300;
 /** An empty box for longer than this is worse than one that is drawn while something moves. */
 const LONGEST_EMPTY_MS = 5000;
+/** Between two that are drawn while something moves, so that it goes on moving. */
+const BETWEEN_WHILE_MOVING_MS = 500;
 /** How long it is said that nothing changed. */
 const NOTE_MS = 6000;
 /** So soon after a preset was chosen, clicking it again was not meant to do more. */
@@ -100,6 +102,8 @@ export function createPresetStrip(
   let isOutdated = false;
   /** Since when there are photos, but not all previews. */
   let emptySince: number | undefined;
+  /** When the last preview was asked for, or had come. */
+  let previewAt = -Infinity;
   /** Runs while changes follow each other. */
   let pause: number | undefined;
   /** Previews on their way from the graphics card, and colors from the worker. */
@@ -243,7 +247,10 @@ export function createPresetStrip(
     wait();
   }
 
-  const isOverdue = () => emptySince !== undefined && performance.now() - emptySince > LONGEST_EMPTY_MS;
+  function isOverdue(): boolean {
+    const now = performance.now();
+    return emptySince !== undefined && now - emptySince > LONGEST_EMPTY_MS && underway === 0 && now - previewAt > BETWEEN_WHILE_MOVING_MS;
+  }
 
   function drawAllAgain(): void {
     for (const preview of previews) preview.drawnFor = "";
@@ -336,8 +343,10 @@ export function createPresetStrip(
   /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
   function drawAndRead(collage: Collage, { photoIds, placements, angles }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     underway++;
+    previewAt = performance.now();
     void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id])).then(onRead).finally(() => {
       underway--;
+      previewAt = performance.now();
       showBusy();
     });
   }

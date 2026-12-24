@@ -639,7 +639,12 @@ const showCollages = createCollageList({
   delete: (collage) => keeping.deleteOther(collage),
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, showCollages, (state) => {
+/** Thumbnails that come before the collage is shown. */
+let early: [string, ImageBitmap | null][] | undefined = [];
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, (id, bitmap) => {
+  if (early) early.push([id, bitmap]);
+  else library.takeThumbnail(id, bitmap);
+}, showCollages, (state) => {
   keepingNotes.showState(state);
   showKeptWithoutGraphics();
   askBeforeLosing();
@@ -666,8 +671,10 @@ async function bringBack(): Promise<void> {
   document.body.removeAttribute("data-opening");
   try {
     showOpened(opened);
+    takeEarlyThumbnails();
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
+    takeEarlyThumbnails();
     return setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
@@ -687,6 +694,12 @@ async function bringBack(): Promise<void> {
     if (!hasAnnouncedComingBack) sayPhotosAreComing();
     requestFrame();
   }, SAY_COMING_BACK_AFTER_MS);
+}
+
+function takeEarlyThumbnails(): void {
+  const thumbnails = early ?? [];
+  early = undefined;
+  for (const [id, bitmap] of thumbnails) library.takeThumbnail(id, bitmap);
 }
 
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
