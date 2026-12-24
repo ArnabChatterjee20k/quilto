@@ -547,7 +547,9 @@ async function keepOriginal(id: string): Promise<void> {
     return;
   }
   try {
-    await write(["originals"], (stores) => void stores("originals").put(new File([file], file.name, { type: file.type, lastModified: file.lastModified }), [collageId, id]));
+    // Without its name, which would stay on the disk after the photo is gone: the database only deletes it at some later time.
+    const original = new File([file], "", { type: file.type, lastModified: file.lastModified });
+    await write(["originals"], (stores) => void stores("originals").put(original, [collageId, id]));
     if (owner === collageId) storedOriginals.add(id);
   } catch {
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
