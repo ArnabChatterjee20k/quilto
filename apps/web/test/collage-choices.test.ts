@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, gapFor, mostSpacing, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -64,16 +65,57 @@ describe("gapFor", () => {
 });
 
 describe("photosSwapped", () => {
-  const choices = { ...startingChoices, photoIds: ["a", "b", "c", "d"] };
+  const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"] };
+  const swap = (now: CollageChoices, first: string, second: string) => ({ ...now, ...photosSwapped(now, first, second) });
+  const remove = (now: CollageChoices, ...ids: string[]) => withoutPhotos(now, new Set(ids));
 
   it("trades two places and keeps the rest", () => {
-    expect(photosSwapped(choices, "a", "c")).toEqual(["c", "b", "a", "d"]);
+    expect(photosSwapped(choices, "a", "c")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: { a: "c", c: "a" } });
   });
 
   it("keeps a locked photo where it is, whichever way it is swapped", () => {
     const locked = { ...choices, lockedPhotoIds: ["c"] };
-    expect(photosSwapped(locked, "a", "c")).toBe(locked.photoIds);
-    expect(photosSwapped(locked, "c", "a")).toBe(locked.photoIds);
+    expect(swap(locked, "a", "c")).toEqual(locked);
+    expect(swap(locked, "c", "a")).toEqual(locked);
+  });
+
+  it("goes on from earlier swaps, and forgets a photo that is back in its place", () => {
+    const twice = swap(swap(choices, "a", "b"), "a", "d");
+    expect(twice).toMatchObject({ photoIds: ["b", "d", "c", "a"], placesTaken: { b: "a", d: "b", a: "d" } });
+    expect(swap(swap(twice, "a", "d"), "a", "b")).toEqual(choices);
+  });
+
+  it("lets a photo have its own place again when the one it was swapped with is removed", () => {
+    expect(remove(swap(choices, "a", "b"), "b")).toEqual(remove(choices, "b"));
+    const swapped = swap(choices, "a", "c");
+    expect(remove(swapped, "c")).toEqual({ ...choices, photoIds: ["b", "a", "d"] });
+    expect(remove(swapped, "a", "c").placesTaken).toEqual({});
+    expect(remove(swapped, "b").placesTaken).toEqual({ a: "c", c: "a" });
+  });
+
+  it("hands places on when one of several swapped photos is removed", () => {
+    const twice = swap(swap(choices, "a", "b"), "a", "d"); // b in a's place, d in b's, a in d's.
+    expect(remove(twice, "b").placesTaken).toEqual({ d: "a", a: "d" });
+    expect(remove(twice, "b", "d").placesTaken).toEqual({});
+  });
+
+  it("copes with places that don't match up", () => {
+    const placesTaken = { a: "b", b: "c", c: "b", d: "gone" };
+    expect(remove({ ...choices, placesTaken }, "b", "c").placesTaken).toEqual({ d: "gone" });
+  });
+});
+
+describe("photosInPlaces", () => {
+  const photos = ["a", "b", "c"].map((id, i) => ({ id, width: 100 * (i + 1), height: 100, crop: { zoom: 2 + i } }));
+
+  it("gives a swapped photo the shape of its place and keeps everything else about it", () => {
+    const swapped = photosInPlaces(photos, { ...startingChoices, placesTaken: { a: "c", c: "a" } });
+    expect(swapped).toEqual([{ ...photos[0], placeShape: 3 }, photos[1], { ...photos[2], placeShape: 1 }]);
+  });
+
+  it("gives the same list back when none was swapped, and leaves out a place whose photo can't be read", () => {
+    expect(photosInPlaces(photos, startingChoices)).toBe(photos);
+    expect(photosInPlaces(photos, { ...startingChoices, placesTaken: { a: "gone" } })).toEqual(photos);
   });
 });
 

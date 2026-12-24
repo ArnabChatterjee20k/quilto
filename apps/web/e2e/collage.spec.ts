@@ -904,6 +904,75 @@ test("photos swap by dragging, with the toolbar and with the keyboard, unless on
   await expectPhotoColors(page, [red, green, blue, yellow]);
 });
 
+test("in Columns, exactly the two swapped photos trade places, and stay so", async ({ page }) => {
+  // Trading 6 and 7 in the order alone would fill the columns in the same way again.
+  const sizes = [[400, 300], [300, 400], [450, 300], [300, 450], [300, 300], [400, 300], [300, 400], [480, 270], [270, 480]];
+  const inColumns = { layout: { kind: "masonry", columns: "auto" } } as const;
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "9 photos");
+  await page.getByRole("radio", { name: "Columns" }).click();
+  await expectPhotoColors(page, colors.slice(0, 9), inColumns, sizes);
+
+  const middles = await photoMiddles(page, 9, inColumns, sizes);
+  await drag(page, middles[6]!, middles[7]!);
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await page.keyboard.press("Escape");
+  const swapped = colors.slice(0, 9).with(6, colors[7]!).with(7, colors[6]!);
+  await expectPhotoColors(page, swapped, inColumns, sizes);
+
+  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Columns" }).click();
+  await expectPhotoColors(page, swapped, inColumns, sizes);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  await expectPhotoColors(page, colors.slice(0, 9), inColumns, sizes);
+});
+
+test("two photos swapped before their shapes are known have traded places once they are", async ({ page }) => {
+  const sizes = [[400, 300], [300, 400], [450, 300], [300, 450], [300, 300], [400, 300], [300, 400], [480, 270], [270, 480]];
+  const inColumns = { layout: { kind: "masonry", columns: "auto" } } as const;
+  let letShapesBeRead = () => {};
+  const held = new Promise<void>((resolve) => (letShapesBeRead = resolve));
+  await watchPictures(page);
+  await page.route(/shape-worker/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  await choose(page, await solidPhotos(page, sizes));
+  await page.getByRole("radio", { name: "Columns" }).click();
+  await nextFrame(page);
+  const middles = await photoMiddles(page, 9, inColumns); // All count as square.
+  await drag(page, middles[6]!, middles[7]!);
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await page.keyboard.press("Escape");
+
+  letShapesBeRead();
+  await page.evaluate(() => window.letFilesDecode());
+  await importFinished(page, "9 photos");
+  await expectPhotoColors(page, colors.slice(0, 9).with(6, colors[7]!).with(7, colors[6]!), inColumns, sizes);
+});
+
+test("a swapped photo gets a place in its own shape when the other one is removed, and undo brings the swap back", async ({ page }) => {
+  const sizes = [[300, 400], [450, 300], [300, 400], [300, 400], [300, 450]];
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "5 photos");
+  const [first, second] = (await photoMiddles(page, 5, {}, sizes)) as [Point, Point];
+  await drag(page, first, second);
+  await expect(page.locator("#status")).toHaveText("Swapped");
+  await page.keyboard.press("Escape");
+  const afterSwap = [colors[1]!, colors[0]!, ...colors.slice(2, 5)];
+  await expectPhotoColors(page, afterSwap, {}, sizes);
+
+  await page.mouse.click(first.x, first.y);
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("4 photos");
+  await expectPhotoColors(page, [colors[0]!, ...colors.slice(2, 5)], {}, sizes.toSpliced(1, 1));
+
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("#photo-count")).toHaveText("5 photos");
+  await expectPhotoColors(page, afterSwap, {}, sizes);
+});
+
 test("Escape puts a carried photo back", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
