@@ -1,4 +1,3 @@
-import { swapPhotos } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
@@ -8,8 +7,11 @@ export interface CollageChoices {
   readonly photoIds: readonly string[];
   /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
   readonly lockedPhotoIds: readonly string[];
-  /** `placeShape` of each swapped photo, by id. It keeps every other photo in its place, also after later changes. */
-  readonly placeShapes: Readonly<Record<string, number>>;
+  /**
+   * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
+   * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
+   */
+  readonly placesTaken: Readonly<Record<string, string>>;
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -45,7 +47,7 @@ export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
 export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
-  placeShapes: {},
+  placesTaken: {},
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -114,22 +116,36 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  const placeShapes = Object.fromEntries(Object.entries(choices.placeShapes).filter(([id]) => !goneIds.has(id)));
-  return { ...choices, photoIds: left, lockedPhotoIds, placeShapes };
+  return { ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds) };
+}
+
+/** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own. */
+function withoutPlaces(placesTaken: CollageChoices["placesTaken"], goneIds: ReadonlySet<string>): CollageChoices["placesTaken"] {
+  const left: [string, string][] = [];
+  for (const id of Object.keys(placesTaken)) {
+    if (goneIds.has(id)) continue;
+    let place = placesTaken[id]!;
+    for (let i = 0; i < goneIds.size && goneIds.has(place); i++) place = placesTaken[place] ?? id;
+    if (place !== id && !goneIds.has(place)) left.push([id, place]);
+  }
+  return Object.fromEntries(left);
 }
 
 /** The photos as the engine should arrange them. The same list if none was swapped. */
-export function photosInPlaces(photos: readonly Photo[], { placeShapes }: CollageChoices): readonly Photo[] {
-  if (Object.keys(placeShapes).length === 0) return photos;
-  return photos.map((photo) => (Object.hasOwn(placeShapes, photo.id) ? { ...photo, placeShape: placeShapes[photo.id]! } : photo));
+export function photosInPlaces(photos: readonly Photo[], { placesTaken }: CollageChoices): readonly Photo[] {
+  if (Object.keys(placesTaken).length === 0) return photos;
+  const byId = new Map(photos.map((photo) => [photo.id, photo]));
+  return photos.map((photo) => {
+    const place = byId.get(placesTaken[photo.id] ?? photo.id);
+    return place && place !== photo ? { ...photo, placeShape: place.width / place.height } : photo;
+  });
 }
 
-/** `photos` are the readable ones, in their places. */
-export function photosSwapped(choices: CollageChoices, photos: readonly Photo[], first: string, second: string): Pick<CollageChoices, "photoIds" | "placeShapes"> {
-  const { photoIds, lockedPhotoIds, placeShapes } = choices;
-  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placeShapes };
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: CollageChoices, first: string, second: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
+  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken };
+  const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
   return {
     photoIds: photoIds.map((id) => (id === first ? second : id === second ? first : id)),
-    placeShapes: Object.fromEntries(swapPhotos(photos, first, second).flatMap(({ id, placeShape }) => (placeShape === undefined ? [] : [[id, placeShape]]))),
+    placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
   };
 }

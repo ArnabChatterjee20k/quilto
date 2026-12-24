@@ -94,7 +94,7 @@ let inPlaces: { choices: CollageChoices; readable: readonly Photo[]; photos: rea
 function photosNow(): readonly Photo[] {
   const { choices } = editing;
   const readable = library.photosOf(choices.photoIds);
-  if (inPlaces?.readable !== readable || inPlaces.choices.placeShapes !== choices.placeShapes)
+  if (inPlaces?.readable !== readable || inPlaces.choices.placesTaken !== choices.placesTaken)
     inPlaces = { choices, readable, photos: photosInPlaces(readable, choices) };
   return inPlaces.photos;
 }
@@ -132,9 +132,6 @@ const freeformSettings = createFreeformSettings(editing, freeform, settings.chan
 const picking = createPhotoPicking(canvas, editing, freeform, {
   get ids() {
     return drawn.ids;
-  },
-  get photos() {
-    return photosNow();
   },
   idAt,
   boxOf,

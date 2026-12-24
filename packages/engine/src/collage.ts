@@ -9,7 +9,7 @@ export interface Photo {
   readonly crop?: PhotoCrop;
   /**
    * Width over height of the photo whose place it took in a swap. Layouts arrange it as if it had that shape, so every
-   * photo stays where it was, and then fit the cells to the real shapes. `swapPhotos` sets it. Unset for all others.
+   * photo stays where it was, and then fit the cells to the real shapes. Unset for a photo in its own place.
    */
   readonly placeShape?: number;
 }
