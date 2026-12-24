@@ -22,7 +22,7 @@ import type { PlacedCollage } from "./visible-change.ts";
 /** In CSS pixels. */
 const PREVIEW_HEIGHT = 84;
 /** Enough to show what a preset does. More would be too small to see. */
-const PHOTOS_IN_PREVIEW = 12;
+export const PHOTOS_IN_PREVIEW = 12;
 
 export interface PresetStrip {
   /** Marks the preset in use, and looks whether the previews still show what choosing one does. Call it after every change. */
@@ -35,6 +35,8 @@ export interface PresetStrip {
   noteFaces(): void;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
   drawNext(): void;
+  /** Whether some of the previews that can be seen are still to come. */
+  readonly isDrawing: boolean;
   /** Leaves the graphics card alone for a moment. Call it while something moves. */
   wait(): void;
   /** The main colors of the photos, also for texts. The same list until they change. */
@@ -58,6 +60,8 @@ export function createPresetStrip(
   onColors: () => void,
   /** While this is true, a preview could hold up the collage. Afterwards a frame is needed. */
   mustWait: () => boolean,
+  /** Photos of an earlier visit are arriving, and there can be 1,000. The first ones that are here have to do. */
+  isComingBack: () => boolean,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -227,7 +231,6 @@ export function createPresetStrip(
       findColorsForTexts();
       return;
     }
-    if (mustWait()) return;
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
@@ -236,8 +239,9 @@ export function createPresetStrip(
     const keepsPlaces = shown.isFreeform && shown.keepLayout;
     // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
     if (keepsPlaces) sample = photos;
-    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
-    if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return;
+    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = firstOf(photos);
+    const areHere = !isImporting || sample.every(({ id }) => library.hasThumbnail(id));
+    if (!areHere && !isComingBack()) return;
     const samples = samplesOf(photos);
     // While photos are still arriving, the first ones have to do.
     const hasColors = isImporting ? [...samples.keys()].some((id) => colorsOf.has(id)) : samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id));
@@ -245,8 +249,8 @@ export function createPresetStrip(
       void findColors(samples);
       return;
     }
-    // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
-    if (pause !== undefined) return;
+    // Only the drawing waits. A preset that is clicked meanwhile needs the colors, and photos of an earlier visit bring theirs along.
+    if (pause !== undefined || !areHere || mustWait()) return;
     const sampleNow = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previews) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
@@ -282,6 +286,13 @@ export function createPresetStrip(
     }
     isOutdated = false;
     showBusy();
+  }
+
+  function firstOf(photos: readonly Photo[]): readonly Photo[] {
+    const first = photos.slice(0, PHOTOS_IN_PREVIEW);
+    if (!isComingBack()) return first;
+    const here = photos.filter(({ id }) => library.hasThumbnail(id)).slice(0, PHOTOS_IN_PREVIEW);
+    return here.length < first.length ? first : here;
   }
 
   /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
@@ -337,6 +348,9 @@ export function createPresetStrip(
       if (editing.choices.keepBackground) drawAllAgain();
     },
     drawNext,
+    get isDrawing() {
+      return (isOutdated || underway > 0) && strip.checkVisibility();
+    },
     wait,
     get photoColors() {
       return colors;

@@ -43,7 +43,7 @@ import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales } from "./picture.ts";
-import { createPresetStrip } from "./preset-strip.ts";
+import { createPresetStrip, PHOTOS_IN_PREVIEW } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { createSettings, layoutWithLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
@@ -72,6 +72,8 @@ const SAY_CLOSING_AFTER_MS = 1000;
 const PREPARE_AFTER_MS = 100;
 /** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
 const STILL_FOR_MS = 300;
+/** So long after it was drawn, the collage is on the screen on most devices. */
+const SHOWN_AFTER_MS = 100;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -143,7 +145,7 @@ const replacements = new Map<string, string>();
 const replaced = new Set<string>();
 /** Photos of an earlier visit are getting their thumbnails. */
 let isComingBack = false;
-/** The whole collage comes back, from an earlier visit or after the graphics stopped. Until the graphics are prepared again. */
+/** The whole collage comes back, from an earlier visit or after the graphics stopped. Until the graphics are ready for the previews. */
 let isReturning = false;
 /** Its photos take long enough to say so. */
 let isComingBackSlowly = false;
@@ -183,7 +185,15 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
 const searchPause = createQuietTime(500, () => library.goOnFindingFaces());
-const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
+const sharperPhotos = createSharperPhotos(renderer, {
+  get isImporting() {
+    return library.isImporting;
+  },
+  get isBringingBack() {
+    return library.isBringingBack || (isReturning && preparation.isUnderway); // Drawing one would wait for what is built.
+  },
+  fileOf: library.fileOf,
+}, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
@@ -192,14 +202,17 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
 const preparation = createGraphicsPreparation([
   () => {
     void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
-    return renderer.prepareStyles();
+    return renderer.prepareStyles().finally(() => {
+      isReturning = false;
+      requestFrame();
+    });
   },
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
-], () => !isComingBack && !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
-() => drawn.ids.length === 0 || (sharperPhotos.isDone && performance.now() - drawnAt > STILL_FOR_MS), () => {
+], () => (isComingBack ? isReturning && hasFirstPhotos() : !library.isImporting) && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
+() => drawn.ids.length === 0 || (isReturning && performance.now() - drawnAt > SHOWN_AFTER_MS) || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS), () => {
   isReturning = false;
-  requestPreviewFrame();
+  requestFrame();
 });
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
@@ -299,7 +312,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   nameOf: (id) => library.fileOf(id).name,
 })));
 const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame, () => isComingBack || (isReturning && preparation.isUnderway && !library.isImporting));
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame, () => !hasFirstPhotos() || (isReturning && preparation.isUnderway), () => isComingBack);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
@@ -803,6 +816,12 @@ function finishPhotos(completedIds: readonly string[]): void {
   announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
 }
 
+/** Enough of the photos that come back for the previews. Those never wait for all. */
+function hasFirstPhotos(): boolean {
+  const { done, total } = library.progress;
+  return !isComingBack || done >= Math.min(PHOTOS_IN_PREVIEW, total);
+}
+
 /** Whether files are being opened that will be in the collage. What comes back is stored already. */
 function isMoreComing(): boolean {
   return choicesBeingRead > 0 || (library.isImporting && !isComingBack) || replacements.size > 0 || backgroundPanel.isOpening;
@@ -1145,6 +1164,7 @@ function drawCollageFrame(): void {
   drawnAt = performance.now();
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
+  else if (isComingBack && isReturning && hasFirstPhotos()) preparation.goOn();
   if (isBringingBack && !library.isBringingBack) {
     isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
@@ -1228,6 +1248,7 @@ function drawAllPhotos(isPlacedAnew: boolean): void {
 
 /** The small copies of a kept collage need almost no decoding, so its frames don't have to leave time for that. */
 function requestFrameForArrivals(): void {
+  if (isComingBack && isReturning && preparation.isUnderway) return; // The frame would wait for what is built, and the page with it. The next one takes them all.
   if (isBringingBack && !library.isImporting) takeBroughtBack();
   else if (isComingBack) requestFrame();
   else requestQuietFrame();
