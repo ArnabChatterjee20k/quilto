@@ -49,7 +49,9 @@ const NOTE_MS = 6000;
 /** So soon after a preset was chosen, clicking it again was not meant to do more. */
 const JUST_CHOSEN_MS = 1000;
 
-/** How long Shuffle looks for an order that keeps alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
+/** How long Shuffle makes its order better, all in all. */
+const MOST_BETTERING_MS = 50;
+/** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
 
@@ -153,9 +155,10 @@ export function createPresetStrip(
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
     if (!keepsPlaces) {
+      const end = performance.now() + MOST_BETTERING_MS;
       next = withAlikeApart(next, staying, isSeen);
       // It has the last word: a person who is cut off is worse than two photos that look alike.
-      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, 50);
+      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, end - performance.now());
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
