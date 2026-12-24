@@ -841,7 +841,11 @@ test.describe("on a phone", () => {
       await page.touchscreen.tap(second.x, second.y);
       const [toolbar, undo] = [page.locator("#photo-toolbar"), page.locator("#undo")];
       await expect(toolbar).toBeVisible();
-      const place = async (selector: string) => (await page.locator(selector).boundingBox())!;
+      const place = async (selector: string) => {
+        await expect(page.locator(selector)).toBeVisible(); // It comes a frame after the toolbar.
+        await nextFrame(page);
+        return (await page.locator(selector).boundingBox())!;
+      };
       const before = await place("#picked-ring");
       const steps = (await undo.getAttribute("title"))!;
       const { lift } = await fingers(page);
