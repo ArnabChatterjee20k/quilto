@@ -38,6 +38,8 @@ export function photosCuttingFaces({ collage, photos, placements, angles, crops 
 
 /** Swapping tries so many layouts, and none with more photos than this. More would take noticeably long. */
 const [MOST_TRIES, MOST_PHOTOS_TO_TRY] = [40, 60];
+/** In so many places a photo is looked at in all, so that 1,000 photos on top of each other don't take seconds. */
+const MOST_LOOKS = 2_000;
 
 /** Two photos that trade places. */
 export type Swap = readonly [photoId: string, otherId: string];
@@ -105,15 +107,10 @@ function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: Phot
   const swaps: Swap[] = [];
   for (const from of cut) {
     const photo = photoAt[from]!;
-    // An earlier swap can have been good for it, too. And with a photo that stays, or no place that suits it, there is nothing to look for.
-    if (!canMove[photo] || !cuts(photo, from) || ![...alike.values()].some((place) => !cuts(photo, place))) continue;
-    let [best, least]: [number | undefined, number] = [undefined, Infinity];
-    photoAt.forEach((other, to) => {
-      if (to === from || !canMove[other]) return;
-      const cost = misfit(photo, to) + misfit(other, from) - misfit(other, to);
-      if (cost >= least || cuts(photo, to) || (cuts(other, from) && !cuts(other, to))) return;
-      [best, least] = [to, cost];
-    });
+    if (!canMove[photo] || !cuts(photo, from)) continue; // An earlier swap can have been good for it, too.
+    const costOf = (to: number) => misfit(photo, to) + misfit(photoAt[to]!, from) - misfit(photoAt[to]!, to);
+    const places = photoAt.flatMap((other, to) => (to !== from && canMove[other] ? [{ to, other, cost: costOf(to) }] : [])).sort((one, next) => one.cost - next.cost);
+    const best = places.find(({ to, other }) => known.size < MOST_LOOKS && !cuts(photo, to) && (cuts(other, to) || !cuts(other, from)))?.to;
     if (best === undefined) continue;
     swaps.push([ids[photo]!, ids[photoAt[best]!]!]);
     [photoAt[from], photoAt[best]] = [photoAt[best]!, photo];

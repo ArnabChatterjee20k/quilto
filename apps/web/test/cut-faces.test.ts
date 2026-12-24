@@ -38,7 +38,8 @@ it("says nothing about a small part of a face", () => {
 
 it("leaves out people far behind, faces that nobody can recognize, and ones that the photo cuts off itself", () => {
   const behind = face(0.05, 0.4, 0.04);
-  expect(isCut(400, 400, [face(0.5), behind])).toBe(false);
+  expect(isCut(400, 400, [face(0.85), behind])).toBe(false);
+  expect(isCut(400, 400, [face(0.85), face(0.05, 0.4, 0.07)])).toBe(true);
   expect(isCut(400, 400, [behind, face(0.95, 0.4, 0.04)])).toBe(true); // Here they are the ones that count.
   expect(isCut(40, 40, three)).toBe(false);
   expect(isCut(120, 120, three)).toBe(true);
@@ -61,7 +62,7 @@ it("goes by what a frame, round corners, a hexagon and a circle leave of the pho
   const two = [face(0.3), face(0.7)];
   expect(isCut(420, 540, two)).toBe(false);
   expect(isCut(420, 540, two, { choices: { photoStyle: { frame: { kind: "paper", width: 2 } } } })).toBe(false);
-  expect(isCut(420, 540, two, { choices: { photoStyle: { frame: { kind: "paper", width: 100 } } } })).toBe(true);
+  expect(isCut(420, 540, two, { choices: { photoStyle: { frame: { kind: "print", width: 100 } } } })).toBe(true);
 });
 
 it("counts a face that lies under another photo, however both are turned", () => {
@@ -69,6 +70,10 @@ it("counts a face that lies under another photo, however both are turned", () =>
   expect(isCut(600, 400, three, { tiles: over })).toBe(true);
   expect(isCut(600, 400, three, { tiles: [690, 100, 600, 400] })).toBe(false); // Only touches the edge.
   expect(isCut(600, 400, three, { tiles: [350, 480, 600, 400] })).toBe(false); // Lies below the faces.
+  // A narrow one whose upper left end is on the face to the right, unless it is turned the other way.
+  const bar = [450, 330, 500, 60];
+  expect(isCut(600, 400, [three[2]!], { angles: [0, 45], tiles: bar })).toBe(true);
+  expect(isCut(600, 400, [three[2]!], { angles: [0, -45], tiles: bar })).toBe(false);
   // A quarter turn makes it 400 wide and 600 high around the middle at 400, 300. The first face to the left is now at the top.
   expect(isCut(600, 400, three, { angles: [90], tiles: [100, 0, 600, 180] })).toBe(true);
   expect(isCut(600, 400, three, { angles: [90], tiles: [0, 100, 170, 400] })).toBe(false);
@@ -177,9 +182,9 @@ it("finds swaps among 1,000 photos that lie on top of each other in a moment", (
   const photos = photosFor(1000);
   const choices = choicesFor(photos, collagePresets.find(({ id }) => id === "photo-pile")!, "Story 9:16");
   const placed = placedIn(photos, choices);
-  // So wide apart in the photo that no place shows all three.
-  const crops = placed.crops.map((crop) => crop?.faces?.length === 3 ? { zoom: 1, faces: [face(0.1, 0.4, 0.2), face(0.9, 0.4, 0.2), face(0.5, 0.2, 0.2), face(0.5, 0.8, 0.2)] } : crop);
-  const all = { ...placed, crops };
-  expect(photosCuttingFaces(all).length).toBeGreaterThan(50);
+  // So wide that no place shows both people.
+  const wide = { photos: placed.photos.map(() => ({ width: 3000, height: 600 })), crops: placed.crops.map(() => ({ zoom: 1, faces: [face(0.1, 0.6, 0.12), face(0.9, 0.6, 0.12)] })) };
+  const all = { ...placed, ...wide };
+  expect(photosCuttingFaces(all).length).toBeGreaterThan(500);
   expect(partOfAllowedTime(1000, 1, () => swapsToShowFaces(all, new Set(), () => all))).toBeLessThan(1);
 });

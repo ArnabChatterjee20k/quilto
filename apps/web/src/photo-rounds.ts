@@ -122,6 +122,7 @@ function createRound(photos: PhotosToSee) {
       const found = photos.find();
       nextId = nextFrom(photoIds.indexOf(nextId), found);
       photoIds = found;
+      if (nextId !== undefined && nextId === shownId) nextId = nextFrom(photoIds.indexOf(nextId) + 1, photoIds); // It was the only one, and others can be back.
       return true;
     },
     end() {

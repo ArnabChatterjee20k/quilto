@@ -45,6 +45,19 @@ it("goes around, and leaves out what is solved", () => {
   expect(shownNote()).toBeUndefined(); // All were solved, so it is over.
 });
 
+it("comes back when only the shown photo was left and others have the problem again", () => {
+  const { picked, found, rounds, small } = start();
+  small.start();
+  found.small = ["b"];
+  rounds.follow();
+  expect(shownNote()).toBeUndefined();
+  found.small = ["a", "b", "c", "d"];
+  rounds.follow();
+  expect(shownNote()).toBe("Next small photo, 3 of 4");
+  press("next-in-round");
+  expect(picked).toEqual(["b", "c"]);
+});
+
 it("shows one note at a time: the one that was added first, whichever started first", () => {
   const { picked, people, small } = start();
   small.start();
