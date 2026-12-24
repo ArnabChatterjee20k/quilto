@@ -353,7 +353,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
-const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.placesOf, showScreen);
+const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {
@@ -811,7 +811,8 @@ function goTo(collageId?: string): void {
 }
 
 function stepBack(): void {
-  if (textPanel.giveUpFonts()) return afterStep("Undone: Font");
+  if (textPanel.giveUpLastFont()) return afterStep("Undone: Font");
+  textPanel.giveUpFonts();
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
@@ -823,6 +824,7 @@ function stepBack(): void {
 
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
+  textPanel.giveUpFonts();
   const { label } = editing.history.redoSteps.at(-1)!;
   settlePicked();
   editing.redo();
