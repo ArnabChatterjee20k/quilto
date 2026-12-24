@@ -75,7 +75,7 @@ export function directionFrom(middle: Point, at: Point): number {
 export const middleOf = ({ x, y, width, height }: ScreenBox): Point => ({ x: x + width / 2, y: y + height / 2 });
 
 /** A point as the photo sees it before it is turned. */
-function fromMiddle(box: ScreenBox, at: Point): Point {
+export function fromMiddle(box: ScreenBox, at: Point): Point {
   const middle = middleOf(box);
   const distance = Math.hypot(at.x - middle.x, at.y - middle.y);
   const direction = ((directionFrom(middle, at) - box.angle) * Math.PI) / 180;

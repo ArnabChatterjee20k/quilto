@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { placePhotos } from "@quilto/engine";
+import { placeLayout, placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -74,6 +74,35 @@ describe("gapFor", () => {
     const chosen = { ...startingChoices, gap: 6 };
     expect([1, 24, 1000].map((count) => gapFor(chosen, count))).toEqual([6, 6, 6]);
     expect(gapFor({ ...startingChoices, gap: 40 }, 1000)).toBe(mostSpacing(startingChoices, 1000).gap);
+  });
+});
+
+describe("photoMadeLarge", () => {
+  const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"], layout: { kind: "feature", at: "corner" } };
+
+  it("trades the places, and forgets only which ones these two took before", () => {
+    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {} });
+    const chained = { ...choices, placesTaken: { a: "b", b: "c", c: "a" } };
+    expect(photoMadeLarge(chained, "c", "a").placesTaken).toEqual({ b: "c" });
+    expect(withoutPhotos({ ...chained, ...photoMadeLarge(chained, "c", "a") }, new Set(["c"])).placesTaken).toEqual({});
+  });
+
+  it("changes nothing if one of them is locked", () => {
+    for (const locked of ["a", "c"]) expect(photoMadeLarge({ ...choices, lockedPhotoIds: [locked] }, "c", "a")).toMatchObject({ photoIds: choices.photoIds, placesTaken: {} });
+  });
+
+  it("shows nearly all of a portrait among wide photos, also when it was swapped before", () => {
+    const photos = Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, width: i === 7 ? 200 : 300, height: i === 7 ? 300 : 200 }));
+    const byId = new Map(photos.map((photo) => [photo.id, photo]));
+    const start = { ...choices, photoIds: photos.map(({ id }) => id) };
+    for (const now of [start, { ...start, ...photosSwapped(start, "7", "3") }])
+      for (const at of ["corner", "center"] as const) {
+        const after = { ...now, layout: { kind: "feature", at } as const, ...photoMadeLarge(now, "7", "0") };
+        const { photoIds, placements } = placeLayout(photosInPlaces(after.photoIds.map((id) => byId.get(id)!), after), collageFrom(after, 12));
+        expect(photoIds[0]).toBe("7");
+        const shape = placements[2]! / placements[3]! / (200 / 300);
+        expect(Math.min(shape, 1 / shape)).toBeGreaterThan(0.85); // The part of it that shows.
+      }
   });
 });
 
