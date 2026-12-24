@@ -1870,6 +1870,20 @@ ui-slider,
   align-items: center;
 }
 
+.typed-slider .row > :first-child {
+  margin-right: auto;
+}
+
+/* As high as a finger needs, without making the row higher. */
+.typed-slider .unit {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -4px -12px -4px 0;
+  padding: 0 8px;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+
 #size-sides input,
 .typed-slider input {
   width: 84px;

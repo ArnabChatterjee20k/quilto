@@ -4337,7 +4337,7 @@ test("a field keeps every sign that is typed, and takes the number that the text
     const text = Array.from({ length: 1 + below(4) }, () => parts[below(parts.length)]).join("");
     await width.fill("10");
     await width.press("Enter");
-    await expect(width).toHaveValue("10 cm");
+    await expect(width).toHaveValue("10");
     await width.press("Control+a");
     await page.keyboard.type(text);
     await expect(width).toHaveValue(text.replaceAll(",", "."));
@@ -4371,41 +4371,41 @@ test("a photo's width and height count in cm or inches when the collage does, an
   const cmIn = async (field: Locator) => parseFloat(await field.inputValue());
   const shape = (await cmIn(width)) / (await cmIn(height));
   await typeIn(width, "12 cm");
-  await expect(width).toHaveValue("12 cm");
+  await expect(width).toHaveValue("12");
   await expect.poll(async () => Math.abs((await cmIn(height)) - 12 / shape)).toBeLessThan(0.15);
-  await expect(height).toHaveValue(/^[\d.]+ cm$/);
+  await expect(height).toHaveValue(/^[\d.]+$/);
   await typeIn(height, "4 in");
-  await expect(height).toHaveValue("10.2 cm");
+  await expect(height).toHaveValue("10.2");
   await expect.poll(async () => Math.abs((await cmIn(width)) - 10.16 * shape)).toBeLessThan(0.15);
   await page.getByRole("button", { name: "Keep shape" }).click();
   await typeIn(width, "10 cm");
-  await expect(width).toHaveValue("10 cm");
+  await expect(width).toHaveValue("10");
   await expect.poll(async () => (await ring.boundingBox())!.width).toBeCloseTo(canvasBox.width / 4, 0);
   await expect(page.getByRole("slider", { name: "Photo width" })).toHaveAttribute("aria-valuetext", "10 cm");
-  for (const [text, shown] of [["12,5", "12.5 cm"], ["4 in", "10.2 cm"], ["85 mm", "8.5 cm"], ["25%", "10 cm"], ["7 kg", "10 cm"], ["cm", "10 cm"], ["999", "48 cm"]] as const) {
+  for (const [text, shown] of [["12,5", "12.5"], ["4 in", "10.2"], ["85 mm", "8.5"], ["25%", "10"], ["7 kg", "10"], ["cm", "10"], ["999", "48"]] as const) {
     await typeIn(width, text);
     await expect(width).toHaveValue(shown);
   }
   await typeIn(height, "50 %");
-  await expect(height).toHaveValue("15 cm");
+  await expect(height).toHaveValue("15");
   await expect.poll(async () => (await ring.boundingBox())!.height).toBeCloseTo(canvasBox.height / 2, 0);
   await page.getByRole("slider", { name: "Photo height" }).press("ArrowRight");
-  await expect(height).toHaveValue("15.1 cm");
+  await expect(height).toHaveValue("15.1");
   // Leaving the field takes the unit too, and turning the photo changes neither number.
   await height.fill("6 in");
   await page.keyboard.press("Tab");
-  await expect(height).toHaveValue("15.2 cm");
+  await expect(height).toHaveValue("15.2");
   await height.fill("6 in"); // And the number can still be changed in front of it.
   await page.keyboard.press("Home");
   await page.keyboard.press("Delete");
   await page.keyboard.type("5");
   await page.keyboard.press("Enter");
-  await expect(height).toHaveValue("12.7 cm");
+  await expect(height).toHaveValue("12.7");
   await height.fill("15.2");
   await page.keyboard.press("Enter");
   await typeIn(page.getByRole("textbox", { name: "Angle in degrees" }), "30°");
   await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("30°");
-  await expect(height).toHaveValue("15.2 cm");
+  await expect(height).toHaveValue("15.2");
   await typeIn(page.getByRole("textbox", { name: "Angle in degrees" }), "10 cm");
   await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue("30°");
 
@@ -4422,11 +4422,11 @@ test("a photo's width and height count in cm or inches when the collage does, an
   await openSection("Layout");
   const inInches = page.getByRole("textbox", { name: "Photo width in inches" });
   await typeIn(inInches, "3.25");
-  await expect(inInches).toHaveValue("3.25 in");
+  await expect(inInches).toHaveValue("3.25");
   await typeIn(inInches, "5.08 cm");
-  await expect(inInches).toHaveValue("2 in");
+  await expect(inInches).toHaveValue("2");
 
-  for (const [text, shown] of [["2 1/2 in", "2.5 in"], ["3½", "3.5 in"], ["1/2 in", "0.5 in"], ["2-3/4 in", "2.75 in"], ["1'", "12 in"], ["1' 2\"", "14 in"], ["8 12 in", "14 in"]] as const) {
+  for (const [text, shown] of [["2 1/2 in", "2.5"], ["3½", "3.5"], ["1/2 in", "0.5"], ["2-3/4 in", "2.75"], ["1'", "12"], ["1' 2\"", "14"], ["8 12 in", "14"]] as const) {
     await typeIn(inInches, text);
     await expect(inInches).toHaveValue(shown);
   }
@@ -4441,6 +4441,49 @@ test("a photo's width and height count in cm or inches when the collage does, an
   await expect(inPercent).toHaveValue("20%");
   await typeIn(inPercent, "30 %");
   await expect(inPercent).toHaveValue("30%");
+});
+
+test("a tap on the unit beside a photo's size changes it, so the number keyboard is enough", async ({ page }) => {
+  await startFreeform(page, 4);
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "50 × 70 cm" }).click();
+  await openSection(page, "Layout");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Keep shape" }).click();
+  const [width, height] = ["width", "height"].map((side) => page.locator(`#tile-shape div:has(> .row):has(#tile-${side}) input`).first()) as [Locator, Locator];
+  const units = page.locator("#tile-shape .unit");
+  await expect(units).toHaveText(["cm", "cm"]);
+  await expect(width).toHaveAttribute("inputmode", "decimal");
+  const before = [await width.inputValue(), await height.inputValue()];
+  const undo = await undoTitle(page);
+  await units.first().click();
+  await expect(units).toHaveText(["in", "in"]);
+  await expect(page.getByRole("textbox", { name: "Photo width in inches" })).toBeVisible();
+  expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) / 2.54, 1);
+  await units.last().click();
+  await expect(units).toHaveText(["%", "%"]);
+  expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) * 2, 0);
+  await units.first().click();
+  await expect(units).toHaveText(["cm", "cm"]);
+  expect([await width.inputValue(), await height.inputValue()]).toEqual(before);
+  expect(await undoTitle(page)).toBe(undo); // The photo stays as it is.
+
+  // The unit stays for the next photo, and other units can still be typed.
+  await units.first().click();
+  await width.fill("4");
+  await width.press("Enter");
+  await expect(width).toHaveValue("4");
+  await expect(page.locator("#tile-width")).toHaveJSProperty("value", 4);
+  await width.fill("12.7 cm");
+  await width.press("Enter");
+  await expect(width).toHaveValue("5");
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "Square", exact: true }).click();
+  await openSection(page, "Layout");
+  await expect(units).toHaveCount(2);
+  await expect(units.first()).toBeHidden(); // Without a real size there is only percent.
+  await expect(width).toHaveValue(/%$/);
 });
 
 test("arrow keys in a photo's number field change the number, not where the photo is", async ({ page }) => {
