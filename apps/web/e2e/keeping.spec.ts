@@ -271,7 +271,71 @@ test("only a collage that takes a while to open says so", async ({ page }) => {
   await expect(page.locator("#empty")).toBeHidden();
   await expectPhotos(page, 3);
   await expect(opening).toBeHidden();
-  await expect(page.locator("#status")).toHaveText("Your collage is open");
+  await expect(page.locator("#status")).toHaveText("All photos are open");
+});
+
+for (const width of [390, 1280])
+  test(`at ${width} px, photos that take a while to come back are counted, also above the buttons of a picked one, and Export says what it waits for`, async ({ page, context }) => {
+    test.slow();
+    await choose(page, await photos(page, 4));
+    await kept(page);
+    const button = page.locator("#export");
+    await expect(button).toHaveAttribute("title", "");
+    await page.close();
+
+    const next = await context.newPage();
+    await next.setViewportSize({ width, height: 844 });
+    await beforeKeepingWorker(next, `{
+      const isAsked = new Promise((resolve) => (new BroadcastChannel("go-on").onmessage = resolve));
+      const { createImageBitmap } = self;
+      self.createImageBitmap = async (...args) => { await isAsked; return createImageBitmap(...args); };
+    }`);
+    await next.goto("/");
+    const [bar, note, status, exportButton] = [next.locator("#import-progress"), next.locator("#kept-note"), next.locator("#status"), next.locator("#export")];
+    await expect(bar).toContainText("Opening your photos.");
+    await expect(bar).toContainText("0 of 4");
+    await expect(bar).toHaveAccessibleName("Opening your photos");
+    await expect(note).toBeHidden(); // It has time.
+    await expect(status).toHaveText("Your last collage is back. It stays on this device until you start over. Your photos are still being opened.");
+    await expect(exportButton).toBeDisabled();
+    await expect(exportButton).toHaveAccessibleDescription("Your photos are still being opened.");
+
+    await next.locator("#collage").focus();
+    await next.keyboard.press("Enter");
+    const toolbar = next.locator("#photo-toolbar");
+    await expect(toolbar).toBeVisible();
+    await expect(next.locator("#import-count")).toBeVisible();
+    await expect(async () => {
+      const [upper, lower] = [(await bar.boundingBox())!, (await toolbar.boundingBox())!];
+      expect(upper.y + upper.height).toBeLessThanOrEqual(lower.y);
+      expect(upper.width).toBeLessThan(330);
+    }).toPass();
+    await next.keyboard.press("Escape");
+
+    await next.evaluate(() => new BroadcastChannel("go-on").postMessage(""));
+    await expect(bar).toBeHidden();
+    await expect(status).toHaveText("All photos are open");
+    await expect(exportButton).toBeEnabled();
+    await expect(exportButton).toHaveAttribute("title", "");
+    await expect(note).toContainText("Your last collage is back.");
+  });
+
+test("photos that come back at once are not counted", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.addInitScript(() => {
+    addEventListener("DOMContentLoaded", () => {
+      const bar = document.querySelector<HTMLElement>("#import-progress")!;
+      new MutationObserver(() => bar.hidden || document.body.setAttribute("data-was-counted", "")).observe(bar, { attributes: true });
+      // The page's own second goes by later than the photos come, also on a busy machine.
+      const { setTimeout } = window;
+      window.setTimeout = ((run: () => void, ms?: number) => setTimeout(run, ms === 1000 ? 5000 : ms)) as typeof window.setTimeout;
+    });
+  });
+  await page.reload();
+  await expect(page.locator("#export")).toBeEnabled();
+  await page.waitForTimeout(5500);
+  await expect(page.locator("body")).not.toHaveAttribute("data-was-counted");
 });
 
 test("a new visit says where the collage was kept, and new photos get along with the old ones", async ({ page, context }) => {

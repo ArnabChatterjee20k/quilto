@@ -32,10 +32,10 @@ export interface ExportedCollage {
 
 export interface Exporting {
   /**
-   * The photos in the collage now, and whether it can be exported. Once none of the saved photos are left, as after Start
+   * The photos in the collage now, and whether it can be exported, or what it waits for. Once none of the saved photos are left, as after Start
    * over, a save goes on, but its messages say that they are about the earlier collage and don't stay. Undo ends that.
    */
-  follow(photoIds: readonly string[], isPossible: boolean): void;
+  follow(photoIds: readonly string[], isPossible: boolean, waitsFor?: string): void;
   /** The collage looks different now, so no picture made before can be shared. A save to Downloads goes on. */
   noteChange(): void;
   readonly isSaving: boolean;
@@ -376,9 +376,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   }
 
   return {
-    follow(nowIds, nowPossible) {
+    follow(nowIds, nowPossible, waitsFor = "") {
       photoIds = nowIds;
       isPossible = nowPossible;
+      button.title = waitsFor;
       showButtons();
       const wasOfEarlier = isOfEarlierCollage;
       showWhichCollage();

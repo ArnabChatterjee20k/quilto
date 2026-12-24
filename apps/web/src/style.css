@@ -889,13 +889,13 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #added-twice, #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
-#stage:has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
+#stage:is([data-photos-coming-back], :has(:is(#import-progress, #added-twice):not([hidden]))) #kept-note {
   display: none;
 }
 
@@ -905,6 +905,24 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   width: min(520px, calc(100% - 24px));
   padding: 12px 16px 14px;
   font-variant-numeric: tabular-nums;
+}
+
+/* Small above the buttons of what is picked, so the count stays in sight. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #import-progress {
+  bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  gap: 6px;
+  width: fit-content;
+  padding: 7px 14px 9px;
+  pointer-events: none;
+
+  .hint {
+    display: none;
+  }
+}
+
+/* A message about files comes there too. It only stays until the next pick. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])):has(#skipped[data-is-new]:not([hidden])) #import-progress {
+  display: none;
 }
 
 /* One line. A hint that doesn't fit wraps as a whole, out of sight. */

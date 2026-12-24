@@ -47,6 +47,8 @@ import { listenForViewInput } from "./view-input.ts";
 const CLOSEST_SCALE = 8;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
+/** The same for its photos, once the collage is there. */
+const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
@@ -107,6 +109,9 @@ const replacements = new Map<string, string>();
 const replaced = new Set<string>();
 /** Photos of an earlier visit are getting their thumbnails. */
 let isComingBack = false;
+/** Its photos take long enough to say so. */
+let isComingBackSlowly = false;
+let hasAnnouncedComingBack = false;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
 let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; outline: Outline } = {
@@ -445,7 +450,21 @@ async function bringBack(): Promise<void> {
     return setAside("Your last collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
-  if (news || hasSaidSo) announce(news || "Your collage is open");
+  if (!library.isImporting) {
+    if (news || hasSaidSo) announce(news || "Your collage is open");
+    return;
+  }
+  const sayPhotosAreComing = () => {
+    hasAnnouncedComingBack = true;
+    announce(news ? `${news} Your photos are still being opened.` : "Your collage is open. Its photos are still being opened.");
+  };
+  if (news || hasSaidSo) sayPhotosAreComing();
+  setTimeout(() => {
+    if (!isComingBack || !library.isImporting) return;
+    isComingBackSlowly = true;
+    if (!hasAnnouncedComingBack) sayPhotosAreComing();
+    requestFrame();
+  }, SAY_COMING_BACK_AFTER_MS);
 }
 
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
@@ -942,7 +961,8 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
   if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
   const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
-  const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
+  const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
+  if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of unreadableIds) replacements.delete(id);
@@ -1020,7 +1040,7 @@ function showScreen(): void {
   element("photo-count").lastElementChild!.textContent = ` ${word}`;
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
   keepingNotes.follow(count > 0);
-  exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting);
+  exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting, !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   const { undoSteps, redoSteps, gesture } = editing.history;
   showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
@@ -1059,8 +1079,11 @@ function showStep(button: HTMLButtonElement, name: string, isPossible: boolean, 
 
 function showProgress(): void {
   const { done, total } = library.progress;
-  progress.hidden = total === 0 || isComingBack;
+  progress.hidden = total === 0 || (isComingBack && !isComingBackSlowly);
+  stage.toggleAttribute("data-photos-coming-back", total > 0 && isComingBack); // Another message waits for them.
   if (total === 0) return;
+  progress.ariaLabel = isComingBack ? "Opening your photos" : "Adding photos";
+  element("import-label").textContent = `${progress.ariaLabel}.`;
   progress.max = total;
   progress.value = done;
   element("import-count").textContent = `${numbers.format(done)} of ${numbers.format(total)}`;
