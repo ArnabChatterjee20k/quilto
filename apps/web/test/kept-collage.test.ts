@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Background } from "@quilto/engine";
+import type { Background, Layout } from "@quilto/engine";
 import { startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture } from "../src/kept-collage.ts";
@@ -7,7 +7,7 @@ import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture } from "../src/kept
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const choices: CollageChoices = {
   photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"],
-  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
+  crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, placesTaken: { "photo-3": "photo-0", "photo-0": "photo-3" }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
 };
@@ -33,10 +33,18 @@ describe("readCollage", () => {
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
-    const { corners: _, crops: __, ...older } = choices;
+    const { corners: _, crops: __, placesTaken: ___, ...older } = choices;
     const { choices: opened, isRepaired } = read({ ...stored, choices: { ...older, sparkles: 3 } });
-    expect(opened).toEqual({ ...choices, corners: startingChoices.corners, crops: {} });
+    expect(opened).toEqual({ ...choices, corners: startingChoices.corners, crops: {}, placesTaken: {} });
     expect(isRepaired).toBe(false);
+  });
+
+  it("keeps every kind of layout", () => {
+    const layouts: { [Kind in Layout["kind"]]: Extract<Layout, { kind: Kind }> } = {
+      grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
+      mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
+    };
+    for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
   it("replaces only what is broken", () => {
@@ -44,7 +52,8 @@ describe("readCollage", () => {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)]],
       lockedPhotoIds: [null, { length: 3 }],
       crops: [null, [], 3, { "photo-3": null }, ...[{ zoom: 0.5 }, { zoom: 8.1 }, { zoom: NaN }, { x: 0.5 }, { zoom: 2, x: -0.1 }, { zoom: 2, y: "1" }].map((crop) => ({ ...choices.crops, "photo-3": crop }))],
-      layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }],
+      placesTaken: [null, [], 3, { "photo-3": null }, { "photo-3": "" }, { "photo-3": "photo-0", "photo-12": "photo-0" }],
+      layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
         { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }],
@@ -72,11 +81,12 @@ describe("readCollage", () => {
     }
   });
 
-  it("falls back to the background's color when its picture is gone, and forgets locks and crops of photos that are not there", () => {
-    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"], crops: { ...choices.crops, "photo-99": { zoom: 3 } } } }, new Set(["photo-3"]));
+  it("falls back to the background's color when its picture is gone, and forgets locks, crops and places of photos that are not there", () => {
+    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"], crops: { ...choices.crops, "photo-99": { zoom: 3 } }, placesTaken: { ...choices.placesTaken, "photo-12": "photo-99", "photo-99": "photo-12" } } }, new Set(["photo-3"]));
     expect(opened.background).toEqual({ kind: "solid", color: photoBackground.color, grain: 0.1 });
     expect(opened.lockedPhotoIds).toEqual(["photo-0"]);
     expect(opened.crops).toEqual(choices.crops);
+    expect(opened.placesTaken).toEqual(choices.placesTaken);
   });
 
   it("never throws, whatever part is replaced by whatever", () => {

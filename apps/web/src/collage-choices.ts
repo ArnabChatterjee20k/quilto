@@ -1,4 +1,4 @@
-import type { Arrangement, Background, CanvasSize, Collage, Layout, PhotoCrop } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, Layout, Photo, PhotoCrop } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -9,6 +9,11 @@ export interface CollageChoices {
   readonly lockedPhotoIds: readonly string[];
   /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
   readonly crops: Readonly<Record<string, PhotoCrop>>;
+  /**
+   * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
+   * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
+   */
+  readonly placesTaken: Readonly<Record<string, string>>;
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -46,6 +51,7 @@ export const startingChoices: CollageChoices = {
   photoIds: [],
   lockedPhotoIds: [],
   crops: {},
+  placesTaken: {},
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -129,7 +135,10 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
   const crops = Object.entries(choices.crops);
   const leftCrops = crops.filter(([id]) => !goneIds.has(id));
-  return { ...choices, photoIds: left, lockedPhotoIds, crops: leftCrops.length < crops.length ? Object.fromEntries(leftCrops) : choices.crops };
+  return {
+    ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    crops: leftCrops.length < crops.length ? Object.fromEntries(leftCrops) : choices.crops,
+  };
 }
 
 /** The crops with this one, or without the photo's own when it shows the usual part. The same object if nothing changes. */
@@ -141,7 +150,33 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
   return isUsual ? others : { ...others, [photoId]: crop };
 }
 
-export function photosSwapped({ photoIds, lockedPhotoIds }: CollageChoices, first: string, second: string): readonly string[] {
-  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return photoIds;
-  return photoIds.map((id) => (id === first ? second : id === second ? first : id));
+/** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own. */
+function withoutPlaces(placesTaken: CollageChoices["placesTaken"], goneIds: ReadonlySet<string>): CollageChoices["placesTaken"] {
+  const left: [string, string][] = [];
+  for (const id of Object.keys(placesTaken)) {
+    if (goneIds.has(id)) continue;
+    let place = placesTaken[id]!;
+    for (let i = 0; i < goneIds.size && goneIds.has(place); i++) place = placesTaken[place] ?? id;
+    if (place !== id && !goneIds.has(place)) left.push([id, place]);
+  }
+  return Object.fromEntries(left);
+}
+
+/** The photos as the engine should arrange them. The same list if none was swapped. */
+export function photosInPlaces(photos: readonly Photo[], { placesTaken }: CollageChoices): readonly Photo[] {
+  if (Object.keys(placesTaken).length === 0) return photos;
+  const byId = new Map(photos.map((photo) => [photo.id, photo]));
+  return photos.map((photo) => {
+    const place = byId.get(placesTaken[photo.id] ?? photo.id);
+    return place && place !== photo ? { ...photo, placeShape: place.width / place.height } : photo;
+  });
+}
+
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: CollageChoices, first: string, second: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
+  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken };
+  const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
+  return {
+    photoIds: photoIds.map((id) => (id === first ? second : id === second ? first : id)),
+    placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
+  };
 }

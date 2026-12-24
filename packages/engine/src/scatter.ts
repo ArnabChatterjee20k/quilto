@@ -1,7 +1,7 @@
 import type { Photo, Placements } from "./collage.ts";
 import { clamp } from "./arrangement.ts";
 import { masonryColumns } from "./masonry.ts";
-import { cellRatio, cut, placeSlices } from "./slices.ts";
+import { arrangeInPlaces, cellRatio, cut, placeSlices } from "./slices.ts";
 import type { Cut } from "./slices.ts";
 
 /** Degrees. Below the least, a photo looks like a mistake instead of turned. */
@@ -68,7 +68,7 @@ function unevenCells(
   photos: readonly Photo[], shape: number, x: number, y: number, width: number, height: number,
 ): { cells: Placements; roomAround: Float32Array } {
   const limited = photos.map((photo) => ({ ...photo, width: cellRatio(photo, 1 / 3, 3), height: 1 }));
-  const { parts } = masonryColumns(limited, { kind: "masonry", columns: "auto" }, shape);
+  const { parts } = arrangeInPlaces(limited, (as) => masonryColumns(as, { kind: "masonry", columns: "auto" }, shape)) as Cut;
   const columns = parts.map((column) => (column as Cut).parts as number[]);
   const widths = parts.map((_, column) => about1(column, 4, UNEVEN_WIDTHS));
   const allWidths = widths.reduce((sum, each) => sum + each, 0);

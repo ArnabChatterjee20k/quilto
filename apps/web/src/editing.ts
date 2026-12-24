@@ -107,10 +107,16 @@ function isSameByHand(first: CollageChoices, second: CollageChoices): boolean {
   return fewer.every((tile, i) => tile === more[i]);
 }
 
+function isSamePlacesTaken(first: CollageChoices["placesTaken"], second: CollageChoices["placesTaken"]): boolean {
+  const ids = Object.keys(first);
+  return first === second || (ids.length === Object.keys(second).length && ids.every((id) => first[id] === second[id]));
+}
+
 function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   const isSameList = (one: readonly string[], other: readonly string[]) => one === other || (one.length === other.length && one.every((id, i) => id === other[i]));
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
-    && isSameCrops(first.crops, second.crops) && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
+    && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
+    && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && first.background === second.background;
 }

@@ -48,6 +48,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   photoIds: ids,
   lockedPhotoIds: ids,
   crops,
+  placesTaken,
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -103,6 +104,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
       ...choices,
       lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
       crops: Object.fromEntries(Object.entries(choices.crops).filter(([id]) => inCollage.has(id))),
+      placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).filter(([id, place]) => inCollage.has(id) && inCollage.has(place))),
       background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
     },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
@@ -174,6 +176,14 @@ function crops(value: unknown): Record<string, PhotoCrop> {
   return Object.fromEntries(entries.map(([photoId, crop]) => [id(photoId), photoCrop(crop)]));
 }
 
+function placesTaken(value: unknown): Record<string, string> {
+  const entries = Object.entries(fieldsOf(value) ?? {});
+  if (!fieldsOf(value) || entries.length > MOST_PHOTOS) throw new Unreadable();
+  const read = entries.map(([photoId, place]) => [id(photoId), id(place)] as const);
+  if (new Set(read.map(([, place]) => place)).size < read.length) throw new Unreadable();
+  return Object.fromEntries(read);
+}
+
 function photoCrop(value: unknown): PhotoCrop {
   const { zoom, x, y } = fieldsOf(value) ?? {};
   return {
@@ -183,13 +193,17 @@ function photoCrop(value: unknown): PhotoCrop {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, at } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
     case "masonry": return { kind, columns: count(columns) };
     case "justified": return { kind, rows: count(rows) };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
+    case "feature":
+      if (at !== "corner" && at !== "center") throw new Unreadable();
+      return { kind, at };
+    case "scatter": return { kind };
     default: throw new Unreadable();
   }
 }
