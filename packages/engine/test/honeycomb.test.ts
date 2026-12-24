@@ -120,7 +120,11 @@ describe.each(kinds)("%s", (kind) => {
     const placements = placePhotos(input, shown);
     const arrangement = arrangementFrom(input, placements, shown.canvas, undefined, outlineOf(shown));
     expect(arrangement.outline).toBe(outline[kind]);
-    expect(matchPhotos(arrangement, photos(10)).outline).toBe(outline[kind]);
+    const more = matchPhotos(arrangement, [...input, { id: "wide", width: 900, height: 200 }]);
+    expect(more.outline).toBe(outline[kind]);
+    // A new one is as regular as the others, whatever the photo's shape.
+    const added = more.tiles.at(-1)!;
+    expect([added.photoId, added.width / added.height]).toEqual(["wide", expect.closeTo(kind === "circles" ? 1 : Math.sqrt(3) / 2, 9)]);
     placeTiles(arrangement, shown.canvas).placements.forEach((value, i) => expect(value).toBeCloseTo(placements[i]!, 2));
     // Their rectangles overlap, but the photos don't, so there is none to pass.
     for (const { id } of input) expect(restackTile(arrangement, shown.canvas, id, "forward")).toBe(arrangement);

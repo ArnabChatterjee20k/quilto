@@ -740,6 +740,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   pointer-events: none;
 }
 
+/* In one row with usual letters. Wider ones get a second row. */
 #photo-toolbar {
   flex-wrap: wrap;
   justify-content: center;
@@ -1167,10 +1168,6 @@ ui-checkbox svg {
   gap: 8px;
 }
 
-#layout {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .tiles ui-segmented-control-item {
   display: flex;
   flex-direction: column;
@@ -1196,6 +1193,19 @@ ui-checkbox svg {
 
 .tiles svg {
   fill: #a9a7a3;
+}
+
+/* Lower on phones, where a third row would hide that there is more below. */
+@media (width < 600px), (height <= 520px) {
+  #layout ui-segmented-control-item {
+    gap: 3px;
+    padding: 6px 2px 5px;
+  }
+
+  #layout svg {
+    width: 36px;
+    height: 28px;
+  }
 }
 
 #size ui-segmented-control-item {
@@ -1783,6 +1793,51 @@ body[data-keyboard] {
   }
 }
 
+/* With little room, the kinds of background are in one row that scrolls and the sliders come after the choices, so that some of those are in sight. */
+@media (width < 880px), (height <= 520px) {
+  #background-tab {
+    flex-wrap: nowrap;
+    margin: 0 -20px;
+    padding: 0 48px 0 20px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* The last ones fade out, so it shows that there are more. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  }
+
+  #background-tab ui-segmented-control-item {
+    flex: none;
+  }
+
+  #background-tab ui-segmented-control-item:focus-visible {
+    outline-offset: -2px;
+  }
+
+  #background-adjustments {
+    position: static;
+  }
+
+  #background-problem,
+  .swatches input {
+    scroll-margin-bottom: 20px;
+  }
+}
+
+@media (width < 880px) and (height < 800px), (height <= 520px) {
+  aside > details > summary {
+    min-height: 44px;
+  }
+
+  .controls:has(#background-tab) {
+    gap: 10px;
+  }
+
+  .swatch-group:has(#suggested-backgrounds) h2 {
+    display: none;
+  }
+}
+
 /* Next to the zoom buttons there is less room for messages, and on a phone none. */
 @container (width < 1000px) {
   .message {
@@ -1791,9 +1846,9 @@ body[data-keyboard] {
   }
 }
 
-/* With Make large in it, the toolbar fits in one row from 520px on. */
+/* With Make large or Bring to front in it, the toolbar needs more room. */
 @container (width < 1180px) {
-  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
     column-gap: 0;
 
     & button {
@@ -1808,12 +1863,12 @@ body[data-keyboard] {
 }
 
 @container (width < 740px) {
-  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
   }
 
-  #photo-toolbar:not([hidden]):has([data-photo="enlarge"]:not([hidden])) ~ #zoom {
+  #photo-toolbar:not([hidden]):has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) ~ #zoom {
     display: none;
   }
 }
@@ -1827,9 +1882,12 @@ body[data-keyboard] {
     padding: 0 9px;
   }
 
-  [data-photo="arrange"] span,
-  [data-photo="lock"] .place {
+  #photo-toolbar .more {
     display: none;
+  }
+
+  #photo-toolbar .more + span {
+    text-transform: capitalize;
   }
 }
 
@@ -1847,6 +1905,48 @@ body[data-keyboard] {
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
+  }
+
+  /* One row that scrolls where it is too narrow, because a second one would shrink the collage. */
+  #photo-toolbar {
+    flex-wrap: nowrap;
+    justify-content: start;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding: 0 56px 0 8px; /* What gets the focus must not stop below Done. */
+    scrollbar-width: none;
+  }
+
+  @media (pointer: fine) {
+    #photo-toolbar {
+      scrollbar-width: thin;
+    }
+  }
+
+  #photo-toolbar button {
+    flex: none;
+  }
+
+  /* Always in reach. What scrolls below it fades out. */
+  #photo-toolbar [data-photo="done"] {
+    position: sticky;
+    right: -8px;
+    border-radius: 0;
+    background: var(--floating);
+    box-shadow: -4px 0 4px var(--floating);
+  }
+
+  /* Low, so the collage keeps its size. */
+  #saving {
+    padding: 0 4px 0 16px;
+  }
+
+  #saving ui-progress {
+    gap: 5px;
+  }
+
+  #saving-result {
+    padding-block: 0;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
@@ -1868,13 +1968,20 @@ body[data-keyboard] {
   }
 }
 
-@container (width < 400px) {
+@container (width < 480px) {
   #photo-toolbar button {
-    padding: 0 6px;
+    min-width: 42px;
+    padding: 0 4px;
+  }
+}
+
+@container (width < 400px) {
+  #crop-toolbar button {
+    padding: 0 10px;
   }
 
   #crop-toolbar ui-slider-control {
-    width: 120px;
+    width: 104px;
   }
 }
 

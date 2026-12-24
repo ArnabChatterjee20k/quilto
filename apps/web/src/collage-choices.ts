@@ -1,4 +1,4 @@
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoCrop } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -14,6 +14,8 @@ export interface CollageChoices {
    * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
    */
   readonly placesTaken: Readonly<Record<string, string>>;
+  /** The photo that the person made large, until they swap it. While it is the first one, Shuffle leaves it there. */
+  readonly enlargedPhotoId: string | null;
   /** In Freeform, the layout it started from and can start again from. */
   readonly layout: Layout;
   readonly isFreeform: boolean;
@@ -31,6 +33,8 @@ export interface CollageChoices {
   readonly margin: number;
   /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
   readonly corners: number;
+  /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
+  readonly photoStyle: PhotoStyle;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -54,6 +58,7 @@ export const startingChoices: CollageChoices = {
   lockedPhotoIds: [],
   crops: {},
   placesTaken: {},
+  enlargedPhotoId: null,
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
   arrangement: null,
@@ -62,6 +67,7 @@ export const startingChoices: CollageChoices = {
   gap: "auto",
   margin: 56,
   corners: 0,
+  photoStyle: {},
   background: solid("#ffffff"),
   texts: [],
 };
@@ -117,7 +123,15 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(choices.margin),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
+    photoStyle: styleInCanvasPixels(choices.photoStyle, pixels),
     background: inCanvasPixels(choices.background, canvas),
+  };
+}
+
+function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths: number) => number): PhotoStyle {
+  return {
+    ...(shadow && { shadow: { ...shadow, softness: pixels(shadow.softness), distance: pixels(shadow.distance) } }),
+    ...(frame && { frame: { ...frame, width: pixels(frame.width) } }),
   };
 }
 
@@ -176,12 +190,15 @@ export function photosInPlaces(photos: readonly Photo[], { placesTaken }: Collag
   });
 }
 
-export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: CollageChoices, first: string, second: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
-  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken };
+type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "enlargedPhotoId">;
+
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, enlargedPhotoId }: CollageChoices, first: string, second: string): PhotoOrder {
+  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken, enlargedPhotoId };
   const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
   return {
     photoIds: photoIds.map((id) => (id === first ? second : id === second ? first : id)),
     placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
+    enlargedPhotoId: first === enlargedPhotoId || second === enlargedPhotoId ? null : enlargedPhotoId,
   };
 }
 
@@ -189,9 +206,9 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken }: Collage
  * Trades two places like `photosSwapped`, but arranges both photos in their own shapes: the large photo should show as much
  * of itself as it can, although that moves others. Other swapped photos keep the places they took.
  */
-export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): Pick<CollageChoices, "photoIds" | "placesTaken"> {
+export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): PhotoOrder {
   const { photoIds } = photosSwapped(choices, photoId, largeId);
   if (photoIds === choices.photoIds) return choices;
   const { [photoId]: _, [largeId]: __, ...placesTaken } = choices.placesTaken;
-  return { photoIds, placesTaken };
+  return { photoIds, placesTaken, enlargedPhotoId: photoId };
 }

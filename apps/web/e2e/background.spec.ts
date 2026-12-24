@@ -443,14 +443,14 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
   const changes = () => page.locator("label", { has: page.getByRole("radio", { name: "Deckchair" }) }).locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
     const { data } = canvas.getContext("2d")!.getImageData(0, 48, 96, 1);
     let count = 0;
-    for (let x = 1, isDark = data[0]! < 150; x < 96; x++) if (data[x * 4]! < 150 !== isDark) (isDark = !isDark), count++;
+    for (let x = 1, isDark = data[0]! < 215; x < 96; x++) if (data[x * 4]! < 215 !== isDark) (isDark = !isDark), count++;
     return count;
   });
   await expect.poll(changes).toBeGreaterThanOrEqual(5);
   expect(await changes()).toBeLessThanOrEqual(7);
   const patterns = page.locator("#background-choices canvas");
   const drawnCount = () => patterns.evaluateAll((all) => all.filter((canvas) => (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(48, 48, 1, 1).data[3]! > 0).length);
-  await expect.poll(drawnCount).toBe(12);
+  await expect.poll(drawnCount).toBe(patternChoices.length);
 
   await openTab(page, "Color");
   await page.evaluate(() => {
@@ -476,7 +476,7 @@ test("swatches: patterns show a few shapes, a late one doesn't cover a newer col
   }, files[0]!.buffer.toString("base64"));
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   await openTab(page, "Pattern");
-  await expect.poll(drawnCount).toBe(12);
+  await expect.poll(drawnCount).toBe(patternChoices.length);
 });
 
 test("a photo picked while the Photo tab is open comes first, and focus stays in a list that is built again", async ({ page }) => {
@@ -752,6 +752,29 @@ test("the small picture of a background shows its blur after its photo is remove
 for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
   test.describe(`on a phone of ${viewport.width} x ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
+
+    test("opening Background shows its kinds and a row of choices, whatever the background is", async ({ page }) => {
+      await start(page, ["#d02020", "#2050d0"]);
+      const heading = page.locator("aside > details > summary", { hasText: "Background" });
+      for (const [kind, name] of [["Color", "Navy"], ["Gradient", "Carnival"], ["Pattern", "Picnic"], ["From your photos", "Color mix from your photos"], ["Photo", "photo 1.jpg"], ["None", "Transparent"]] as const) {
+        await openTab(page, kind);
+        const choice = kind === "Color" ? page.locator("#background-color [value='#263b5e'] button") : page.locator("#background-choices label", { has: page.getByRole("radio", { name }) });
+        await choice.click();
+        await page.locator("#background-tab").evaluate((row) => (row.scrollLeft = 0));
+        await heading.tap();
+        await page.locator("aside").evaluate((panel) => (panel.scrollTop = 0));
+        await heading.tap();
+        const covered = () => page.evaluate((kind) => {
+          const shown = [document.querySelector("aside > details[open] > summary")!, document.querySelector(`#background-tab [data-checked]`)!, document.querySelector(kind === "Color" ? "#background-color ui-color-picker-swatch-item button" : "#background-choices label")!];
+          return shown.filter((element) => {
+            const { left, top, right, bottom } = element.getBoundingClientRect();
+            const corners = [[left + 6, top + 6], [right - 6, top + 6], [left + 6, bottom - 6], [right - 6, bottom - 6]] as const;
+            return !corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
+          }).map((element) => element.textContent || element.className || element.localName);
+        }, kind);
+        await expect.poll(covered, kind).toEqual([]);
+      }
+    });
 
     test("opening a section shows it from its heading", async ({ page }) => {
       await addPhotos(page, ["#d02020", "#2050d0"], "2 photos");
