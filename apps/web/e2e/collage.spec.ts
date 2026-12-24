@@ -114,6 +114,28 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
   });
 }
 
+test("the first photos don't wait for shadows and frames, and the first preset that has them is ready", async ({ page }) => {
+  test.slow(); // All previews are drawn first.
+  await page.addInitScript(() => {
+    const { shaderSource } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+      const { dataset } = document.documentElement;
+      if (source.includes("#define STYLED")) dataset.styles = `${dataset.styles ?? ""}made `;
+      shaderSource.call(this, shader, source);
+    };
+  });
+  await page.reload();
+  const html = page.locator("html");
+  await page.waitForTimeout(1500);
+  await expect(html).not.toHaveAttribute("data-styles");
+  await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  await expect(html).toHaveAttribute("data-styles", "made made "); // By the previews, one for each half of the program.
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
+  await page.waitForTimeout(300);
+  await expect(html).toHaveAttribute("data-styles", "made made ");
+});
+
 test("a photo with EXIF rotation is shown upright", async ({ page }) => {
   await choose(page, await generatePhotos(page, [
     { name: "turned.jpg", width: 800, height: 600, topColor: "#d02020", color: "#2050d0", orientation: 6 },
