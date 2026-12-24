@@ -4486,6 +4486,37 @@ test("a tap on the unit beside a photo's size changes it, so the number keyboard
   await expect(width).toHaveValue(/%$/);
 });
 
+test("a photo is exactly as large as it was typed, also when fewer digits are shown", async ({ page }) => {
+  await startFreeform(page, 4);
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "50 × 70 cm" }).click();
+  await openSection(page, "Layout");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Keep shape" }).click();
+  const [width, height] = ["Photo width", "Photo height"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator];
+  await width.fill("4 in");
+  await width.press("Enter");
+  await height.fill("6 in");
+  await height.press("Tab");
+  await expect(width).toHaveValue(/^10\.2/);
+  await expect(height).toHaveValue(/^15\.2/);
+  await page.locator("#tile-shape .unit").first().click();
+  await expect(width).toHaveValue("4");
+  await expect(height).toHaveValue("6");
+  // Going through a field changes nothing, and an arrow key goes on from what is shown.
+  const undo = await undoTitle(page);
+  await page.locator("#tile-shape .unit").first().click();
+  await page.locator("#tile-shape .unit").first().click();
+  await expect(width).toHaveValue(/^10\.2/);
+  await width.focus();
+  await page.keyboard.press("Tab");
+  expect(await undoTitle(page)).toBe(undo);
+  await width.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(width).toHaveValue(/^10\.3/);
+});
+
 test("arrow keys in a photo's number field change the number, not where the photo is", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   await page.mouse.click(first.x, first.y);

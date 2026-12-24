@@ -17,6 +17,8 @@ const LARGEST = 1.2;
 /** What a tap on the unit goes through. */
 const UNITS = ["cm", "in", "%"] as const;
 type PhotoUnit = (typeof UNITS)[number];
+/** Typed numbers keep this much. Only what is shown is rounded. */
+const TYPED_STEP = 1e-6;
 const unitNames = { cm: "cm", in: "inches", "%": "percent" } as const;
 
 export interface FreeformSettings {
@@ -68,7 +70,9 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
     // At the smallest size nothing changes, so no frame would bring the slider back. It takes its new number after this event.
     slider.addEventListener("valuechange", () => queueMicrotask(showShape));
     joinDrags(field, label);
-    createTypedNumber(field, format, units, (value) => {
+    for (const [type, isPressed] of [["keydown", true], ["keyup", false], ["focusout", false]] as const)
+      field.addEventListener(type, ({ key }: Partial<KeyboardEvent>) => (field.step = isPressed && /^(Arrow|Page)/.test(key ?? "") ? slider.step : TYPED_STEP), { capture: true });
+    createTypedNumber(field, { ...format, maximumFractionDigits: 6 }, units, (value) => {
       const arrangement = reshaped(value);
       const [before, after] = [freeform.arrangement, arrangement].map(({ tiles }) => tiles.find(({ photoId }) => photoId === shownPicked));
       const isSame = before?.width === after?.width && before?.height === after?.height && before?.angle === after?.angle;
@@ -103,7 +107,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
       slider.dataset.max = `${max}`;
       const field = fieldOf(slider);
       Object.assign(slider, { format, min, max, step });
-      Object.assign(field, { format: sheet ? { maximumFractionDigits: 2, useGrouping: false } : format, min, max, step, smallStep: step });
+      Object.assign(field, { format: { ...(sheet ? { useGrouping: false } : format), maximumFractionDigits: 6 }, min, max, step: TYPED_STEP, smallStep: step });
       field.querySelector("input")!.ariaLabel = `Photo ${side} in ${unitNames[unit]}`;
     }
   }
