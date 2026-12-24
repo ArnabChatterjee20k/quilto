@@ -61,6 +61,14 @@ for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005]] as const)
     await expectSavedAsShown(page, edges);
   });
 
+test("a collage with a shadow and paper frames is saved as it is on screen", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  await expectSavedAsShown(page);
+});
+
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await setSlider(page, "Rounded corners", "Photo style", "ArrowRight", 30);

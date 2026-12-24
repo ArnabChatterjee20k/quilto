@@ -1103,6 +1103,40 @@ ui-checkbox svg {
   border-radius: 2px;
 }
 
+.style-group {
+  display: grid;
+  gap: 12px;
+}
+
+/* A small photo on a light sheet, because a shadow and white paper need one to show. */
+.styles {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.styles i {
+  box-sizing: border-box;
+  width: 38px;
+  height: 30px;
+  margin: 8px 0 6px;
+  border: 0;
+  border-radius: 1px;
+  background: linear-gradient(#e9a26f 55%, #35566b 55%);
+}
+
+.styles ui-segmented-control-item {
+  position: relative;
+  isolation: isolate;
+}
+
+.styles ui-segmented-control-item::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 6px 6px 27px;
+  border-radius: 6px;
+  background: #cfcac1;
+}
+
 ui-slider,
 .typed-slider {
   display: grid;
@@ -1194,7 +1228,7 @@ ui-color-picker-swatch-item button {
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
 }
 
-ui-color-picker-swatch-item[data-selected] button {
+ui-color-picker-swatch-item button[data-selected] {
   outline: 2.5px solid var(--accent);
   outline-offset: 2px;
 }
@@ -1360,7 +1394,7 @@ ui-color-picker-input input {
 }
 
 /* The picker shows a color that isn't in use. */
-ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
+ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
   outline: 0;
 }
 

@@ -66,7 +66,7 @@ export function createPresetStrip(
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, corners, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(keepBackground.checked ? {} : { background }) };
+    return { corners, photoStyle: {}, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(keepBackground.checked ? {} : { background }) };
   }
 
   function choose(presetId: string): void {
@@ -256,5 +256,5 @@ function isInOrder(some: readonly Photo[], photos: readonly Photo[]): boolean {
 }
 
 function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
-  return one.layout === other.layout && one.isFreeform === other.isFreeform && one.gap === other.gap && one.margin === other.margin && one.corners === other.corners && one.background === other.background;
+  return one.layout === other.layout && one.isFreeform === other.isFreeform && one.gap === other.gap && one.margin === other.margin && one.corners === other.corners && JSON.stringify(one.photoStyle) === JSON.stringify(other.photoStyle) && one.background === other.background;
 }

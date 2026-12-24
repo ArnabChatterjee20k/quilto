@@ -2646,6 +2646,40 @@ test("a padlock is never beside the collage", async ({ page }) => {
   ]);
 });
 
+test("a turned photo in a paper frame is outlined where it shows, and follows the pointer while it is cropped", async ({ page }) => {
+  await startWithOnePhoto(page);
+  await openSection(page, "Photo style");
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  const ring = await boxOf(page, "#picked-ring");
+  await dragHandle(page, "turn", { x: ring.height / 2 + 30, y: ring.height / 2 + 30 });
+  const paper = await boxOf(page, "#picked-ring");
+  expect(paper.width / paper.height).toBeCloseTo(ring.height / ring.width, 1); // By a quarter.
+  await page.getByRole("button", { name: "Crop" }).click();
+  await page.locator("#crop-toolbar").getByRole("slider").focus();
+  for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowRight");
+  await nextFrame(page);
+  const [frame, whole] = [await boxOf(page, "#crop-frame"), await boxOf(page, "#crop-whole")];
+  expect(whole.width).toBeGreaterThan(frame.width + 40);
+  await drag(page, middleOf(frame), { x: middleOf(frame).x + 15, y: middleOf(frame).y - 10 });
+  await nextFrame(page);
+  const moved = await boxOf(page, "#crop-whole");
+  expect(Math.abs(moved.x - whole.x - 15)).toBeLessThan(1);
+  expect(Math.abs(moved.y - whole.y + 10)).toBeLessThan(1);
+
+  const zoom = await zoomLevel(page);
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.keyboard.press("Escape");
+  await nextFrame(page);
+  expect(await zoomLevel(page)).toBe(zoom); // So that the outline can be compared with what is drawn now.
+  const { x, y } = middleOf(frame);
+  const [left, right, top, bottom] = [frame.x, frame.x + frame.width, frame.y, frame.y + frame.height];
+  await expectColors(page, [
+    ...[{ x: left + 3, y }, { x: right - 3, y }, { x, y: top + 3 }, { x, y: bottom - 3 }].map((point) => [point, colors[0]!] as const),
+    ...[{ x: left - 3, y }, { x: right + 2, y }, { x, y: top - 2 }, { x, y: bottom + 2 }].map((point) => [point, "#fbf9f2"] as const),
+  ]);
+  expect(left - paper.x).toBeGreaterThan((paper.x + paper.width - right) * 1.5); // The wide edge was below the photo.
+});
+
 test("the padlock of a turned photo is in the first of its own corners that is on the collage", async ({ page }) => {
   const { x, y, width, height } = await startWithOnePhoto(page);
   const canvasBox = await wholeCanvas(page);

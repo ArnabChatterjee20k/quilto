@@ -224,6 +224,25 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a turned photo in paper gets a sharper copy only where it is seen, not where its paper is"() {
+    const stage = openStage(200, 200);
+    await stage.set("photo-0", photo(64, 64, () => RED), { width: 4096, height: 4096 });
+    const { y: narrow, height } = photoArea(200, 200, 0, PAPER);
+    const wide = 200 - narrow - height;
+    // The wide edge of the paper is below the photo, and turned by half a circle above it.
+    for (const [angle, above, below] of [[0, narrow, wide], [180, wide, narrow]] as const) {
+      show(stage, { frame: PAPER }, [0, 0, 200, 200], {}, [angle]);
+      for (const [edge, isAtTop] of [[above, true], [below, false]] as const) {
+        const seen = (narrow + wide) / 2; // Only past the narrow edge there is some of the photo.
+        const scale = 200 / seen;
+        stage.renderer.setView({ scale, offsetX: -90 * scale, offsetY: isAtTop ? 0 : -(200 - seen) * scale });
+        stage.renderer.draw();
+        expectEqual(stage.renderer.updateSharperCopies().length, edge < seen ? 1 : 0, `copies asked for at ${angle} degrees at the ${isAtTop ? "top" : "bottom"}`);
+      }
+      stage.renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+    }
+  },
+
   async "a framed photo's sharper copy fits what the frame leaves"() {
     const stage = openStage(400, 300);
     const draw = (x: number, y: number): Color => [x >> 2 & 255, y >> 2 & 255, (x >> 5) + (y >> 5) & 1 ? 255 : 0, 255];

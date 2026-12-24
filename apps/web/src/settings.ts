@@ -1,11 +1,13 @@
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import type { FeatureLayout, Layout } from "@quilto/engine";
+import type { FeatureLayout, Layout, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { cornersChoice, cornersFor, gapFor, mostSpacing } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
+import { styleInWords } from "./photo-style-choices.ts";
+import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
 const MOST_ROWS_OR_COLUMNS = 60;
@@ -39,6 +41,7 @@ export interface Settings {
 /** What the layout made of the choices. */
 export interface DrawnLayout {
   readonly ids: readonly string[];
+  readonly placements: Placements;
   readonly rowsOrColumns: number;
   /** The first photo is in the top left corner. */
   readonly startsInCorner: boolean;
@@ -75,6 +78,7 @@ export function createSettings(
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
+  const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -112,7 +116,7 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
-    show(choices, { ids: { length: photoCount }, rowsOrColumns: drawnCount, startsInCorner }) {
+    show(choices, { ids: { length: photoCount }, placements, rowsOrColumns: drawnCount, startsInCorner }) {
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
@@ -150,7 +154,8 @@ export function createSettings(
 
       summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, gap ${drawnGap}` : name);
       summarize("size", choices.size);
-      summarize("photo-style", `Corners ${drawnCorners}`);
+      summarize("photo-style", styleInWords(drawnCorners, choices.photoStyle));
+      photoStylePanel.show(choices, placements);
       backgroundPanel.show(choices);
     },
   };

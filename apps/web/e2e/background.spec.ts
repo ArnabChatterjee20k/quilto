@@ -233,7 +233,7 @@ test("an image of the person's own fills, fits and repeats, with a color behind 
   await expect(summary(page)).toHaveText("Your image");
   const [green, white] = [[0x20, 0xa0, 0x40], [255, 255, 255]];
   await expectMargin(page, MARGIN_POINTS.map(() => green), 4);
-  await expect(page.locator("ui-color-picker")).toBeHidden();
+  await expect(page.locator("#background-color")).toBeHidden();
   await page.getByRole("radio", { name: "Whole image" }).click();
   // Six times as wide as high, it leaves bands above and below.
   await expectMargin(page, MARGIN_POINTS.map(([, y]) => (y === 0.5 ? green : white)), 4);
@@ -246,7 +246,7 @@ test("an image of the person's own fills, fits and repeats, with a color behind 
   await page.getByRole("radio", { name: "Fill" }).click();
   await page.locator("#background-file").setInputFiles(await clearImage(page, "half.png", true));
   await expectMargin(page, MARGIN_POINTS.map(([x]) => (x < 0.5 ? [0, 0, 0] : x === 0.5 ? undefined : [0x26, 0x3b, 0x5e])), 4);
-  await expect(page.locator("ui-color-picker")).toBeVisible();
+  await expect(page.locator("#background-color")).toBeVisible();
   await expect(page.locator("#background-choices input")).toHaveCount(2);
   await choose(page, "wide.jpg");
   await expectMargin(page, MARGIN_POINTS.map(() => green), 4);

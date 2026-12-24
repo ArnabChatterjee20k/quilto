@@ -46,7 +46,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const tabs = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-tab");
   const fit = element<HTMLElementTagNameMap["ui-segmented-control"]>("background-fit");
   const part = element<HTMLElementTagNameMap["ui-segmented-control"]>("pattern-part");
-  const picker = document.querySelector("ui-color-picker")!;
+  const picker = element<HTMLElementTagNameMap["ui-color-picker"]>("background-color");
   const choicesArea = element("background-choices");
   const file = element<HTMLInputElement>("background-file");
   const problem = element("background-problem");
