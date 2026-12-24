@@ -19,6 +19,8 @@ export interface PhotoCommands {
   drop(): void;
   /** The drag was interrupted: everything is as it was before. */
   putBack(): void;
+  /** The finger didn't rest after all: as if the last `pickUp` never was, also for what was picked before. */
+  takeBackPickUp(): void;
   /** One photo is being cropped, so the wheel and two fingers are for it instead of the view. */
   readonly isCropping: boolean;
   /** Two fingers are on it. `drop` ends it. */
@@ -78,6 +80,8 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   /** When the browser noticed the press, which can be long before a busy page hears of it. */
   let pressedTime = 0;
   let isCarrying = false;
+  /** Where a finger rested that carries something and hasn't moved on yet, as far as the page knows. */
+  let restedAt: Point | undefined;
   let isPanning = false;
   let isPinchingPhoto = false;
   let beganInCrop = false;
@@ -95,19 +99,21 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   };
   const stopPressing = () => {
     clearTimeout(holding);
-    holding = pressedAt = undefined;
+    holding = pressedAt = restedAt = undefined;
   };
   const pickUpRested = (at: Point) => {
     clearTimeout(holding);
     holding = undefined;
     if (isLeftOver()) return;
     isCarrying = photos.pickUp(at, "rested finger") === "carries photo";
-    if (isCarrying) stopPressing();
+    if (!isCarrying) return;
+    stopPressing();
+    restedAt = at;
   };
-  /** Each part of a move has its own time, so a finger that moved at once didn't rest, however late the page hears of it. */
-  const hasRested = (event: PointerEvent, from: Point) => {
+  /** How long the finger rested before this move, if the browser tells. Each part of a move has its own time, however late the page hears of it. */
+  const restBefore = (event: PointerEvent, from: Point) => {
     const firstPart = event.getCoalescedEvents?.().find((part) => isDrag(from, pointAt(part)));
-    return firstPart !== undefined && firstPart.timeStamp - pressedTime >= HOLD_MS;
+    return firstPart && firstPart.timeStamp - pressedTime;
   };
   const putBack = () => {
     if (isCarrying || isPinchingPhoto) photos.putBack();
@@ -142,8 +148,18 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   element.addEventListener("pointermove", (event) => {
     if (!pointers.has(event.pointerId) || isLeftOver()) return;
     const at = pointAt(event);
+    if (restedAt && isDrag(restedAt, at)) {
+      const from = restedAt;
+      restedAt = undefined;
+      if ((restBefore(event, from) ?? HOLD_MS) < HOLD_MS) { // The page was busy, and its timer ran before it heard of this.
+        photos.takeBackPickUp();
+        isCarrying = false;
+        pressedAt = from;
+        pointers.set(event.pointerId, from);
+      }
+    }
     if (pressedAt && !isDrag(pressedAt, at)) return;
-    if (pressedAt && holding !== undefined && hasRested(event, pressedAt)) pickUpRested(pressedAt); // The page was too busy to notice the rest.
+    if (pressedAt && holding !== undefined && (restBefore(event, pressedAt) ?? 0) >= HOLD_MS) pickUpRested(pressedAt); // The page was too busy to notice the rest.
     if (pressedAt) {
       const drag = isSpaceDown ? "moves view" : photos.pickUp(pressedAt, event.pointerType === "touch" ? "finger" : "mouse");
       isCarrying = drag === "carries photo";

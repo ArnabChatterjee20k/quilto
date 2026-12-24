@@ -38,6 +38,7 @@
             <ui-segmented-control-item value="large-print"><span>Large print</span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
           <p id="print-note" aria-live="polite"></p>
+          <button type="button" id="show-soft-photo" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -155,10 +156,14 @@
         <button type="button" class="quiet" data-photo="enlarge" aria-label="Make large" hidden><span class="more">Make </span><span>large</span></button>
         <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
         <button type="button" class="quiet" data-photo="crop">Crop</button>
+        <button type="button" class="quiet" data-photo="replace" aria-label="Replace with another photo">Replace</button>
         <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
         <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
         <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
-        <button type="button" class="quiet" data-photo="remove">Remove</button>
+        <button type="button" class="quiet" data-photo="remove" aria-label="Remove">
+          <span>Remove</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10M8.5 9v4.5M11.5 9v4.5" /></svg>
+        </button>
         <button type="button" class="quiet accent" data-photo="done">Done</button>
       </div>
 
@@ -547,6 +552,102 @@
             </ui-slider-control>
           </ui-slider>
           <p id="no-corners" hidden></p>
+          <div class="style-group">
+            <h2>Shadow</h2>
+            <ui-segmented-control id="shadow" class="tiles styles" aria-label="Shadow" default-value="none">
+              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
+              <ui-segmented-control-item value="soft"><i style="box-shadow: 0 2px 5px rgb(0 0 0 / 45%)"></i>Soft</ui-segmented-control-item>
+              <ui-segmented-control-item value="strong"><i style="box-shadow: 0 4px 7px 1px rgb(0 0 0 / 80%)"></i>Strong</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="shadow-note" hidden>A shadow hardly shows on this dark background. A frame lifts the photos more.</p>
+          </div>
+          <div class="style-group">
+            <h2>Frame</h2>
+            <ui-segmented-control id="frame" class="tiles styles" aria-label="Frame" default-value="none">
+              <ui-segmented-control-item value="none"><i></i>None</ui-segmented-control-item>
+              <ui-segmented-control-item value="border"><i style="border: 2px solid #1b1b1c"></i>Border</ui-segmented-control-item>
+              <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
+              <ui-segmented-control-item value="paper"><i style="border: 3px solid #fbf9f2; border-bottom-width: 10px"></i>Paper</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-slider id="frame-width" min="0.5" max="40" step="0.5" default-value="5" hidden>
+              <div class="row"><span>Frame width</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Frame width"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-color-picker id="frame-color" aria-label="Frame color" default-value="#ffffff" hidden>
+              <ui-color-picker-swatches aria-label="Frame colors">
+                <ui-color-picker-swatch-item id="frame-white" value="#ffffff" aria-label="White" title="White"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="frame-cream" value="#f3ece0" aria-label="Cream" title="Cream"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="frame-gold" value="#d6b271" aria-label="Gold" title="Gold"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="frame-rose" value="#e8b4a0" aria-label="Rose" title="Rose"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="frame-navy" value="#263b5e" aria-label="Navy" title="Navy"></ui-color-picker-swatch-item>
+                <ui-color-picker-swatch-item id="frame-ink" value="#1b1b1c" aria-label="Ink" title="Ink"></ui-color-picker-swatch-item>
+              </ui-color-picker-swatches>
+              <details>
+                <summary>Your own color</summary>
+                <ui-color-picker-area><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area>
+                <ui-color-picker-slider channel="hue"><ui-color-picker-slider-thumb></ui-color-picker-slider-thumb></ui-color-picker-slider>
+                <ui-color-picker-input><input aria-label="Frame color code" spellcheck="false" /></ui-color-picker-input>
+              </details>
+            </ui-color-picker>
+          </div>
+        </div>
+      </details>
+
+      <details name="settings" id="photo-colors-section">
+        <summary><span>Photo colors</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="photo-looks" class="tiles" aria-label="Photo colors" default-value="original"></ui-segmented-control>
+          <ui-slider id="brightness" min="-100" max="100" default-value="0">
+            <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Brightness"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <ui-slider id="contrast" min="-100" max="100" default-value="0">
+            <div class="row"><span>Contrast</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Contrast"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <ui-slider id="saturation" min="-100" max="100" default-value="0">
+            <div class="row"><span>Saturation</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Saturation"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <ui-slider id="warmth" min="-100" max="100" default-value="0">
+            <div class="row"><span>Warmth</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Warmth"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
+          <p id="no-warmth" hidden>Black and white photos have no warmth to change.</p>
+          <ui-slider id="fade" min="0" max="100" default-value="0">
+            <div class="row"><span>Fade</span><ui-slider-value></ui-slider-value></div>
+            <ui-slider-control>
+              <ui-slider-track>
+                <ui-slider-indicator></ui-slider-indicator>
+                <ui-slider-thumb aria-label="Fade"></ui-slider-thumb>
+              </ui-slider-track>
+            </ui-slider-control>
+          </ui-slider>
         </div>
       </details>
 
@@ -610,8 +711,9 @@
       <p id="credits">Faces are found with <a href="./licenses/yunet.txt" target="_blank" rel="noopener">YuNet</a>, on this device only.</p>
     </aside>
 
-    <div id="drop-hint" aria-hidden="true">Drop to add photos</div>
+    <div id="drop-hint" aria-hidden="true"><span>Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span></div>
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
+    <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
   </body>
 </html>

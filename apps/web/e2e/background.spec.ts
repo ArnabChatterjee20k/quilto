@@ -207,6 +207,7 @@ test("photos without visible pixels offer no colors", async ({ page }) => {
 });
 
 test("a photo fills the background, stays when it is removed, and the picked photo comes first", async ({ page }) => {
+  await page.goto("/?stats");
   await start(page, ["#d02020", ...Array<string>(13).fill("#20a040"), "#2050d0"]);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -217,6 +218,7 @@ test("a photo fills the background, stays when it is removed, and the picked pho
   await expect(summary(page)).toHaveText("Blurred photo");
   const red = MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]);
   await expectMargin(page, red, 6);
+  const framesSeen = await watchMargin(page);
   await page.locator("#photo-toolbar [data-photo=remove]").click();
   await expect(page.locator("#photo-count")).toHaveText("14 photos");
   await expectMargin(page, red, 6);
@@ -224,6 +226,9 @@ test("a photo fills the background, stays when it is removed, and the picked pho
   await addPhotos(page, ["#d0a020"], "15 photos");
   await expectMargin(page, red, 6);
   await expect(page.getByRole("radio", { name: "Chosen earlier, no longer in the collage" })).toBeChecked();
+  const frames = await framesSeen();
+  expect(frames.length).toBeGreaterThan(1);
+  for (const color of frames) expectNear(color, red[0]!, 6); // It didn't go away for a moment either.
 });
 
 test("an image of the person's own fills, fits and repeats, with a color behind it", async ({ page }) => {
@@ -234,7 +239,7 @@ test("an image of the person's own fills, fits and repeats, with a color behind 
   await expect(summary(page)).toHaveText("Your image");
   const [green, white] = [[0x20, 0xa0, 0x40], [255, 255, 255]];
   await expectMargin(page, MARGIN_POINTS.map(() => green), 4);
-  await expect(page.locator("ui-color-picker")).toBeHidden();
+  await expect(page.locator("#background-color")).toBeHidden();
   await page.getByRole("radio", { name: "Whole image" }).click();
   // Six times as wide as high, it leaves bands above and below.
   await expectMargin(page, MARGIN_POINTS.map(([, y]) => (y === 0.5 ? green : white)), 4);
@@ -247,7 +252,7 @@ test("an image of the person's own fills, fits and repeats, with a color behind 
   await page.getByRole("radio", { name: "Fill" }).click();
   await page.locator("#background-file").setInputFiles(await clearImage(page, "half.png", true));
   await expectMargin(page, MARGIN_POINTS.map(([x]) => (x < 0.5 ? [0, 0, 0] : x === 0.5 ? undefined : [0x26, 0x3b, 0x5e])), 4);
-  await expect(page.locator("ui-color-picker")).toBeVisible();
+  await expect(page.locator("#background-color")).toBeVisible();
   await expect(page.locator("#background-choices input")).toHaveCount(2);
   await choose(page, "wide.jpg");
   await expectMargin(page, MARGIN_POINTS.map(() => green), 4);
@@ -914,8 +919,38 @@ function gradientColors(gradient: GradientBackground & Background): number[][] {
   });
 }
 
+/** Notes the color in the middle of the top margin after every frame. Needs `?stats`. The returned function gives what it saw. */
+async function watchMargin(page: Page): Promise<() => Promise<number[][]>> {
+  const stage = (await page.locator("#stage").boundingBox())!;
+  const view = fitView(canvas, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+  await page.evaluate(({ x, y }) => {
+    const { renderer } = window as unknown as { renderer: Renderer };
+    const gl = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!;
+    const marginColors: number[][] = [];
+    Object.assign(window, { marginColors });
+    const { draw } = renderer;
+    let isAsked = false;
+    renderer.draw = () => {
+      draw();
+      if (isAsked) return;
+      isAsked = true;
+      // A frame can draw a preview first. The collage is the last.
+      queueMicrotask(() => {
+        isAsked = false;
+        const pixel = new Uint8Array(4);
+        gl.readPixels(x * devicePixelRatio, gl.drawingBufferHeight - y * devicePixelRatio, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        marginColors.push([...pixel.slice(0, 3)]);
+      });
+    };
+  }, { x: Math.round(28 + view.offsetX + canvas.width * view.scale * 0.5), y: Math.round(28 + view.offsetY + canvas.height * view.scale * 0.03) });
+  return () => page.evaluate(() => (window as unknown as { marginColors: number[][] }).marginColors);
+}
+
 /** Undefined leaves a point out. */
 async function expectMargin(page: Page, expected: readonly (readonly number[] | undefined)[], tolerance = 4): Promise<void> {
+  // While previews are drawn, one screenshot can take seconds on a slow machine.
+  const strip = page.locator("#preset-strip");
+  if (await strip.isVisible()) await expect(strip).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
   await expect(async () => {
     const seen = await marginPixels(page, MARGIN_POINTS);
     expected.forEach((color, i) => color && expectNear(seen[i]!, color, tolerance));

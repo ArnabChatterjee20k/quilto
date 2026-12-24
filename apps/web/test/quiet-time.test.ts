@@ -14,10 +14,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("it is quiet at first, and again a second after the last wheel step, key, word or drag", () => {
-  for (const [type, buttons] of [["wheel"], ["keydown"], ["input"], ["pointermove", 1]] as const) {
+test("it is quiet at first, and again a second after the last wheel step, scrolling, key, word or drag", () => {
+  for (const [type, buttons] of [["wheel"], ["scroll"], ["keydown"], ["input"], ["pointermove", 1]] as const) {
     const onQuiet = vi.fn();
-    const time = createQuietTime(onQuiet);
+    const time = createQuietTime(1000, onQuiet);
     expect(time.isQuiet).toBe(true);
     for (let i = 0; i < 20; i++) {
       happens(type, buttons);
@@ -33,7 +33,23 @@ test("it is quiet at first, and again a second after the last wheel step, key, w
 });
 
 test("moving the mouse without a button changes nothing", () => {
-  const time = createQuietTime(() => {});
+  const time = createQuietTime(1000, () => {});
   happens("pointermove", 0);
   expect(time.isQuiet).toBe(true);
+});
+
+test("when it runs, it is quiet, however the clock rounds", () => {
+  let now = 0;
+  vi.stubGlobal("performance", { now: () => now });
+  for (let i = 0; i < 2000; i++) {
+    const wasQuiet: boolean[] = [];
+    const time = createQuietTime(500, () => wasQuiet.push(time.isQuiet));
+    const start = (now = i * 1234.1 + 0.1 * (i % 7));
+    happens("wheel");
+    now = start + 500;
+    vi.advanceTimersByTime(500);
+    now += 1;
+    vi.advanceTimersByTime(5);
+    expect(wasQuiet).toEqual([true]);
+  }
 });

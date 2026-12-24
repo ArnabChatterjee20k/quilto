@@ -1,5 +1,5 @@
-import { isSame } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { isSame, noAdjustments } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -17,6 +17,8 @@ export interface CollageChoices {
    * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
    */
   readonly placesTaken: Readonly<Record<string, string>>;
+  /** For each photo that replaced another, by id: that one's width divided by its height. Layouts arrange it in that shape, so no other photo moves. */
+  readonly replacedShapes: Readonly<Record<string, number>>;
   /** The photo that the person made large, until they swap it. While it is the first one, Shuffle leaves it there. */
   readonly enlargedPhotoId: string | null;
   /** In Freeform, the layout it started from and can start again from. */
@@ -38,6 +40,8 @@ export interface CollageChoices {
   readonly corners: number;
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
+  /** The colors of all photos. Presets and Shuffle leave them alone. */
+  readonly adjustments: PhotoAdjustments;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -94,6 +98,7 @@ export const startingChoices: CollageChoices = {
   lockedPhotoIds: [],
   crops: {},
   placesTaken: {},
+  replacedShapes: {},
   enlargedPhotoId: null,
   layout: { kind: "justified", rows: "auto" },
   isFreeform: false,
@@ -105,6 +110,7 @@ export const startingChoices: CollageChoices = {
   margin: 56,
   corners: 0,
   photoStyle: {},
+  adjustments: noAdjustments,
   background: solid("#ffffff"),
   texts: [],
   presetId: "gallery",
@@ -184,6 +190,7 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     margin: pixels(marginFor(choices)),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
     photoStyle: styleInCanvasPixels(choices.photoStyle, pixels),
+    adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvas),
   };
 }
@@ -211,11 +218,36 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  const crops = Object.entries(choices.crops);
-  const leftCrops = crops.filter(([id]) => !goneIds.has(id));
   return {
     ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
-    crops: leftCrops.length < crops.length ? Object.fromEntries(leftCrops) : choices.crops,
+    crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
+  };
+}
+
+/** The same object if it has none of them. */
+function entriesWithout<Value>(entries: Readonly<Record<string, Value>>, goneIds: ReadonlySet<string>): Readonly<Record<string, Value>> {
+  const left = Object.entries(entries).filter(([id]) => !goneIds.has(id));
+  return left.length < Object.keys(entries).length ? Object.fromEntries(left) : entries;
+}
+
+/**
+ * The choices with another photo in the place of one. It takes over everything but the crop, which was made for the other picture.
+ * `shape` is the replaced photo's width divided by its height, if that is known.
+ */
+export function photoReplaced(choices: CollageChoices, goneId: string, newId: string, shape: number | undefined): CollageChoices {
+  const after = (id: string) => (id === goneId ? newId : id);
+  const { [goneId]: shapeBefore = shape, ...replacedShapes } = choices.replacedShapes;
+  const { arrangement, enlargedPhotoId, background } = choices;
+  return {
+    ...choices,
+    photoIds: choices.photoIds.map(after),
+    lockedPhotoIds: choices.lockedPhotoIds.map(after),
+    crops: entriesWithout(choices.crops, new Set([goneId])),
+    placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
+    replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
+    enlargedPhotoId: enlargedPhotoId === goneId ? newId : enlargedPhotoId,
+    background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
+    arrangement: arrangement && { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === goneId ? { ...tile, photoId: newId } : tile)) },
   };
 }
 
@@ -240,14 +272,22 @@ function withoutPlaces(placesTaken: CollageChoices["placesTaken"], goneIds: Read
   return Object.fromEntries(left);
 }
 
-/** The photos as the engine should arrange them. The same list if none was swapped. */
-export function photosInPlaces(photos: readonly Photo[], { placesTaken }: CollageChoices): readonly Photo[] {
-  if (Object.keys(placesTaken).length === 0) return photos;
-  const byId = new Map(photos.map((photo) => [photo.id, photo]));
-  return photos.map((photo) => {
+/** The photos as the engine should arrange them. The same list if none was swapped or replaced. */
+export function photosInPlaces(photos: readonly Photo[], { placesTaken, replacedShapes }: CollageChoices): readonly Photo[] {
+  if (Object.keys(placesTaken).length + Object.keys(replacedShapes).length === 0) return photos;
+  const inShapes = photos.map((photo) => (replacedShapes[photo.id] === undefined ? photo : { ...photo, width: replacedShapes[photo.id]!, height: 1 }));
+  const byId = new Map(inShapes.map((photo) => [photo.id, photo]));
+  return inShapes.map((photo) => {
     const place = byId.get(placesTaken[photo.id] ?? photo.id);
     return place && place !== photo ? { ...photo, placeShape: place.width / place.height } : photo;
   });
+}
+
+/** Another layout, or a Shuffle, which moves more than the two photos of a swap. In Freeform photos stay where they are. */
+export function placesAllAnew(after: CollageChoices, before: CollageChoices): boolean {
+  if (after.isFreeform) return false;
+  if (before.isFreeform || !isSame(after.layout, before.layout)) return true;
+  return after.photoIds.length === before.photoIds.length && after.photoIds.filter((id, i) => id !== before.photoIds[i]).length > 2;
 }
 
 type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "enlargedPhotoId">;
@@ -266,9 +306,9 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, enlargedP
  * Trades two places like `photosSwapped`, but arranges both photos in their own shapes: the large photo should show as much
  * of itself as it can, although that moves others. Other swapped photos keep the places they took.
  */
-export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): PhotoOrder {
+export function photoMadeLarge(choices: CollageChoices, photoId: string, largeId: string): PhotoOrder & Pick<CollageChoices, "replacedShapes"> {
   const { photoIds } = photosSwapped(choices, photoId, largeId);
   if (photoIds === choices.photoIds) return choices;
   const { [photoId]: _, [largeId]: __, ...placesTaken } = choices.placesTaken;
-  return { photoIds, placesTaken, enlargedPhotoId: photoId };
+  return { photoIds, placesTaken, replacedShapes: entriesWithout(choices.replacedShapes, new Set([photoId, largeId])), enlargedPhotoId: photoId };
 }

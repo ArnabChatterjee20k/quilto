@@ -1,8 +1,18 @@
 /** Asking whether a dropped item is a folder takes about 0.1 ms, so 1,000 photos would hold up the page. */
 const MOST_ITEMS_ASKED = 100;
 
-/** Calls `onFiles` with files the person picks, drops anywhere on the page or pastes, in the order they gave them. */
-export function listenForFiles(onFiles: (files: Promise<File[]>) => void): void {
+/** A photo that a single file can be dropped on. */
+export interface DropTargets {
+  photoAt(event: DragEvent): string | undefined;
+  /** What letting go now would replace. */
+  show(photoId: string | undefined): void;
+}
+
+/**
+ * Calls `onFiles` with files the person picks, drops anywhere on the page or pastes, in the order they gave them.
+ * One file that is dropped on a photo comes with that photo's id.
+ */
+export function listenForFiles(targets: DropTargets, onFiles: (files: Promise<File[]>, droppedOn?: string) => void): void {
   for (const source of ["photos", "folder"]) {
     const input = document.querySelector<HTMLInputElement>(`#choose-${source}`)!;
     for (const button of document.querySelectorAll(`[data-choose=${source}]`))
@@ -22,21 +32,27 @@ export function listenForFiles(onFiles: (files: Promise<File[]>) => void): void 
     onFiles(Promise.resolve(files));
   });
 
-  const setDragging = (isDragging: boolean) => document.body.toggleAttribute("data-dragging-files", isDragging);
+  const stopDragging = () => {
+    delete document.body.dataset.draggingFiles;
+    targets.show(undefined);
+  };
+  const isOneFile = ({ dataTransfer }: DragEvent) => [...dataTransfer!.items].filter(({ kind }) => kind === "file").length === 1;
   addEventListener("dragover", (event) => {
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
-    setDragging(true);
+    document.body.dataset.draggingFiles = isOneFile(event) ? "one" : "more";
+    targets.show(isOneFile(event) ? targets.photoAt(event) : undefined);
   });
   addEventListener("dragleave", (event) => {
-    if (event.relatedTarget === null) setDragging(false);
+    if (event.relatedTarget === null) stopDragging();
   });
   addEventListener("drop", (event) => {
-    setDragging(false);
+    stopDragging();
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
-    onFiles(droppedFiles(event.dataTransfer));
+    const isPhoto = isOneFile(event) && ![...event.dataTransfer.items].find(({ kind }) => kind === "file")!.webkitGetAsEntry()?.isDirectory;
+    onFiles(droppedFiles(event.dataTransfer), isPhoto ? targets.photoAt(event) : undefined);
   });
 }
 

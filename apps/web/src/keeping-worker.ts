@@ -17,6 +17,8 @@ export type KeepingRequest =
   | { readonly task: "keep choices"; readonly choices: CollageChoices; readonly photoNames: readonly string[] }
   /** The page may be gone in a moment. */
   | { readonly task: "finish" }
+  /** The program closes, and waits for `isReadyToClose`: everything that Undo could bring back is removed by then. */
+  | { readonly task: "prepare to close" }
   | { readonly task: "keep picture"; readonly id: string; readonly picture: Omit<KeptPicture, "fileSize" | "fileDate">; readonly file: File }
   /** Where the faces in a picture that came before are. */
   | { readonly task: "keep faces"; readonly id: string; readonly faces: readonly FaceBox[] }
@@ -48,6 +50,7 @@ export type KeepingNews =
   /** The collage of this tab from now on. */
   | { readonly collageId: string }
   | { readonly needsRoom: true }
+  | { readonly isReadyToClose: true }
   | { readonly state: KeepingState };
 
 /** Without a `file`, the original was not kept in time. */
@@ -159,6 +162,9 @@ let letGoOfCollage = () => {};
 let isFailing = false;
 let lastPictureAt = 0;
 let isWorking = false;
+let isClosing = false;
+/** Ends when the deleted collages are gone, while it closes. */
+let isDeleting: Promise<void> = Promise.resolve();
 let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 let toldState = "";
 let isAskedWhenSettled = false;
@@ -176,6 +182,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
     case "finish": return finish();
+    case "prepare to close": return prepareToClose();
     case "keep picture": {
       lost.delete(data.id);
       // Reading these from the disk can wait for it, so the page doesn't do it.
@@ -530,9 +537,22 @@ function finish(): void {
   void removeUnneeded(Infinity).catch(() => {});
 }
 
+/** What is being written now ends first, so nothing comes after the removing. Originals that wait are not begun any more. */
+function prepareToClose(): void {
+  isClosing = true;
+  writeFacesAt = 0;
+  for (const id of removeAt.keys()) removeAt.set(id, 0);
+  isDeleting = !database ? Promise.resolve() : removeDeleted(0).catch(noteProblem);
+  if (!isWorking) void work();
+}
+
 /** One thing at a time, the most important first. */
 async function work(): Promise<void> {
-  if (isWorking || !database) return tellState();
+  if (isWorking) return tellState();
+  if (!database) {
+    if (isClosing) tell({ isReadyToClose: true });
+    return tellState();
+  }
   isWorking = true;
   clearTimeout(wakeTimer);
   try {
@@ -544,6 +564,7 @@ async function work(): Promise<void> {
   }
   isWorking = false;
   tellState();
+  if (isClosing) void isDeleting.then(() => tell({ isReadyToClose: true }));
 }
 
 async function doNext(): Promise<boolean> {
@@ -603,6 +624,7 @@ async function writeFaces(): Promise<void> {
 }
 
 function* waitingOriginals(): Generator<string, undefined> {
+  if (isClosing) return;
   for (const id of needed) if (!storedOriginals.has(id) && !lost.has(id) && known.get(id)?.file) yield id;
 }
 
@@ -659,7 +681,7 @@ async function hasRoomFor(file: File): Promise<boolean> {
 
 /** It can have left the collage while it was written. */
 function removeLaterIfUnneeded(ids: readonly string[]): void {
-  for (const id of ids) if (!needed.has(id)) removeAt.set(id, Date.now() + REMOVE_AFTER_MS);
+  for (const id of ids) if (!needed.has(id)) removeAt.set(id, isClosing ? 0 : Date.now() + REMOVE_AFTER_MS);
 }
 
 async function removeUnneeded(until: number): Promise<boolean> {

@@ -498,6 +498,49 @@ test.describe("on a phone", () => {
     await page.touchscreen.tap(middle.x + 40, middle.y);
     await expect(page.locator("#text-words")).toBeFocused();
   });
+
+  test("a text picked up by mistake goes back when a late move says that the finger didn't rest", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const [from, collage, steps] = [await ring(page), await edge(page), (await page.locator("#undo").getAttribute("title"))!];
+    await page.locator("[data-text=done]").tap();
+    await expect(page.locator("#text-ring")).toBeHidden();
+    await page.locator("#collage").evaluate((element, { x, y }) => {
+      element.setPointerCapture = () => {};
+      const make = (type: string, x: number, coalescedEvents: PointerEvent[] = []) =>
+        new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true, coalescedEvents });
+      element.dispatchEvent(make("pointerdown", x));
+      Object.assign(window, { lateMove: make("pointermove", x + 40, [make("pointermove", x + 40)]) });
+    }, from);
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await page.locator("#collage").evaluate((element) => element.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
+    await expect(page.locator("#text-ring")).toBeHidden();
+    expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", steps);
+  });
+});
+
+test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {
+  await addText(page, "Mia");
+  await page.locator("#text-words").blur(); // Previews and their colors wait while someone types.
+  const offered = () => page.locator("#text-colors [aria-label*=photos]").evaluateAll((colors) => colors.map((color) => color.outerHTML.match(/#[0-9a-f]{6}/i)?.[0]));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+  const before = await offered();
+  expect(before[0]).toBeTruthy();
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
+      // Until nothing else asks for a frame any more.
+      if (message.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
+      else post.call(this, message, ...rest);
+    };
+  });
+  const colors = ["#10c0c0", "#e0c010", "#8020c0", "#20a040"];
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `new${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("body")).toHaveAttribute("data-asked-for-colors", { timeout: 15_000 });
+  await expect.poll(offered).not.toEqual(before);
 });
 
 async function addText(page: Page, words: string): Promise<void> {

@@ -1,18 +1,20 @@
 /**
- * Opens the built app on Linux and checks what only its window can get wrong. Needs WebKitWebDriver and a screen, or
+ * Opens the built app on Linux and checks what only its window can get wrong. Needs WebKitWebDriver, Python and a screen, or
  * xvfb-run: xvfb-run npm run check:window -w @quilto/desktop
  * With `debug` it opens the debug app, which must have been built with test/reach-network.js in apps/web/dist.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const PROFILE = process.argv[2] ?? "release";
 const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
 const PORT = 4478;
+const MARK_BYTES = 100;
 /** Easy to tell apart, also after JPEG changed them a little. */
 const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
 
@@ -47,12 +49,31 @@ try {
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
   const paths = [];
-  for (const [i, color] of COLORS.entries()) paths.push(await photoOf(color, `${i}.jpg`));
+  for (const [i, color] of COLORS.entries()) paths.push(await photoOf(color, `${i}.jpg`, i === COLORS.length - 1));
   await giveFiles("#choose-photos", paths);
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
   const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
+
+  // The face finder comes with the app. What it found is kept with the photo.
+  const facesOfPhotos = () => inPage(async () => {
+    const files = await new Promise<Blob[]>((tell, fail) => {
+      const opening = indexedDB.open("quilto");
+      opening.onerror = () => fail(opening.error);
+      opening.onsuccess = () => {
+        const pictures = opening.result.transaction("pictures").objectStore("pictures").getAll();
+        pictures.onsuccess = () => {
+          opening.result.close();
+          tell(pictures.result);
+        };
+      };
+    });
+    const texts = await Promise.all(files.map((file) => file.text()));
+    return texts.flatMap((text) => /"faces":\[(\{?)/.exec(text)?.[1] ?? []);
+  });
+  await until(async () => (await facesOfPhotos()).length === COLORS.length, "faces were not looked for in all photos");
+  expect((await facesOfPhotos()).filter((start) => start === "{").length === 1, "the only face was not found, or others were");
 
   const stored = await inPage(async () => (await navigator.storage.getDirectory()).kind);
   expect(stored === "directory", "there is no private storage");
@@ -126,6 +147,7 @@ try {
 
   // The next day it has to be complete, so that it can be saved without the files.
   await until(isKeptWhole, "the photos were not kept whole");
+  const marks = await Promise.all(paths.map(async (path) => (await readFile(path)).subarray(-MARK_BYTES)));
   await ask("DELETE", session);
   for (const path of [...paths, behind]) await rm(path);
   await open();
@@ -134,6 +156,18 @@ try {
   const { width, news } = await save();
   expect(news === "Your collage is now in Pictures", `after a restart it says: ${news}`);
   console.log(`after a restart: saved ${width} pixels wide`);
+
+  // Undo ends when the window closes, so nothing of the photos stays on the disk, and there is nothing to ask.
+  expect((await filesWith(marks)).length >= paths.length, "the photos are not found on the disk while they are kept");
+  await inPage(() => document.querySelector<HTMLElement>("#new-collage")!.click());
+  const listed = () => inPage(() => document.querySelector("#kept-collages li")?.textContent ?? "").catch(() => ""); // The page starts again.
+  await until(async () => (await listed()).includes("6 photos"), "New doesn't lead to the earlier collage");
+  await inPage(() => document.querySelector<HTMLElement>("#kept-collages li button:last-child")!.click());
+  await until(async () => (await listed()).includes("Deleted"), "the collage can't be deleted");
+  execFileSync("python3", [join(import.meta.dirname, "close-window.py")]);
+  await until(() => inPage(() => false).catch(() => true), "the window asks after deleting the collage, or doesn't close");
+  const left = await filesWith(marks);
+  expect(left.length === 0, `after deleting the collage and closing, photos are still in ${left}`);
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
@@ -182,22 +216,47 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
   });
 }
 
+async function filesWith(marks: readonly Buffer[]): Promise<string[]> {
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+  const contents = await Promise.all(files.map((file) => readFile(file).catch(() => Buffer.alloc(0))));
+  return files.filter((_, i) => marks.some((mark) => contents[i]!.includes(mark)));
+}
+
 async function giveFiles(input: string, paths: readonly string[]): Promise<void> {
   const element = Object.values(await ask("POST", `${session}/element`, { using: "css selector", value: input }))[0];
   await ask("POST", `${session}/element/${element}/value`, { text: paths.join("\n") });
 }
 
-/** The path of a new photo in one color. */
-async function photoOf(color: readonly number[], name: string): Promise<string> {
-  const jpeg = await inPage((fill) => {
+/** The path of a new photo in one color, or with a simple face in its middle. After it come bytes that no other file has. */
+async function photoOf(color: readonly number[], name: string, hasFace = false): Promise<string> {
+  const jpeg = await inPage(({ fill, hasFace }) => {
     const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
     const context = canvas.getContext("2d")!;
     context.fillStyle = fill;
     context.fillRect(0, 0, 1600, 1200);
+    if (hasFace) {
+      const oval = (x: number, y: number, across: number, down: number, color: string) => {
+        context.fillStyle = color;
+        context.beginPath();
+        context.ellipse(800 + x * 200, 600 + y * 200, across * 200, down * 200, 0, 0, 7);
+        context.fill();
+      };
+      const [skin, hair] = ["#8a5a3c", "#2a1c14"];
+      oval(0, 1.2, 0.4, 0.7, skin);
+      oval(0, -0.25, 1.02, 1.3, hair);
+      oval(0, 0, 0.85, 1.15, skin);
+      for (const side of [-1, 1]) {
+        oval(side * 0.36, -0.32, 0.22, 0.05, hair);
+        oval(side * 0.36, -0.1, 0.17, 0.09, "#ffffff");
+        oval(side * 0.36, -0.1, 0.085, 0.09, hair);
+      }
+      oval(0, 0.25, 0.16, 0.1, "#0003");
+      oval(0, 0.58, 0.32, 0.09, "#9a4038");
+    }
     return canvas.toDataURL("image/jpeg").split(",")[1]!;
-  }, `rgb(${color})`);
+  }, { fill: `rgb(${color})`, hasFace });
   const path = join(folder, name);
-  await writeFile(path, Buffer.from(jpeg, "base64"));
+  await writeFile(path, Buffer.concat([Buffer.from(jpeg, "base64"), randomBytes(MARK_BYTES)]));
   return path;
 }
 

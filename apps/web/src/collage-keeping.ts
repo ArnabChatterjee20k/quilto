@@ -49,6 +49,8 @@ export interface CollageKeeping {
   /** Starts the page again with this kept collage, or with a new one. */
   leaveFor(collageId?: string): void;
   readonly state: KeepingState;
+  /** Removes at once what Undo could still bring back. Then the program can close. */
+  prepareToClose(): Promise<void>;
   /** Whether closing the page now would lose something. */
   readonly isUnkept: boolean;
 }
@@ -65,6 +67,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
   let onKept = () => {};
+  let onReadyToClose = () => {};
   let hasGivenUp = false;
 
   function show(news: KeepingState): void {
@@ -100,6 +103,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
         worker.terminate();
         hasGivenUp = true;
         onKept();
+        onReadyToClose();
         show({ kind: "not kept" });
         resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed, pictures: [] });
       };
@@ -123,6 +127,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
         else if ("others" in data) onOthers(data.others);
         else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
         else if ("settled" in data) onKept();
+        else if ("isReadyToClose" in data) onReadyToClose();
         else show(data.state);
       };
       worker.onerror = () => giveUp(false);
@@ -172,6 +177,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, onThum
     },
     get state() {
       return state;
+    },
+    prepareToClose() {
+      write();
+      ask({ task: "prepare to close" });
+      return hasGivenUp ? Promise.resolve() : new Promise((resolve) => (onReadyToClose = resolve));
     },
     get isUnkept() {
       return unwritten !== undefined || state.kind === "keeping" || state.kind === "not kept" || (state.kind === "kept" && state.partlyKept > 0);

@@ -1,31 +1,29 @@
 export interface QuietTime {
-  /** Nobody has done anything for a second. Moving the mouse alone doesn't count. */
+  /** Nobody has done anything for `quietMs`. Moving the mouse alone doesn't count. */
   readonly isQuiet: boolean;
 }
 
-const QUIET_MS = 1000;
-
 /** `onQuiet` runs each time when the person has stopped. */
-export function createQuietTime(onQuiet: () => void): QuietTime {
+export function createQuietTime(quietMs: number, onQuiet: () => void): QuietTime {
   let lastInputAt = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function noteInput(event: Event): void {
     if (event.type === "pointermove" && (event as PointerEvent).buttons === 0) return;
     lastInputAt = performance.now();
-    timer ??= setTimeout(check, QUIET_MS);
+    timer ??= setTimeout(check, quietMs);
   }
   function check(): void {
-    const left = lastInputAt + QUIET_MS - performance.now();
-    timer = left > 0 ? setTimeout(check, left) : undefined;
-    if (left <= 0) onQuiet();
+    timer = isQuiet() ? undefined : setTimeout(check, lastInputAt + quietMs - performance.now());
+    if (!timer) onQuiet();
   }
-  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "wheel", "keydown", "keyup", "input"])
+  const isQuiet = () => performance.now() - lastInputAt >= quietMs;
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "wheel", "keydown", "keyup", "input", "scroll", "blur"])
     addEventListener(type, noteInput, { capture: true, passive: true });
 
   return {
     get isQuiet() {
-      return performance.now() - lastInputAt >= QUIET_MS;
+      return isQuiet();
     },
   };
 }

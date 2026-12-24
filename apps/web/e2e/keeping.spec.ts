@@ -342,6 +342,55 @@ test("a collage goes with its last photo, and Undo still brings it back", async 
   await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
 });
 
+test("before a program closes, removed photos and saved pictures are deleted at once", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await exportPicture(page);
+  await removeFirstPhoto(page);
+  await page.evaluate(() => window.prepareToClose());
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+  expect(await savedPictures(page)).toEqual([]);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await removeAllPhotos(page);
+  await page.evaluate(() => window.prepareToClose());
+  expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a photo that is being copied when a program closes is deleted too, and a long wait is explained", async ({ page }) => {
+  await beforeKeepingWorker(page, `{
+    const { slice } = Blob.prototype;
+    const goesOn = new Promise((resolve) => (new BroadcastChannel("go on").onmessage = resolve));
+    Blob.prototype.slice = function (...args) {
+      const part = slice.apply(this, args);
+      if (args[1] === 1) part.arrayBuffer = () => {
+        new BroadcastChannel("copying").postMessage("");
+        return goesOn;
+      };
+      return part;
+    };
+  }`);
+  await page.reload();
+  await page.evaluate(() => new BroadcastChannel("copying").addEventListener("message", () => document.body.setAttribute("data-copying", "")));
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("body")).toHaveAttribute("data-copying", "");
+  await removeAllPhotos(page);
+  await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await expect(page.locator("#kept-note")).toContainText("Removing the photos from this device. Then Quilto closes.");
+  await expect(page.locator("body")).not.toHaveAttribute("data-ready", "");
+  await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "");
+  expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a page without storage doesn't hold up a program that closes", async ({ page }) => {
+  await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => { throw new Error("no"); };`);
+  await page.reload();
+  await choose(page, await photos(page, 1));
+  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await page.evaluate(() => window.prepareToClose());
+});
+
 test("photos are deleted a minute after they left the collage, and Undo keeps them again", async ({ page }) => {
   await withShortMinute(page);
   await page.reload();
@@ -424,6 +473,19 @@ test("a deleted collage can be brought back for 10 seconds", async ({ page }) =>
   await expect(page.locator("#kept-collages")).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("before a program closes, a collage that was just deleted goes at once, and the others stay", async ({ page }) => {
+  for (const count of [2, 1]) {
+    await choose(page, await photos(page, count));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+  }
+  await page.getByRole("button", { name: /^Delete.* 2 photos/ }).click();
+  await expect(page.locator("#kept-collages")).toContainText("Deleted");
+  await page.evaluate(() => window.prepareToClose());
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 1, originals: 1 });
 });
 
 test("a collage that was deleted before Quilto was closed is gone at the next start, but not while Undo is there", async ({ page, context }) => {
@@ -905,6 +967,8 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     await page.getByRole("radio", { name: background, exact: true }).click();
     if (pick) await page.locator("#background-choices").getByRole("radio", { name: pick }).first().click({ force: true });
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
+    await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
+    await expect(page.locator("#frame-width")).toBeVisible();
     if (layout === "Freeform") {
       await page.locator("#collage").focus();
       await page.keyboard.press("Escape"); // Lets go of the text.
@@ -915,7 +979,9 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.keyboard.press("Escape");
     }
     for (const end of ["End", "Home"]) {
-      for (const slider of await sliders.all()) {
+      const all = await sliders.all();
+      // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
+      for (const slider of end === "Home" ? all.reverse() : all) {
         if (!(await slider.isVisible())) continue;
         const thumb = slider.getByRole("slider");
         if (!(await thumb.isEnabled())) continue;

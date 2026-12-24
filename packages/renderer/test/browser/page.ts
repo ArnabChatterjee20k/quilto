@@ -1214,44 +1214,64 @@ const checks: Record<string, () => Promise<void>> = {
     expectPixel(second, second.pixels(), 25, 25, BLUE);
   },
 
-  async "readDrawing gives the top left of what was drawn, upright and with its own colors"() {
+  async "drawApart gives another collage, upright and with its own colors, and leaves the element as it is"() {
     const stage = openStage(40, 30);
     await stage.set("a", photo(4, 4, (_, y) => y < 2 ? RED : GREEN));
     await stage.set("b", photo(4, 4, () => BLUE));
-    stage.renderer.setCollage(collageOf(40, 20, { background: { kind: "transparent" } }), ["a", "b"], new Float32Array([0, 0, 20, 20, 20, 0, 20, 20]));
+    const collage = collageOf(40, 30, { background: [1, 1, 1, 1] });
+    stage.renderer.setCollage(collage, ["b"], new Float32Array([4, 4, 20, 20]));
+    stage.renderer.setView({ scale: 1, offsetX: 6, offsetY: 2 });
     stage.renderer.draw();
-    const reading = stage.renderer.readDrawing(24, 24);
-    // What is drawn next doesn't change it.
-    stage.renderer.setCollage(collageOf(40, 20), [], new Float32Array());
+    const [before, stats] = [stage.pixels(), JSON.stringify({ ...stage.renderer.stats })];
+    const clear = collageOf(40, 20, { background: { kind: "transparent" } });
+    const reading = stage.renderer.drawApart(80, 40, clear, ["a", "b"], new Float32Array([0, 0, 20, 20, 20, 0, 20, 10]));
+    expectEqual(JSON.stringify({ ...stage.renderer.stats }), stats, "statistics");
+    expectSame(stage.pixels(), before);
     stage.renderer.draw();
+    expectSame(stage.pixels(), before);
     const image = (await reading)!;
-    expectEqual(`${image.width} x ${image.height}`, "24 x 24", "size");
-    for (const [x, y, color] of [[3, 2, RED], [3, 17, GREEN], [22, 10, BLUE], [3, 22, CLEAR]] as const) {
-      const at = (y * 24 + x) * 4;
+    expectEqual(`${image.width} x ${image.height}`, "80 x 40", "size, larger than the element");
+    for (const [x, y, color] of [[6, 4, RED], [6, 35, GREEN], [60, 10, BLUE], [60, 30, CLEAR]] as const) {
+      const at = (y * 80 + x) * 4;
       if (color.some((value, channel) => Math.abs(image.data[at + channel]! - value) > 1)) throw new Error(`pixel ${x},${y} is ${image.data.subarray(at, at + 4)}, expected ${color}`);
     }
-    stage.renderer.setCollage(collageOf(40, 30, { background: [1, 0.5, 0, 0.5] }), [], new Float32Array());
-    stage.renderer.draw();
-    const seeThrough = (await stage.renderer.readDrawing(1, 1))!.data;
+    const orange = collageOf(40, 30, { background: [1, 0.5, 0, 0.5] });
+    const seeThrough = (await stage.renderer.drawApart(4, 3, orange, [], new Float32Array()))!.data;
     if ([255, 128, 0, 128].some((value, channel) => Math.abs(seeThrough[channel]! - value) > 2)) throw new Error(`half see-through orange is ${seeThrough}`);
   },
 
-  async "readDrawing gives nothing for too large an area or a lost context, and frees its buffers"() {
+  async "drawApart gives nothing for a lost context, and frees what it made"() {
     const stage = openStage(40, 30);
-    const calls = countCalls(stage.gl, ["createBuffer", "deleteBuffer", "fenceSync", "deleteSync"]);
-    stage.renderer.draw();
-    expectEqual(await stage.renderer.readDrawing(41, 10), undefined, "too wide");
-    expectEqual(await stage.renderer.readDrawing(10, 31), undefined, "too high");
-    await stage.renderer.readDrawing(40, 30);
-    expectEqual(calls.deleteBuffer, calls.createBuffer, "deleted buffers");
+    const kinds = ["Buffer", "Framebuffer", "Renderbuffer"];
+    const calls = countCalls(stage.gl, ["fenceSync", "deleteSync", ...kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`])]);
+    const collage = collageOf(40, 30);
+    const drawApart = () => stage.renderer.drawApart(40, 30, collage, [], new Float32Array());
+    await drawApart();
     expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
-    expectEqual(calls.createBuffer, 1, "buffers for one read");
-    stage.renderer.draw();
-    const reading = stage.renderer.readDrawing(40, 30);
-    await loseAndRestore(stage, async () => expectEqual(await stage.renderer.readDrawing(10, 10), undefined, "while lost"));
+    for (const kind of kinds) {
+      expectEqual(calls[`create${kind}`], 1, `${kind}s for one picture`);
+      expectEqual(calls[`delete${kind}`], 1, `deleted ${kind}s`);
+    }
+    const reading = drawApart();
+    await loseAndRestore(stage, async () => expectEqual(await drawApart(), undefined, "while lost"));
     expectEqual(await reading, undefined, "begun before the loss");
+    expectEqual((await drawApart())?.width, 40, "width after the context returned");
+  },
+
+  async "drawApart keeps the element's blurred background"() {
+    const stage = openStage(40, 30);
+    const background = { kind: "image", imageId: "i", fit: "cover", blur: 0.3, color: [0, 0, 0, 1], grain: 0 } as const;
+    stage.renderer.setCollage(collageOf(40, 30, { background }), [], new Float32Array());
+    const request = stage.renderer.requestBackgroundPicture();
+    const bitmap = await photo(40, 30, (x) => x < 20 ? RED : BLUE);
+    stage.renderer.setBackgroundPicture({ request, kind: "image", id: "i", bitmap, width: 40, height: 30 });
     stage.renderer.draw();
-    expectEqual((await stage.renderer.readDrawing(40, 30))?.width, 40, "width after the context returned");
+    const before = stage.pixels();
+    const calls = countCalls(stage.gl, ["createTexture"]);
+    await stage.renderer.drawApart(20, 15, collageOf(40, 30), [], new Float32Array());
+    stage.renderer.draw();
+    expectSame(stage.pixels(), before);
+    expectEqual(calls.createTexture, 0, "textures for a new blur");
   },
 
   async "dispose frees every GPU object"() {
