@@ -666,6 +666,33 @@ test("letting go swaps with the photo under the pointer, also when others arrive
   await expectPhotoColors(page, colors.with(0, colors[target]!).with(target, colors[0]!));
 });
 
+for (const pointer of ["resting finger", "mouse that moved a little"] as const) {
+  test(`a photo held by a ${pointer} swaps with none when others arrive under it`, async ({ page }) => {
+    const files = await solidPhotos(page, Array(12).fill([200, 200]));
+    await choose(page, files.slice(0, 4));
+    await importFinished(page, "4 photos");
+    const { x, y } = (await photoMiddles(page, 4))[3]!;
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchEnd", ...points: Point[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+    if (pointer === "resting finger") await touch("touchStart", { x, y });
+    else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 8, y);
+    }
+    await expect(page.locator("#carried-photo")).toBeVisible();
+    await page.locator("#choose-photos").setInputFiles(files.slice(4));
+    await importFinished(page, "12 photos");
+    await nextFrame(page);
+    await expect(page.locator("#swap-target-ring")).toBeHidden();
+    if (pointer === "resting finger") await touch("touchEnd");
+    else await page.mouse.up();
+    await expect(page.locator("#carried-photo")).toBeHidden();
+    await expect(page.locator("#status")).not.toHaveText("Swapped");
+    await expectPhotoColors(page, colors.slice(0, 12));
+  });
+}
+
 test("with many photos, the corners slider stays where it is put and shows what is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(60).fill([60, 60])));
   await importFinished(page, "60 photos");

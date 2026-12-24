@@ -90,6 +90,8 @@ export function createPhotoPicking(
   let isCarrying = false;
   /** Where the copy of a carried photo is. There is none while the photo itself moves, in Freeform or in its frame. */
   let carriedAt: Point | undefined;
+  /** The last move took it off its own place. A photo that is only held is not meant for another one. */
+  let isOffItsPlace = false;
   let swapTarget: string | undefined;
   /** The photo under the carried one, which can't be swapped. */
   let lockedTarget: string | undefined;
@@ -443,6 +445,7 @@ export function createPhotoPicking(
       }
       isSwapping = false;
       isCarrying = true;
+      isOffItsPlace = false;
       carriedAt = at;
       show(id);
       return "carries photo";
@@ -452,6 +455,7 @@ export function createPhotoPicking(
       if (cropping.photoId) return cropping.dragTo(at);
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
+      isOffItsPlace = shown.idAt(at) !== picked;
       findTarget(at);
       requestFrame();
     },
@@ -480,7 +484,7 @@ export function createPhotoPicking(
     },
     showMarks(cornerRadius, view) {
       if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
-      if (isCarrying && carriedAt) findTarget(carriedAt); // Photos that finish importing can move another one under it.
+      if (isCarrying && carriedAt && isOffItsPlace) findTarget(carriedAt); // Photos that finish importing can move another one under it.
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined || cropping.photoId !== undefined;
