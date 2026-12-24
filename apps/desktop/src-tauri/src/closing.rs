@@ -148,8 +148,10 @@ fn show_question(parent: &WebviewWindow, text: &str, stay: &str, tell: Sender<bo
         // The first one has the focus.
         .set_buttons(MessageButtons::OkCancelCustom(stay.into(), close.into()))
         .show();
-    tauri::async_runtime::spawn(async move {
-        let _ = tell.send(answer.await == MessageDialogResult::Custom(close.into()));
+    // Not on a thread of the async runtime: a picture that waits for this question can have the only one.
+    thread::spawn(move || {
+        let answer = tauri::async_runtime::block_on(answer);
+        let _ = tell.send(answer == MessageDialogResult::Custom(close.into()));
     });
 }
 
