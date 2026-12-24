@@ -175,11 +175,20 @@ header > strong {
   color: var(--accent-text);
 }
 
-#keeping-where {
+#keeping-where,
+#credits {
   margin: 0;
   padding: 16px 20px;
   color: var(--quiet);
   font-size: 14px;
+}
+
+#credits {
+  padding-top: 0;
+}
+
+#credits a {
+  color: inherit;
 }
 
 /* The start screen would only flash before the last collage is there. */

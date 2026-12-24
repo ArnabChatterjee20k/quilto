@@ -1,7 +1,7 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
 import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
-import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
 import { collageFrom, gapFor, photosInPlaces } from "./collage-choices.ts";
@@ -24,6 +24,8 @@ export interface PresetStrip {
   show(choices: CollageChoices): void;
   /** The picture of the current background has arrived or got sharper. */
   noteBackgroundPicture(): void;
+  /** Photos have moved in their frames, to show faces. */
+  noteFaces(): void;
   /**
    * Draws one outdated preview, with the thumbnails already on the GPU. Returns whether it did: the renderer then needs
    * its collage and view back. Only right before drawing the collage, so that nobody sees it.
@@ -44,8 +46,8 @@ const JUST_CHOSEN_MS = 1000;
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
-  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
-  requestFrame: () => void, onBackground: () => void,
+  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, announce: (text: string) => void, requestFrame: () => void, onBackground: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -219,7 +221,7 @@ export function createPresetStrip(
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return false;
-    const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
+    const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => cropOf(id, shown.crops))]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       const collage = drawnCollage(choices, sample.length, keepsPlaces);
@@ -259,7 +261,7 @@ export function createPresetStrip(
    */
   function drawAndRead(collage: Collage, { photoIds, placements, angles }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     const fit = Math.min(1, canvas.width / width, canvas.height / height);
-    renderer.setCollage(collage, photoIds, placements, angles, photoIds.map((id) => shown.crops[id]));
+    renderer.setCollage(collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)));
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
     underway++;
@@ -306,6 +308,7 @@ export function createPresetStrip(
 
   return {
     show,
+    noteFaces: () => show(editing.choices),
     noteBackgroundPicture() {
       if (!editing.choices.keepBackground) return;
       for (const preview of previews) preview.drawnFor = "";

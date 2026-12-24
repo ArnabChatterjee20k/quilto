@@ -1,5 +1,6 @@
 import type { Renderer } from "@quilto/renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { FaceRequest, FacesOfPhoto } from "../src/face-worker.ts";
 import type { PhotoDecoder } from "../src/photo-decoder.ts";
 import { createPhotoLibrary } from "../src/photo-library.ts";
 import type { ShapeRequest, ShapeResult } from "../src/shape-worker.ts";
@@ -8,18 +9,22 @@ const files = (count: number) => Array.from({ length: count }, (_, i) => new Fil
 
 /** Messages with files that the shape worker has not answered yet. */
 let unanswered: (readonly ShapeRequest[])[] = [];
-let answer: (data: readonly ShapeResult[]) => void;
+/** Photos that the face worker got. */
+let searched: string[] = [];
+let answer: (data: readonly ShapeResult[] | FacesOfPhoto) => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
   unanswered = [];
+  searched = [];
   vi.stubGlobal("Worker", class {
-    onmessage?: (event: { data: readonly ShapeResult[] }) => void;
+    onmessage?: (event: { data: readonly ShapeResult[] | FacesOfPhoto }) => void;
     constructor() {
       answer = (data) => this.onmessage!({ data });
     }
-    postMessage(files: readonly ShapeRequest[]) {
-      unanswered.push(files);
+    postMessage(request: readonly ShapeRequest[] | FaceRequest) {
+      if ("photoId" in request) searched.push(request.photoId);
+      else unanswered.push(request);
     }
   });
 });
@@ -33,7 +38,7 @@ function answerFirst(): void {
 }
 
 test("files go to the shape worker a few at a time, each message in its own task and several before the first answer", () => {
-  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {});
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {});
   library.add(files(1000));
   expect(unanswered).toHaveLength(1);
   vi.advanceTimersToNextTimer();
@@ -51,7 +56,7 @@ test("files go to the shape worker a few at a time, each message in its own task
 
 test("the layout changes once, when the shapes of all photos are known, also of ones added meanwhile", () => {
   const onShapes = vi.fn();
-  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, onShapes);
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, onShapes, () => {}, () => {});
   const ids = library.add(files(300));
   vi.runAllTimers();
   answerFirst();
@@ -67,4 +72,27 @@ test("the layout changes once, when the shapes of all photos are known, also of 
   library.add(files(1));
   answerFirst();
   expect(onShapes).toHaveBeenCalledTimes(2);
+});
+
+test("photos are searched one at a time, and their faces are used when the page takes them", () => {
+  const [onArrival, onSearched] = [vi.fn(), vi.fn()];
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, onArrival, () => {}, () => {}, onSearched);
+  const ids = library.add(files(4));
+  vi.runAllTimers();
+  const face = { x: 0, y: 0, width: 1, height: 1 };
+  const find = (faces: FacesOfPhoto["faces"]) => answer({ photoId: searched.at(-1)!, faces }); // The face worker is the newest one.
+  for (const id of ids) library.findFacesIn(id, new Blob());
+  expect(searched).toEqual(ids.slice(0, 1));
+  find([face]);
+  find([]);
+  expect(library.facesOf(ids[0]!)).toBeUndefined();
+  expect(library.takeFaces()).toEqual([ids[0]]);
+  expect(library.takeFaces()).toEqual([]);
+  expect(ids.map((id) => library.facesOf(id)?.length)).toEqual([1, 0, undefined, undefined]);
+  find(undefined); // It failed.
+  expect(onSearched).not.toHaveBeenCalled();
+  find([face, face]);
+  expect(onSearched).toHaveBeenCalledTimes(1);
+  expect(library.takeFaces()).toEqual([ids[3]]);
+  expect(onArrival).not.toHaveBeenCalled();
 });

@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
-import { cornerRadiusOf, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Outline, Photo, Placements, Point, View } from "@quilto/engine";
+import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import type { Outline, Photo, PhotoCrop, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -27,6 +27,7 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { createPresetStrip } from "./preset-strip.ts";
+import { createQuietTime } from "./quiet-time.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
@@ -72,6 +73,8 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
+/** Faces that were found can be used, as soon as nobody is disturbed by that. */
+let facesAreDue = false;
 /** The background colors that the edge line was last shown or hidden for. */
 let edgeFoundFor = "";
 /** Starting over also cancels a folder that is still being read. */
@@ -86,15 +89,17 @@ let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Pla
 
 const { soon: requestFrame, whenFree: requestQuietFrame } = createFramePace(drawFrame);
 const renderer = startRenderer();
-const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
+  if (facePicture) library.findFacesIn(photoId, facePicture);
 });
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
-});
+}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon);
+const quietTime = createQuietTime(useFacesSoon);
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -182,10 +187,10 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
+const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestFrame, () => backgroundPanel.stopOpening());
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
-  photoOf,
+  photoOf: photoWith,
   boxOf(id) {
     const index = drawn.indexes.get(id);
     if (index === undefined) return undefined;
@@ -246,7 +251,7 @@ const exporting = createExporting({
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf), adjustments: [],
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: [],
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
     };
   },
@@ -254,7 +259,10 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   loadFonts: () => textPicking.loadFonts(),
-}, announce, () => askBeforeLosing());
+}, announce, () => {
+  askBeforeLosing();
+  if (facesAreDue) requestFrame();
+});
 
 listenForFiles(async (files) => {
   const timesBefore = timesStartedOver;
@@ -587,7 +595,26 @@ function photoOf(photoId: string) {
   return library.photosOf(editing.choices.photoIds).find(({ id }) => id === photoId);
 }
 
-const cropOf = (photoId: string) => editing.choices.crops[photoId];
+/** What the person chose, and only without that where the faces are. So faces that are found later never move it. */
+function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | undefined {
+  const faces = library.facesOf(photoId);
+  return chosen[photoId] ?? (faces?.length ? { zoom: 1, faces } : undefined);
+}
+
+/** Whether the photo shows another part than it would without its faces. */
+function isMovedByFaces(photoId: string): boolean {
+  const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
+  if (!photo || index === undefined || !crop?.faces) return false;
+  const [, , frameWidth, frameHeight] = photoPlacementOf(index).placement;
+  const startWith = (one: PhotoCrop | undefined) => coverCrop(photo.width, photo.height, frameWidth, frameHeight, one, drawn.outline);
+  const [[x, y], [usualX, usualY]] = [startWith(crop), startWith(undefined)];
+  return Math.abs(x - usualX) > photo.width * 1e-6 || Math.abs(y - usualY) > photo.height * 1e-6; // Rounding is less.
+}
+
+function photoWith(photoId: string, chosen = editing.choices.crops): Photo | undefined {
+  const [photo, crop] = [photoOf(photoId), cropOf(photoId, chosen)];
+  return photo && crop ? { ...photo, crop } : photo;
+}
 
 /** Where the photo is inside its tile: all of it, or what a frame around it leaves. */
 function photoPlacementOf(index: number): { placement: [number, number, number, number]; cornerRadius: number } {
@@ -602,9 +629,9 @@ function photoPlacementOf(index: number): { placement: [number, number, number, 
 
 /** Where all of the photo would be, also what is cut off. */
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
-  const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
+  const [photo, index] = [photoWith(photoId), drawn.indexes.get(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, photoPlacementOf(index).placement, drawn.angles[index]!, drawn.outline);
+  return wholePhotoPlacement(photo, photoPlacementOf(index).placement, drawn.angles[index]!, drawn.outline);
 }
 
 function reveal(photoId: string): void {
@@ -641,14 +668,37 @@ function revealWhole(photoId: string): void {
   pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
 }
 
+/**
+ * After the search and whenever the person has stopped, all faces that were found are used in one step. Each step draws
+ * the whole collage again, which would hold up panning and zooming.
+ */
+function useFacesSoon(): void {
+  facesAreDue = true;
+  requestFrame();
+}
+
+/** Photos don't move in their frames while the person does something, or before a picture of them was shared. In a new layout everything moves anyway. */
+function mayUseFaces(): boolean {
+  if (isPressed || editing.history.gesture || cropping.photoId !== undefined || exporting.hasPicture) return false;
+  if (!layoutChanged && !(facesAreDue && quietTime.isQuiet)) return false;
+  facesAreDue = false;
+  return true;
+}
+
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
+  const withNewFaces = mayUseFaces() ? library.takeFaces() : [];
+  if (withNewFaces.length > 0) {
+    cropsChanged = true;
+    presetStrip.noteFaces();
+  }
   let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
+  if (withNewFaces.some(isMovedByFaces)) exporting.noteChange(); // Never shares what isn't on screen, whatever let the faces in.
   const hasResized = stageResized; // Only now, because the editor can have just opened.
   if (hasResized) {
     renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
@@ -740,7 +790,7 @@ function sendCollage(): void {
   cropsChanged = false;
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
-  renderer.setCollage(collageNow(), ids, placements, angles, ids.map(cropOf), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole });
+  renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole });
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */
