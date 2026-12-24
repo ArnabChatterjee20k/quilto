@@ -48,8 +48,9 @@ const NOTE_MS = 6000;
 /** So soon after a preset was chosen, clicking it again was not meant to do more. */
 const JUST_CHOSEN_MS = 1000;
 
-/** Shuffle must feel immediate, also with 1,000 photos. */
-const MOST_APART_MS = 12;
+/** How long Shuffle looks for an order that keeps alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
+const MOST_APART_MS = { withFew: 25, withMany: 12 };
+const MANY_PHOTOS = 100;
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
@@ -158,7 +159,7 @@ export function createPresetStrip(
   function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[]): Partial<CollageChoices> {
     const { photoIds } = editing.choices;
     if (!photoIds.some((id) => alikeTo(id))) return shuffled;
-    const end = performance.now() + MOST_APART_MS;
+    const end = performance.now() + (photoIds.length < MANY_PHOTOS ? MOST_APART_MS.withFew : MOST_APART_MS.withMany);
     const hasTime = () => performance.now() < end;
     const placedAs = (photoIds: readonly string[]) => placed({ ...editing.choices, ...shuffled, photoIds }).tiles;
     let [best, fewest] = [shuffled, Infinity];

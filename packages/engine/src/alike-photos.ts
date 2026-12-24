@@ -142,7 +142,9 @@ function likeness(one: RoughPhoto, other: RoughPhoto): number {
 /** From -1 to 1, however bright or colorful each photo is as a whole. 0 when they share too little. */
 function likenessAt(one: RoughPicture, other: RoughPicture, scale: number, middleX: number, middleY: number, step: number): number {
   const [startX, startY] = [middleX - ((one.width - 1) / 2) * scale - 0.5, middleY - ((one.height - 1) / 2) * scale - 0.5];
-  let count = 0;
+  const count = countInside(startX, scale, one.width, step, other.width) * countInside(startY, scale, one.height, step, other.height);
+  const smaller = Math.min(one.width * one.height, (other.width * other.height) / scale ** 2) / step ** 2;
+  if (count === 0 || count < smaller * SHARED) return 0;
   let [oneLight, oneRed, oneGreen, otherLight, otherRed, otherGreen] = [0, 0, 0, 0, 0, 0];
   let [ofOne, ofOther, ofBoth] = [0, 0, 0];
   for (let y = step >> 1; y < one.height; y += step) {
@@ -159,7 +161,6 @@ function likenessAt(one: RoughPicture, other: RoughPicture, scale: number, middl
       const d = other.values[otherAt]!;
       const e = other.values[otherAt + 1]!;
       const f = other.values[otherAt + 2]!;
-      count++;
       oneLight += a;
       oneRed += b;
       oneGreen += c;
@@ -171,10 +172,18 @@ function likenessAt(one: RoughPicture, other: RoughPicture, scale: number, middl
       ofBoth += a * d + b * e + c * f;
     }
   }
-  const smaller = Math.min(one.width * one.height, (other.width * other.height) / scale ** 2) / step ** 2;
-  if (count < smaller * SHARED) return 0;
   const contrast = ofOne - (oneLight ** 2 + oneRed ** 2 + oneGreen ** 2) / count;
   const otherContrast = ofOther - (otherLight ** 2 + otherRed ** 2 + otherGreen ** 2) / count;
   if (Math.min(contrast, otherContrast) < LEAST_CONTRAST * count) return 0;
   return (ofBoth - (oneLight * otherLight + oneRed * otherRed + oneGreen * otherGreen) / count) / Math.sqrt(contrast * otherContrast);
+}
+
+/** How many of the points in a row are also in the other photo. */
+function countInside(start: number, scale: number, size: number, step: number, otherSize: number): number {
+  let count = 0;
+  for (let at = step >> 1; at < size; at += step) {
+    const other = Math.round(start + at * scale);
+    if (other >= 0 && other < otherSize) count++;
+  }
+  return count;
 }

@@ -1,7 +1,7 @@
 import type { TilePlacements } from "./collage.ts";
 
 /** Tiles are beside each other when less than this part of the smaller one's short side would fit between them. */
-const BETWEEN = 0.35;
+const BETWEEN = 0.75;
 /** And when they face each other along at least this part of it. Tiles that only meet at a corner aren't. */
 const FACING = 0.15;
 /** Swapped photos can have other shapes, and then many layouts move everything a little. So it looks again, but not forever. */
