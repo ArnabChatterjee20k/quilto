@@ -2541,6 +2541,7 @@ name = "quilto-desktop"
 version = "0.1.0"
 dependencies = [
  "gtk",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",

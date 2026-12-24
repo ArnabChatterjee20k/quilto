@@ -458,6 +458,8 @@ async function drawnWithPageTiles(picture: SimplePicture, scale: number): Promis
 checks["is the same when the page draws for a worker without WebGL2"] = async () => {
   await loadTextFonts(mixedTexts);
   const pictures = [["shadows, frames and texts", { ...(await styledPicture()), texts: mixedTexts }] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
+  const { collage, ...turned } = await freeformPicture({ background: backgrounds.mesh!, photoStyle: styles["a sharp shadow and a border"]! });
+  for (const { name, adjustments } of photoLooks) pictures.push([name, { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments }]);
   for (const [name, picture] of pictures) {
     const { most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), 0);
     expect(most <= 1, `${name} is off by ${most}`); // See-through shadows can be rounded differently.
