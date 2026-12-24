@@ -18,6 +18,7 @@ const sliders = { brightness: "Brightness", contrast: "Contrast", saturation: "S
 export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges): PhotoColorsPanel {
   const section = document.querySelector<HTMLDetailsElement>("#photo-colors-section")!;
   const looks = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-looks")!;
+  const noWarmth = section.querySelector<HTMLElement>("#no-warmth")!;
   const tiles = [original, ...photoLooks].map((look) => {
     const item = document.createElement("ui-segmented-control-item");
     item.value = look.id;
@@ -61,7 +62,13 @@ export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, c
       drawLooks();
       const current = tiles.find(({ look }) => isSame(look.adjustments, adjustments))?.look;
       if (looks.value !== (current?.id ?? null)) looks.value = current?.id ?? null;
-      for (const { name, control } of controls) showWithin(control, adjustments[name], 100);
+      const isGrey = adjustments.saturation === -100;
+      noWarmth.hidden = !isGrey;
+      for (const { name, control } of controls) {
+        control.disabled = false; // A disabled slider ignores a new value.
+        showWithin(control, adjustments[name], 100);
+        control.disabled = name === "warmth" && isGrey;
+      }
       summarize("photo-colors", current?.name ?? "Your own");
     },
   };

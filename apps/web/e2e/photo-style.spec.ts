@@ -57,6 +57,22 @@ test("every change of the shadow and the frame is one undo step, and the closed 
   expect(await widthNow()).toBe(before + 2);
 });
 
+test("a shadow that came with a frame goes with it, and a chosen one stays", async ({ page }) => {
+  await start(page, 3);
+  for (const next of ["None", "Border"]) {
+    await choice(page, "Frame", "Paper").click();
+    await choice(page, "Frame", "Print").click();
+    await expect(choice(page, "Shadow", "Soft")).toBeChecked();
+    await choice(page, "Frame", next).click();
+    await expect(choice(page, "Shadow", "None")).toBeChecked();
+  }
+  await choice(page, "Frame", "Print").click();
+  await choice(page, "Shadow", "Strong").click();
+  await choice(page, "Shadow", "Soft").click();
+  await choice(page, "Frame", "None").click();
+  await expect(choice(page, "Shadow", "Soft")).toBeChecked();
+});
+
 test("a print on white paper brings a shadow in the same undo step, or it would not show", async ({ page }) => {
   await start(page, 3);
   await choice(page, "Frame", "Print").click();

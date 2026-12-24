@@ -1251,6 +1251,16 @@ ui-checkbox svg {
   gap: 12px;
 }
 
+#no-warmth {
+  margin: 0;
+  color: var(--quiet);
+}
+
+/* 0 is in the middle here, where a bar from the left would look half full. */
+#photo-colors-section ui-slider:not(#fade) ui-slider-indicator {
+  background: none;
+}
+
 #photo-looks {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }

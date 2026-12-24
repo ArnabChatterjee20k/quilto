@@ -27,11 +27,14 @@ test("a look changes all photos and can be changed further, each in one undo ste
   await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
   await expect(slider(page, "Saturation")).toHaveValue("-100");
 
-  await slider(page, "Warmth").focus();
+  await expect(slider(page, "Warmth")).toBeDisabled(); // It would change nothing.
+  await expect(page.locator("#no-warmth")).toBeVisible();
+
+  await slider(page, "Fade").focus();
   await page.keyboard.down("ArrowRight");
   for (let i = 0; i < 3; i++) await page.keyboard.down("ArrowRight");
   await page.keyboard.up("ArrowRight");
-  await expect(slider(page, "Warmth")).toHaveValue("4");
+  await expect(slider(page, "Fade")).toHaveValue("4");
   await expect(summary).toHaveText("Your own");
   await expect(page.locator("#photo-looks").getByRole("radio", { checked: true })).toHaveCount(0);
   await undo.click();
@@ -39,6 +42,8 @@ test("a look changes all photos and can be changed further, each in one undo ste
   await undo.click();
   await expect(look(page, "Original")).toBeChecked();
   await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await expect(slider(page, "Warmth")).toBeEnabled();
+  await expect(page.locator("#no-warmth")).toBeHidden();
 });
 
 test("a preset and Shuffle keep the colors of the photos, and so does the next visit", async ({ page }) => {
