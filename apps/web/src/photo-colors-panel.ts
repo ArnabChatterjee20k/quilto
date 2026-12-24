@@ -10,6 +10,8 @@ import type { JoinDrags, SliderChanges } from "./settings.ts";
 export interface PhotoColorsPanel {
   /** Puts the colors in the controls: those of the picked photo if the person chose to change only that one. */
   show(pickedId: string | undefined): void;
+  /** Also when nothing changed, because a refused change has to leave its control again. */
+  putBack(): void;
 }
 
 const original = { id: "original", name: "Original", adjustments: noAdjustments };
@@ -41,6 +43,8 @@ export function createPhotoColorsPanel(
   let picked: string | undefined;
   let isForOne = false;
   let drawnSample: Thumbnail | undefined;
+  /** What the controls were last set for. Most frames change nothing of it, and each write to the page would cost them time. */
+  let last: readonly unknown[] = [];
 
   const ownNow = () => (isForOne && picked !== undefined ? editing.choices.ownAdjustments[picked] : undefined);
   const shownNow = () => ownNow() ?? editing.choices.adjustments;
@@ -80,7 +84,7 @@ export function createPhotoColorsPanel(
   }
 
   function show(): void {
-    const { adjustments, ownAdjustments, photoIds } = editing.choices;
+    const { adjustments, ownAdjustments } = editing.choices;
     if (picked === undefined) isForOne = false;
     colorsFor.hidden = picked === undefined;
     if (colorsFor.value !== (isForOne ? "one" : "all")) colorsFor.value = isForOne ? "one" : "all";
@@ -103,7 +107,13 @@ export function createPhotoColorsPanel(
       control.disabled = name === "warmth" && isGrey;
     }
     summarize("photo-colors", nameOf(adjustments)?.name ?? "Your own");
-    if (section.open) drawLooks(isForOne ? sampleOf(picked!) : firstSample(photoIds));
+    const sample = sampleNow();
+    if (sample) drawLooks(sample);
+    last = [picked, adjustments, ownAdjustments, sample];
+  }
+
+  function sampleNow(): Thumbnail | undefined {
+    if (section.open) return isForOne && picked !== undefined ? sampleOf(picked) : firstSample(editing.choices.photoIds);
   }
 
   function firstSample(photoIds: readonly string[]): Thumbnail | undefined {
@@ -113,8 +123,8 @@ export function createPhotoColorsPanel(
     }
   }
 
-  function drawLooks(sample: Thumbnail | undefined): void {
-    if (!sample || sample === drawnSample) return;
+  function drawLooks(sample: Thumbnail): void {
+    if (sample === drawnSample) return;
     drawnSample = sample;
     const { width, height, pixels } = sample;
     for (const { look, picture } of tiles) {
@@ -129,8 +139,11 @@ export function createPhotoColorsPanel(
 
   return {
     show(pickedId) {
+      const { adjustments, ownAdjustments } = editing.choices;
+      if ([pickedId, adjustments, ownAdjustments, sampleNow()].every((one, i) => one === last[i])) return;
       picked = pickedId;
       show();
     },
+    putBack: show,
   };
 }
