@@ -155,7 +155,7 @@ export function createPresetStrip(
     if (!keepsPlaces) {
       next = withAlikeApart(next, staying, isSeen);
       // It has the last word: a person who is cut off is worse than two photos that look alike.
-      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null });
+      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, 50);
       const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
       if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
     }
