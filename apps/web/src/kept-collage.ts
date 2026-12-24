@@ -132,15 +132,16 @@ function cropsOf(photoIds: ReadonlySet<string>, crops: Readonly<Record<string, u
   }));
 }
 
-/** The swaps in which every photo is in the collage and has another one's place, and nobody else has that place. */
+/**
+ * The swaps in which every photo is in the collage and has another one's place, and nobody else has that place. When two
+ * claim a place, the one whose own place nobody took is wrong.
+ */
 function swapsAmong(photoIds: ReadonlySet<string>, placesTaken: Readonly<Record<string, unknown>>): Record<string, string> {
   let swaps = Object.entries(placesTaken).filter((swap): swap is [string, string] => photoIds.has(swap[0]) && swap[0] !== swap[1]);
   for (let count = -1; count !== swaps.length; ) {
     count = swaps.length;
-    const takers = new Map<string, number>();
-    for (const [, place] of swaps) takers.set(place, (takers.get(place) ?? 0) + 1);
-    const moved = new Set(swaps.map(([id]) => id));
-    swaps = swaps.filter(([id, place]) => moved.has(place) && takers.get(id) === 1);
+    const [moved, taken] = [new Set(swaps.map(([id]) => id)), new Set(swaps.map(([, place]) => place))];
+    swaps = swaps.filter(([id, place]) => moved.has(place) && taken.has(id)); // In the end there are as many places as photos.
   }
   return Object.fromEntries(swaps);
 }
