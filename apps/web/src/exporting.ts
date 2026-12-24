@@ -11,6 +11,7 @@ import type { PictureProblem } from "./picture-worker.ts";
 import { printNote } from "./print-note.ts";
 import { download, pictureFile, savePicture } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
+import { softPhotos } from "./soft-photos.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
@@ -20,6 +21,8 @@ export interface ExportedCollage {
   readonly size: ChosenSize;
   /** Tries again to load the fonts of the texts that are missing. */
   loadFonts(): void;
+  /** Picks the photo at this index of the picture, and brings it into sight. */
+  pickPhoto(index: number): void;
 }
 
 export interface Exporting {
@@ -80,6 +83,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const names = element<HTMLDetailsElement>("unreadable-names");
   const shareButton = element("share-saved");
   const remakeButton = element<HTMLButtonElement>("remake-picture");
+  const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
+  let firstSoftPhoto: number | undefined;
   let isPossible = false;
   let current: PictureSaving | undefined;
   let photoIds: readonly string[] = [];
@@ -111,8 +116,19 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   const showPrintNote = () => {
     const picture = collage.picture();
-    if (picture) element("print-note").textContent = printNote(picture.collage, pictureScales[scale.value as keyof typeof pictureScales](picture.collage.canvas), collage.size);
+    if (!picture) return;
+    const factor = pictureScales[scale.value as keyof typeof pictureScales](picture.collage.canvas);
+    const soft = softPhotos(picture, factor, pictureDpi(picture.collage, factor, sheetOf(collage.size)));
+    element("print-note").textContent = printNote(picture.collage, factor, collage.size, soft.length);
+    firstSoftPhoto = soft[0];
+    showSoftButton.hidden = firstSoftPhoto === undefined;
+    showSoftButton.textContent = soft.length === 1 ? "Show the photo" : "Show the first";
   };
+  showSoftButton.addEventListener("click", () => {
+    content.setAttribute("final-focus", "#collage");
+    dialog.open = false;
+    collage.pickPhoto(firstSoftPhoto!);
+  });
 
   dialog.addEventListener("openchange", ({ detail }) => {
     const picture = detail.value ? collage.picture() : undefined;
