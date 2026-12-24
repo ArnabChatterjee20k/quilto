@@ -499,7 +499,7 @@ export function createPhotoPicking(
       pickedRing.toggleAttribute("data-has-handles", hasHandles);
       if (hasHandles) showHandles(pickedRing, shown.boxOf(picked!)!, canvas);
       showGuides(guideLines, freeform.guides, view);
-      cropping.showMarks(cornerRadius);
+      cropping.showMarks();
       showCarried();
       const { lockedPhotoIds } = editing.choices;
       const locked = new Set(lockedPhotoIds);

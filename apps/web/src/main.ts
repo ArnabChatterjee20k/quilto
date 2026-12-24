@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { fitView, keepCanvasInView, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -152,10 +152,15 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf,
-  boxOf,
+  boxOf(id) {
+    const index = drawn.indexes.get(id);
+    if (index === undefined) return undefined;
+    const { placement, cornerRadius } = photoPlacementOf(index);
+    return { ...onScreen(placement, drawn.angles[index]!), cornerRadius: cornerRadius * view.scale };
+  },
   wholeBoxOf(id) {
     const whole = wholePlacementOf(id);
-    return whole && onScreen(whole, drawn.angles?.[drawn.indexes.get(id)!] ?? 0);
+    return whole && onScreen(whole, drawn.angles[drawn.indexes.get(id)!]!);
   },
   comeCloser,
   goBack,
@@ -432,11 +437,21 @@ function photoOf(photoId: string) {
 
 const cropOf = (photoId: string) => editing.choices.crops[photoId];
 
-/** Where all of the photo would be, also what its frame cuts off. */
+/** Where the photo is inside its tile: all of it, or what a frame around it leaves. */
+function photoPlacementOf(index: number): { placement: [number, number, number, number]; cornerRadius: number } {
+  const { cornerRadius: tileRadius, photoStyle } = collageNow();
+  const tile = drawn.placements.subarray(index * 4, index * 4 + 4);
+  return {
+    placement: photoInTile(tile, drawn.angles[index]!, tileRadius, photoStyle?.frame),
+    cornerRadius: photoArea(tile[2]!, tile[3]!, tileRadius, photoStyle?.frame).cornerRadius,
+  };
+}
+
+/** Where all of the photo would be, also what is cut off. */
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
+  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, photoPlacementOf(index).placement, drawn.angles[index]!);
 }
 
 function reveal(photoId: string): void {
