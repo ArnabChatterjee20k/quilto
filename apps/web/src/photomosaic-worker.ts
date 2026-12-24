@@ -37,12 +37,18 @@ const samples = new Map<string, Thumbnail>();
 /** The last one, because a Shuffle or another photo needs it again. */
 let formedCopy: { readonly file: File; readonly copy: Thumbnail } | undefined;
 
+/** Answers with a `PhotomosaicAnswer`, or `null` when it failed. */
 addEventListener("message", async ({ data }: MessageEvent<PhotomosaicRequest>) => {
   for (const [id, sample] of data.newSamples) samples.set(id, sample);
   const named = new Set(data.photoIds);
   for (const id of samples.keys()) if (!named.has(id)) samples.delete(id);
-  const answer = answerTo(data, await copyOf(data.formed));
-  postMessage(answer, { transfer: [answer.cells.buffer, answer.photoColors.buffer, answer.cellColors.buffer] });
+  try {
+    const answer = answerTo(data, await copyOf(data.formed));
+    postMessage(answer, { transfer: [answer.cells.buffer, answer.photoColors.buffer, answer.cellColors.buffer] });
+  } catch (error) { // An error here doesn't reach the page by itself.
+    console.warn("The photomosaic can’t be made:", error);
+    postMessage(null);
+  }
 });
 
 function answerTo({ photoIds, formed, grid, area, lockedCells, seed, before, alike }: PhotomosaicRequest, copy: Thumbnail | undefined) {

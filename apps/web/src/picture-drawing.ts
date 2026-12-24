@@ -18,6 +18,8 @@ const STRIP_ROWS = 64;
 const MOST_DECODED_PIXELS = 50_000_000;
 const MOST_DECODED_PHOTOS = 4;
 const SPARE_ROWS = 8;
+/** After so long without waiting for anything, the worker takes a break. Without one, browsers need up to two seconds to stop it after Cancel. */
+const BREAK_MS = 50;
 
 /**
  * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.
@@ -222,6 +224,7 @@ async function inOrder(photos: readonly PhotoToDraw[], draw: (bitmap: ImageBitma
   const unreadable: string[] = [];
   const isSameAsBefore = (i: number) => i > 0 && photos[i]!.file === photos[i - 1]!.file;
   let bitmap: ImageBitmap | undefined;
+  let lastBreak = performance.now();
   for (let i = 0; i < photos.length; i++) {
     while (started < photos.length && unreadable.length === 0) {
       const photo = photos[started]!;
@@ -241,6 +244,10 @@ async function inOrder(photos: readonly PhotoToDraw[], draw: (bitmap: ImageBitma
       bitmap = await next.decoded;
       pixels -= next.pixels;
       if (!bitmap) unreadable.push(photos[i]!.file.name);
+      lastBreak = performance.now();
+    } else if (performance.now() - lastBreak > BREAK_MS) {
+      await new Promise((resolve) => setTimeout(resolve));
+      lastBreak = performance.now();
     }
     if (bitmap && unreadable.length === 0) await draw(bitmap, i);
     if (i + 1 === photos.length || !isSameAsBefore(i + 1)) bitmap?.close();

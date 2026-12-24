@@ -411,7 +411,15 @@ function keptCells(value: unknown): KeptCells {
   const { columns: across, rows: down, cells } = fieldsOf(value) ?? {};
   const [columns, rows] = [across, down].map((count) => wholeNumber(count, 1, MOST_PHOTOS * 2)) as [number, number];
   if (!Array.isArray(cells) || cells.length !== columns * rows) throw new Unreadable();
-  return { columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, 0, MOST_PHOTOS)) };
+  return { columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)) }; // -1 for a photo that is gone.
+}
+
+/** What stays of the places when photos can't be brought back. Other layouts close up, but a photomosaic only has cells to fill, unless the photo that it shows is gone. */
+export function placesWithout(places: KeptPlaces | undefined, { photoIds, layout }: CollageChoices, missing: ReadonlySet<string>): KeptPlaces | undefined {
+  if (missing.size === 0) return places;
+  if (!places?.mosaic || layout.kind !== "photomosaic" || missing.has(layout.photoId)) return undefined;
+  const left = new Map(photoIds.filter((id) => !missing.has(id)).map((id, i) => [id, i]));
+  return { ...places, mosaic: { ...places.mosaic, cells: places.mosaic.cells.map((photo) => left.get(photoIds[photo]!) ?? -1) } };
 }
 
 /** In the choices themselves, the large photos are a list. */

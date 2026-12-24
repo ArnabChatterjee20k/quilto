@@ -42,10 +42,13 @@ test("a photomosaic shows none, says so, and leaves them to the other layouts", 
   const { x, y } = (await ink(page))!;
   await page.mouse.click(x, y - 30);
   await expect(page.locator("#caption-words")).toHaveValue("Grandma");
+  await page.locator("aside > details").evaluateAll((all) => { for (const details of all as HTMLDetailsElement[]) { details.removeAttribute("name"); details.open = true; } });
+  await expect(page.locator("#caption-side")).toBeVisible();
   await page.getByRole("radio", { name: "Photomosaic", exact: true }).click();
   await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
   await expect(page.locator("#captions")).toBeHidden();
   await expect(page.locator("#caption-words")).toHaveValue("Grandma");
+  await expect(page.locator("#caption-hidden")).toBeVisible();
   await expect(page.locator("#caption-hidden")).toContainText("A photomosaic shows no captions");
   await expect(page.locator("#caption-side")).toBeHidden();
   await page.getByRole("radio", { name: "Grid", exact: true }).click();

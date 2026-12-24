@@ -43,7 +43,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
   let last: PhotomosaicLayout | undefined;
   let pickedId: string | undefined;
   let shown: Parameters<PhotomosaicPanel["show"]> | undefined;
-  let offered: { readonly id: string; readonly input: HTMLInputElement; readonly picture: HTMLCanvasElement }[] = [];
+  let offered: { readonly id: string; readonly input: HTMLInputElement; readonly picture: HTMLCanvasElement; readonly mark: HTMLElement }[] = [];
   /** What the pictures show, so they are drawn once. */
   let drawnFor = "";
 
@@ -52,12 +52,11 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     return mosaic ? { layout: { ...mosaic, likeness: value / 100 } } : {};
   });
 
-  /** Taking photos away leaves the others where they are. */
+  /** The picked photo is first and marked, but forms the mosaic only once it is chosen here. Taking photos away leaves the others where they are. */
   function offer(formedId: string, photoIds: readonly string[]): void {
     const there = new Set(photoIds);
     const before = offered.map(({ id }) => id).filter((id) => there.has(id));
-    const needed = [pickedId, formedId].filter((id): id is string => id !== undefined && there.has(id) && !before.includes(id));
-    const ids = [...new Set([...needed, ...before, ...photoIds])].slice(0, MOST_OFFERED);
+    const ids = [...new Set([...(pickedId !== undefined && there.has(pickedId) ? [pickedId] : []), ...(before.includes(formedId) ? [] : [formedId]), ...before, ...photoIds])].slice(0, MOST_OFFERED);
     if (!ids.includes(formedId)) ids[MOST_OFFERED - 1] = formedId;
     if (ids.length === offered.length && ids.every((id, i) => id === offered[i]!.id)) return;
     const hadFocus = choicesArea.contains(document.activeElement);
@@ -68,17 +67,18 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
   }
 
   function optionFor(id: string): (typeof offered)[number] {
-    const [label, input, picture] = [document.createElement("label"), document.createElement("input"), document.createElement("canvas")];
+    const [label, input, picture, mark] = [document.createElement("label"), document.createElement("input"), document.createElement("canvas"), document.createElement("span")];
     input.type = "radio";
     input.name = "formed-photo";
     input.ariaLabel = photos.nameOf(id);
     label.title = photos.nameOf(id);
-    label.append(input, picture);
+    mark.textContent = "Picked";
+    label.append(input, picture, mark);
     input.addEventListener("change", () => {
       const mosaic = photomosaicIn(editing.choices);
       if (mosaic) editing.change("Photo that the others form", { layout: { ...mosaic, photoId: id } });
     });
-    return { id, input, picture };
+    return { id, input, picture, mark };
   }
 
   /** With the thumbnails that are on the graphics card already. */
@@ -119,7 +119,11 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
       last = mosaic;
       const formedId = formedPhotoId(photoIds, mosaic)!;
       offer(formedId, photoIds);
-      for (const { id, input } of offered) input.checked = id === formedId;
+      for (const { id, input, mark } of offered) {
+        input.checked = id === formedId;
+        mark.hidden = id !== pickedId;
+        input.ariaDescription = mark.hidden ? null : mark.textContent;
+      }
       element("more-to-form").hidden = photoIds.length <= MOST_OFFERED;
       void drawOffered();
       showWithin(likeness, Math.round(mosaic.likeness * 100), 100);

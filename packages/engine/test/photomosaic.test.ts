@@ -249,6 +249,17 @@ describe("matchPhotomosaic", () => {
   });
 
   describe("with a mosaic from before", () => {
+    it("has no photo far too often after many photos came in groups", () => {
+      const { columns, rows, cells, photos, seed } = matchOf({ columns: 60, rows: 40 }, 1000);
+      let before: Int32Array | undefined;
+      for (let count = 200; count <= 1000; count = Math.min(1000, Math.floor(count * 1.2)) + (count === 1000 ? 1 : 0)) {
+        before = matchPhotomosaic({ columns, rows, cells, photos: photos.slice(0, count * VALUES), seed, ...(before && { before }) });
+        const uses = new Int32Array(count);
+        for (const photo of before) uses[photo]!++;
+        expect(Math.max(...uses)).toBeLessThanOrEqual(4 * Math.ceil(2400 / count));
+      }
+    });
+
     const grid = { columns: 60, rows: 40 };
     const all = matchOf(grid, 300);
     const madeOf = (from: number, to: number) => ({ ...all, photos: all.photos.slice(from * VALUES, to * VALUES) });

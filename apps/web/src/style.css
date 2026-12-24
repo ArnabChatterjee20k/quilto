@@ -111,6 +111,7 @@ button.icon {
 button.icon svg,
 #show-all-photos svg,
 #back-to-all-photos svg,
+#look-back svg,
 [data-photo="remove"] svg {
   display: block;
   width: 20px;
@@ -801,6 +802,115 @@ button.kept-collage:hover {
   line-height: 18px;
 }
 
+#photo-list > div {
+  position: relative;
+}
+
+/* On the photo under the pointer, or the one that the keys are at. */
+#look-closer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32px;
+  min-height: 32px;
+  background: rgb(22 22 23 / 70%);
+
+  &:hover {
+    background: var(--floating) !important;
+  }
+}
+
+/* One photo, large, over the list. */
+#photo-look {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: 56px minmax(0, 1fr) 64px / 100%;
+  background: var(--stage);
+
+  &:focus-visible {
+    outline: none; /* All of it is this photo. */
+  }
+}
+
+#look-head,
+#look-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 14px;
+}
+
+#look-title {
+  overflow: hidden;
+  color: var(--soft);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#look-buttons {
+  justify-content: center;
+}
+
+#look-tick {
+  min-width: 84px;
+}
+
+#look-photos {
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+
+  & canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    transform: translateX(calc(var(--at, 0) * (100% + 24px) + var(--dragged, 0px)));
+    transition: transform 0.2s ease-out;
+  }
+
+  &[data-dragged] {
+    cursor: grabbing;
+  }
+
+  &[data-dragged] canvas {
+    transition: none;
+  }
+}
+
+#look-note {
+  position: absolute;
+  inset: auto 0 12px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: auto;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--floating);
+  font-size: 14px;
+}
+
+/* It takes the place of all below the header, over the settings and the presets. */
+[data-photo-look] #stage {
+  z-index: 2;
+}
+
+/* They keep their size and place under it. */
+[data-photo-look] :is(#presets, #panel-choice, aside) {
+  visibility: hidden;
+}
+
+/* A message lies above the buttons. */
+[data-photo-look] .message {
+  bottom: 72px;
+}
+
 #photo-order-note {
   color: var(--quiet);
   font-size: 14px;
@@ -818,7 +928,7 @@ button.kept-collage:hover {
   outline: none; /* It goes around the current photo. */
 }
 
-[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, #graphics-stopped, .message, #status) {
+[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, #photo-look, #graphics-stopped, .message, #status) {
   display: none;
 }
 
@@ -2090,6 +2200,18 @@ ui-color-picker-input input {
   object-fit: cover;
 }
 
+/* On the photo that is picked in the collage. */
+.swatches label > span {
+  position: absolute;
+  inset: auto 0 0;
+  border-radius: 0 0 9px 9px;
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
 .swatches label::after {
   pointer-events: none;
   position: absolute;
@@ -2533,7 +2655,21 @@ body[data-keyboard] {
 }
 
 /* A message about saving, one about missing people, or the way through photos, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
+/* A large photo gets all of the height that there is. */
 @media (width >= 480px) and (height <= 520px) {
+  #photo-look {
+    grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr) auto;
+  }
+
+  #look-photos {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  [data-photo-look] .message {
+    bottom: 12px;
+  }
+
   ui-dialog-content {
     gap: 10px;
     padding-top: 12px;
@@ -2994,10 +3130,40 @@ body[data-keyboard] {
   }
 }
 
+@container (width < 350px) {
+  #ticked-photos {
+    margin-left: -8px;
+
+    & button {
+      padding: 0 6px !important;
+    }
+  }
+}
+
 @container (width < 400px) {
   #ticked-locks {
     font-size: 13px;
     line-height: 15px;
+  }
+
+  #ticked-photos {
+    gap: 4px;
+
+    & button {
+      padding: 0 10px;
+    }
+
+    & .more {
+      display: none;
+    }
+
+    & .more + span {
+      display: inline-block;
+    }
+
+    & .more + span::first-letter {
+      text-transform: uppercase;
+    }
   }
 
   #crop-toolbar button {
