@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { photoShape } from "../src/photo-shape.ts";
+import { dateTaken, photoShape } from "../src/photo-shape.ts";
 
 const shapeOf = (...parts: string[]) => {
   const bytes = Uint8Array.from(Buffer.from(parts.join("").replaceAll(" ", ""), "hex"));
@@ -51,5 +51,28 @@ describe("photoShape", () => {
       if (round % 2) bytes.set(Buffer.from("ffe10040457869660000", "hex"), 2);
       expect(() => photoShape(new DataView(bytes.buffer))).not.toThrow();
     }
+  });
+});
+
+describe("dateTaken", () => {
+  const text = (words: string) => Buffer.from(words, "latin1").toString("hex");
+  const dated = (date: string, littleEndian = false) => littleEndian
+    ? `ffe1 0048 457869660000 49492a0008000000 0100 6987 0400 01000000 1a000000 00000000 0100 0390 0200 14000000 2c000000 00000000 ${text(date)}00`
+    : `ffe1 0048 457869660000 4d4d002a00000008 0001 8769 0004 00000001 0000001a 00000000 0001 9003 0002 00000014 0000002c 00000000 ${text(date)}00`;
+  const dateOf = (...parts: string[]) => dateTaken(new DataView(Uint8Array.from(Buffer.from(parts.join("").replaceAll(" ", ""), "hex")).buffer));
+
+  test("a photo with a date", () => {
+    for (const littleEndian of [false, true])
+      expect(dateOf(start, jfif, dated("2024:05:12 17:30:45", littleEndian), size4000x3000)).toBe(new Date(2024, 4, 12, 17, 30, 45).getTime());
+  });
+
+  test("nothing without one, without a clock and for files that break off", () => {
+    expect(dateOf(start, jfif, size4000x3000)).toBeUndefined();
+    expect(dateOf(start, exif(6), size4000x3000)).toBeUndefined();
+    expect(dateOf(start, dated("0000:00:00 00:00:00"), size4000x3000)).toBeUndefined();
+    expect(dateOf(start, dated("yesterday, at noon."), size4000x3000)).toBeUndefined();
+    expect(dateOf("89504e47")).toBeUndefined();
+    const whole = [start, dated("2024:05:12 17:30:45")].join("").replaceAll(" ", "");
+    for (let length = 0; length < whole.length - 2; length += 2) expect(dateOf(whole.slice(0, length))).toBeUndefined();
   });
 });

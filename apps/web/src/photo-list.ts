@@ -63,10 +63,11 @@ export function listAsCollage(list: PhotoList, photos: readonly Photo[], width: 
   };
 }
 
-/** Shortened in the middle, because names of photos differ at the end. */
-export function shortened(name: string, width: number, widthOf: (text: string) => number): string {
-  if (widthOf(name) <= width) return name;
-  const characters = [...name];
+/** The whole name if it fits. Else it loses its ending and then its middle, because the numbers of photos are at the end. */
+export function shortNameOf(name: string, width: number, widthOf: (text: string) => number): string {
+  const withoutEnding = name.replace(/(?<=.)\.[^. ]{1,5}$/u, "");
+  for (const whole of [name, withoutEnding]) if (widthOf(whole) <= width) return whole;
+  const characters = [...withoutEnding];
   let [fits, tooMany] = [2, characters.length];
   while (tooMany - fits > 1) {
     const kept = (fits + tooMany) >> 1;
@@ -77,6 +78,6 @@ export function shortened(name: string, width: number, widthOf: (text: string) =
 }
 
 function withMiddleGone(characters: readonly string[], kept: number): string {
-  const start = Math.floor(kept / 2);
+  const start = Math.floor(kept / 2); // The end gets one more.
   return `${characters.slice(0, start).join("")}…${characters.slice(characters.length - (kept - start)).join("")}`;
 }

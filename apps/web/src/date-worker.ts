@@ -9,14 +9,17 @@ export interface DateRequest {
 }
 
 export interface PhotoDate {
-  readonly photoId: string;
-  /** When it was taken, else the date of its file. */
-  readonly date: number;
+  readonly at: number;
+  /** The photo doesn't say when it was taken, so this is when its file was last changed. */
+  readonly isOfFile: boolean;
 }
 
-addEventListener("message", async ({ data }: MessageEvent<readonly DateRequest[]>) => {
-  postMessage(await Promise.all(data.map(async ({ photoId, file }): Promise<PhotoDate> => {
-    const start = await file.slice(0, BYTES_READ).arrayBuffer().catch(() => undefined);
-    return { photoId, date: (start && dateTaken(new DataView(start))) ?? file.lastModified };
-  })));
+export interface DateAnswer extends PhotoDate {
+  readonly photoId: string;
+}
+
+addEventListener("message", async ({ data: { photoId, file } }: MessageEvent<DateRequest>) => {
+  const start = await file.slice(0, BYTES_READ).arrayBuffer().catch(() => undefined);
+  const taken = start && dateTaken(new DataView(start));
+  postMessage({ photoId, at: taken ?? file.lastModified, isOfFile: taken === undefined } satisfies DateAnswer);
 });

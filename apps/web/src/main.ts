@@ -275,7 +275,10 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
+  onRemoved(photoId) {
+    if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
+    if (photoId === cameFromAllPhotos && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
+  },
   onReplace: replacePhoto,
 }, announce, requestFrame);
 const textPicking = createTextPicking(canvas, editing, picking, {
@@ -300,6 +303,7 @@ const allPhotos = createAllPhotos(renderer, {
   get roomBelow() {
     return roomForMessages();
   },
+  remove: (photoId) => picking.remove(photoId),
 }, () => {
   textPanel.stopTyping();
   textPicking.pick(undefined);
@@ -313,10 +317,11 @@ const allPhotos = createAllPhotos(renderer, {
   backgroundPictures.showMissed();
   cameFromAllPhotos = pickedId;
   if (pickedId) picking.pick(pickedId);
-  (pickedId ? canvas : element("show-all-photos")).focus({ preventScroll: true });
+  if (pickedId) canvas.focus({ preventScroll: true });
+  else if (editing.choices.photoIds.length > 0) element("show-all-photos").focus({ preventScroll: true }); // Else the frame that shows the start screen moves it.
   requestFrame();
 }, announce, requestFrame);
-element("back-to-all-photos").addEventListener("click", () => allPhotos.open(picking.pickedId));
+for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
 const exporting = createExporting({
   picture() {

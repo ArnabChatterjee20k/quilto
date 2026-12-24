@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import type { Color, Photo } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import { createPhotoDates } from "./photo-dates.ts";
-import { cellAt, indexAt, listAsCollage, placeList, shortened, shownBetween } from "./photo-list.ts";
+import { cellAt, indexAt, listAsCollage, placeList, shortNameOf, shownBetween } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 
 /** What it needs to know about the page. */
@@ -13,6 +13,7 @@ export interface ListedPhotos {
   readonly pageColor: Color;
   /** For messages at the bottom. */
   readonly roomBelow: number;
+  remove(photoId: string): void;
 }
 
 /**
@@ -21,7 +22,7 @@ export interface ListedPhotos {
  */
 export interface AllPhotos {
   readonly isOpen: boolean;
-  /** `photoId` is marked. */
+  /** Where it was scrolled to the last time. `photoId` is marked and in sight. */
   open(photoId: string | undefined): void;
   close(): void;
   /** Photos came, went or changed, or the window did. */
@@ -35,14 +36,16 @@ export function createAllPhotos(
   renderer: Renderer, listed: ListedPhotos, onOpened: () => void, onClosed: (picked: string | undefined) => void, announce: (text: string) => void, requestFrame: () => void,
 ): AllPhotos {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
-  const [section, scroller, names, opener] = [element("all-photos"), element("photo-list"), element<HTMLCanvasElement>("photo-names"), element<HTMLButtonElement>("show-all-photos")];
+  const [section, scroller, names] = [element("all-photos"), element("photo-list"), element<HTMLCanvasElement>("photo-names")];
   const order = element<HTMLElementTagNameMap["ui-segmented-control"]>("photo-order");
   const inScroller = scroller.firstElementChild as HTMLElement;
   const dateText = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
+  const numbers = new Intl.NumberFormat("en");
   const dates = createPhotoDates(listed.fileOf, () => {
-    if (!isOpen || !isByDate()) return;
-    announce("Photos are in the order of their dates");
-    placeAnew();
+    if (!isOpen) return;
+    if (saidWithoutDate !== undefined) say(saidWithoutDate);
+    else if (isByDate()) announce("Photos are in the order of their dates");
+    if (isByDate()) placeAnew();
   });
 
   let isOpen = false;
@@ -53,6 +56,9 @@ export function createAllPhotos(
   let marked: string | undefined;
   /** The one that the arrow keys are at. */
   let current = 0;
+  /** Only then is it marked. */
+  let usesKeys = false;
+  let saidWithoutDate: number | undefined;
   let photos: readonly Photo[] = [];
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
@@ -68,17 +74,23 @@ export function createAllPhotos(
   function placePhotos(): void {
     isDue = false;
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
-    const sorted = isByDate() ? dates.sorted(listed.photos) : listed.photos;
-    element("photo-order-note").hidden = sorted !== undefined;
-    photos = sorted ?? listed.photos;
-    current = Math.min(current, photos.length - 1);
+    element("photo-order-note").hidden = !isByDate() || !dates.isReading;
+    photos = isByDate() ? dates.sorted(listed.photos) : listed.photos;
+    current = Math.max(0, Math.min(current, photos.length - 1));
     const width = scroller.clientWidth;
-    list = placeList(photos.length, width, 8, listed.roomBelow, sorted && isByDate() ? 2 : 1);
+    list = placeList(photos.length, width, 8, listed.roomBelow, isByDate() ? 2 : 1);
     shortNames = new Map();
     inScroller.style.height = `${list.height}px`;
     const { collage, placements } = listAsCollage(list, photos, width, listed.pageColor);
     renderer.setCollage(collage, photos.map(({ id }) => id), placements);
-    scroller.ariaLabel = `${photos.length} photos. Arrow keys go through them, and Enter picks one in the collage.`;
+    scroller.ariaLabel = `All ${numbers.format(photos.length)} photos. Arrow keys go through them, Enter picks one in the collage, and Delete removes it.`;
+  }
+
+  /** Its date, and whether that is only the date of its file. */
+  function dateOf(photoId: string): string | undefined {
+    const date = dates.of(photoId);
+    if (!date) return date === null ? "No date" : undefined;
+    return `${date.isOfFile ? "File: " : ""}${dateText.format(date.at)}`;
   }
 
   function close(picked?: string): void {
@@ -90,14 +102,41 @@ export function createAllPhotos(
     onClosed(picked);
   }
 
+  function say(index: number): void {
+    const { id } = photos[index]!;
+    dates.find([id]);
+    const date = dateOf(id);
+    saidWithoutDate = date === undefined ? index : undefined;
+    announce([`Photo ${numbers.format(index + 1)} of ${numbers.format(photos.length)}: ${listed.fileOf(id).name}`, date].filter(Boolean).join(", "));
+  }
+
+  function bringIntoSight(index: number): void {
+    const { y } = cellAt(list, index);
+    const lowest = y - list.top;
+    scroller.scrollTop = Math.min(lowest, Math.max(scroller.scrollTop, y + list.rowHeight - scroller.clientHeight));
+  }
+
   function goTo(index: number): void {
     if (index < 0 || index >= photos.length) return;
     current = index;
-    const { y } = cellAt(list, index);
-    if (y - 8 < scroller.scrollTop) scroller.scrollTop = y - 8;
-    else scroller.scrollTop = Math.max(scroller.scrollTop, y + list.rowHeight + listed.roomBelow - scroller.clientHeight);
-    announce(`Photo ${index + 1} of ${photos.length}: ${listed.fileOf(photos[index]!.id).name}`);
+    usesKeys = true;
+    bringIntoSight(index);
+    say(index);
     requestFrame();
+  }
+
+  /** The first arrow key only shows where it starts: at the marked photo or the first one in sight. */
+  function startKeys(): void {
+    const middle = cellAt(list, current).y + list.photoHeight / 2 - scroller.scrollTop;
+    const isInSight = middle > 0 && middle < scroller.clientHeight;
+    goTo(isInSight ? current : Math.min(photos.length - 1, shownBetween(list, scroller.scrollTop + list.photoHeight / 2, 0)[0]));
+  }
+
+  function removeCurrent(): void {
+    const photo = photos[current];
+    if (!photo) return;
+    listed.remove(photo.id);
+    placeAnew();
   }
 
   const photoAt = ({ clientX, clientY }: MouseEvent) => {
@@ -108,6 +147,10 @@ export function createAllPhotos(
 
   scroller.addEventListener("scroll", () => {
     hasScrolled = true;
+    requestFrame();
+  });
+  scroller.addEventListener("pointerdown", () => {
+    usesKeys = false;
     requestFrame();
   });
   scroller.addEventListener("click", (event) => {
@@ -126,14 +169,20 @@ export function createAllPhotos(
   scroller.addEventListener("blur", requestFrame);
   scroller.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -list.columns, ArrowDown: list.columns }[event.key];
-    if (step !== undefined) goTo(current + step);
-    else if (event.key === "Home") goTo(0);
-    else if (event.key === "End") goTo(photos.length - 1);
-    else if (event.key === "Enter" && photos[current]) {
-      marked = photos[current]!.id;
-      close(marked);
-    } else return;
+    const { key } = event;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -list.columns, ArrowDown: list.columns }[key];
+    if (key === "Home") goTo(0);
+    else if (key === "End") goTo(photos.length - 1);
+    else if (step !== undefined) {
+      if (usesKeys) goTo(current + step);
+      else startKeys();
+    } else if (!["Enter", "Delete", "Backspace"].includes(key)) return;
+    else if (!usesKeys) {
+      if (marked === undefined || photos[current]?.id !== marked) return startKeys();
+      if (key === "Enter") close(marked);
+      else removeCurrent();
+    } else if (key === "Enter") close(marked = photos[current]?.id);
+    else removeCurrent();
     event.preventDefault();
   });
   order.addEventListener("valuechange", () => {
@@ -152,14 +201,14 @@ export function createAllPhotos(
     document.body.dataset.allPhotos = "";
     onOpened();
     placePhotos();
-    current = Math.max(0, photos.findIndex(({ id }) => id === marked));
+    const index = photos.findIndex(({ id }) => id === marked);
+    if (index >= 0) current = index; // Else the marked one was removed, and the next one is in its place.
     scroller.scrollTop = keptScroll;
+    if (photoId !== undefined && index >= 0) bringIntoSight(index);
     scroller.focus({ preventScroll: true });
-    isDue = true; // The window's part for it can still change.
+    hasScrolled = true;
     requestFrame();
   }
-  opener.addEventListener("click", () => open(undefined));
-
   return {
     get isOpen() {
       return isOpen;
@@ -188,22 +237,22 @@ export function createAllPhotos(
       context.textAlign = "center";
       const accent = getComputedStyle(names).getPropertyValue("--accent");
       const [first, end] = shownBetween(list, from, from + scroller.clientHeight);
-      const showsFocus = scroller.matches(":focus-visible");
+      const showsCurrent = usesKeys && scroller === document.activeElement;
       for (let i = first; i < end; i++) {
         const { id } = photos[i]!;
         const { x, y } = cellAt(list, i);
         const middle = x + list.cellWidth / 2;
         let name = shortNames.get(id);
-        if (name === undefined) shortNames.set(id, name = shortened(listed.fileOf(id).name, list.cellWidth, (text) => context.measureText(text).width));
+        if (name === undefined) shortNames.set(id, name = shortNameOf(listed.fileOf(id).name, list.cellWidth, (text) => context.measureText(text).width));
         context.fillStyle = color;
         context.fillText(name, middle, y + list.photoHeight + 19);
-        const date = isByDate() ? dates.of(id) : undefined;
-        if (date !== undefined) {
+        const date = isByDate() ? dateOf(id) : undefined;
+        if (date) {
           context.globalAlpha = 0.75;
-          context.fillText(date === null ? "No date" : dateText.format(date), middle, y + list.photoHeight + 37);
+          context.fillText(date, middle, y + list.photoHeight + 37);
           context.globalAlpha = 1;
         }
-        const isCurrent = showsFocus && i === current;
+        const isCurrent = showsCurrent && i === current;
         if (id !== marked && !isCurrent) continue;
         context.strokeStyle = isCurrent ? color : accent;
         context.lineWidth = 2;

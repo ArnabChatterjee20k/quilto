@@ -613,6 +613,12 @@ h1 {
   gap: 8px;
 }
 
+/* Then there is no more room beside the zoom buttons than before. */
+.message:not([hidden]) ~ #zoom :is(#show-all-photos span, #zoom-level),
+#stage:has(#photo-toolbar:not([hidden]) #back-to-all-photos:not([hidden])) #show-all-photos {
+  display: none;
+}
+
 [data-empty] #collage-edge {
   display: none;
 }
@@ -1941,7 +1947,7 @@ body[data-keyboard] {
     pointer-events: none;
   }
 
-  body:has(.message:not([hidden])) #photo-count {
+  body:is([data-all-photos], :has(.message:not([hidden]))) #photo-count {
     display: none;
   }
 
@@ -2156,7 +2162,7 @@ body[data-keyboard] {
 
 /* With Make large or Bring to front in it, the toolbar needs more room. */
 @container (width < 1280px) {
-  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     column-gap: 0;
 
     & button {
@@ -2171,19 +2177,19 @@ body[data-keyboard] {
 }
 
 @container (width < 1120px) {
-  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 216px);
     margin: 0;
   }
 }
 
 @container (width < 800px) {
-  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) {
+  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
   }
 
-  #photo-toolbar:not([hidden]):has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) ~ #zoom {
+  #photo-toolbar:not([hidden]):has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) ~ #zoom {
     display: none;
   }
 }
