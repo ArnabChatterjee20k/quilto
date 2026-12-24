@@ -10,7 +10,7 @@ import { textsOf } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, placeForText } from "./text-place.ts";
 import type { TakenAreas } from "./text-place.ts";
-import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { hasTextFonts, loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { asTitle, coloredTitle, coveredByApps, placeTitle, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
@@ -404,7 +404,12 @@ export function createTextPicking(
     void loadTextFonts(all, retries).then(() => wasMissing && onFontsArrived(), () => undefined).then(requestFrame); // Others can have arrived.
   }
 
-  addEventListener("online", () => loadFonts(true));
+  function comeBack(): void {
+    noteComeBack(); // Also for a font that was chosen and is on its way: no text has it yet.
+    loadFonts(true);
+  }
+
+  addEventListener("online", comeBack);
 
   function putBack(): void {
     if (!drag) return photos.putBack();
@@ -461,7 +466,7 @@ export function createTextPicking(
     pick,
     change,
     remove,
-    loadFonts: () => loadFonts(true),
+    loadFonts: comeBack,
     settle() {
       endKeyDrag();
       endDrag();

@@ -313,11 +313,13 @@ for (const [what, comeBack] of [
   }],
   ["another text is added", (page: Page) => addText(page, "")],
 ] as const)
-  test(`a font that failed is asked for once more when ${what}`, async ({ page }) => {
-    let [asked, isBroken] = [0, true];
-    await page.route(/pacifico-cyrillic-(?!ext)/, (route) => {
-      asked++;
-      return isBroken ? route.abort() : route.continue();
+  for (const [which, failsAfterwards] of [["that failed", false], ["that is still failing", true]] as const) test(`a font ${which} is asked for once more when ${what}`, async ({ page }) => {
+    let asked = 0;
+    let fail = () => {};
+    await page.route(/pacifico-cyrillic-(?!ext)/, async (route) => {
+      if (++asked > 1) return route.continue();
+      if (failsAfterwards) await new Promise<void>((resolve) => (fail = resolve));
+      return route.abort();
     });
     await addText(page, "ЛЕТО");
     await page.getByRole("radio", { name: "Pacifico" }).click();
@@ -327,11 +329,11 @@ for (const [what, comeBack] of [
       await page.locator("#collage").focus();
       await page.keyboard.press("Escape");
     }
-    const isThere = () => page.evaluate(() => [...document.fonts].some(({ family, status, unicodeRange }) => family.includes("pacifico") && status === "loaded" && /U\+0?4[0-9A-F]{2}/i.test(unicodeRange)));
-    expect(await isThere()).toBe(false);
-    isBroken = false;
+    const status = () => page.evaluate(() => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && /U\+0?400/i.test(unicodeRange))?.status);
+    await expect.poll(status).toBe(failsAfterwards ? "loading" : "error");
     await comeBack(page);
-    await expect.poll(isThere).toBe(true);
+    fail();
+    await expect.poll(status).toBe("loaded");
     expect(asked).toBe(2);
   });
 
