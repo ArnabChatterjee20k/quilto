@@ -7,9 +7,9 @@ import { isStandIn } from "./missing-originals.ts";
 import { removeOldPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
-import type { PictureProblem } from "./picture-worker.ts";
+import type { PictureProblem } from "./picture-problem.ts";
 import { printNote } from "./print-note.ts";
-import { download, pictureFile, savePicture } from "./save-picture.ts";
+import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { hasTextFonts } from "./text-fonts.ts";
@@ -41,7 +41,8 @@ type Outcome = PictureReady | PictureOutdated | PictureProblem | { readonly kind
 interface PictureReady {
   readonly kind: "ready";
   readonly picture: FinishedPicture;
-  readonly isDownloaded: boolean;
+  /** Where it was saved, if it was. */
+  readonly folder: string | undefined;
   /** The device didn't take it. */
   readonly sharingFailed: boolean;
   /** Otherwise a text is in the device's font, because ours could not be loaded. */
@@ -51,7 +52,7 @@ interface PictureReady {
 /** It could be shared, but the collage changed since. */
 interface PictureOutdated {
   readonly kind: "outdated";
-  readonly isDownloaded: boolean;
+  readonly folder: string | undefined;
 }
 
 /** How long the message that a picture was saved stays. */
@@ -158,7 +159,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   element("share-picture").addEventListener("click", () => saveAsChosen(true));
   shareButton.addEventListener("click", () => {
     if (shownOutcome?.kind !== "ready") return;
-    if (shownOutcome.sharingFailed) downloadInstead(shownOutcome);
+    if (shownOutcome.sharingFailed) void saveInstead(shownOutcome);
     else void share(shownOutcome);
   });
   remakeButton.addEventListener("click", () => {
@@ -202,7 +203,14 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       progress.value = part;
       element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
     });
-    setCurrent(thisSaving);
+    const writing = new AbortController();
+    setCurrent({
+      result: thisSaving.result,
+      cancel() {
+        writing.abort();
+        thisSaving.cancel();
+      },
+    });
     hasChanged = false;
     progress.value = 0;
     element("saving-percent").textContent = "0%";
@@ -214,14 +222,23 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     dialog.open = false;
     showButtons();
     announce(`${verb()} your collage`);
-    const outcome = await thisSaving.result; // Never settles when it is canceled.
-    if (outcome.kind === "finished") {
-      if (!forSharing) download(outcome.file);
-      if (hasChanged || !canShare(outcome.file)) outcome.release();
+    const drawn = await thisSaving.result; // Never settles when it is canceled.
+    if (drawn.kind !== "finished") {
+      stop();
+      showResult(drawn);
+      return;
     }
+    const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
+    if (writing.signal.aborted) return drawn.release();
+    const problem = place === "canceled" || (place && place.kind !== "saved") ? place : undefined;
+    const folder = place !== "canceled" && place?.kind === "saved" ? place.folder : undefined;
+    const isShareable = !problem && canShare(drawn.file);
+    if (hasChanged || !isShareable) drawn.release();
     stop();
-    if (outcome.kind === "finished" && hasChanged && canShare(outcome.file)) showResult({ kind: "outdated", isDownloaded: true });
-    else showResult(outcome.kind === "finished" ? { kind: "ready", picture: outcome, isDownloaded: !forSharing, sharingFailed: false, hasFonts } : outcome);
+    if (problem === "canceled") announce("Export canceled");
+    else if (problem) showResult(problem);
+    else if (hasChanged && isShareable) showResult({ kind: "outdated", folder });
+    else showResult({ kind: "ready", picture: drawn, folder, sharingFailed: false, hasFonts });
   }
 
   async function share(outcome: PictureReady): Promise<void> {
@@ -238,9 +255,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     announce("Shared");
   }
 
-  function downloadInstead(outcome: PictureReady): void {
-    download(outcome.picture.file);
-    showResult({ ...outcome, isDownloaded: true, sharingFailed: false });
+  async function saveInstead(outcome: PictureReady): Promise<void> {
+    const place = await saveToFolder(outcome.picture.file, new AbortController().signal);
+    if (shownOutcome !== outcome || place === "canceled") return;
+    showResult(place.kind === "saved" ? { ...outcome, folder: place.folder, sharingFailed: false } : place);
   }
 
   const verb = () => (choices.forSharing ? "Preparing" : "Saving");
@@ -271,7 +289,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       : outcome.kind === "outdated" ? changeOf(outcome)
       : isOfEarlierCollage ? "The earlier collage was not saved. To try again, bring it back with Undo or Redo." : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
-    shareButton.hidden = outcome.kind !== "ready" || (outcome.sharingFailed ? outcome.isDownloaded : !canShare(outcome.picture.file));
+    shareButton.hidden = outcome.kind !== "ready" || (outcome.sharingFailed ? outcome.folder !== undefined : !canShare(outcome.picture.file));
     shareButton.textContent = outcome.kind === "ready" && outcome.sharingFailed ? "Save" : "Share";
     remakeButton.hidden = outcome.kind !== "outdated" || isOfEarlierCollage;
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
@@ -287,21 +305,21 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     dismissLater(outcome);
   }
 
-  function newsOf({ isDownloaded, sharingFailed, hasFonts }: PictureReady): string {
-    if (sharingFailed) return isDownloaded ? "Sharing didn’t work, but it is in Downloads." : "Sharing didn’t work. Save it, or try a smaller size.";
-    if (!hasFonts && !isOfEarlierCollage) return `${isDownloaded ? "Now in Downloads" : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
-    return `${isOfEarlierCollage ? "The earlier" : "Your"} collage is ${isDownloaded ? "now in Downloads" : "ready to share"}`;
+  function newsOf({ folder, sharingFailed, hasFonts }: PictureReady): string {
+    if (sharingFailed) return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : "Sharing didn’t work. Save it, or try a smaller size.";
+    if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
+    return `${isOfEarlierCollage ? "The earlier" : "Your"} collage is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
   }
 
-  function changeOf({ isDownloaded }: PictureOutdated): string {
-    if (isOfEarlierCollage) return "The earlier collage is now in Downloads";
-    return isDownloaded ? "Saved, but your collage has changed since" : "Your collage has changed";
+  function changeOf({ folder }: PictureOutdated): string {
+    if (isOfEarlierCollage) return `The earlier collage is now in ${folder}`;
+    return folder !== undefined ? "Saved, but your collage has changed since" : "Your collage has changed";
   }
 
   /** A problem stays, and so does a picture that is nowhere else yet. */
   function dismissLater(outcome: Outcome): void {
     clearTimeout(resultTimer);
-    const isDone = "isDownloaded" in outcome && outcome.isDownloaded && (isOfEarlierCollage || outcome.kind === "outdated" || outcome.hasFonts);
+    const isDone = "folder" in outcome && outcome.folder !== undefined && (isOfEarlierCollage || outcome.kind === "outdated" || outcome.hasFonts);
     if (isDone || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS);
   }
 
@@ -339,8 +357,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (current && choices.forSharing) {
         current.cancel();
         stop();
-        showResult({ kind: "outdated", isDownloaded: false });
-      } else if (shownOutcome?.kind === "ready" && !shareButton.hidden) showResult({ kind: "outdated", isDownloaded: shownOutcome.isDownloaded });
+        showResult({ kind: "outdated", folder: undefined });
+      } else if (shownOutcome?.kind === "ready" && !shareButton.hidden) showResult({ kind: "outdated", folder: shownOutcome.folder });
     },
     get isSaving() {
       return current !== undefined;
@@ -358,6 +376,7 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated>
     }
     case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
     case "no room": return "There isn’t enough free space on this device. Free some space or pick a smaller size.";
+    case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
     case "unknown": return "Something went wrong. Try again, or pick a smaller size.";
   }

@@ -1,9 +1,9 @@
 import type { Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
-import type { SwatchPicture } from "./background-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import { isStandIn, likenessOf, standInFor } from "./missing-originals.ts";
+import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
 import type { DecodedPhoto } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
