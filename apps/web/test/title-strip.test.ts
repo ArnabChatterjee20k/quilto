@@ -7,7 +7,12 @@ import { asTitle, coveredByApps, placeTitle, withoutStrip } from "../src/title-s
 
 // Every letter is half as wide as high.
 let ascent = 70;
-const letters = { measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: ascent, actualBoundingBoxDescent: 20 }) };
+/** What is drawn fills all of a canvas. */
+const drawing = Object.fromEntries(["save", "restore", "setTransform", "clearRect", "translate", "rotate", "scale", "fillText"].map((name) => [name, () => {}]));
+const letters = {
+  ...drawing, canvas: { width: 512, height: 512 }, getImageData: () => ({ data: new Uint8ClampedArray(512 * 512 * 4).fill(255) }),
+  measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: ascent, actualBoundingBoxDescent: 20 }),
+};
 beforeAll(() => void vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } }));
 afterAll(() => void vi.unstubAllGlobals());
 

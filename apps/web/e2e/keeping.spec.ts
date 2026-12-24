@@ -1759,29 +1759,33 @@ test("a collage with a title from older layout rules looks the same in every vis
   await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 });
 
-test("a kept title that was whole moves no photo, also with emoji and an outline", async ({ page }) => {
-  test.slow();
-  await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
-  await expect(page.locator("#status")).toHaveText("Added 7 photos");
-  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
-  await page.locator("#text-section > summary").click();
-  await page.locator("#add-title").click();
-  await page.keyboard.insertText("Party 🎉");
-  await page.getByRole("radio", { name: "Caveat" }).click();
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
-  await page.getByRole("radio", { name: "Outline", exact: true }).click();
-  await setSlider(page, "Text size", 12);
-  await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue("13");
-  await page.locator("#collage").focus();
-  await page.keyboard.press("Escape");
-  await kept(page);
-  const today = await screenshotOf(page);
-  await mirrorKeptPlaces(page, 489.1); // What the photos left free for it before letters could make it higher.
-  await page.reload();
-  await kept(page, 0);
-  await expectPhotos(page, 7);
-  await expect.poll(async () => differentPart(page, today, await screenshotOf(page)), { timeout: OPENING_MS }).toBeGreaterThan(0.15);
-});
+// What the photos left free for it before letters could make it higher.
+for (const [size, presses, shown, height] of [["Photo 3:2", 12, "13", 489.1], ["Square", 22, "18", 597.9]] as const)
+  test(`a kept title that was whole moves no photo, also with emoji and an outline, on ${size}`, async ({ page }) => {
+    test.slow();
+    await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
+    await expect(page.locator("#status")).toHaveText("Added 7 photos");
+    await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
+    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.locator(`ui-segmented-control-item[value="${size}"]`).click();
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.insertText("Party 🎉");
+    await page.getByRole("radio", { name: "Caveat" }).click();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+    await page.getByRole("radio", { name: "Outline", exact: true }).click();
+    await setSlider(page, "Text size", presses);
+    await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue(shown);
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    await kept(page);
+    const today = await screenshotOf(page);
+    await mirrorKeptPlaces(page, height);
+    await page.reload();
+    await kept(page, 0);
+    await expectPhotos(page, 7);
+    await expect.poll(async () => differentPart(page, today, await screenshotOf(page)), { timeout: OPENING_MS }).toBeGreaterThan(0.15);
+  });
 
 /** As if older rules had put every photo on the other side, and left `titleHeight` free. It shows after a reload. */
 function mirrorKeptPlaces(page: Page, titleHeight?: number): Promise<unknown> {
