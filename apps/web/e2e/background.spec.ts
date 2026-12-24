@@ -379,6 +379,19 @@ test("an image that opens late doesn't replace the background of a preset or Shu
   await expect(summary(page)).toHaveText("Your image");
 });
 
+test("New waits for an image that is still opening", async ({ page }) => {
+  await watchPictures(page);
+  await start(page, ["#d02020"]);
+  await openTab(page, "Image");
+  await page.locator("#background-file").setInputFiles(await generatePhotos(page, [{ name: "late.jpg", width: 300, height: 200, color: "#20a040" }]));
+  await expect(page.locator("#background-problem")).toHaveText("Opening “late.jpg”…");
+  await page.locator("#new-collage").click();
+  await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
+  await allowDecoding(page);
+  await page.locator(".kept-collage").click();
+  await expect(summary(page)).toHaveText("Your image");
+});
+
 for (const step of ["Undo", "Redo", "Removing the last photo"]) {
   test(`${step} while an image opens is not overruled when it arrives`, async ({ page }) => {
     await watchPictures(page);

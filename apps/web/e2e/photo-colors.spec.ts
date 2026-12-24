@@ -179,6 +179,40 @@ test("a slider that goes both ways is filled from its middle, and Warmth keeps i
   await expect(slider(page, "Warmth")).toHaveValue("4");
 });
 
+test("a look that is undone before the page is drawn again isn't marked", async ({ page }) => {
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#photo-looks ui-segmented-control-item[value=black-and-white]")!.click();
+    document.querySelector<HTMLElement>("#undo")!.click();
+  });
+  await expect(look(page, "Original")).toBeChecked();
+  await look(page, "Black and white").click(); // It isn't taken for the chosen one.
+  await expect(page.locator("#photo-colors-summary")).toHaveText("Black and white");
+});
+
+test("moving the collage leaves the settings alone, because each write to the page would cost every frame time", async ({ page }) => {
+  await look(page, "Black and white").click();
+  await expect(page.locator("#no-warmth")).toBeVisible();
+  await expect(slider(page, "Saturation")).toHaveValue("-100");
+  const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await settled();
+  await page.evaluate(() => {
+    const counted = window as unknown as { changes: string[] };
+    counted.changes = [];
+    new MutationObserver((changes) => counted.changes.push(...changes.map(({ target, attributeName }) => `${target.nodeName} ${attributeName}`)))
+      .observe(document.querySelector("#photo-colors-section")!, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  const { x, y, width, height } = (await page.locator("#collage").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  const zoom = await page.locator("#zoom-level").textContent();
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(20, 20);
+  await expect(page.locator("#zoom-level")).not.toHaveText(zoom!); // It really moved.
+  await settled();
+  expect(await page.evaluate(() => (window as unknown as { changes: string[] }).changes)).toEqual([]);
+});
+
 test("every look is shown on the person's own photo", async ({ page }) => {
   const middles = () => page.locator("#photo-looks canvas").evaluateAll((canvases) =>
     (canvases as HTMLCanvasElement[]).map((canvas) => [...canvas.getContext("2d")!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data]));

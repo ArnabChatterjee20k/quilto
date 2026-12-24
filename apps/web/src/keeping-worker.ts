@@ -125,7 +125,7 @@ const BRING_BACK_MS = 10_000;
 const DELETED = "deleted";
 const LISTED_PHOTOS = 4;
 /** After a reload, the page before can hold on to its collage for a moment. */
-const WAIT_FOR_LAST_MS = 1000;
+const WAIT_FOR_LAST_MS = 3000;
 /** Handing over 1,000 files at once would hold up the page. */
 const PICTURES_PER_MESSAGE = 50;
 const SMALL_COPIES_PER_WRITE = 50;
@@ -315,7 +315,9 @@ async function openCollage(wantedId: string | undefined): Promise<OpenedCollage>
     const picture = pictureOf.get(id);
     const original = fileOf.get(id);
     const name = picture?.name ?? (nameOf.get(id) || "photo");
-    const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified: picture?.fileDate ?? 0 }) : undefined;
+    // Its own date, also when the picture can't be read now, or the photo would be another one from then on.
+    const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
+    const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     const { small, ...rest } = picture ?? {};
     return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
@@ -328,13 +330,15 @@ async function openCollage(wantedId: string | undefined): Promise<OpenedCollage>
   return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired };
 }
 
-/** All but the deleted ones, the last changed first. Without reading what is in them, because there can be many. */
-async function keptCollages(): Promise<{ id: string; isNewer: boolean }[]> {
+/** The last changed first. Without reading what is in them, because there can be many. */
+async function allCollages(): Promise<Omit<StoredCollage, "value">[]> {
   const ids = await stored<string[]>("collages", (collages) => collages.getAllKeys());
   const all = await stored<Partial<PackedCollage>[]>("collages", (collages) => collages.getAll());
   const deletedAt = await deletionTimes();
-  return ids.map((id, i) => ({ id, ...headOf(all[i]) })).filter(({ id }) => !deletedAt.has(id)).sort((a, b) => b.changedAt - a.changedAt);
+  return ids.map((id, i) => ({ id, isDeleted: deletedAt.has(id), ...headOf(all[i]) })).sort((a, b) => b.changedAt - a.changedAt);
 }
+
+const keptCollages = async () => (await allCollages()).filter(({ isDeleted }) => !isDeleted);
 
 /** Of a stored collage, without its data. */
 function headOf(packed: Partial<PackedCollage> | undefined): { isNewer: boolean; changedAt: number } {
@@ -405,34 +409,49 @@ async function removeOrphans(): Promise<void> {
     ...(await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys())),
     ...(await stored<[string, string][]>("originals", (originals) => originals.getAllKeys())),
   ];
-  const listed = async () => new Set(await stored<string[]>("collages", (collages) => collages.getAllKeys()));
+  const stillThere = async () => new Set(await stored<string[]>("collages", (collages) => collages.getAllKeys()));
   // The lock only for these, or a collage would seem open to a tab that looks for one now.
-  const withOwner = (await listed()).add(collageId);
+  const withOwner = (await stillThere()).add(collageId);
   for (const id of new Set(keys.map(([owner]) => owner)))
     if (!withOwner.has(id) && id !== DELETED) await whileFree(id, async () => {
-      if (!(await listed()).has(id)) await removeCollage(id);
+      if (!(await stillThere()).has(id)) await removeCollage(id);
     });
 }
 
 // The list of the others
+
+type ListedContents = Omit<OtherCollage, "id" | "isOpen" | "isDeleted">;
+
+/** What was read for the list. Reading them all again would take seconds with many collages. */
+const listed = new Map<string, ListedContents>();
 
 const otherCount = async () => (await keptCollages()).filter(({ id, isNewer }) => id !== collageId && !isNewer).length;
 
 async function otherCollages(): Promise<OtherCollage[]> {
   const open = await openIds();
   const others: OtherCollage[] = [];
-  for (const id of await stored<string[]>("collages", (collages) => collages.getAllKeys())) {
-    if (id === collageId) continue;
-    const other = await lookAt(id);
-    if (!other || other.isNewer) continue;
-    const read = readCollage(other.value, new Set());
-    const { photoIds, texts } = read.kind === "collage" ? read.choices : { photoIds: [], texts: [] };
-    others.push({
-      id, changedAt: other.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), words: (texts.find(({ titleAt }) => titleAt) ?? texts[0])?.words,
-      firstPhotos: await smallCopiesOf(id, photoIds.slice(0, LISTED_PHOTOS)), isOpen: open.has(id), isDeleted: other.isDeleted,
-    });
+  for (const { id, changedAt, isNewer, isDeleted } of await allCollages()) {
+    if (id === collageId || isNewer) continue;
+    const before = listed.get(id);
+    const contents = before?.changedAt === changedAt ? before : await contentsOf(id);
+    if (!contents) continue;
+    // Not while small copies are missing, which can still come.
+    if (contents.firstPhotos.length === Math.min(contents.photoCount, LISTED_PHOTOS)) listed.set(id, contents);
+    others.push({ ...contents, id, isOpen: open.has(id), isDeleted });
   }
-  return others.sort((a, b) => b.changedAt - a.changedAt);
+  return others;
+}
+
+/** Undefined when it is gone. */
+async function contentsOf(id: string): Promise<ListedContents | undefined> {
+  const collage = await lookAt(id);
+  if (!collage) return undefined;
+  const read = readCollage(collage.value, new Set());
+  const { photoIds, texts } = read.kind === "collage" ? read.choices : { photoIds: [], texts: [] };
+  return {
+    changedAt: collage.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), words: (texts.find(({ titleAt }) => titleAt) ?? texts[0])?.words,
+    firstPhotos: await smallCopiesOf(id, photoIds.slice(0, LISTED_PHOTOS)),
+  };
 }
 
 /** Leaves out what can't be read. */
@@ -655,7 +674,9 @@ async function keepOriginal(id: string): Promise<void> {
     return;
   }
   try {
-    await write(["originals"], (stores) => void stores("originals").put(new Blob([file], { type: file.type }), [collageId, id]));
+    // Without its name, which would stay on the disk after the photo is gone: the database only deletes it at some later time.
+    const original = new File([file], "", { type: file.type, lastModified: file.lastModified });
+    await write(["originals"], (stores) => void stores("originals").put(original, [collageId, id]));
     if (owner === collageId) storedOriginals.add(id);
   } catch {
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.

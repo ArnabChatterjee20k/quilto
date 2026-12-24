@@ -16,12 +16,14 @@ const PROFILE = process.argv[2] ?? "release";
 const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
 let port = await freePort();
 const MARK_BYTES = 100;
+const WINDOWS = join(import.meta.dirname, "close-window.py");
 /** Easy to tell apart, also after JPEG changed them a little. */
 const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
 
 declare global {
   interface Window {
     savedFile?: Blob;
+    folderChosen?: string;
   }
 }
 
@@ -156,6 +158,30 @@ try {
   await open();
   await until(() => inPage(() => document.querySelector("#photo-count")?.textContent === "6 photos"), "the collage was not kept");
   await until(isKeptWhole, "the collage came back without its whole photos");
+
+  // The app asks one thing at a time. Another question would cover the first, or not react.
+  const titles = () => execFileSync("python3", [WINDOWS], { encoding: "utf8" }).trim().split("\n");
+  const isAsked = () => titles().filter((title) => title === "Quilto").length === 2;
+  await inPage(() => {
+    window.onbeforeunload = (event) => event.preventDefault(); // As if something would be lost.
+  });
+  closeTopmost("Quilto");
+  await until(async () => isAsked(), "the app doesn't ask before it closes");
+  await inPage(() => {
+    window.saveFile!(new File(["picture"], "collage.png"), "collage.png", new AbortController().signal).then((folder) => (window.folderChosen = folder ?? "none"));
+  });
+  await new Promise((done) => setTimeout(done, 2000));
+  expect(!titles().includes("Save File"), "a finished picture asks for its file while the app asks whether to close");
+  closeTopmost("Quilto"); // The question, which keeps the app open.
+  await until(async () => titles().includes("Save File"), "the picture doesn't ask for its file after the app stays open");
+  closeTopmost("Quilto");
+  await new Promise((done) => setTimeout(done, 2000));
+  expect(!isAsked(), "the app asks whether to close while the picture asks for its file");
+  closeTopmost("Save File");
+  await until(() => inPage(() => window.folderChosen === "none"), "the picture's dialog doesn't close");
+  await inPage(() => {
+    window.onbeforeunload = null;
+  });
   const { width, news } = await save();
   expect(news === "Your collage is now in Pictures", `after a restart it says: ${news}`);
   console.log(`after a restart: saved ${width} pixels wide`);
@@ -169,7 +195,7 @@ try {
   await until(async () => (await listed()).includes("6 photos"), "New doesn't lead to the earlier collage");
   await inPage(() => document.querySelector<HTMLElement>("#kept-collages li button:last-child")!.click());
   await until(async () => (await listed()).includes("Deleted"), "the collage can't be deleted");
-  execFileSync("python3", [join(import.meta.dirname, "close-window.py")]);
+  closeTopmost("Quilto");
   await until(() => inPage(() => false).catch(() => true), "the window asks after deleting the collage, or doesn't close");
   const left = await filesWith(marks);
   expect(left.length === 0, `after deleting the collage and closing, photos are still in ${left}`);
@@ -233,6 +259,10 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
     const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
     return { inMargin, width: picture.width, took, news };
   });
+}
+
+function closeTopmost(title: string): void {
+  execFileSync("python3", [WINDOWS, title]);
 }
 
 async function filesWith(marks: readonly Buffer[]): Promise<string[]> {

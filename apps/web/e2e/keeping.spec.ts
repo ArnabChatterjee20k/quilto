@@ -485,7 +485,7 @@ test("a collage is called by its first text, or by its title", async ({ page }) 
   await expect(page.locator("#kept-collages strong")).toHaveText("Lisbon");
 });
 
-test("a deleted collage can be brought back for 10 seconds", async ({ page }) => {
+test("a deleted collage can be brought back for 10 seconds", async ({ page, context }) => {
   test.slow();
   await choose(page, await photos(page, 2));
   await kept(page);
@@ -503,6 +503,7 @@ test("a deleted collage can be brought back for 10 seconds", async ({ page }) =>
   await listed.getByRole("button", { name: /^Delete/ }).press("Enter");
   await expect(listed).toContainText("Deleted");
   expect(await storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
+  await (await openTab(context)).close(); // It must leave the deletion as it is.
   await expect(page.locator("#kept-collages")).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
@@ -632,7 +633,7 @@ test("New waits until photos that are still being added are kept, and can be can
   const tell = (what: string) => page.evaluate((what) => new BroadcastChannel("copying").postMessage(what), what);
   await choose(page, await photos(page, 5));
   await page.locator("#new-collage").click();
-  const dialog = page.getByRole("dialog", { name: "Keeping a copy…" });
+  const dialog = page.getByRole("dialog", { name: "Keeping your photos…" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
@@ -659,11 +660,62 @@ test("New waits for a folder that is still being read", async ({ page }) => {
     (window as unknown as { dropSlowly(): void }).dropSlowly = () => document.body.dispatchEvent(drop);
   }, [file!.buffer.toString("base64")]);
   await choose(page, await photos(page, 1, "first"));
+  await kept(page); // Or New would wait for that one.
   await page.evaluate(() => (window as unknown as { dropSlowly(): void }).dropSlowly());
   await page.locator("#new-collage").click();
-  await expect(page.getByRole("dialog", { name: "Keeping a copy…" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
   await page.evaluate(() => (window as unknown as { finishReading(): void }).finishReading());
   await expect(page.locator("#kept-collages li")).toContainText(["2 photos"]);
+});
+
+test("New waits for a photo that came after everything before it was kept", async ({ page }) => {
+  test.slow();
+  await beforeKeepingWorker(page, `{
+    const { slice } = Blob.prototype;
+    const goesOn = new Promise((resolve) => (new BroadcastChannel("go on").onmessage = resolve));
+    Blob.prototype.slice = function (...args) {
+      const part = slice.apply(this, args);
+      if (args[1] === 1 && this.name === "late.jpg") part.arrayBuffer = () => goesOn;
+      return part;
+    };
+  }`);
+  // The worker's first answer that everything is kept arrives late.
+  await page.addInitScript(() => {
+    const Real = Worker;
+    window.Worker = class extends Real {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", (event) => {
+          if (!event.data?.settled || sessionStorage.getItem("held")) return;
+          sessionStorage.setItem("held", "yes");
+          event.stopImmediatePropagation();
+          document.body.setAttribute("data-held", "");
+          new BroadcastChannel("answer").onmessage = () => this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+        });
+      }
+    };
+  });
+  await page.reload();
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  const [late] = await photos(page, 1);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace with another photo" }).click();
+  await page.evaluate(() => document.querySelector<HTMLElement>("#new-collage")!.click()); // Before the photo is chosen.
+  await expect(page.locator("body")).toHaveAttribute("data-held", "");
+  await (await chooser).setFiles({ ...late!, name: "late.jpg" });
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await page.waitForTimeout(1000); // Its import is over by then.
+  await page.evaluate(() => new BroadcastChannel("answer").postMessage(""));
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole("dialog", { name: "Keeping your photos…" })).toBeVisible();
+  await page.evaluate(() => new BroadcastChannel("go on").postMessage(""));
+  await page.locator(".kept-collage").click();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#kept-note")).not.toContainText("small copy");
+  expect(await storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
 });
 
 test("New asks when photos couldn't be kept, or a picture is still being saved", async ({ page }) => {
@@ -679,7 +731,11 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expectPhotos(page, 2);
+  await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
+  await startExport(page);
+  await expect(page.locator("#saving")).toBeVisible();
   await page.locator("#new-collage").click();
+  await expect(dialog).toContainText("Your picture is still being saved, and leaving stops that. Of 2 photos, only a small copy could be kept.");
   await dialog.getByRole("button", { name: "Leave anyway" }).click(); // The browser doesn't ask again, which would fail here.
   await page.locator("button.kept-collage").click();
   await expect(page.locator("#kept-note")).toContainText("Only a small copy of 2 photos was kept");
@@ -687,7 +743,6 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await page.unroute(/keeping-worker/);
   await page.locator("#new-collage").click(); // Nothing more is lost now.
   await expect(page.locator("#empty")).toBeVisible();
-  await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
   await choose(page, await photos(page, 1));
   await kept(page);
   await startExport(page);
@@ -1583,6 +1638,37 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await page.locator("#choose-photos").setInputFiles(paths);
   await expectPhotos(page, 4);
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+});
+
+test("photos stay the same ones for the page when their small copies are made again in a visit that can't read them", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  // The new small copies are written once their faces were looked for.
+  const written = new Set<string>();
+  page.on("console", (message) => {
+    if (message.text().startsWith("wrote picture")) written.add(message.text());
+  });
+  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "pictures") console.info("wrote picture " + key[1]);
+      return put.call(this, value, key);
+    };`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect.poll(() => written.size, { timeout: 20_000 }).toBe(2);
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 4);
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+  await expectPhotos(page, 4);
 });
 
 test("removing the only photo that can be shown leaves the others kept", async ({ page }) => {

@@ -1,7 +1,7 @@
 import "@ui-sdk/web/dialog";
 
 /** What takes less time is not worth saying. */
-const SAY_WAITING_AFTER_MS = 400;
+const SAY_WAITING_AFTER_MS = 1000;
 
 /** The collage that is about to be left. */
 export interface LeftCollage {
@@ -41,7 +41,7 @@ export function createLeaving(collage: LeftCollage, announce: (text: string) => 
     const mine = ++attempt;
     leaveNow = leave;
     const timer = setTimeout(() => {
-      if (mine === attempt) show("Keeping a copy…", "Quilto goes on as soon as this collage is kept on this device.", false);
+      if (mine === attempt) show("Keeping your photos…", "Quilto goes on as soon as this collage is kept on this device.", false);
     }, SAY_WAITING_AFTER_MS);
     await collage.whenKept();
     clearTimeout(timer);

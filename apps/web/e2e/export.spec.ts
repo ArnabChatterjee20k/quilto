@@ -1173,6 +1173,16 @@ test.describe("on a phone that can share files", () => {
   });
 });
 
+test("the print and the picture for messages are saved under different names", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  for (const [choice, name] of [["For printing", /^Quilto 20 x 15 cm [\d-]+\.jpg$/], ["Quick share", /^Quilto small [\d-]+\.jpg$/]] as const) {
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), startExport(page, "JPEG", choice)]);
+    expect(download.suggestedFilename()).toMatch(name);
+  }
+});
+
 test("a size in cm offers its print first, and each kind of size remembers what the person picked", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();

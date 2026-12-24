@@ -158,7 +158,7 @@ function showChange(before: CollageChoices): void {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
-    photoColorsPanel.show(picking.pickedId);
+    photoColorsPanel.putBack();
     presetStrip.show(choices);
     showScreen();
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
@@ -560,8 +560,9 @@ function isMoreComing(): boolean {
 }
 
 function whatIsLost(): string {
-  if (exporting.isSaving) return "Your picture is still being saved, and leaving stops that.";
-  return editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
+  const picture = exporting.isSaving ? "Your picture is still being saved, and leaving stops that." : "";
+  const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
+  return [picture, photos].filter(Boolean).join(" ");
 }
 
 /** To a kept collage, or to a new one. The page starts again, so nothing of this one can get into the other. */

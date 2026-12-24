@@ -366,6 +366,10 @@
                   </ui-slider-control>
                 </ui-slider>
               </div>
+              <button type="button" id="keep-shape" class="quiet" aria-pressed="true">
+                <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="8" rx="2" /><path class="closed" d="M7 9V6.5a3 3 0 0 1 6 0V9" /><path class="open" d="M7 9V5.5a3 3 0 0 1 5.8-1" /></svg>
+                Keep shape
+              </button>
               <div class="typed-slider">
                 <div class="row">
                   <span>Photo height</span>
@@ -403,7 +407,7 @@
               <ui-checkbox checked><ui-checkbox-indicator aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></ui-checkbox-indicator></ui-checkbox>
               Snap to edges and other photos
             </label>
-            <button type="button"></button>
+            <button type="button" id="start-again"></button>
           </div>
         </div>
       </details>
