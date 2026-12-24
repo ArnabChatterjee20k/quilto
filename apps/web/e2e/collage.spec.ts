@@ -663,6 +663,62 @@ test.describe("on a phone", () => {
   });
 });
 
+test("letting go swaps with the photo under the pointer, also when others arrived during the drag", async ({ page }) => {
+  const files = await solidPhotos(page, Array(12).fill([200, 200]));
+  await choose(page, files.slice(0, 4));
+  await importFinished(page, "4 photos");
+  const [from, ...others] = (await photoMiddles(page, 4)) as [Point, ...Point[]];
+  const { x, y, scale } = await wholeCanvas(page);
+  const placements = placePhotos(Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom(startingChoices, 12));
+  const indexAt = (at: Point) => files.findIndex((_, i) => {
+    const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const [across, down] = [(at.x - x) / scale - left, (at.y - y) / scale - top];
+    return across > 0 && down > 0 && across < width && down < height;
+  });
+  // On one of the first four now, and on another photo among twelve.
+  const to = others.flatMap((at, i) => [[0, 0], [-40, -40], [40, 40]].map(([dx, dy]) => ({ x: at.x + dx!, y: at.y + dy!, i: i + 1 })))
+    .find((at) => indexAt(at) > 0 && indexAt(at) !== at.i)!;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  const ring = page.locator("#swap-target-ring");
+  await expect(ring).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles(files.slice(4)); // Without the mouse, which is busy.
+  await importFinished(page, "12 photos");
+  const target = indexAt(to);
+  await expect.poll(async () => Math.round((await ring.boundingBox())!.x + (await ring.boundingBox())!.width / 2))
+    .toBe(Math.round((await photoMiddles(page, 12))[target]!.x));
+  await page.mouse.up();
+  await expectPhotoColors(page, colors.with(0, colors[target]!).with(target, colors[0]!));
+});
+
+for (const pointer of ["resting finger", "mouse that moved a little"] as const) {
+  test(`a photo held by a ${pointer} swaps with none when others arrive under it`, async ({ page }) => {
+    const files = await solidPhotos(page, Array(12).fill([200, 200]));
+    await choose(page, files.slice(0, 4));
+    await importFinished(page, "4 photos");
+    const { x, y } = (await photoMiddles(page, 4))[3]!;
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchEnd", ...points: Point[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+    if (pointer === "resting finger") await touch("touchStart", { x, y });
+    else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 8, y);
+    }
+    await expect(page.locator("#carried-photo")).toBeVisible();
+    await page.locator("#choose-photos").setInputFiles(files.slice(4));
+    await importFinished(page, "12 photos");
+    await nextFrame(page);
+    await expect(page.locator("#swap-target-ring")).toBeHidden();
+    if (pointer === "resting finger") await touch("touchEnd");
+    else await page.mouse.up();
+    await expect(page.locator("#carried-photo")).toBeHidden();
+    await expect(page.locator("#status")).not.toHaveText("Swapped");
+    await expectPhotoColors(page, colors.slice(0, 12));
+  });
+}
+
 test("with many photos, the corners slider stays where it is put and shows what is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(60).fill([60, 60])));
   await importFinished(page, "60 photos");
@@ -1534,9 +1590,13 @@ function previewColor(page: Page, name: string, x: number, y: number): Promise<s
 
 /** Which photo's color a pixel of a preview has. JPEG can change it by a step. */
 async function photoColorIn(page: Page, name: string, x: number, y: number): Promise<string | undefined> {
+  const seen = await previewColor(page, name, x, y);
+  return colors.find((color) => isAlmost(seen, color));
+}
+
+function isAlmost(seen: string, color: string): boolean {
   const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-  const seen = channels(await previewColor(page, name, x, y));
-  return colors.find((color) => channels(color).every((value, i) => Math.abs(value - seen[i]!) <= 2));
+  return channels(color).every((value, i) => Math.abs(value - channels(seen)[i]!) <= 2);
 }
 
 test("a preset sets everything at once, keeps the size, and is one undo step", async ({ page }) => {
@@ -1859,6 +1919,42 @@ test("previews show swapped photos in each other's place, and Shuffle gives ever
     await expectColors(page, [[at(fraction), colors[0]!]]);
     expect(await photoColorIn(page, "Gallery", (x + width * fraction) / canvas.width, (y + height / 2) / canvas.height)).toBe(colors[0]);
   }
+});
+
+test("previews show photos cropped, and drawing them leaves the crop in the collage", async ({ page }) => {
+  await startWithTallPhotos(page, 1, 1200);
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await page.locator("#collage").focus();
+  const { frame } = await startCropping(page);
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await page.getByRole("button", { name: "Done" }).click();
+  await previewsDrawn(page);
+  expect(isAlmost(await previewColor(page, "Gallery", 0.5, 0.5), BOTTOM)).toBe(true);
+  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+
+  // Other previews are drawn again now, and the collage in between.
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await previewsDrawn(page);
+  await expectColors(page, [[middleOf(frame), BOTTOM]]);
+});
+
+test("with Keep layout on, previews turn the photos like Scatter does", async ({ page }) => {
+  const sizes = [[600, 400], [600, 400]] as [number, number][];
+  await choose(page, await solidPhotos(page, sizes));
+  await importFinished(page, "2 photos");
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await previewsDrawn(page);
+  const collage = collageFrom({ ...startingChoices, layout: { kind: "scatter" } }, 2);
+  const { placements, angles } = placeLayout(sizes.map(([width, height], i) => ({ id: `${i}`, width, height })), collage);
+  // Just inside a corner of the photo on top, where a straight one doesn't reach.
+  const [x, y, width, height] = placements.subarray(4) as unknown as [number, number, number, number];
+  const turn = (angles[1]! * Math.PI) / 180;
+  expect(Math.abs(angles[1]!)).toBeGreaterThan(2);
+  const [dx, dy] = [(Math.sign(turn) * width) / 2 * 0.95, (height / 2) * 0.985];
+  const corner = { x: x + width / 2 + dx * Math.cos(turn) - dy * Math.sin(turn), y: y + height / 2 + dx * Math.sin(turn) + dy * Math.cos(turn) };
+  expect(corner.y).toBeGreaterThan(y + height);
+  expect(await photoColorIn(page, "Gallery", corner.x / collage.canvas.width, corner.y / collage.canvas.height)).toBe(colors[1]);
 });
 
 test("a preset with the first photo, blurred, behind the others shows in its preview what it gives", async ({ page }) => {
@@ -3914,8 +4010,8 @@ async function zoomInAt(page: Page, { x, y }: Point, times: number): Promise<voi
 
 /** Until the end, the count includes files that turn out not to open. On a busy machine that takes longer than other waits. */
 async function importFinished(page: Page, count: string): Promise<void> {
-  await expect(page.locator("#photo-count")).toHaveText(count, { timeout: 20_000 });
   await expect(page.locator("#status")).toContainText("Added", { timeout: 20_000 });
+  await expect(page.locator("#photo-count")).toHaveText(count);
 }
 
 /** Until no preset has to be drawn again. */

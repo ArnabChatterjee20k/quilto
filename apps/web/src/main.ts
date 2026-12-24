@@ -103,6 +103,7 @@ const editing = createEditing(startingChoices, (before) => {
   if (differsOnlyInCrops(choices, before)) {
     cropsChanged = true;
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     requestFrame();
     return;
