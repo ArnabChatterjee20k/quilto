@@ -40,7 +40,6 @@ test("photos that were all there already are told of as such, and stay when noth
   const paths = await onDisk(page, 3);
   const note = page.locator("#added-twice");
   await add(page, paths, 3);
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200))); // Imports that follow at once are told of as one.
   await add(page, paths, 6);
   await expect(note).toContainText("All 3 photos were already in the collage");
   await add(page, paths.slice(1, 2), 7);
@@ -134,10 +133,15 @@ async function onDisk(page: Page, count: number): Promise<string[]> {
   }));
 }
 
+/** Waits until the import has ended and its photos were compared. One that follows sooner is told of together with it. */
 async function add(page: Page, paths: readonly string[], countAfter: number): Promise<void> {
+  const status = page.locator("#status");
+  await status.evaluate((line) => (line.textContent = ""));
   await page.locator("#choose-photos").setInputFiles(paths);
   await expect(page.locator("#photo-count")).toHaveText(`${countAfter} photos`);
   await expect(page.locator("#import-progress")).toBeHidden({ timeout: 15_000 });
+  await expect(status).toHaveText(/^Added /, { timeout: 15_000 }); // The count is there from the start.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
 }
 
 async function lock(page: Page, place = 1): Promise<void> {

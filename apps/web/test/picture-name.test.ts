@@ -10,7 +10,7 @@ const nameOf = (size: ChosenSize, ...words: string[]) => pictureName(size, "full
 
 test("without a text, a picture is named after its size and the day", () => {
   expect(nameOf("Story 9:16")).toBe("Quilto story 2026-01-05");
-  expect(nameOf("A4 print", " \n ")).toBe("Quilto A4 print 2026-01-05");
+  expect(nameOf("A4 print", " \n ")).toBe("Quilto A4 portrait 2026-01-05");
   expect(nameOf("40 × 30 cm", "?/:")).toBe("Quilto 40 x 30 cm 2026-01-05");
   expect(nameOf({ width: 1200, height: 800, unit: "px" })).toBe("Quilto 1200 x 800 px 2026-01-05");
 });
@@ -24,7 +24,7 @@ test("the small, the full and the large picture have different names, and only t
   const namesOf = (size: ChosenSize, texts: CollageText[] = [{ words: "Summer" } as CollageText]) =>
     (["quick-share", "full-quality", "large-print"] as const).map((choice) => pictureName(size, choice, pictureScales[choice](canvasOf(size)), texts, day));
   expect(namesOf("40 × 30 cm")).toEqual(["Summer, small", "Summer, 40 x 30 cm", "Summer, 80 x 60 cm"]);
-  expect(namesOf("A4 print")).toEqual(["Summer, small", "Summer, A4 print", "Summer, 42 x 59.4 cm"]);
+  expect(namesOf("A4 print")).toEqual(["Summer, small", "Summer, A4 portrait", "Summer, 42 x 59.4 cm"]);
   expect(namesOf({ width: 8, height: 10, unit: "in" })).toEqual(["Summer, small", "Summer, 8 x 10 in", "Summer, 16 x 20 in"]);
   expect(namesOf("Story 9:16")).toEqual(["Summer, small", "Summer, story", "Summer, story large print"]);
   expect(namesOf({ width: 1501, height: 1201, unit: "px" })).toEqual(["Summer, small", "Summer, 1501 x 1201 px", "Summer, 3002 x 2402 px"]);

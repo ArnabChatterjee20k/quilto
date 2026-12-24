@@ -13,6 +13,7 @@ import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 const photos: readonly PhotoSpec[] = [
   { name: "a.jpg", width: 1600, height: 1200, topColor: "#d02020", color: "#2050d0" },
@@ -406,11 +407,12 @@ test("Quick share is at least 1080 pixels, and left out when it would be as larg
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "A3 print" }).click();
+  await page.getByRole("radio", { name: "A3", exact: true }).click();
+  await page.getByRole("button", { name: "Turn" }).click();
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
   await expect(dialog.locator("#export-scale .note")).toHaveText(["4961 × 3508", "9922 × 7016", "2481 × 1754"]); // The one for printing comes first.
-  await expect(dialog.getByRole("radio", { name: "For printing, A3" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "For printing, A3 landscape" })).toBeChecked();
   await expect(dialog.getByText("Independent JPEG Group")).toBeHidden();
   await dialog.getByRole("radio", { name: "JPEG" }).click();
   await expect(dialog.getByText("Independent JPEG Group")).toBeVisible();
@@ -448,7 +450,9 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
 test("Export says which photo is too small for its place in print, and shows it", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
   const [exportButton, dialog] = [page.getByRole("button", { name: "Export" }), page.getByRole("dialog", { name: "Export your collage" })];
   const note = dialog.locator("#print-note");
   await exportButton.click();
@@ -479,11 +483,69 @@ test("Export says which photo is too small for its place in print, and shows it"
   await expect(exportButton).toBeFocused();
 });
 
+test("in a low window, Export says that there is a note below, and Tab keeps what has the focus in sight", async ({ page }) => {
+  await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
+  await page.setViewportSize({ width: 568, height: 320 });
+  const dialog = page.getByRole("dialog", { name: "Export your collage" });
+  const [note, goToNote] = [dialog.locator("#print-note"), dialog.getByRole("button", { name: "Note below" })];
+  for (const isFirst of [true, false]) { // It opens at its top again.
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(goToNote).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByText("Export your collage")).toBeInViewport({ ratio: 1 });
+    if (!isFirst) continue;
+    await dialog.evaluate((content) => content.scrollTo(0, 500));
+    await page.keyboard.press("Escape");
+  }
+  await expect(dialog.getByRole("button", { name: "Save image" })).toBeInViewport({ ratio: 1 });
+  const { x, y, width, height } = (await goToNote.boundingBox())!;
+  await page.mouse.click(x + width / 2, y + height / 2); // A click by its name scrolls first.
+  await expect(note).toBeFocused();
+  await expect(note).toBeInViewport({ ratio: 1 });
+  await expect(goToNote).toBeHidden();
+  const { y: noteTop, height: noteHeight } = (await note.boundingBox())!;
+  expect(noteTop + noteHeight).toBeLessThanOrEqual((await dialog.getByRole("button", { name: "Save image" }).boundingBox())!.y);
+
+  // Once around with Tab, also over the button that leads to the note.
+  await dialog.evaluate((content) => content.scrollTo(0, 0));
+  await expect(goToNote).toBeVisible();
+  const seen: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    await page.keyboard.press("Tab");
+    const { name, isInSight } = await page.evaluate(() => {
+      const focused = document.activeElement!;
+      const { left, top, width, height } = focused.getBoundingClientRect();
+      return { name: focused.id || focused.textContent!, isInSight: focused.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
+    });
+    seen.push(name);
+    expect(isInSight, seen.join(", ")).toBe(true);
+  }
+  expect(seen.filter((name) => name === "save-picture").length, seen.join(", ")).toBeGreaterThan(1);
+  await page.keyboard.press("Escape");
+
+  // A print without a problem has nothing to warn of.
+  await resizeWindow(page, { width: 1200, height: 800 });
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("End");
+  for (let i = 0; i < 2 && !(await page.locator("#status").textContent())!.endsWith("small.jpg"); i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(goToNote).toBeHidden();
+});
+
 test("all photos that are too small for the print are found one after the other", async ({ page }) => {
   const isSmall = [false, true, false, true, true];
   await choose(page, await generatePhotos(page, isSmall.map((small, i) => ({ name: `${i + 1}.jpg`, width: small ? 320 : 2400, height: small ? 240 : 1800, color: `hsl(${i * 70} 60% 50%)` }))));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
   const [status, note] = [page.locator("#status"), page.locator("#photo-round")];
   const next = note.getByRole("button", { name: "Next small photo" });
   const showFirst = async () => {
@@ -521,6 +583,13 @@ test("all photos that are too small for the print are found one after the other"
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(box.height).toBeLessThan(64); // One row.
   }
+  // Held sideways, the note takes the place of the presets, so that the photo stays large enough to look at.
+  for (const [width, height] of [[568, 320], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator("#presets")).toBeHidden();
+    await expect.poll(async () => { const photo = (await page.locator("#picked-ring").boundingBox())!; return photo.y + photo.height - (await note.boundingBox())!.y; }, { message: `${width}` }).toBeLessThanOrEqual(0);
+    if (width === 568) expect((await page.locator("#picked-ring").boundingBox())!.width).toBeGreaterThan(40);
+  }
   await note.getByRole("button", { name: "Dismiss" }).click();
   await expect(note).toBeHidden();
   await expect(page.locator("#collage")).toBeFocused();
@@ -542,7 +611,9 @@ test("all photos that are too small for the print are found one after the other"
 test("Export doesn't promise a sharp print when the picture in the background is too small, unless it is blurred", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2400, color: "#2050d0" }]));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.locator("#background-tab").getByRole("radio", { name: "Image" }).click();
   await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "small.jpg", width: 320, height: 320, color: "#d02020" }]))[0]!);
@@ -577,7 +648,7 @@ test("during a save, a photo can still be dragged after the view was moved a lit
   await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "A4 print" }).click();
+  await page.getByRole("radio", { name: "A4", exact: true }).click();
   const canvas = page.locator("#collage");
   await canvas.hover();
   await page.mouse.wheel(0, 6);
@@ -610,7 +681,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   await withClock(page);
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "A4 print" }).click();
+  await page.getByRole("radio", { name: "A4", exact: true }).click();
   const zoom = page.locator("#zoom-level");
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const fitted = await zoom.textContent();
@@ -1148,7 +1219,7 @@ test.describe("on a phone that can share files", () => {
     ["a text is typed", async (page: Page) => typeText(page, "Mia")],
   ] as const)
     test(`after ${name}, the picture from before can't be shared, and one tap makes it again`, async ({ page }) => {
-      if (name === "Undo") await page.setViewportSize({ width: 320, height: 568 });
+      if (name === "Undo") await resizeWindow(page, { width: 320, height: 568 });
       await removePhoto(page); // For Undo.
       await prepare(page, "PNG");
       await expect(page.locator(result)).toContainText("ready to share");
@@ -1312,7 +1383,9 @@ test.describe("on a phone that can share files", () => {
 test("the print and the picture for messages are saved under different names", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
-  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await typeSide(page, "Width", "20");
+  await typeSide(page, "Height", "15");
   for (const [choice, name] of [["For printing", /^Quilto 20 x 15 cm [\d-]+\.jpg$/], ["Quick share", /^Quilto small [\d-]+\.jpg$/]] as const) {
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), startExport(page, "JPEG", choice)]);
     expect(download.suggestedFilename()).toMatch(name);
@@ -1334,18 +1407,18 @@ test("a size in cm offers its print first, and each kind of size remembers what 
   await expect(checked).toHaveText("Full quality, to post or keep");
   await choices.first().click();
 
-  await openFor("40 × 30 cm");
-  await expect(names).toHaveText(["For printing, 40 × 30 cm", "For a larger print, 80 × 60 cm", "Quick share, for messages"]);
-  await expect(checked).toHaveText("For printing, 40 × 30 cm");
+  await openFor("30 × 40 cm");
+  await expect(names).toHaveText(["For printing, 30 × 40 cm", "For a larger print, 60 × 80 cm", "Quick share, for messages"]);
+  await expect(checked).toHaveText("For printing, 30 × 40 cm");
   await choices.first().press("ArrowDown");
-  await expect(checked).toHaveText("For a larger print, 80 × 60 cm");
-  await expect(note).toContainText("Prints 80 × 60 cm at 300 dpi");
+  await expect(checked).toHaveText("For a larger print, 60 × 80 cm");
+  await expect(note).toContainText("Prints 60 × 80 cm at 300 dpi");
 
   await openFor("Photo 3:2");
   await expect(names).toHaveText(["Quick share, for messages", "Full quality, to post or keep", "Large print"]);
   await expect(checked).toHaveText("Quick share, for messages");
-  await openFor("20 × 15 cm");
-  await expect(checked).toHaveText("For a larger print, 40 × 30 cm");
+  await openFor("A3");
+  await expect(checked).toHaveText("For a larger print, 59.4 × 84 cm");
 });
 
 test("on a phone everything fits", async ({ page }) => {

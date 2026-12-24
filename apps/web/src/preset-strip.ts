@@ -8,6 +8,7 @@ import type { BackgroundPictures } from "./background-pictures.ts";
 import { collageFrom, gapFor, largeInFront, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import type { ShowEverybody } from "./everybody.ts";
 import type { Freeform } from "./freeform.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
 import { outlinePath } from "./outline-path.ts";
@@ -55,7 +56,7 @@ const MANY_PHOTOS = 100;
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
-  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], announce: (text: string) => void,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
@@ -144,19 +145,27 @@ export function createPresetStrip(
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
     });
+    const before = placed(choices);
+    const isSeen = (changed: Partial<CollageChoices>) => looksDifferent(before, placed({ ...choices, ...changed }));
     let next = shuffled();
     // A look can differ in what nobody sees, like the corners of hexagons.
     let isNew = isSeen(next);
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
-    if (!keepsPlaces) next = withAlikeApart(next, staying);
+    if (!keepsPlaces) {
+      next = withAlikeApart(next, staying, isSeen);
+      // It has the last word: a person who is cut off is worse than two photos that look alike.
+      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null });
+      const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
+      if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
+    }
     editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");
   });
 
   /** Photos that look alike get others between them. Without any, or before they are known, it stays as it is. */
-  function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[]): Partial<CollageChoices> {
+  function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[], isSeen: (changed: Partial<CollageChoices>) => boolean): Partial<CollageChoices> {
     const { photoIds } = editing.choices;
     if (!photoIds.some((id) => alikeTo(id))) return shuffled;
     const end = performance.now() + (photoIds.length < MANY_PHOTOS ? MOST_APART_MS.withFew : MOST_APART_MS.withMany);
@@ -172,10 +181,6 @@ export function createPresetStrip(
       order = shuffledPhotos(photoIds, staying, Math.random);
     } while (fewest > 0 && hasTime());
     return best;
-  }
-
-  function isSeen(changed: Partial<CollageChoices>): boolean {
-    return looksDifferent(placed(editing.choices), placed({ ...editing.choices, ...changed }));
   }
 
   function placed(choices: CollageChoices): PlacedCollage {

@@ -9,6 +9,8 @@ export interface PhotoSpec {
   readonly topColor?: string;
   /** Draws a simple face: its middle as parts of the width and height, and half its width as part of the width. */
   readonly face?: readonly [x: number, y: number, size: number];
+  /** The same for several people. */
+  readonly faces?: readonly (readonly [x: number, y: number, size: number])[];
   /** Fills the photo with things in many sizes. The same `place` is the same thing again, and `zoom` and `x` are how the person moved. A circle in its middle has the photo's `color`. */
   readonly scene?: { readonly place: number; readonly zoom?: number; readonly x?: number };
   /** EXIF orientation. 6 means "turn a quarter clockwise to view". */
@@ -27,14 +29,14 @@ export interface PhotoFile {
 export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): Promise<PhotoFile[]> {
   const files: PhotoFile[] = [];
   for (const spec of specs) {
-    const base64 = await page.evaluate(async ({ width, height, color, topColor, noisy, face, scene }) => {
+    const base64 = await page.evaluate(async ({ width, height, color, topColor, noisy, face, scene, faces = face ? [face] : [] }) => {
       const canvas = new OffscreenCanvas(width, height);
       const context = canvas.getContext("2d")!;
       context.fillStyle = color;
       context.fillRect(0, 0, width, height);
       context.fillStyle = topColor ?? color;
       context.fillRect(0, 0, width, height / 2);
-      if (face) {
+      for (const face of faces) {
         const [x, y, size] = [face[0] * width, face[1] * height, face[2] * width];
         const oval = (dx: number, dy: number, across: number, down: number, fill: string) => {
           context.fillStyle = fill;
