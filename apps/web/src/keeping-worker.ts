@@ -181,7 +181,7 @@ let lookForRoomAt = 0;
 let holding: Promise<unknown> = Promise.resolve();
 let letGoOfCollage = () => {};
 let isFailing = false;
-/** When to write again after something could not be read back. Until all is written, the collage counts as not kept. */
+/** When to try again after something could not be written or read back. Until all is written, the collage isn't kept. */
 let writeAgainAt: number | undefined;
 let lastPictureAt = 0;
 let isWorking = false;
@@ -229,6 +229,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       hasNoRoom = false;
       known.set(data.id, { picture, file: data.file });
       onlyStored.delete(data.id);
+      writeAgainAt = undefined;
       return void work();
     }
     case "send thumbnails": return void sendThumbnails(data.ids);
@@ -557,7 +558,8 @@ async function startAnew(): Promise<void> {
   collageId = crypto.randomUUID();
   needed = new Set();
   waitingChoices = waitingPicture = undefined;
-  isFailing &&= !database || writeAgainAt !== undefined;
+  isFailing = !database;
+  writeAgainAt = undefined;
   for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt]) memory.clear();
   tell({ collageId });
   await hold(collageId, false);
@@ -583,7 +585,7 @@ function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { 
   waitingPicture = undefined;
   // Photos that came or went can have changed what fits.
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
-  isFailing &&= !database || writeAgainAt !== undefined;
+  writeAgainAt = undefined; // What the person does is tried at once.
   for (const id of needed) removeAt.delete(id);
   removeLaterIfUnneeded([...storedPictures, ...storedOriginals].filter((id) => !removeAt.has(id)));
   void work();
@@ -609,32 +611,44 @@ function prepareToClose(): void {
 /** One thing at a time, the most important first. */
 async function work(): Promise<void> {
   if (isWorking) return tellState();
-  const waitMs = (writeAgainAt ?? 0) - Date.now();
-  if (!database || waitMs > 0) {
-    clearTimeout(wakeTimer);
-    if (database && !isClosing) wakeTimer = setTimeout(work, waitMs);
+  if (!database || (!isClosing && Date.now() < (writeAgainAt ?? 0))) {
     if (isClosing) tell({ isReadyToClose: true });
     return tellState();
   }
   isWorking = true;
   clearTimeout(wakeTimer);
+  writeAgainAt = undefined;
   let owner = "";
+  let tried: KeptCollage | undefined;
+  let hasFailed = false;
+  let isToTryNow = false;
+  const isLastTry = isClosing;
   try {
     do {
       tellState();
       owner = collageId;
+      tried = waitingChoices;
     } while (await doNext());
-    if (writeAgainAt !== undefined && !isWaitingToWrite()) {
-      writeAgainAt = undefined;
-      isFailing = false;
-    }
+    if (!isWaitingToWrite()) isFailing = !database;
   } catch (error) {
     console.warn("The collage can’t be kept:", error);
     isFailing ||= owner === collageId || !database;
+    hasFailed = true;
+    isToTryNow = waitingChoices !== tried || isClosing !== isLastTry;
   }
   isWorking = false;
-  if (owner !== collageId) return work(); // The page started another collage meanwhile.
+  // Meanwhile the page started another collage, changed this one or wants to close.
+  if (owner !== collageId || isToTryNow) return work();
   tellState();
+  // Nobody may touch the page any more, so this can't wait for the next change.
+  if (hasFailed && database && !isClosing) {
+    clearTimeout(wakeTimer);
+    writeAgainAt = Date.now() + LOOK_FOR_ROOM_MS;
+    wakeTimer = setTimeout(() => {
+      writeAgainAt = undefined; // Whatever the clock says, which can have been set back.
+      void work();
+    }, LOOK_FOR_ROOM_MS);
+  }
   if (isClosing) void isDeleting.then(() => tell({ isReadyToClose: true }));
 }
 
@@ -695,7 +709,13 @@ async function writeFaces(): Promise<void> {
     const store = transaction.objectStore("pictures");
     for (const { key, packed } of pictures) {
       const stored = store.getKey(key);
-      stored.onsuccess = () => stored.result !== undefined && store.put(packed, key);
+      stored.onsuccess = () => {
+        try {
+          if (stored.result !== undefined) store.put(packed, key);
+        } catch (error) {
+          reject(error); // Thrown from here, it would end the worker, and nothing would be kept any more.
+        }
+      };
     }
   });
 }
@@ -881,9 +901,6 @@ async function keep(name: StoreName, values: readonly (readonly [IDBValidKey, Bl
     await new Promise((resolve) => setTimeout(resolve, waitMs));
     if (await lookFor(name, key, value)) return false; // What was to go may be needed again by now.
   }
-  writeAgainAt = Date.now() + LOOK_FOR_ROOM_MS;
-  isFailing = true;
-  tellState();
   throw new NotReadBack("What was written can’t be read back");
 }
 

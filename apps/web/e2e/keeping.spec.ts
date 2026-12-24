@@ -2312,6 +2312,7 @@ for (const [what, change, left] of [
   });
 
 test("no photo is deleted when its collage isn't stored without it, although the browser says it is", async ({ page, context }) => {
+  test.slow();
   // WebKit does that when a file can't be stored. The page closes while the worker is busy with the change.
   await withShortMinute(page, `{
     const { put } = IDBObjectStore.prototype;
@@ -2333,7 +2334,7 @@ test("no photo is deleted when its collage isn't stored without it, although the
     new BroadcastChannel("drops").postMessage("");
   });
   await removeFirstPhoto(page);
-  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 }); // It reads again for 4 seconds first.
   await page.waitForTimeout(1000); // More than the short minute.
   await page.close();
   const later = await openTab(context);
@@ -2391,6 +2392,74 @@ for (const [what, store] of [["an original", "originals"], ["a small copy", "pic
     await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
   });
 }
+
+for (const [what, method, broken] of [
+  ["reads that find nothing", "get", `(key) => get.call(store, store.name === "collages" ? "nothing" : key)`],
+  ["writes that fail", "put", `() => { store.transaction.abort(); throw new DOMException("", "UnknownError"); }`],
+] as const) for (const isAfterNew of [false, true]) {
+  test(`after ${what}, the collage is kept again without anybody touching the page${isAfterNew ? ", also after New" : ""}`, async ({ page }) => {
+    test.slow();
+    await withShortMinute(page, `{
+      const { ${method} } = IDBObjectStore.prototype;
+      let isBroken = false;
+      new BroadcastChannel("broken").onmessage = ({ data }) => (isBroken = data);
+      IDBObjectStore.prototype.${method} = function (...input) { const store = this; return isBroken ? (${broken})(...input) : ${method}.apply(this, input); };
+    }`);
+    const setBroken = (isBroken: boolean) => page.evaluate((isBroken) => new BroadcastChannel("broken").postMessage(isBroken), isBroken);
+    await page.reload();
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    if (isAfterNew) {
+      await page.locator("#new-collage").click();
+      await expectPhotos(page, 0);
+      await choose(page, await photos(page, 2));
+      await kept(page, 2000);
+    }
+    await setBroken(true);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await page.waitForTimeout(1500); // Nothing is on its way any more but the next try.
+    await setBroken(false);
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toBeHidden();
+    await page.reload();
+    await expectPhotos(page, isAfterNew ? 2 : 3);
+    await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
+  });
+}
+
+for (const [what, method, broken] of [["reads that find nothing", "get", `get.call(this, "nothing")`], ["writes that fail", "put", `this.transaction.abort()`]] as const)
+  test(`after ${what}, a change is tried at once, and once more when the program closes`, async ({ page, context }) => {
+    test.slow();
+    // The next try would come after 30 s.
+    await beforeKeepingWorker(page, `{
+      const { ${method} } = IDBObjectStore.prototype;
+      let isBroken = false;
+      new BroadcastChannel("broken").onmessage = ({ data }) => (isBroken = data);
+      IDBObjectStore.prototype.${method} = function (...input) { return isBroken && this.name === "collages" ? ${broken} : ${method}.apply(this, input); };
+    }`);
+    const setBroken = (isBroken: boolean) => page.evaluate((isBroken) => new BroadcastChannel("broken").postMessage(isBroken), isBroken);
+    await page.reload();
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    await setBroken(true);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await setBroken(false);
+    await page.getByRole("radio", { name: "Mosaic" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+
+    await setBroken(true);
+    await page.getByRole("radio", { name: "Grid" }).click();
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
+    await setBroken(false);
+    await page.evaluate(() => window.prepareToClose());
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.close();
+    const next = await openTab(context);
+    await expectPhotos(next, 3);
+    await expect(next.getByRole("radio", { name: "Grid" })).toBeChecked();
+  });
 
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
