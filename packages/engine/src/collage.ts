@@ -1,4 +1,5 @@
 import type { Background, Color } from "./background.ts";
+import type { PhotoStyle } from "./photo-style.ts";
 
 /** A photo in the collage. Width and height are upright pixels, after EXIF rotation. */
 export interface Photo {
@@ -7,6 +8,11 @@ export interface Photo {
   readonly height: number;
   /** Which part its frame shows. Kept with the photo, so it goes along to every place and layout. */
   readonly crop?: PhotoCrop;
+  /**
+   * Width over height of the photo whose place it took in a swap. Layouts arrange it as if it had that shape, so every
+   * photo stays where it was, and then fit the cells to the real shapes. Unset for a photo in its own place.
+   */
+  readonly placeShape?: number;
 }
 
 /** The frame is always filled, whatever is asked for. Without a crop, or with only a zoom of 1, Placements says what shows. */
@@ -40,7 +46,7 @@ export interface JustifiedLayout {
   readonly rows: number | "auto";
 }
 
-/** Columns of equal width, each filled with photos of different heights. */
+/** Columns of equal width, each filled with photos of different heights. After a swap, widths can differ a little. */
 export interface MasonryLayout {
   readonly kind: "masonry";
   /** "auto" picks the count that crops least. */
@@ -54,7 +60,28 @@ export interface MosaicLayout {
   readonly seed: number;
 }
 
-export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout;
+/**
+ * The first photo large, nearly in its own shape, with the others around it. A panorama gets no taller than its shape
+ * allows, so on a tall canvas it is as wide as the canvas, but others can be larger.
+ */
+export interface FeatureLayout {
+  readonly kind: "feature";
+  /**
+   * Where the large photo is: at the top left, or in the middle with others on opposite sides. The middle needs at least
+   * 5 photos, and up to 12 it is only used if it does not cut the others much more. With fewer it is the same as the corner.
+   */
+  readonly at: "corner" | "center";
+}
+
+/**
+ * Slightly turned, overlapping photos, like prints on a table. They cover the area inside the margin, and only
+ * corners hang over it. They have no gap. `placeLayout` also gives the angles.
+ */
+export interface ScatterLayout {
+  readonly kind: "scatter";
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
@@ -63,13 +90,15 @@ export interface Collage {
   readonly margin: number;
   readonly gap: number;
   readonly cornerRadius: number;
+  /** Shadows and frames. Without it photos have neither. */
+  readonly photoStyle?: PhotoStyle;
   /** A plain color is short for a solid background without grain. */
   readonly background: Background | Color;
 }
 
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
- * Canvas pixels, origin at the top left. Photos fill their rectangle. Unless a photo has its own crop, the sides are cropped equally;
+ * Canvas pixels, origin at the top left. Photos fill their rectangle, or what a frame leaves of it: see `photoArea`. Unless a photo has its own crop, the sides are cropped equally;
  * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
  */
 export type Placements = Float32Array;
@@ -104,7 +133,7 @@ export interface Arrangement {
   readonly tiles: readonly Tile[];
 }
 
-/** An arrangement on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
+/** An arrangement or a layout on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
 export interface TilePlacements {
   readonly photoIds: readonly string[];
   /** Each tile before it is turned around its center. */

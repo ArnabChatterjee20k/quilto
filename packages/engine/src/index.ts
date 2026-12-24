@@ -1,9 +1,14 @@
 export type * from "./collage.ts";
-export { placePhotos } from "./place-photos.ts";
+export { placeLayout, placePhotos } from "./place-photos.ts";
 export type * from "./background.ts";
 export { backgroundLimits } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
+export type * from "./photo-style.ts";
+export { frameMaterial, photoArea, photoShadow, photoStyleLimits } from "./photo-style.ts";
+export { parsePhotoStyle } from "./parse-photo-style.ts";
+export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
+export { stackLevels } from "./stack-levels.ts";
 export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms } from "./background-colors.ts";
 export type { GradientExtent } from "./background-colors.ts";
 export { gradientPresets, meshPresets, suggestedPresetIds } from "./background-presets.ts";

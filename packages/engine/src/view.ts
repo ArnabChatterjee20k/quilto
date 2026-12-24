@@ -1,3 +1,4 @@
+import { turned } from "./arrangement.ts";
 import { usableCanvasSide } from "./canvas-side.ts";
 import type { CanvasSize, Placements, Point, View } from "./collage.ts";
 
@@ -53,15 +54,23 @@ export function keepCanvasInView(view: View, canvas: CanvasSize, viewport: Canva
   };
 }
 
-/** Index of the topmost photo at a screen point, or -1. */
-export function photoIndexAt(placements: Placements, view: View, screenPoint: Point): number {
+/** Index of the topmost photo at a screen point, or -1. Without angles the photos are straight. */
+export function photoIndexAt(placements: Placements, view: View, screenPoint: Point, angles?: Float32Array): number {
   const x = (screenPoint.x - view.offsetX) / view.scale;
   const y = (screenPoint.y - view.offsetY) / view.scale;
   // Later photos are drawn on top.
   for (let i = placements.length - 4; i >= 0; i -= 4) {
     const left = placements[i]!;
     const top = placements[i + 1]!;
-    if (x >= left && x < left + placements[i + 2]! && y >= top && y < top + placements[i + 3]!) return i / 4;
+    const width = placements[i + 2]!;
+    const height = placements[i + 3]!;
+    let at = { x, y };
+    if (angles?.[i / 4]) {
+      const middle = { x: left + width / 2, y: top + height / 2 };
+      const fromMiddle = turned(x - middle.x, y - middle.y, -angles[i / 4]!);
+      at = { x: middle.x + fromMiddle.x, y: middle.y + fromMiddle.y };
+    }
+    if (at.x >= left && at.x < left + width && at.y >= top && at.y < top + height) return i / 4;
   }
   return -1;
 }
