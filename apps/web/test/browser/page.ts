@@ -5,7 +5,8 @@ import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
-import { savePicture } from "../../src/save-picture.ts";
+import type { PictureProblem } from "../../src/picture-worker.ts";
+import { download, savePicture } from "../../src/save-picture.ts";
 import { textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -539,8 +540,16 @@ window.runChecks = async (only) => {
   return results;
 };
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });
-window.save = async (choices) => savePicture(await savedPicture(), choices, 300, () => {}).result;
-window.saveOnClear = async (format) => savePicture(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 }, 300, () => {}).result;
+async function saveAndDownload(picture: Picture, choices: PictureChoices): Promise<"saved" | PictureProblem> {
+  const outcome = await savePicture(picture, choices, 300, () => {}).result;
+  if (outcome.kind !== "finished") return outcome;
+  download(outcome.file);
+  outcome.release();
+  return "saved";
+}
+
+window.save = async (choices) => saveAndDownload(await savedPicture(), choices);
+window.saveOnClear = async (format) => saveAndDownload(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 });
 window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;
 window.compareSaved = async (base64, choices) => {
   const { data: saved } = await openSaved(base64);
