@@ -4188,6 +4188,7 @@ test("a photo in Freeform keeps its shape with the fields and sliders, until the
 
   for (const [i, turned] of ["0", "0", "30"].entries()) {
     await expect(page.locator("#status")).toContainText(`Photo ${i + 1} of 3`);
+    await nextFrame(page); // The fields show the picked photo from then on.
     await angle.fill(turned);
     await page.keyboard.press("Enter");
     const start = await numbers();
@@ -4235,8 +4236,10 @@ test("a photo in Freeform keeps its shape with the fields and sliders, until the
   }
 
   await page.keyboard.press("Enter");
+  await nextFrame(page);
   await height.fill("30");
   await page.keyboard.press("Enter");
+  await expect(height).toHaveValue("30%");
   await lock.focus();
   await page.keyboard.press("Space");
   await expect(lock).toHaveAttribute("aria-pressed", "false");
