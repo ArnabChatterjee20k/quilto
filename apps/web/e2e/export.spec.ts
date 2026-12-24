@@ -456,6 +456,20 @@ test("Export says which photo is too small for its place in print, and shows it"
   const note = dialog.locator("#print-note");
   await exportButton.click();
   await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. 1 photo is too small to look sharp at this size.");
+  // On small phones too, both that button and the one that saves are in reach.
+  await dialog.getByRole("radio", { name: "JPEG" }).click();
+  const { width, height } = page.viewportSize()!;
+  for (const [width, height] of [[320, 568], [568, 320]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("button", { name: "Cancel" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    const show = dialog.getByRole("button", { name: "Show the photo" });
+    await expect(show).toBeFocused();
+    const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
+    expect(showBox.y + showBox.height).toBeLessThanOrEqual(saveBox.y); // Not below it.
+  }
+  await page.setViewportSize({ width, height });
   await dialog.getByRole("button", { name: "Show the photo" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#status")).toHaveText("Photo 2 of 2: small.jpg");
@@ -466,6 +480,84 @@ test("Export says which photo is too small for its place in print, and shows it"
   await expect(dialog.getByRole("button", { name: /^Show/ })).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(exportButton).toBeFocused();
+});
+
+test("all photos that are too small for the print are found one after the other", async ({ page }) => {
+  const isSmall = [false, true, false, true, true];
+  await choose(page, await generatePhotos(page, isSmall.map((small, i) => ({ name: `${i + 1}.jpg`, width: small ? 320 : 2400, height: small ? 240 : 1800, color: `hsl(${i * 70} 60% 50%)` }))));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  const [status, note] = [page.locator("#status"), page.locator("#photo-round")];
+  const next = note.getByRole("button", { name: "Next small photo" });
+  const showFirst = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(page.locator("#print-note")).toHaveText("Prints 20 × 15 cm at 300 dpi. 3 photos are too small to look sharp at this size.");
+    await page.getByRole("button", { name: "Show the first" }).click();
+  };
+  await showFirst();
+  await expect(status).toHaveText("Photo 2 of 5: 2.jpg");
+  await next.focus();
+  for (const [label, shown] of [["2 of 3", "Photo 4 of 5: 4.jpg"], ["3 of 3", "Photo 5 of 5: 5.jpg"], ["1 of 3", "Photo 2 of 5: 2.jpg"]] as const) {
+    await expect(next).toHaveText(`Next small photo, ${label}`);
+    await page.keyboard.press("Enter");
+    await expect(status).toHaveText(shown);
+    await expect(next).toBeFocused();
+  }
+
+  // One that is solved no longer counts, and undo brings it back.
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Remove" }).click();
+  await expect(next).toHaveText("Next small photo, 1 of 2");
+  await page.keyboard.press("Control+z");
+  await expect(next).toHaveText("Next small photo, 2 of 3");
+  await next.click();
+  await expect(status).toHaveText("Photo 4 of 5: 4.jpg");
+
+  // Nothing covers the collage or another button, with and without a picked photo.
+  for (const [width, height] of [[1280, 800], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    const boxOf = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    // The photo is in the last row.
+    await expect.poll(async () => { const photo = await boxOf("#picked-ring"); return photo.y + photo.height - (await boxOf("#photo-round")).y; }, { message: `${width}` }).toBeLessThanOrEqual(0);
+    const [box, toolbar] = [await boxOf("#photo-round"), await boxOf("#photo-toolbar")];
+    expect(box.y + box.height).toBeLessThanOrEqual(toolbar.y);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.height).toBeLessThan(64); // One row.
+  }
+  await note.getByRole("button", { name: "Dismiss" }).click();
+  await expect(note).toBeHidden();
+  await expect(page.locator("#collage")).toBeFocused();
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await showFirst();
+  const remove = page.locator("#photo-toolbar").getByRole("button", { name: "Remove" });
+  await remove.click();
+  await next.click();
+  await expect(status).toHaveText("Photo 3 of 4: 4.jpg");
+  await remove.click();
+  await expect(next).toHaveText("Next small photo, 1 of 1");
+  await next.click();
+  await expect(status).toHaveText("Photo 3 of 3: 5.jpg");
+  await expect(note).toBeHidden(); // There is no other one.
+});
+
+test("Export doesn't promise a sharp print when the picture in the background is too small, unless it is blurred", async ({ page }) => {
+  await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2400, color: "#2050d0" }]));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.locator("#background-tab").getByRole("radio", { name: "Image" }).click();
+  await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "small.jpg", width: 320, height: 320, color: "#d02020" }]))[0]!);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  const [exportButton, note] = [page.getByRole("button", { name: "Export" }), page.locator("#print-note")];
+  await exportButton.click();
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi. The picture in the background is too small to look sharp at this size.");
+  await expect(page.locator("#show-soft-photo")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await page.locator("#background-blur").getByRole("slider").press("End");
+  await exportButton.click();
+  await expect(note).toHaveText("Prints 20 × 15 cm at 300 dpi, enough to look sharp up close.");
 });
 
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
@@ -737,6 +829,23 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await page.unrouteAll();
   await exportPicture(page, "JPEG", "Large print");
 });
+
+for (const [when, script] of [["at its start", `throw new Error("planned");`], ["with its first rows", `onmessage = () => { throw new Error("planned"); };`]] as const)
+  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
+    await beforePictureWorker(page, `{
+      const { Worker } = self;
+      self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); new BroadcastChannel("started").postMessage(1); } };
+    }`);
+    await page.evaluate(() => {
+      const counted = Object.assign(window, { started: 0 });
+      new BroadcastChannel("started").onmessage = () => counted.started++;
+    });
+    await choose(page, await generatePhotos(page, photos));
+    await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+    await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
+    await exportPicture(page, "JPEG", "Large print");
+    expect(await page.evaluate(() => (window as unknown as { started: number }).started)).toBeGreaterThan(1);
+  });
 
 test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));

@@ -2,11 +2,12 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { CollageText } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
-import { textFrame } from "../src/text-drawing.ts";
+import { textFrame, wordFrames } from "../src/text-drawing.ts";
 import { asTitle, coveredByApps, placeTitle, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
-const letters = { measureText: (words: string) => ({ width: words.length * 50 }) };
+let ascent = 70;
+const letters = { measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: ascent, actualBoundingBoxDescent: 20 }) };
 beforeAll(() => void vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } }));
 afterAll(() => void vi.unstubAllGlobals());
 
@@ -44,6 +45,22 @@ it("leaves the titles of kept collages and of other shapes where they are", () =
     const [before, now] = [older, title].map((one) => placeTitle(one, canvas, 60)) as [ReturnType<typeof placeTitle>, ReturnType<typeof placeTitle>];
     expect(now.text.y).toBe(before.text.y);
     expect(now.room).toEqual(before.room);
+  }
+});
+
+it("keeps letters that are higher than their line below what apps cover, and off the photos", () => {
+  ascent = 200;
+  try {
+    for (const titleAt of ["top", "bottom"] as const) {
+      const { text, room } = placeTitle({ ...title, words: "\u1ea4", titleAt }, story, 0);
+      const [word] = wordFrames(text, story);
+      const [top, bottom] = [word!.y - word!.height / 2, word!.y + word!.height / 2];
+      if (titleAt === "top") expect(top).toBeGreaterThanOrEqual(249.99);
+      else expect(bottom).toBeLessThanOrEqual(1670.01);
+      expect(titleAt === "top" ? room.height - bottom : top - (story.height - room.height)).toBeGreaterThan(0);
+    }
+  } finally {
+    ascent = 70;
   }
 });
 

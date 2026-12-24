@@ -62,6 +62,13 @@ describe("pictureDpi", () => {
     expect(printNote(collageOf("Photo 3:2"), 2, "Photo 3:2", 1000)).toBe("Prints 40 × 27 cm at 300 dpi. 1,000 photos are too small to look sharp at this size.");
   });
 
+  it("says the same about the picture in the background", () => {
+    const noteFor = (count: number) => printNote(collageOf("40 × 30 cm"), 1, "40 × 30 cm", count, true);
+    expect(noteFor(0)).toBe("Prints 40 × 30 cm at 300 dpi. The picture in the background is too small to look sharp at this size.");
+    expect(noteFor(1)).toBe("Prints 40 × 30 cm at 300 dpi. 1 photo and the picture in the background are too small to look sharp at this size.");
+    expect(noteFor(3)).toBe("Prints 40 × 30 cm at 300 dpi. 3 photos and the picture in the background are too small to look sharp at this size.");
+  });
+
   it("never makes a file larger than the largest", () => {
     for (const size of ["80 × 60 cm", { width: 300, height: 300, unit: "cm" }, { width: 300, height: 75, unit: "cm" }, { width: 10_000, height: 10_000, unit: "px" }, "A3 print"] as const) {
       const { canvas } = collageOf(size);

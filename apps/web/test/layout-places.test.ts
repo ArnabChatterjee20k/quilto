@@ -75,7 +75,7 @@ describe("layout places", () => {
 
   describe("with a title", () => {
     // Every letter is half as wide as high.
-    const letters = { measureText: (words: string) => ({ width: words.length * 50 }) };
+    const letters = { measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20 }) };
     beforeAll(() => void vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } }));
     afterAll(() => void vi.unstubAllGlobals());
 

@@ -38,6 +38,18 @@ describe("dragging a text", () => {
     }
   });
 
+  it("lets go sooner of a text that was already over the edge", () => {
+    const xAfter = (dx: number) => movedText({ ...text, x: 0.1 }, { ...frameAt(0), x: 100 }, canvas, dx, 0, 7).place.x! * 1000;
+    expect(xAfter(45)).toBeCloseTo(150, 6);
+    expect(xAfter(35)).toBeCloseTo(135, 6); // From inside, it would be held here.
+  });
+
+  it("doesn't catch a text that is longer than the canvas", () => {
+    const { place, guides } = movedText(text, { ...frameAt(0), width: 1100 }, canvas, 153, 0, 7); // Its left side is at 3.
+    expect(place.x).toBeCloseTo(0.553, 9);
+    expect(guides).toEqual([]);
+  });
+
   it("is cut off only when something of it is outside", () => {
     expect(isCutOff(frameAt(0), canvas)).toBe(false);
     expect(isCutOff({ ...frameAt(0), y: 450 }, canvas)).toBe(false); // Exactly at the edge.

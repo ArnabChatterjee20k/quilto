@@ -272,7 +272,84 @@ test("only a collage that takes a while to open says so", async ({ page }) => {
   await expect(page.locator("#empty")).toBeHidden();
   await expectPhotos(page, 3);
   await expect(opening).toBeHidden();
-  await expect(page.locator("#status")).toHaveText("Your collage is open");
+  await expect(page.locator("#status")).toHaveText("All photos are open");
+});
+
+for (const width of [390, 1280])
+  test(`at ${width} px, photos that take a while to come back are counted, also above the buttons of a picked one, and Export says what it waits for`, async ({ page, context }) => {
+    test.slow();
+    await choose(page, await photos(page, 4));
+    await kept(page);
+    const button = page.locator("#export");
+    await expect(button).toHaveAttribute("title", "");
+    await page.close();
+
+    const next = await context.newPage();
+    await next.setViewportSize({ width, height: 844 });
+    await beforeKeepingWorker(next, `{
+      const isAsked = new Promise((resolve) => (new BroadcastChannel("go-on").onmessage = resolve));
+      const { createImageBitmap } = self;
+      self.createImageBitmap = async (...args) => { await isAsked; return createImageBitmap(...args); };
+    }`);
+    await next.goto("/");
+    const [bar, note, status, exportButton] = [next.locator("#import-progress"), next.locator("#kept-note"), next.locator("#status"), next.locator("#export")];
+    await expect(bar).toContainText("Opening your photos.");
+    await expect(bar).toContainText("0 of 4");
+    await expect(bar).toHaveAccessibleName("Opening your photos");
+    await expect(note).toBeHidden(); // It has time.
+    await expect(status).toHaveText("Your last collage is back. It stays on this device. Your photos are still being opened.");
+    await expect(exportButton).toBeDisabled();
+    await expect(exportButton).toHaveAccessibleDescription("Your photos are still being opened.");
+
+    await next.locator("#collage").focus();
+    await next.keyboard.press("Enter");
+    const toolbar = next.locator("#photo-toolbar");
+    await expect(toolbar).toBeVisible();
+    await expect(next.locator("#import-count")).toBeVisible();
+    await expect(async () => {
+      const [upper, lower] = [(await bar.boundingBox())!, (await toolbar.boundingBox())!];
+      expect(upper.y + upper.height).toBeLessThanOrEqual(lower.y);
+      expect(upper.width).toBeLessThan(330);
+    }).toPass();
+    await next.keyboard.press("Escape");
+
+    await next.evaluate(() => new BroadcastChannel("go-on").postMessage(""));
+    await expect(bar).toBeHidden();
+    await expect(status).toHaveText("All photos are open");
+    await expect(exportButton).toBeEnabled();
+    await expect(exportButton).toHaveAttribute("title", "");
+    await expect(note).toContainText("Your last collage is back.");
+
+    // The same when it is opened from the list, but a new collage has nothing to count.
+    await next.locator("#new-collage").click();
+    await expect(next.locator("#empty")).toBeVisible();
+    await next.waitForTimeout(1200);
+    await expect(bar).toBeHidden();
+    await expect(exportButton).toHaveAttribute("title", "");
+    await next.locator("button.kept-collage").click();
+    await expect(bar).toContainText("0 of 4");
+    await expect(status).toHaveText("Your collage is open. Its photos are still being opened.");
+    await next.evaluate(() => new BroadcastChannel("go-on").postMessage(""));
+    await expect(status).toHaveText("All photos are open");
+    await expect(bar).toBeHidden();
+  });
+
+test("photos that come back at once are not counted", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.addInitScript(() => {
+    addEventListener("DOMContentLoaded", () => {
+      const bar = document.querySelector<HTMLElement>("#import-progress")!;
+      new MutationObserver(() => bar.hidden || document.body.setAttribute("data-was-counted", "")).observe(bar, { attributes: true });
+      // The page's own second goes by later than the photos come, also on a busy machine.
+      const { setTimeout } = window;
+      window.setTimeout = ((run: () => void, ms?: number) => setTimeout(run, ms === 1000 ? 5000 : ms)) as typeof window.setTimeout;
+    });
+  });
+  await page.reload();
+  await expect(page.locator("#export")).toBeEnabled();
+  await page.waitForTimeout(5500);
+  await expect(page.locator("body")).not.toHaveAttribute("data-was-counted");
 });
 
 test("a new visit says where the collage was kept, and new photos get along with the old ones", async ({ page, context }) => {
@@ -1490,6 +1567,9 @@ test("a photo that was swapped with one that is large now stays where it is afte
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 20_000 }).toBeLessThan(0.005);
 });
 
+/** The first picture of a page that is still opening took 10 seconds on a busy machine without a graphics card. */
+const OPENING_MS = 40_000;
+
 test("a collage from older layout rules looks the same in every visit, until its layout changes", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color }))));
@@ -1503,7 +1583,7 @@ test("a collage from older layout rules looks the same in every visit, until its
     await expectPhotos(page, 5);
     await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
   };
-  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: OPENING_MS }).toBeLessThan(0.005);
   await open();
   const mirrored = await page.evaluate(async (file) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
@@ -1514,7 +1594,7 @@ test("a collage from older layout rules looks the same in every visit, until its
     return btoa(String.fromCharCode(...bytes));
   }, today.toString("base64"));
   // One color in each photo, so only the edges between pixels can differ.
-  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.05);
+  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: OPENING_MS }).toBeLessThan(0.05);
   const old = await screenshotOf(page);
   expect(await differentPart(page, today, old)).toBeGreaterThan(0.2);
 
@@ -1561,30 +1641,60 @@ test("a collage with a title from older layout rules looks the same in every vis
     return differentPart(page, from, await screenshotOf(page));
   };
   await open();
-  await expect.poll(() => difference(today), { timeout: 10_000 }).toBeGreaterThan(0.2);
-  const mirrored = await screenshotOf(page);
+  await expect.poll(() => difference(today), { timeout: OPENING_MS }).toBeGreaterThan(0.2);
+  let mirrored = await screenshotOf(page);
+  await expect.poll(async () => { // Until everything is drawn.
+    const last = mirrored;
+    mirrored = await screenshotOf(page);
+    return mirrored.equals(last);
+  }, { timeout: OPENING_MS, intervals: [500] }).toBe(true);
   await open();
-  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Delete");
-  await expect.poll(() => difference(untitled), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(untitled), { timeout: OPENING_MS }).toBeLessThan(0.005);
   await page.locator("#undo").click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Escape");
-  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 });
 
-/** As if older rules had put every photo on the other side. It shows after a reload. */
-function mirrorKeptPlaces(page: Page): Promise<unknown> {
+test("a kept title that was whole moves no photo, also with emoji and an outline", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 7 photos");
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.insertText("Party 🎉");
+  await page.getByRole("radio", { name: "Caveat" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.getByRole("radio", { name: "Outline", exact: true }).click();
+  await setSlider(page, "Text size", 12);
+  await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue("13");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await kept(page);
+  const today = await screenshotOf(page);
+  await mirrorKeptPlaces(page, 489.1); // What the photos left free for it before letters could make it higher.
+  await page.reload();
+  await kept(page, 0);
+  await expectPhotos(page, 7);
+  await expect.poll(async () => differentPart(page, today, await screenshotOf(page)), { timeout: OPENING_MS }).toBeGreaterThan(0.15);
+});
+
+/** As if older rules had put every photo on the other side, and left `titleHeight` free. It shows after a reload. */
+function mirrorKeptPlaces(page: Page, titleHeight?: number): Promise<unknown> {
   return change(page, `
     const [collage] = await ask(stores("collages").getAll()), [key] = await ask(stores("collages").getAllKeys());
     const reading = collage.data.text();
     later = async () => {
       const data = JSON.parse(await reading), { placements, canvas } = data.places;
       for (let i = 0; i < placements.length; i += 4) placements[i] = canvas.width - placements[i] - placements[i + 2];
+      if (${titleHeight ?? 0}) data.places.titleRoom.height = ${titleHeight ?? 0};
       const writing = database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(data)]) }, key);
       await ask(writing);
     };

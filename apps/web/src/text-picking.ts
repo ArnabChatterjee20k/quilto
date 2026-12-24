@@ -5,6 +5,7 @@ import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { EDGE_MARGIN, movedText, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
+import type { TextFrame } from "./text-drawing.ts";
 import { textsOf } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, placeForText } from "./text-place.ts";
@@ -13,6 +14,7 @@ import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import { asTitle, coloredTitle, coveredByApps, placeTitle, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
+import { lookWhereItLands } from "./unreadable-texts.ts";
 import type { PhotoCommands } from "./view-input.ts";
 
 /** CSS pixels within which a text jumps to the middle of the collage. */
@@ -48,6 +50,8 @@ export interface ShownCollage {
   readonly arrangement: Arrangement;
   /** What a new text should stay off. */
   readonly takenAreas: Omit<TakenAreas, "texts">;
+  /** Nothing in the frame has a photo behind it. */
+  isBesidePhotos(frame: TextFrame): boolean;
 }
 
 /** Picking, moving, resizing and turning texts on the collage. What isn't for a text goes on to the photos. */
@@ -294,10 +298,12 @@ export function createTextPicking(
     const id = crypto.randomUUID();
     if (kind === "title") draft = { ...startingTitle, id, font: texts.at(-1)?.font ?? startingTitle.font };
     else {
-      const { font, color, backing } = texts.at(-1) ?? startingText;
-      draft = { ...startingText, id, font, color, backing, size: texts.length > 0 ? NEXT_SIZE : startingText.size };
+      const last = textsOf(editing.choices).at(-1);
+      draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), size: texts.length > 0 ? NEXT_SIZE : startingText.size };
       fitDraft();
       draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
+      const wide = textFrame(seen({ ...draft, width: WIDEST }), shown.canvas); // Words that are typed can make it as wide as that.
+      if (last) draft = { ...draft, ...lookWhereItLands(last, shown.isBesidePhotos(wide), editing.choices.background) };
     }
     pickedId = id;
     requestFrame();
