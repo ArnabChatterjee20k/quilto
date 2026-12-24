@@ -7,22 +7,41 @@ import { textFit, textFrame } from "./text-drawing.ts";
 export const WIDEST = 0.92;
 const MOST_FIRST_LINES = 2;
 const SMALLEST_FIRST_SIZE = 0.035;
+/** A title in smaller letters than this gets a second line instead. */
+const SMALLEST_ONE_LINE = 0.035;
+/** Its letters get smaller in steps, so that the photos don't move with every letter that is typed. */
+const TITLE_STEP = 0.005;
 
 /**
  * The text with other words. `before` is the text as it was when typing began, so nothing that was typed and taken back
  * leaves a trace. A line that was never broken gets wider until it fills the canvas. A word that is too long makes the text smaller, and isn't cut.
  */
 export function withWords(before: CollageText, words: string, canvas: CanvasSize): CollageText {
+  if (before.titleAt) return textFit({ ...before, width: WIDEST }).isBroken ? { ...before, words } : withTitleWords(before, words);
+  if (usesItsRoom(before)) return onCanvas(before, asWideAsNeeded({ ...before, words }), canvas);
   const text = { ...before, words };
   const widest = Math.max(WIDEST, before.width);
   const { widthForLines } = textFit(text);
-  return onCanvas(before, snug(withWholeWords(textFit(before).isBroken ? text : { ...text, width: Math.min(widest, widthForLines) }, widest), canvas), canvas);
+  const width = textFit(before).isBroken ? before.width : Math.max(before.width, Math.min(widest, widthForLines));
+  return onCanvas(before, withWholeWords({ ...text, width }, widest), canvas);
+}
+
+/** The person never made it narrower or wider: its lines are as long as the canvas lets them be. */
+function usesItsRoom(text: CollageText): boolean {
+  return text.words === "" || Math.abs(asWideAsNeeded(text).width - text.width) < 0.001;
+}
+
+/** With as few lines as fit on the canvas, and no wider than they are. */
+function asWideAsNeeded(text: CollageText): CollageText {
+  const whole = withWholeWords({ ...text, width: WIDEST }, WIDEST);
+  return { ...whole, width: Math.max(textLimits.minWidth, textFit(whole).width) };
 }
 
 /** Words for a new text. A long one gets smaller, so that it doesn't cover the whole collage, or reach out of it. */
 export function withFirstWords(empty: CollageText, words: string, canvas: CanvasSize): CollageText {
   const mostLines = Math.max(MOST_FIRST_LINES, words.split("\n").length);
   let text = withWords(empty, words, canvas);
+  if (empty.titleAt) return text;
   const isTooTall = () => textFrame(text, canvas).height > canvas.height - canvas.width * EDGE_MARGIN * 2;
   for (let { size } = empty; ; ) {
     const smallest = isTooTall() ? SMALLEST_TEXT : textFit(text).lineCount > mostLines ? SMALLEST_FIRST_SIZE : size;
@@ -32,8 +51,19 @@ export function withFirstWords(empty: CollageText, words: string, canvas: Canvas
   }
 }
 
+/** A title fits its strip by itself, so only its size matters: as few lines as possible, and then letters as large as possible. */
+function withTitleWords(before: CollageText, words: string): CollageText {
+  const text = { ...before, words };
+  const { widthForLines } = textFit({ ...text, width: WIDEST });
+  if (widthForLines <= WIDEST) return text;
+  const size = Math.floor((text.size * WIDEST) / widthForLines / TITLE_STEP) * TITLE_STEP;
+  return size >= SMALLEST_ONE_LINE ? { ...text, size } : text;
+}
+
 /** The text in another font, with as many lines as before if they fit on the canvas. */
 export function withFont(before: CollageText, font: CollageText["font"], canvas: CanvasSize): CollageText {
+  if (before.titleAt) return { ...before, font };
+  if (usesItsRoom(before)) return onCanvas(before, asWideAsNeeded({ ...before, font }), canvas);
   const { lineCount } = textFit(before);
   const widest = Math.max(WIDEST, before.width);
   const text = { ...before, font };
@@ -49,13 +79,16 @@ export function withFont(before: CollageText, font: CollageText["font"], canvas:
 
 /** The text in another size. Its lines stay the same until it fills the canvas, and then break earlier. `before` is from when the slider was pressed. */
 export function withSize(before: CollageText, size: number, canvas: CanvasSize): CollageText {
+  if (before.titleAt) return { ...before, size };
+  if (usesItsRoom(before)) return onCanvas(before, asWideAsNeeded({ ...before, size }), canvas);
   const width = Math.min(Math.max(WIDEST, before.width), (before.width * size) / before.size);
   const text = { ...before, size, width };
-  return onCanvas(before, snug({ ...text, width: Math.max(width, textFit(text).widthForWords) }, canvas), canvas);
+  return onCanvas(before, { ...text, width: Math.max(width, textFit(text).widthForWords) }, canvas);
 }
 
-/** The text moved back onto the canvas if it is larger than `before`. */
+/** The text moved back onto the canvas if it is larger than `before`. A title has its place already. */
 export function onCanvas(before: CollageText, text: CollageText, canvas: CanvasSize): CollageText {
+  if (text.titleAt) return text;
   return { ...text, ...placeOnCanvas(textFrame(before, canvas), canvas, textFrame(text, canvas), canvas) };
 }
 

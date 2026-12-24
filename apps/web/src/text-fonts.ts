@@ -36,7 +36,8 @@ const LETTERS: Readonly<Record<string, string>> = {
   vietnamese: "U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB",
 };
 
-const files = import.meta.glob<string>("./fonts/text/*.woff2", { query: "?url&no-inline", import: "default", eager: true });
+/** Only looked up when a text needs one: tests outside the browser have no such list. */
+const files = () => import.meta.glob<string>("./fonts/text/*.woff2", { query: "?url&no-inline", import: "default", eager: true });
 
 /** The page's or the worker's fonts. */
 const known: FontFaceSet = "document" in globalThis ? document.fonts : (globalThis as unknown as { fonts: FontFaceSet }).fonts;
@@ -64,7 +65,7 @@ export function loadedFontFiles(texts: readonly Pick<CollageText, "font">[]): re
 export async function readFontFiles(names: readonly string[]): Promise<void> {
   await Promise.all(names.map(async (name) => {
     const [font, letters] = name.split(" ") as [TextFont, string];
-    const response = await fetch(files[`./fonts/text/${font}-${letters}.woff2`]!, { cache: "force-cache" });
+    const response = await fetch(files()[`./fonts/text/${font}-${letters}.woff2`]!, { cache: "force-cache" });
     if (!response.ok) throw new Error("A font file could not be read");
     const face = new FontFace(familyOf(font), await response.arrayBuffer(), { weight: `${fontShapes[font].weight}`, unicodeRange: LETTERS[letters]! });
     known.add(await face.load());
@@ -95,7 +96,7 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
 
 function addFaces(font: TextFont, retries: boolean): void {
   for (const [letters, unicodeRange] of Object.entries(LETTERS)) {
-    const url = files[`./fonts/text/${font}-${letters}.woff2`];
+    const url = files()[`./fonts/text/${font}-${letters}.woff2`];
     const added = faces.get(`${font} ${letters}`);
     if (!url || (added && !(retries && added.status === "error"))) continue;
     if (added) known.delete(added); // It never tries again.

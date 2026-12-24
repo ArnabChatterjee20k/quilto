@@ -1,7 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import { changeText, textFonts, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
-import { colorOf, contrast, hexOf } from "./background-choices.ts";
+import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
@@ -15,7 +15,6 @@ const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
 /** Below this contrast ratio, letters and what is behind them are too alike to read. */
-const READABLE_CONTRAST = 2.5;
 const SHADOW_OPACITY = 0.8;
 
 export interface TextPanel {
@@ -40,6 +39,8 @@ export function createTextPanel(
   const controls = element("text-controls");
   const list = element("text-list");
   const addButton = element<HTMLButtonElement>("add-text");
+  const addTitleButton = element<HTMLButtonElement>("add-title");
+  const titlePlace = element<SegmentedControl>("title-place");
   const colorPart = element<SegmentedControl>("text-color-part");
   const [font, backing, align] = ["text-font", "text-backing", "text-align"].map((id) => element<SegmentedControl>(id)) as [SegmentedControl, SegmentedControl, SegmentedControl];
   const [size, angle] = [slider("text-size"), slider("text-angle")];
@@ -100,6 +101,7 @@ export function createTextPanel(
 
   /** Nobody can make a frame too narrow for a word, so this only changes one that was made for another font. */
   function withRoomForWords(text: CollageText): CollageText {
+    if (text.titleAt) return text;
     return onCanvas(text, withWholeWords(text, Math.max(WIDEST, text.width)), canvasSize());
   }
 
@@ -114,6 +116,7 @@ export function createTextPanel(
       editing.correctTexts((text) => {
         if (text.id !== made.id || text.words !== made.words || text.font !== made.font) return text;
         // Resized since, so its size is the person's own.
+        if (text.titleAt) return text.size === made.size ? changeText([text], text.id, { size: fitted.size })[0]! : text;
         const { x, y, width, size } = text.width === made.width && text.size === made.size
           ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
           : withRoomForWords(text);
@@ -138,6 +141,11 @@ export function createTextPanel(
     texts.add();
     startTyping();
   });
+  addTitleButton.addEventListener("click", () => {
+    texts.addTitle();
+    startTyping();
+  });
+  titlePlace.addEventListener("valuechange", ({ detail }) => texts.moveTitle(detail.value === "photos" ? undefined : (detail.value as "top" | "bottom")));
   /** The font files that were there when the words were last fitted. */
   let fittedFiles = 0;
   words.addEventListener("input", () => {
@@ -200,7 +208,7 @@ export function createTextPanel(
     if (text.backing.kind === "none" || isForLetters()) {
       const { backing } = text;
       const isReadable = backing.kind === "none" || contrast(color, backing.color) >= READABLE_CONTRAST;
-      texts.change("Text color", { color, backing: isReadable ? backing : { ...backing, color: clearFrom(color, backing.kind) } });
+      texts.change("Text color", { color, followsBackground: undefined, backing: isReadable ? backing : { ...backing, color: clearFrom(color, backing.kind) } });
     } else {
       const { kind } = text.backing;
       const behind = { kind, color: kind === "shadow" ? ([...color.slice(0, 3), SHADOW_OPACITY] as unknown as typeof color) : color };
@@ -260,10 +268,13 @@ export function createTextPanel(
     const count = choices.texts.length;
     summarize("text", count === 0 ? "None" : count === 1 ? choices.texts[0]!.words.split("\n")[0]! : `${count} texts`);
     controls.hidden = text === undefined;
-    addButton.hidden = text !== undefined && !choices.texts.includes(text);
+    addButton.hidden = text !== undefined && !choices.texts.some(({ id }) => id === text.id);
     addButton.textContent = count === 0 ? "Add text" : "Add another text";
-    addButton.classList.toggle("primary", count === 0);
     addButton.disabled = count >= textLimits.texts;
+    const hasTitle = choices.texts.some(({ titleAt }) => titleAt);
+    addTitleButton.hidden = addButton.hidden || hasTitle;
+    addTitleButton.classList.toggle("primary", count === 0);
+    addTitleButton.disabled = addButton.disabled;
     list.hidden = text !== undefined || count === 0;
     if (!list.hidden)
       list.replaceChildren(...choices.texts.map(({ id, words }) => {
@@ -282,6 +293,10 @@ export function createTextPanel(
     if (font.value !== text.font) font.value = text.font;
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
+    titlePlace.hidden = !text.titleAt && (hasTitle || choices.isFreeform);
+    const place = text.titleAt ?? "photos";
+    if (titlePlace.value !== place) titlePlace.value = place;
+    angle.hidden = text.titleAt !== undefined;
     align.hidden = textFit(text).lineCount < 2; // It does nothing for one line.
     showWithin(size, Math.round(text.size * 200) / 2, Math.max(30, Math.ceil(text.size * 100)));
     const degrees = Math.round(text.angle);

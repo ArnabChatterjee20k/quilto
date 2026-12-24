@@ -2379,6 +2379,59 @@ test("previews are drawn again without drawing the collage each time, and wait w
   await previewsDrawn(page);
 });
 
+test("only the collage is drawn while a slider is held, and previews and the background's small picture follow after", async ({ page }) => {
+  test.slow();
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  const openSectionOf = (id: string) => page.locator(`#${id}`).evaluate((control) => { control.closest("details")!.open = true; });
+  await openSectionOf("background-tab");
+  await page.locator("#background-tab").getByRole("radio", { name: "Gradient" }).click();
+  await page.locator("#background-choices input").first().check();
+  await previewsDrawn(page);
+  await page.evaluate(() => {
+    const { renderer } = window;
+    const drawn = Object.assign(window, { drawn: { collage: 0, previews: 0, small: [] as string[] } }).drawn;
+    const { draw, drawApart } = renderer;
+    renderer.draw = () => (drawn.collage++, draw());
+    renderer.drawApart = (...picture) => (drawn.previews++, drawApart(...picture));
+    const { drawImage, fillRect, putImageData } = CanvasRenderingContext2D.prototype;
+    const noted = <Arguments extends unknown[]>(draws: (...values: Arguments) => void) => function (this: CanvasRenderingContext2D, ...values: Arguments) {
+      drawn.small.push(this.canvas.id || this.canvas.closest("[id]")?.id || "");
+      draws.apply(this, values);
+    };
+    Object.assign(CanvasRenderingContext2D.prototype, { drawImage: noted(drawImage), fillRect: noted(fillRect), putImageData: noted(putImageData) });
+  });
+  const taken = () => page.evaluate(() => {
+    const { drawn } = window as unknown as { drawn: { collage: number; previews: number; small: string[] } };
+    const now = { ...drawn, small: [...new Set(drawn.small)] };
+    Object.assign(drawn, { collage: 0, previews: 0, small: [] });
+    return now;
+  });
+
+  for (const name of ["background-angle", "corners", "brightness"]) {
+    await openSectionOf(name);
+    const track = page.locator(`#${name} ui-slider-control`);
+    await track.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await track.boundingBox())!;
+    // The looks and the choices of a background are drawn when their section opens.
+    await expect.poll(async () => (await taken()).small, { intervals: [500] }).toEqual([]);
+    await page.mouse.move(x + width * 0.4, y + height / 2);
+    await page.mouse.down();
+    for (const part of [0.5, 0.6, 0.7]) {
+      await page.mouse.move(x + width * part, y + height / 2);
+      await page.waitForTimeout(500); // A hand that rests longer than previews wait.
+    }
+    const held = await taken();
+    expect(held, name).toMatchObject({ previews: 0, small: [] });
+    expect(held.collage, name).toBeGreaterThan(0);
+    await page.mouse.up();
+    if (name === "background-angle") await expect.poll(async () => (await taken()).small).toContain("background-swatch");
+    if (name === "brightness") await expect.poll(async () => (await taken()).previews).toBeGreaterThan(0);
+    await previewsDrawn(page);
+  }
+});
+
 test("previews show the photos in the collage's order, also after Shuffle and undo", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
   await importFinished(page, "6 photos");
