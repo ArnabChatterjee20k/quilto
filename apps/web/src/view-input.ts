@@ -21,7 +21,9 @@ export interface PhotoCommands {
   putBack(): void;
   /** One photo is being cropped, so the wheel and two fingers are for it instead of the view. */
   readonly isCropping: boolean;
-  /** What two fingers did since the last time. `drop` ends it. */
+  /** Two fingers are on it. `drop` ends it. */
+  startPinch(at: Point): void;
+  /** What they did since the last time. */
   pinch(dx: number, dy: number, factor: number, at: Point): void;
   wheel(factor: number, at: Point): void;
 }
@@ -76,10 +78,19 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   let isCarrying = false;
   let isPanning = false;
   let isPinchingPhoto = false;
+  let beganInCrop = false;
   let isSpaceDown = false;
   let holding: ReturnType<typeof setTimeout> | undefined;
 
   const showCursor = () => element.toggleAttribute("data-dragging", isPanning || isCarrying || isPinchingPhoto);
+  /** The crop ended under the pointer, for example because an import ended. What is still down does nothing until it is lifted. */
+  const isLeftOver = () => {
+    if (!beganInCrop || photos.isCropping) return false;
+    stopPressing();
+    isCarrying = isPanning = isPinchingPhoto = false;
+    showCursor();
+    return true;
+  };
   const stopPressing = () => {
     clearTimeout(holding);
     pressedAt = undefined;
@@ -94,11 +105,14 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     element.setPointerCapture(event.pointerId);
     const at = pointAt(event);
     pointers.set(event.pointerId, at);
+    if (pointers.size === 1) beganInCrop = photos.isCropping;
+    if (isLeftOver()) return;
     if (pointers.size > 1) {
       stopPressing();
       if (photos.isCropping) {
         isPinchingPhoto = true; // What one finger did before belongs to it.
         isCarrying = isPanning = false;
+        photos.startPinch(middleAndSpread([...pointers.values()]));
       } else {
         putBack();
         isPanning = true;
@@ -108,6 +122,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
       pressedAt = at;
       if (event.pointerType === "touch")
         holding = setTimeout(() => {
+          if (isLeftOver()) return;
           isCarrying = photos.pickUp(at, "rested finger") === "carries photo";
           if (isCarrying) stopPressing();
         }, HOLD_MS);
@@ -115,7 +130,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     showCursor();
   });
   element.addEventListener("pointermove", (event) => {
-    if (!pointers.has(event.pointerId)) return;
+    if (!pointers.has(event.pointerId) || isLeftOver()) return;
     const at = pointAt(event);
     if (pressedAt) {
       if (Math.hypot(at.x - pressedAt.x, at.y - pressedAt.y) < DRAG_DISTANCE) return;
@@ -136,7 +151,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     if (factor !== 1) view.zoom(factor, after);
   });
   element.addEventListener("pointerup", (event) => {
-    if (!pointers.has(event.pointerId)) return;
+    if (!pointers.has(event.pointerId) || isLeftOver()) return;
     if (pressedAt) photos.press(pressedAt);
     if (isCarrying) photos.drop();
     isCarrying = false;
