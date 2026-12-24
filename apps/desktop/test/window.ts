@@ -57,6 +57,9 @@ try {
   const stored = await inPage(async () => (await navigator.storage.getDirectory()).kind);
   expect(stored === "directory", "there is no private storage");
 
+  const room = await inPage(() => window.roomToKeep!());
+  expect(Number.isInteger(room), `the room on the disk is ${room}`);
+
   // WebKitGTK has WebGL2 only on the page, so the page has to draw all that isn't a plain color.
   await inPage(() => {
     document.querySelector<HTMLElement>("aside details:has(#background-tab) > summary")!.click();

@@ -4,6 +4,7 @@ mod closing;
 #[cfg(target_os = "linux")]
 mod linux;
 mod picture_file;
+mod room;
 
 use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;
@@ -17,7 +18,8 @@ fn main() {
             picture_file::choose_picture_file,
             picture_file::write_picture,
             picture_file::finish_picture,
-            picture_file::discard_picture
+            picture_file::discard_picture,
+            room::room_to_keep
         ])
         .setup(|app| {
             let security = &app.config().app.security;

@@ -1,4 +1,5 @@
-// Runs before the page. It is all that the page knows of this app: how to save a file, and what it does without.
+// Runs before the page. It is all that the page knows of this app: how to save a file,
+// how much room there is for its photos, and what it does without.
 {
   const PART_BYTES = 4 * 1024 * 1024;
   const { invoke } = window.__TAURI_INTERNALS__;
@@ -13,6 +14,8 @@
   // The page has no use for these.
   delete window.RTCPeerConnection;
   delete window.webkitRTCPeerConnection;
+
+  window.roomToKeep = () => invoke("room_to_keep");
 
   window.saveFile = async (file, name, signal) => {
     const place = await ask("choose_picture_file", { name });

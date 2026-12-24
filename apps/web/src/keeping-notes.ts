@@ -198,7 +198,7 @@ function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>):
   if (state.kind === "not kept") return "Quilto can’t keep the collage here, so it won’t be here next time. Export it before you close Quilto.";
   if (state.partlyKept === 0) return "";
   return state.hasNoRoom
-    ? `There isn’t enough room to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close Quilto.`
+    ? `There isn’t enough room on this device to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close Quilto.`
     : `${photos(state.partlyKept)} couldn’t be kept in full, because the files were moved or changed. Next time, only small copies will be here.`;
 }
 

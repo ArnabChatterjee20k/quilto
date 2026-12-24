@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "All that the page may ask for: writing one picture to the file that the person picked.",
+  "description": "All that the page may ask for: writing one picture to the file that the person picked, and a number: how much room there is for photos.",
   "windows": ["main"],
-  "permissions": ["allow-choose-picture-file", "allow-write-picture", "allow-finish-picture", "allow-discard-picture"]
+  "permissions": ["allow-choose-picture-file", "allow-write-picture", "allow-finish-picture", "allow-discard-picture", "allow-room-to-keep"]
 }

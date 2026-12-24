@@ -5,6 +5,7 @@ fn main() {
         "write_picture",
         "finish_picture",
         "discard_picture",
+        "room_to_keep",
     ];
     let app = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app))
