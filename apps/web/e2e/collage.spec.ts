@@ -647,6 +647,19 @@ test.describe("on a phone", () => {
   });
 });
 
+test("with many photos, the corners slider stays where it is put and shows what is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(60).fill([60, 60])));
+  await importFinished(page, "60 photos");
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  const slider = page.getByRole("slider", { name: "Rounded corners" });
+  await slider.focus();
+  for (let i = 1; i <= 5; i++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#corners ui-slider-value")).toHaveText(`${i}`);
+    await expect(page.locator("#photo-style-summary")).toHaveText(`Corners ${i}`);
+  }
+});
+
 test("starting over during an import cancels it", async ({ page }) => {
   const [photo] = await generatePhotos(page, [{ name: "big.jpg", width: 3000, height: 2000, color: colors[0]! }]);
   await choose(page, Array.from({ length: 150 }, (_, i) => ({ ...photo!, name: `${i}.jpg` })));

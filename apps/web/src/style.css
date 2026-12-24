@@ -325,6 +325,29 @@ h1 {
   font-size: 17px;
 }
 
+/* Messages never cover its buttons. */
+#stage:has(.message:not([hidden])) #empty {
+  bottom: calc(var(--room-for-messages, 88px) + var(--room-for-saving, 0px));
+}
+
+/* On a small screen the drawing makes way, so the buttons can be seen as well. */
+@media (height < 760px) {
+  #stage:has(.message:not([hidden])) #empty {
+    gap: 14px;
+    padding: 8px 20px;
+  }
+
+  #stage:has(.message:not([hidden])) #sample-photos {
+    display: none;
+  }
+}
+
+@media (height < 420px) {
+  #stage:has(.message:not([hidden])) #empty :is(h1, p) {
+    display: none;
+  }
+}
+
 .choices {
   display: flex;
   flex-wrap: wrap;
@@ -1342,6 +1365,14 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
 }
 
 @media (width < 360px) {
+  .message .row > :first-child {
+    height: auto; /* The text can need two lines. */
+  }
+
+  .message .hint {
+    display: none;
+  }
+
   header {
     gap: 2px;
     padding: 8px;

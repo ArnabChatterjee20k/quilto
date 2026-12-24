@@ -16,14 +16,17 @@ export interface ExportedCollage {
 }
 
 export interface Exporting {
-  /** Whether there is something to export. */
-  allow(isPossible: boolean): void;
-  /** Takes away the message about the last save. */
-  dismissResult(): void;
+  /**
+   * The photos in the collage now, and whether it can be exported. Once none of the saved photos are left, as after Start
+   * over, a save goes on, but its messages say that they are about the earlier collage and don't stay. Undo ends that.
+   */
+  follow(photoIds: readonly string[], isPossible: boolean): void;
 }
 
 /** How long the message that a picture was saved stays. */
 const SAVED_MESSAGE_MS = 6000;
+/** Longer, because it is bad news, but it can't stay with the next collage. */
+const EARLIER_PROBLEM_MS = 12_000;
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
@@ -44,6 +47,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const names = element<HTMLDetailsElement>("unreadable-names");
   let isPossible = false;
   let current: PictureSaving | undefined;
+  let photoIds: readonly string[] = [];
+  /** The ones in the last save. */
+  let savedIds: ReadonlySet<string> = new Set();
+  let isOfEarlierCollage = false;
+  /** Of the last save, while its message is there. */
+  let shownOutcome: "saved" | PictureProblem | undefined;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showButton = () => (button.disabled = !isPossible || current !== undefined);
@@ -74,7 +83,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   });
   element("dismiss-saving-result").addEventListener("click", () => {
     dismissResult();
-    button.focus();
+    focusNext();
   });
   void removeSavedPictures();
 
@@ -93,6 +102,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     progress.value = 0;
     element("saving-percent").textContent = "0%";
     dismissResult();
+    savedIds = new Set(photoIds);
+    showWhichCollage();
     saving.hidden = false;
     content.setAttribute("final-focus", "#cancel-saving"); // The Export button is about to be off.
     dialog.open = false;
@@ -103,18 +114,33 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     showResult(outcome);
   }
 
+  function showWhichCollage(): void {
+    isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
+    element("saving-text").textContent = isOfEarlierCollage ? "Saving the earlier collage." : "Saving your collage.";
+  }
+
   function stop(): void {
     const hadFocus = saving.contains(document.activeElement);
     current = undefined;
     saving.hidden = true;
     showButton();
-    if (hadFocus) button.focus();
+    if (hadFocus) focusNext();
+  }
+
+  /** The start screen has no Export button. */
+  function focusNext(): void {
+    (button.checkVisibility() ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
   }
 
   function showResult(outcome: "saved" | PictureProblem): void {
-    const text = outcome === "saved" ? "Your collage is now in Downloads" : `Nothing was saved. ${explanationOf(outcome)}`;
+    clearTimeout(resultTimer);
+    shownOutcome = outcome;
+    const isSaved = outcome === "saved";
+    const text = isOfEarlierCollage
+      ? isSaved ? "The earlier collage is now in Downloads" : "The earlier collage was not saved. To try again, bring it back with Undo or Redo."
+      : isSaved ? "Your collage is now in Downloads" : `Nothing was saved. ${explanationOf(outcome)}`;
     element("saving-result-text").textContent = text;
-    const unreadable = typeof outcome === "object" && outcome.kind === "unreadable photos" ? outcome.names : [];
+    const unreadable = !isOfEarlierCollage && typeof outcome === "object" && outcome.kind === "unreadable photos" ? outcome.names : [];
     names.hidden = unreadable.length < 2;
     names.open = false;
     names.querySelector("ul")!.replaceChildren(...unreadable.map((name) => {
@@ -124,7 +150,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }));
     result.hidden = false;
     announce(text);
-    if (outcome === "saved") resultTimer = setTimeout(dismissWhenLeftAlone, SAVED_MESSAGE_MS);
+    if (isSaved || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, isSaved ? SAVED_MESSAGE_MS : EARLIER_PROBLEM_MS);
   }
 
   function dismissWhenLeftAlone(): void {
@@ -134,15 +160,21 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   function dismissResult(): void {
     clearTimeout(resultTimer);
+    shownOutcome = undefined;
     result.hidden = true;
   }
 
   return {
-    allow(nowPossible) {
+    follow(nowIds, nowPossible) {
+      photoIds = nowIds;
       isPossible = nowPossible;
       showButton();
+      const wasOfEarlier = isOfEarlierCollage;
+      showWhichCollage();
+      if (isOfEarlierCollage === wasOfEarlier || !shownOutcome) return;
+      if (isOfEarlierCollage) dismissResult();
+      else showResult(shownOutcome); // Its advice to use Undo would now take back another step.
     },
-    dismissResult,
   };
 }
 
