@@ -159,6 +159,12 @@ test("on a small phone, the note and the way through the photos fit, also held s
   };
   await expect.poll(() => isAbove("#everybody-note")).toBe(true);
   expect([await lines("#everybody-note"), await fits("#everybody-note")]).toEqual([1, true]);
+  for (const width of [667, 700, 740]) { // The buttons get larger as soon as there is room.
+    await page.setViewportSize({ width, height: 375 });
+    await expect.poll(() => isAbove("#everybody-note")).toBe(true);
+    expect([await lines("#everybody-note"), await fits("#everybody-note")], `${width}`).toEqual([1, true]);
+  }
+  await page.setViewportSize({ width: 568, height: 320 });
   await page.locator("#look-at-cut").click();
   await expect(round(page)).toBeVisible();
   await expect(page.locator("#next-in-round")).toBeVisible();

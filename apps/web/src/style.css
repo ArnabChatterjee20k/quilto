@@ -2814,7 +2814,7 @@ body[data-keyboard] {
 }
 
 /* Beside the settings of a phone held sideways. All buttons in one line. */
-@container (width < 340px) and (height < 400px) {
+@container (width < 380px) and (height < 400px) {
   #everybody-note {
     column-gap: 0;
   }
