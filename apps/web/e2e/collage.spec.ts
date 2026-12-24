@@ -752,8 +752,7 @@ test.describe("on a phone", () => {
     await expectPhotoColors(page, [colors[1]!, colors[0]!, colors[2]!, colors[3]!]);
     await page.getByRole("button", { name: "Done" }).click();
 
-    await touch("touchStart", first);
-    await touch("touchMove", { x: first.x + 60, y: first.y });
+    await Promise.all([touch("touchStart", first), touch("touchMove", { x: first.x + 60, y: first.y })]); // No wait for a slow page, or it is a rest.
     await touch("touchEnd");
     await expectColors(page, [[{ x: first.x + 60, y: first.y }, colors[1]!]]);
     await expect(page.locator("#photo-toolbar")).toBeHidden();
@@ -772,6 +771,42 @@ test.describe("on a phone", () => {
     await touch("touchEnd");
     await expect(page.locator("#status")).toHaveText("Swapped");
     await expectColors(page, [[{ x: seam.x - 60, y: seam.y }, colors[0]!], [{ x: seam.x + 60, y: seam.y }, colors[1]!]]);
+  });
+
+  test("on a page too busy to notice, a finger that rested still picks up a photo, and a quick one still pans", async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+    await importFinished(page, "4 photos");
+    const [first, second] = (await photoMiddles(page, 4)) as [Point, Point];
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at?: Point) => session.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+    /** The page hears of none of this before it is over. */
+    const whileBusy = async (does: () => Promise<Promise<unknown>[]>) => {
+      await page.evaluate(() => void setTimeout(() => { for (const start = performance.now(); performance.now() - start < 1200; ); }));
+      await Promise.all(await does());
+    };
+    await whileBusy(async () => {
+      const sent = [touch("touchStart", first)];
+      for (const tremble of [2, -2, 1]) {
+        await page.waitForTimeout(150);
+        sent.push(touch("touchMove", { x: first.x + tremble, y: first.y + 1 }));
+      }
+      return [...sent, touch("touchMove", second)];
+    });
+    await expect(page.locator("#swap-target-ring")).toBeVisible();
+    await touch("touchEnd");
+    await expectPhotoColors(page, [colors[1]!, colors[0]!, colors[2]!, colors[3]!]);
+    await page.getByRole("button", { name: "Done" }).click();
+
+    await whileBusy(async () => {
+      // The browser hands on the first move alone, and the others as parts of one.
+      const sent = [touch("touchStart", first), ...[2, 60].map((by) => touch("touchMove", { x: first.x + by, y: first.y }))];
+      await page.waitForTimeout(450); // Where it is now, it rests.
+      return [...sent, touch("touchMove", { x: first.x + 61, y: first.y })];
+    });
+    await expect(page.locator("#swap-target-ring")).toBeHidden();
+    await touch("touchEnd");
+    await expectColors(page, [[{ x: first.x + 60, y: first.y }, colors[1]!]]);
+    await expect(page.locator("#photo-toolbar")).toBeHidden();
   });
 
   test("presets scroll sideways and a tap chooses one", async ({ page }) => {
