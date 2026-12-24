@@ -4,7 +4,7 @@ import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from ".
 import { isWordCutOff, textFit, textFrame, wordFrames } from "./text-drawing.ts";
 import type { WordFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
-import { loadedFileCount } from "./text-fonts.ts";
+import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** What the strip can take of the height that photos would have without it. A larger title gets smaller letters. */
 const MOST_FOR_TITLE = 0.4;
@@ -30,14 +30,48 @@ export function coveredByApps({ width, height }: CanvasSize): number {
 
 /** Neither the background nor anything about the photos matters here. */
 const placed = new WeakMap<CollageText, Map<string, PlacedTitle>>();
+/** Where titles were in the device's font, because their own hasn't arrived. */
+const placedEarly = new WeakMap<CollageText, Map<string, PlacedTitle>>();
+/** An earlier visit had their font, so that is where their photos belong. */
+const openedTitles = new WeakSet<CollageText>();
+let usesEarly = false;
+
+/** Lays photos out with the room that titles had before their font arrived, until `forgetEarlyRooms`. */
+export function withEarlyRooms<Result>(layOut: () => Result): Result {
+  usesEarly = true;
+  try {
+    return layOut();
+  } finally {
+    usesEarly = false;
+  }
+}
+
+/** Everything that was made with them has its places written down. */
+export function forgetEarlyRooms(titles: Iterable<CollageText>): void {
+  for (const title of titles) placedEarly.delete(title);
+}
+
+export function noteOpenedTitle(title: CollageText): void {
+  openedTitles.add(title);
+  placedEarly.delete(title);
+}
 
 /** The title between the canvas's edge and the photos. It takes part of the margin, so it isn't farther from the photos than from the edge. `margin` is in canvas pixels. */
 export function placeTitle(title: CollageText, canvas: CanvasSize, margin: number): PlacedTitle {
-  const known = placed.get(title) ?? new Map<string, PlacedTitle>();
-  placed.set(title, known);
-  const key = [canvas.width, canvas.height, margin, loadedFileCount()].join(" ");
-  if (!known.has(key)) known.set(key, placeNew(title, canvas, margin));
-  return known.get(key)!;
+  const on = [canvas.width, canvas.height, margin].join(" ");
+  const early = usesEarly && placedEarly.get(title)?.get(on);
+  if (early) return early;
+  const key = `${on} ${loadedFileCount()}`;
+  const known = placed.get(title)?.get(key);
+  if (known) return known;
+  const made = placeNew(title, canvas, margin);
+  remember(placed, title, key, made);
+  if (!openedTitles.has(title) && !hasTextFonts([title])) remember(placedEarly, title, on, made);
+  return made;
+}
+
+function remember(memory: WeakMap<CollageText, Map<string, PlacedTitle>>, title: CollageText, key: string, made: PlacedTitle): void {
+  memory.set(title, (memory.get(title) ?? new Map<string, PlacedTitle>()).set(key, made));
 }
 
 function placeNew(title: CollageText, canvas: CanvasSize, margin: number): PlacedTitle {
