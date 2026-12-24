@@ -3450,7 +3450,7 @@ test("on a phone the photo's buttons fit in one row, and two fingers zoom the ph
 });
 
 test("a drag goes no further once its crop has ended, also when an import ends it", async ({ page }) => {
-  test.slow(); // Six endings, and the previews are drawn again after each.
+  test.slow(); // Eight endings, and the previews are drawn again after each.
   await watchPictures(page);
   await choose(page, await solidPhotos(page, Array(4).fill([200, 600])));
   await page.getByRole("radio", { name: "Grid" }).click();
