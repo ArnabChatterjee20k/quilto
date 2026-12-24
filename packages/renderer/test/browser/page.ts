@@ -83,9 +83,9 @@ const smoothOriginal = (width: number, height: number, opacity = 1) => original(
 });
 
 /** The same way the app makes a thumbnail. */
-function setOriginal(stage: Stage, photoId: string, photo: Original): Promise<void> {
+async function setOriginal(stage: Stage, photoId: string, photo: Original): Promise<void> {
   const shrink = Math.min(1, THUMBNAIL_SIZE / Math.max(photo.width, photo.height));
-  return stage.set(photoId, createImageBitmap(photo, {
+  await stage.set(photoId, createImageBitmap(photo, {
     resizeWidth: Math.max(1, Math.round(photo.width * shrink)), resizeHeight: Math.max(1, Math.round(photo.height * shrink)),
     resizeQuality: "high",
   }), { width: photo.width, height: photo.height });
@@ -417,6 +417,70 @@ const checks: Record<string, () => Promise<void>> = {
       const index = Math.floor(i / 256 / 16) * 16 + Math.floor(i % 256 / 16);
       expectPixel(stage, pixels, i % 256, Math.floor(i / 256), index === 1 ? BLUE : index % 2 ? RED : GREEN);
     }
+  },
+
+  async "removed photos give their memory back, and the others stay as they are"() {
+    const stage = openStage(320, 320);
+    stage.renderer.setCollage(collageOf(320, 320), ids(600), grid(600, 25, 12.8, 12.8));
+    for (const id of ids(256)) await stage.set(id, quadrants(128, 100));
+    const before = stage.pixels();
+    const { textureBytes } = stage.renderer.stats;
+    for (let round = 0; round < 3; round++) {
+      for (let i = 256; i < 600; i++) await stage.set(`photo-${i}`, photo(30, 20, () => BLUE));
+      if (stage.renderer.stats.textureBytes <= textureBytes) throw new Error("the atlas did not grow");
+      for (let i = 256; i < 600; i++) stage.renderer.removeThumbnail(`photo-${i}`);
+      expectEqual(stage.renderer.stats.textureBytes, textureBytes, "texture bytes");
+      expectSame(stage.pixels(), before);
+    }
+    for (const id of ids(256)) stage.renderer.removeThumbnail(id);
+    expectEqual(stage.renderer.stats.textureBytes, 0, "texture bytes without photos");
+    await stage.set("photo-0", photo(20, 20, () => GREEN));
+    expectPixel(stage, stage.pixels(), 6, 6, GREEN);
+  },
+
+  async "without memory for more, photos are refused until others are removed or the graphics start anew"() {
+    const stage = openStage(320, 320);
+    // Room for 24 layers of 64 thumbnails. A fake, because no real graphics can be filled up here.
+    const { gl } = stage;
+    const layersOf = new Map<WebGLTexture, number>();
+    let room = 24, isOut = false, tries = 0;
+    const [storage, remove, error] = [gl.texStorage3D.bind(gl), gl.deleteTexture.bind(gl), gl.getError.bind(gl)];
+    gl.texStorage3D = (target, levels, format, width, height, layers) => {
+      tries++;
+      if (layers > room) return void (isOut = true);
+      room -= layers;
+      layersOf.set(gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY) as WebGLTexture, layers);
+      storage(target, levels, format, width, height, layers);
+    };
+    gl.deleteTexture = (texture) => {
+      room += layersOf.get(texture!) ?? 0;
+      remove(texture);
+    };
+    gl.getError = () => {
+      if (!isOut) return error();
+      isOut = false;
+      return gl.OUT_OF_MEMORY;
+    };
+    stage.renderer.setCollage(collageOf(320, 320), ids(1700), grid(1700, 42, 7.6, 7.6));
+    const fill = async () => {
+      const taken = [];
+      for (const id of ids(1700)) taken.push(await stage.set(id, photo(4, 4, () => RED)));
+      return taken;
+    };
+    const taken = await fill();
+    expectEqual(taken.indexOf(false), 24 * 64, "photos taken");
+    expectEqual(taken.lastIndexOf(true), 24 * 64 - 1, "last photo taken");
+    expectEqual(stage.renderer.stats.thumbnailCount, 24 * 64, "thumbnail count");
+    if (tries > 10) throw new Error(`it asked for memory ${tries} times`);
+    expectPixel(stage, stage.pixels(), 4, 4, RED);
+    expectPixel(stage, stage.pixels(), Math.floor(19.5 * 7.6), Math.floor(39.5 * 7.6), [36, 36, 38, 255], 2);
+    expectEqual(await stage.set("photo-0", photo(4, 4, () => GREEN)), true, "replacing one that is there");
+    for (const id of ids(256)) stage.renderer.removeThumbnail(id);
+    expectEqual(await stage.set("photo-1699", photo(4, 4, () => BLUE)), true, "one more after others were removed");
+    expectPixel(stage, stage.pixels(), Math.floor(19.5 * 7.6), Math.floor(40.5 * 7.6), BLUE);
+    room = 100;
+    await loseAndRestore(stage);
+    expectEqual(stage.renderer.stats.thumbnailCount, 1700, "thumbnails after a new start with more memory");
   },
 
   async "a replacement with another shape gets its own crop"() {
