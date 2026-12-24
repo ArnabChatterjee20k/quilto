@@ -1,0 +1,126 @@
+import { clamp, usualAngle } from "./arrangement.ts";
+import type { Color } from "./background.ts";
+import { isSame } from "./edit-history.ts";
+
+/** The fonts that come with the app, in the order they are offered. */
+export const textFonts = [
+  "montserrat", "oswald", "fraunces", "cormorant-garamond", "shantell-sans", "caveat", "pacifico", "courier-prime",
+] as const;
+
+export type TextFont = (typeof textFonts)[number];
+
+export type TextAlign = "left" | "center" | "right";
+
+/** What keeps a text readable on a busy photo. */
+export type TextBacking =
+  | { readonly kind: "none" }
+  /** A soft shadow all around the letters. */
+  | { readonly kind: "shadow"; readonly color: Color }
+  /** A line around the letters. Its color is opaque, because letters can overlap. */
+  | { readonly kind: "outline"; readonly color: Color }
+  /** A rounded box behind the lines, as wide as each of them. */
+  | { readonly kind: "box"; readonly color: Color };
+
+/**
+ * A text on top of the photos. Sizes are shares of the canvas's width, like the other lengths a person chooses,
+ * so its lines break at the same words on every canvas and in every saved size.
+ */
+export interface CollageText {
+  /** Never reused, so undo can bring a text back. */
+  readonly id: string;
+  /** Lines the person ended are separated by "\n". Longer lines are broken to fit the width. */
+  readonly words: string;
+  /** The middle of the text's frame, as shares of the canvas's width and height. */
+  readonly x: number;
+  readonly y: number;
+  /** The width of the frame. Its height follows from the lines. */
+  readonly width: number;
+  /** The font size. */
+  readonly size: number;
+  /** Clockwise degrees, from -180 up to 180. */
+  readonly angle: number;
+  readonly font: TextFont;
+  /** Opaque, because letters can overlap. */
+  readonly color: Color;
+  readonly align: TextAlign;
+  readonly backing: TextBacking;
+}
+
+/** What `parseTexts` accepts, and what `addText` and `changeText` keep a text within. */
+export const textLimits = {
+  /** Texts on one collage. */
+  texts: 50,
+  /** Characters in one text, counted as JavaScript does. */
+  length: 500,
+  idLength: 256,
+  minSize: 0.01,
+  maxSize: 0.5,
+  minWidth: 0.05,
+  maxWidth: 1.5,
+} as const;
+
+/** Words as they can be drawn and kept: without control characters or halves of characters, and not too long. */
+export function usableWords(words: string): string {
+  const clean = words
+    .replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
+    .replace(/\t/g, " ")
+    .replace(/[^\P{Cc}\n]/gu, "");
+  return withinLength(clean).replace(/\p{Surrogate}/gu, "\ufffd");
+}
+
+/** Ends before the character that no longer fits, so no emoji is cut in two. */
+function withinLength(words: string): string {
+  const { length } = textLimits;
+  if (words.length <= length) return words;
+  // Reads a little further, to see where a character that crosses the limit starts.
+  const characters = [...new Intl.Segmenter("und", { granularity: "grapheme" }).segment(words.slice(0, length + 64))];
+  return words.slice(0, characters.findLast(({ index }) => index <= length)!.index || length);
+}
+
+/** Used for a number of a new text that isn't one. */
+const startingPlace = { x: 0.5, y: 0.5, width: 0.8, size: 0.08, angle: 0 };
+
+/**
+ * Puts a text on top of the others, kept within the limits. Nothing changes when there are as many as fit already, or
+ * when its id is used or can't be kept.
+ */
+export function addText(texts: readonly CollageText[], text: CollageText): readonly CollageText[] {
+  const isFull = texts.length >= textLimits.texts;
+  const hasUsableId = text.id.length > 0 && text.id.length <= textLimits.idLength && !texts.some(({ id }) => id === text.id);
+  return isFull || !hasUsableId ? texts : [...texts, withinLimits(text, { ...text, ...startingPlace })];
+}
+
+/** Changes one text and keeps it within the limits. What is not a number stays as it was. Gives the same list when nothing changes. */
+export function changeText(
+  texts: readonly CollageText[], textId: string, changes: Partial<Omit<CollageText, "id">>,
+): readonly CollageText[] {
+  const index = texts.findIndex(({ id }) => id === textId);
+  const text = texts[index];
+  if (!text) return texts;
+  const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
+  const changed = withinLimits({ ...text, ...asked, id: textId }, text);
+  return isSame(text, changed) ? texts : texts.with(index, changed);
+}
+
+/** `before` has what to keep where a number isn't one. */
+function withinLimits(text: CollageText, before: CollageText): CollageText {
+  const number = (key: "x" | "y" | "width" | "size", min: number, max: number) =>
+    clamp(Number.isNaN(text[key]) ? before[key] : text[key], min, max);
+  const { backing } = text;
+  return {
+    ...text,
+    words: usableWords(text.words),
+    x: number("x", 0, 1),
+    y: number("y", 0, 1),
+    width: number("width", textLimits.minWidth, textLimits.maxWidth),
+    size: number("size", textLimits.minSize, textLimits.maxSize),
+    angle: usualAngle(Number.isFinite(text.angle) ? text.angle : before.angle),
+    color: usableColor(text.color, true),
+    backing: backing.kind === "none" ? backing : { ...backing, color: usableColor(backing.color, backing.kind === "outline") },
+  };
+}
+
+/** A part that isn't a number counts as 0. */
+function usableColor([red, green, blue, alpha]: Color, isOpaque: boolean): Color {
+  return [clamp(red || 0, 0, 1), clamp(green || 0, 0, 1), clamp(blue || 0, 0, 1), isOpaque ? 1 : clamp(alpha || 0, 0, 1)];
+}

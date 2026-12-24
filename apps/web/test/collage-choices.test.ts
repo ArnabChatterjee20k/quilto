@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, gapFor, mostSpacing, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "mosaic", seed: 3 },
@@ -47,6 +48,19 @@ it("mostSpacing allows the whole range with few photos", () => {
   expect(mostSpacing(startingChoices, 1000).gap).toBeLessThan(10);
 });
 
+describe("cornersFor", () => {
+  it("looks alike with many photos, and comes back with few", () => {
+    const chosen = { ...startingChoices, size: "Post 4:5", corners: cornersChoice(25, 24) };
+    expect([0, 1, 24, 100, 1000].map((count) => cornersFor(chosen, count))).toEqual([25, 25, 25, 12, 4]);
+  });
+
+  it("draws exactly what was chosen for the current photos", () => {
+    for (const count of [1, 24, 25, 40, 333, 1000])
+      for (let corners = 0; corners <= mostSpacing(startingChoices, count).corners; corners++)
+        expect(cornersFor({ ...startingChoices, corners: cornersChoice(corners, count) }, count)).toBe(corners);
+  });
+});
+
 describe("gapFor", () => {
   it("starts smaller with many photos, with room to go both ways", () => {
     expect([1, 24, 40, 300, 1000].map((count) => gapFor(startingChoices, count))).toEqual([14, 14, 11, 4, 2]);
@@ -64,16 +78,57 @@ describe("gapFor", () => {
 });
 
 describe("photosSwapped", () => {
-  const choices = { ...startingChoices, photoIds: ["a", "b", "c", "d"] };
+  const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"] };
+  const swap = (now: CollageChoices, first: string, second: string) => ({ ...now, ...photosSwapped(now, first, second) });
+  const remove = (now: CollageChoices, ...ids: string[]) => withoutPhotos(now, new Set(ids));
 
   it("trades two places and keeps the rest", () => {
-    expect(photosSwapped(choices, "a", "c")).toEqual(["c", "b", "a", "d"]);
+    expect(photosSwapped(choices, "a", "c")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: { a: "c", c: "a" } });
   });
 
   it("keeps a locked photo where it is, whichever way it is swapped", () => {
     const locked = { ...choices, lockedPhotoIds: ["c"] };
-    expect(photosSwapped(locked, "a", "c")).toBe(locked.photoIds);
-    expect(photosSwapped(locked, "c", "a")).toBe(locked.photoIds);
+    expect(swap(locked, "a", "c")).toEqual(locked);
+    expect(swap(locked, "c", "a")).toEqual(locked);
+  });
+
+  it("goes on from earlier swaps, and forgets a photo that is back in its place", () => {
+    const twice = swap(swap(choices, "a", "b"), "a", "d");
+    expect(twice).toMatchObject({ photoIds: ["b", "d", "c", "a"], placesTaken: { b: "a", d: "b", a: "d" } });
+    expect(swap(swap(twice, "a", "d"), "a", "b")).toEqual(choices);
+  });
+
+  it("lets a photo have its own place again when the one it was swapped with is removed", () => {
+    expect(remove(swap(choices, "a", "b"), "b")).toEqual(remove(choices, "b"));
+    const swapped = swap(choices, "a", "c");
+    expect(remove(swapped, "c")).toEqual({ ...choices, photoIds: ["b", "a", "d"] });
+    expect(remove(swapped, "a", "c").placesTaken).toEqual({});
+    expect(remove(swapped, "b").placesTaken).toEqual({ a: "c", c: "a" });
+  });
+
+  it("hands places on when one of several swapped photos is removed", () => {
+    const twice = swap(swap(choices, "a", "b"), "a", "d"); // b in a's place, d in b's, a in d's.
+    expect(remove(twice, "b").placesTaken).toEqual({ d: "a", a: "d" });
+    expect(remove(twice, "b", "d").placesTaken).toEqual({});
+  });
+
+  it("copes with places that don't match up", () => {
+    const placesTaken = { a: "b", b: "c", c: "b", d: "gone" };
+    expect(remove({ ...choices, placesTaken }, "b", "c").placesTaken).toEqual({ d: "gone" });
+  });
+});
+
+describe("photosInPlaces", () => {
+  const photos = ["a", "b", "c"].map((id, i) => ({ id, width: 100 * (i + 1), height: 100, crop: { zoom: 2 + i } }));
+
+  it("gives a swapped photo the shape of its place and keeps everything else about it", () => {
+    const swapped = photosInPlaces(photos, { ...startingChoices, placesTaken: { a: "c", c: "a" } });
+    expect(swapped).toEqual([{ ...photos[0], placeShape: 3 }, photos[1], { ...photos[2], placeShape: 1 }]);
+  });
+
+  it("gives the same list back when none was swapped, and leaves out a place whose photo can't be read", () => {
+    expect(photosInPlaces(photos, startingChoices)).toBe(photos);
+    expect(photosInPlaces(photos, { ...startingChoices, placesTaken: { a: "gone" } })).toEqual(photos);
   });
 });
 
