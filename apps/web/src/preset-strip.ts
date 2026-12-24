@@ -37,6 +37,8 @@ export interface PresetStrip {
   drawNext(): void;
   /** Whether some of the previews that can be seen are still to come. */
   readonly isDrawing: boolean;
+  /** Some have been empty for so long that they don't wait for anyone who keeps moving things. */
+  readonly isOverdue: boolean;
   /** Leaves the graphics card alone for a moment. Call it while something moves. */
   wait(): void;
   /** The main colors of the photos, also for texts. The same list until they change. */
@@ -45,6 +47,8 @@ export interface PresetStrip {
 
 /** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
 const PAUSE_MS = 300;
+/** An empty box for longer than this is worse than one that is drawn while something moves. */
+const LONGEST_EMPTY_MS = 5000;
 /** How long it is said that nothing changed. */
 const NOTE_MS = 6000;
 /** So soon after a preset was chosen, clicking it again was not meant to do more. */
@@ -87,6 +91,8 @@ export function createPresetStrip(
   let colorsOf: ReadonlySet<string> = new Set();
   let colorsFoundFor: readonly string[] | undefined;
   let isOutdated = false;
+  /** Since when there are photos, but not all previews. */
+  let emptySince: number | undefined;
   /** Runs while changes follow each other. */
   let pause: number | undefined;
   /** Previews on their way from the graphics card, and colors from the worker. */
@@ -204,9 +210,13 @@ export function createPresetStrip(
     if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
     isOutdated = true;
+    if (choices.photoIds.length === 0) emptySince = undefined;
+    else if (previews.some(({ drawnFor }) => drawnFor === "")) emptySince ??= performance.now();
     showBusy();
     wait();
   }
+
+  const isOverdue = () => emptySince !== undefined && performance.now() - emptySince > LONGEST_EMPTY_MS;
 
   function drawAllAgain(): void {
     for (const preview of previews) preview.drawnFor = "";
@@ -250,7 +260,7 @@ export function createPresetStrip(
       return;
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors, and photos of an earlier visit bring theirs along.
-    if (pause !== undefined || !areHere || mustWait()) return;
+    if ((pause !== undefined && !isOverdue()) || !areHere || mustWait()) return;
     const sampleNow = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previews) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
@@ -285,6 +295,7 @@ export function createPresetStrip(
       return;
     }
     isOutdated = false;
+    emptySince = undefined;
     showBusy();
   }
 
@@ -350,6 +361,9 @@ export function createPresetStrip(
     drawNext,
     get isDrawing() {
       return (isOutdated || underway > 0) && strip.checkVisibility();
+    },
+    get isOverdue() {
+      return isOverdue();
     },
     wait,
     get photoColors() {

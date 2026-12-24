@@ -1143,7 +1143,7 @@ function mayUseFaces(): boolean {
 function drawFrame(): void {
   if (isCollageDue) drawCollageFrame();
   // Previews wait while the view or a photo moves, so that it moves smoothly.
-  if (viewMoved) presetStrip.wait();
+  if (viewMoved && !presetStrip.isOverdue) presetStrip.wait();
   else if (!picking.isCarrying && !textPicking.isCarrying) presetStrip.drawNext();
   viewMoved = false;
 }

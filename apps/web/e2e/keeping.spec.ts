@@ -1578,6 +1578,18 @@ test("previews don't wait until all photos of a kept collage are open", async ({
   await expect(page.locator("#export")).toBeDisabled(); // Some are still on their way.
 });
 
+test("previews of a kept collage come also while the view keeps moving", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await page.locator("#collage").evaluate((canvas) => {
+    let turns = 0;
+    setInterval(() => canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: turns++ % 20 < 10 ? 12 : -12, bubbles: true, cancelable: true })), 60);
+  });
+  await expect(page.locator("#preset-strip canvas").last()).not.toHaveJSProperty("width", 300, { timeout: 20_000 });
+});
+
 test("a preset chosen right after a kept collage opened has the colors from the photos", async ({ page }) => {
   const [red] = await generatePhotos(page, [{ name: "photo.jpg", width: 200, height: 200, color: "#e02020" }]);
   await choose(page, Array.from({ length: 3 }, (_, i) => ({ ...red!, name: `${i}.jpg` })));
