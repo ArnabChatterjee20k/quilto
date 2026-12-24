@@ -58,6 +58,8 @@ export interface PhotoPicking extends PhotoCommands {
   /** Whether a drag that starts here is for a handle of the picked photo. */
   hasHandleAt(point: Point, source: DragSource): boolean;
   unpick(): void;
+  /** Gives what picks again what is picked now. */
+  rememberPick(): () => void;
   /** The photo stays picked. */
   stopCropping(): void;
   /** Ends a drag or swap before undo or redo. The photo stays picked if it is still there afterwards. */
@@ -116,6 +118,8 @@ export function createPhotoPicking(
   let toolbarChoices: CollageChoices | undefined;
   /** The arrow key that began the current run of steps, which undo takes back at once. */
   let heldKey: string | undefined;
+  /** Picks again what was picked before the last `pickUp`. */
+  let pickAgain = () => {};
 
   const isLocked = (id: string) => editing.choices.lockedPhotoIds.includes(id);
 
@@ -402,6 +406,26 @@ export function createPhotoPicking(
     canvas.style.cursor = handle ? cursorFor(handle, shown.boxOf(picked)!.angle) : "";
   });
 
+  function putBack(): void {
+    if (!isCarrying) return;
+    if (cropping.photoId) {
+      endCarry();
+      cropping.putBack();
+      return;
+    }
+    freeform.putBack();
+    endCarry();
+    show(freeform.isOn ? picked : undefined);
+  }
+
+  function rememberPick(): () => void {
+    const [id, wasSwapping] = [picked, isSwapping];
+    return () => {
+      isSwapping = wasSwapping;
+      show(id);
+    };
+  }
+
   return {
     get pickedId() {
       return picked;
@@ -417,6 +441,7 @@ export function createPhotoPicking(
       freeform.drop();
       show(undefined);
     },
+    rememberPick,
     stopCropping() {
       if (cropping.photoId) stopCropping();
     },
@@ -459,6 +484,7 @@ export function createPhotoPicking(
       pickOrSwap(id);
     },
     pickUp(at, source) {
+      pickAgain = rememberPick();
       if (cropping.photoId) {
         endKeyDrag();
         isCarrying = true;
@@ -506,16 +532,10 @@ export function createPhotoPicking(
       if (picked && target) swap(picked, target);
       else show(picked);
     },
-    putBack() {
-      if (!isCarrying) return;
-      if (cropping.photoId) {
-        endCarry();
-        cropping.putBack();
-        return;
-      }
-      freeform.putBack();
-      endCarry();
-      show(freeform.isOn ? picked : undefined);
+    putBack,
+    takeBackPickUp() {
+      putBack();
+      pickAgain();
     },
     showMarks(cornerRadius, outline, view) {
       if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.

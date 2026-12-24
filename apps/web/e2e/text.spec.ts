@@ -492,6 +492,28 @@ test.describe("on a phone", () => {
     await page.touchscreen.tap(middle.x + 40, middle.y);
     await expect(page.locator("#text-words")).toBeFocused();
   });
+
+  test("a text picked up by mistake goes back when a late move says that the finger didn't rest", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const [from, collage, steps] = [await ring(page), await edge(page), (await page.locator("#undo").getAttribute("title"))!];
+    await page.locator("[data-text=done]").tap();
+    await expect(page.locator("#text-ring")).toBeHidden();
+    await page.locator("#collage").evaluate((element, { x, y }) => {
+      element.setPointerCapture = () => {};
+      const make = (type: string, x: number, coalescedEvents: PointerEvent[] = []) =>
+        new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true, coalescedEvents });
+      element.dispatchEvent(make("pointerdown", x));
+      Object.assign(window, { lateMove: make("pointermove", x + 40, [make("pointermove", x + 40)]) });
+    }, from);
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await page.locator("#collage").evaluate((element) => element.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
+    await expect(page.locator("#text-ring")).toBeHidden();
+    expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
+    await expect(page.locator("#undo")).toHaveAttribute("title", steps);
+  });
 });
 
 async function addText(page: Page, words: string): Promise<void> {
