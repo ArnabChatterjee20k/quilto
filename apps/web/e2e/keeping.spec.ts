@@ -329,8 +329,13 @@ for (const width of [390, 1280])
     await next.locator("button.kept-collage").click();
     await expect(bar).toContainText("0 of 4");
     await expect(status).toHaveText("Your collage is open. Its photos are still being opened.");
+    if (width === 1280) {
+      // Only what is added meanwhile counts as added.
+      await next.locator("#choose-photos").setInputFiles((await photos(next, 6)).slice(4));
+      await expect(next.locator("#photo-count")).toHaveText("6 photos");
+    }
     await next.evaluate(() => new BroadcastChannel("go-on").postMessage(""));
-    await expect(status).toHaveText("All photos are open");
+    await expect(status).toHaveText(width === 1280 ? "Added 2 photos" : "All photos are open");
     await expect(bar).toBeHidden();
   });
 
