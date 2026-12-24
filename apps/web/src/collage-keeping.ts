@@ -1,3 +1,4 @@
+import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
@@ -33,6 +34,8 @@ export interface CollageKeeping {
   /** The shapes of added photos are known. They can move the others. */
   noteImported(): void;
   addPicture(id: string, picture: Omit<KeptPicture, "name" | "fileSize" | "fileDate">, file: File): void;
+  /** After its picture. */
+  addFaces(id: string, faces: readonly FaceBox[]): void;
   /** The person added a photo again whose original was missing. */
   addOriginal(id: string, file: File): void;
   /** Asks for the kept collages that no tab has open. The answer goes to `onOthers`. */
@@ -142,6 +145,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       // Otherwise the browser may remove everything when the disk gets full.
       void navigator.storage?.persist?.().catch(() => {});
     },
+    addFaces: (id, faces) => ask({ task: "keep faces", id, faces }),
     addOriginal: (id, file) => ask({ task: "keep original", id, file }),
     findOthers: () => ask({ task: "find other collages" }),
     removeOthers: (others) => ask({ task: "remove other collages", others }),

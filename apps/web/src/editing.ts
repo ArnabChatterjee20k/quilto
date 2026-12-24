@@ -1,4 +1,4 @@
-import { beginGesture, endGesture, recordEdit, redo, startHistory, undo } from "@quilto/engine";
+import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
 import { hasSameLook, withoutPersonalThings, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -138,15 +138,16 @@ function isSamePlacesTaken(first: CollageChoices["placesTaken"], second: Collage
 function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
   const isSameList = (one: readonly string[], other: readonly string[]) => one === other || (one.length === other.length && one.every((id, i) => id === other[i]));
   return isSameList(first.photoIds, second.photoIds) && isSameList(first.lockedPhotoIds, second.lockedPhotoIds)
-    && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
+    && isSameEntries(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
+    && isSameEntries(first.replacedShapes, second.replacedShapes)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && first.background === second.background
+    && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && isSame(first.adjustments, second.adjustments) && first.background === second.background
     && first.texts === second.texts;
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
-function isSameCrops(one: CollageChoices["crops"], other: CollageChoices["crops"]): boolean {
+function isSameEntries(one: Readonly<Record<string, unknown>>, other: Readonly<Record<string, unknown>>): boolean {
   if (one === other) return true;
   const ids = Object.keys(one);
   return ids.length === Object.keys(other).length && ids.every((id) => one[id] === other[id]);
@@ -183,6 +184,11 @@ export function differsOnlyInTexts(one: CollageChoices, other: CollageChoices): 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */
 export function differsOnlyInCrops(one: CollageChoices, other: CollageChoices): boolean {
   return one.crops !== other.crops && isSameChoices({ ...one, crops: other.crops }, other);
+}
+
+/** The colors of photos don't change where they are either. */
+export function differsOnlyInAdjustments(one: CollageChoices, other: CollageChoices): boolean {
+  return one.adjustments !== other.adjustments && isSameChoices({ ...one, adjustments: other.adjustments }, other);
 }
 
 /** Whether there are photos in the collage, also ones still being added, or undo or redo could bring some back. */

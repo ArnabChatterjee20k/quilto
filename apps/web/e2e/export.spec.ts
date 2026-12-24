@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 import { fitView, placePhotos } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
 
@@ -65,6 +66,18 @@ test("a collage saved with a preset is what is on screen", async ({ page }) => {
     });
 });
 
+test("a collage saved with a frame, a shadow and other colors is what is on screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click({ timeout: 20_000 });
+  await expectSavedAsShown(page, 0.002);
+});
+
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
   test.setTimeout(90_000); // All previews are drawn first.
   await choose(page, await generatePhotos(page, photos));
@@ -101,6 +114,28 @@ test("previews show turned photos in paper frames, a large photo in the middle a
       expect(share).toBeLessThan(0.02);
       if (name === "Backdrop") expect(Math.abs(below)).toBeLessThan(10); // Without the shadow it is 14.
     });
+});
+
+/** How red the collage is left of its middle. */
+async function redOnScreen(page: Page): Promise<number> {
+  const png = await page.locator("#collage").screenshot();
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(bitmap.width / 4, bitmap.height / 2, 1, 1).data[0]!;
+  }, png.toString("base64"));
+}
+
+test("a saved picture shows the faces that the screen shows", async ({ page }) => {
+  const [topColor, color] = ["#d02020", "#2050d0"];
+  await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
+  await expect(page.locator("#status")).toContainText("Added");
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
+  const saved = await openSaved(page, await exportPicture(page, "PNG", "Full quality"));
+  const margin = 0.056 * saved.width;
+  expect(await saved.wrongColors([[margin + 20, margin + 20, color], [margin + 20, saved.height - margin - 20, color]])).toEqual([]);
 });
 
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
@@ -951,6 +986,36 @@ test.describe("on a phone that can share files", () => {
       await expectSharedAsNow(page);
     });
 
+  test("faces that are found while a picture is made or ready to share wait until it was shared", async ({ page }) => {
+    test.slow();
+    const bringFaceFinder = await holdFaceFinder(page);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.getByRole("button", { name: "Start over" }).click();
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0", face: [0.5, 0.8, 0.14] }]));
+    await expect(page.locator("#status")).toContainText("Added");
+    await page.getByRole("radio", { name: "Grid" }).click();
+    const letDraw = await holdSaving(page);
+    await prepare(page, "PNG");
+    await expect(page.locator("#saving")).toBeVisible();
+    const hasCome = page.context().waitForEvent("requestfinished", (request) => /quilto_faces.*\.wasm/.test(request.url()));
+    bringFaceFinder();
+    await hasCome;
+    await page.waitForTimeout(3000); // Longer than finding a face and a second of quiet take.
+    letDraw();
+    await expect(page.locator(result)).toContainText("ready to share");
+    await page.waitForTimeout(1500);
+    expect(await redOnScreen(page)).toBeGreaterThan(150);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator("#status")).toHaveText("Shared");
+    const [file] = await shared(page);
+    const saved = await openSaved(page, Buffer.from(file!.base64, "base64"));
+    const inset = 0.056 * saved.width + 20;
+    expect(await saved.wrongColors([[inset, inset, "#d02020"], [saved.width - inset, inset, "#d02020"]])).toEqual([]);
+    await expect.poll(() => redOnScreen(page), { timeout: 10_000 }).toBeLessThan(60);
+  });
+
   test("a picture with a text in the device's font can be shared until the right font is there", async ({ page }) => {
     await page.route(/montserrat.*woff2/, (route) => route.abort());
     await typeText(page, "Mia");
@@ -1021,6 +1086,18 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator("#share-saved")).toHaveText("Share");
     await undo(page);
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
+    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
+    expect(await shared(page)).toEqual([]);
+  });
+
+  test("a finished picture can't be shared once a photo in it was replaced", async ({ page }) => {
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("Your collage is ready to share");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Replace with another photo" }).tap()]);
+    await chooser.setFiles((await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#101010" }]))[0]!);
+    await expect(page.locator(result)).toContainText(outdated);
     await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
     expect(await shared(page)).toEqual([]);
   });

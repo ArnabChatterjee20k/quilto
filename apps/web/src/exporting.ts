@@ -34,6 +34,8 @@ export interface Exporting {
   /** The collage looks different now, so no picture made before can be shared. A save to Downloads goes on. */
   noteChange(): void;
   readonly isSaving: boolean;
+  /** One is being made, or it is ready and its message is there. */
+  readonly hasPicture: boolean;
 }
 
 type Outcome = PictureReady | PictureOutdated | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
@@ -67,8 +69,8 @@ const canShare = (file: File) => navigator.canShare?.({ files: [file] }) ?? fals
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 
-/** The export dialog, and the messages while a picture is being saved and after it. The collage can be edited meanwhile. */
-export function createExporting(collage: ExportedCollage, announce: (text: string) => void, onSaving: () => void): Exporting {
+/** The export dialog, and the messages while a picture is being saved and after it. The collage can be edited meanwhile. `onPicture` runs when `isSaving` or `hasPicture` can have changed. */
+export function createExporting(collage: ExportedCollage, announce: (text: string) => void, onPicture: () => void): Exporting {
   const button = element<HTMLButtonElement>("export");
   const dialog = document.querySelector("ui-dialog")!;
   const content = dialog.querySelector("ui-dialog-content")!;
@@ -108,7 +110,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
   const setCurrent = (saving: PictureSaving | undefined) => {
     current = saving;
-    onSaving();
+    onPicture();
   };
   const showForFormat = () => {
     element("jpeg-credit").hidden = format.value !== "jpeg";
@@ -328,6 +330,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const before = shownOutcome?.kind === "ready" ? shownOutcome.picture : undefined;
     if (before && !(outcome?.kind === "ready" && outcome.picture === before)) before.release();
     shownOutcome = outcome;
+    onPicture();
   }
 
   function dismissWhenLeftAlone(): void {
@@ -359,6 +362,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
         stop();
         showResult({ kind: "outdated", folder: undefined });
       } else if (shownOutcome?.kind === "ready" && !shareButton.hidden) showResult({ kind: "outdated", folder: shownOutcome.folder });
+    },
+    get hasPicture() {
+      return current !== undefined || shownOutcome?.kind === "ready";
     },
     get isSaving() {
       return current !== undefined;

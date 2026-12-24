@@ -61,7 +61,7 @@ export function createLayoutPlaces(): LayoutPlaces {
 /** What the layout arranges the photo as. */
 const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / height;
 
-const goneBy = ({ photoIds, placesTaken, layout, size, gap, margin }: CollageChoices) => [photoIds, placesTaken, layout, size, gap, margin];
+const goneBy = ({ photoIds, placesTaken, replacedShapes, layout, size, gap, margin }: CollageChoices) => [photoIds, placesTaken, replacedShapes, layout, size, gap, margin];
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   return places.shapes.length === photos.length && places.gap === choices.gap && places.margin === choices.margin
