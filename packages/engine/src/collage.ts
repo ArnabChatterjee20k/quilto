@@ -81,7 +81,24 @@ export interface ScatterLayout {
   readonly kind: "scatter";
 }
 
-export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout;
+/** Whole hexagons of one size that fit together, in the middle of the canvas. Nothing is cut off at its edge. */
+export interface HoneycombLayout {
+  readonly kind: "honeycomb";
+}
+
+/** The same with circles. */
+export interface CirclesLayout {
+  readonly kind: "circles";
+}
+
+export type Layout =
+  | GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout | HoneycombLayout | CirclesLayout;
+
+/**
+ * How each tile is cut out of its rectangle. A hexagon stands on a corner and touches all four sides. In a rectangle
+ * that is not square a circle becomes longer: straight, with round ends. Only rectangles have the collage's corner radius.
+ */
+export type Outline = "rectangle" | "hexagon" | "circle";
 
 /** Every length is in canvas pixels. */
 export interface Collage {
@@ -90,6 +107,8 @@ export interface Collage {
   readonly margin: number;
   readonly gap: number;
   readonly cornerRadius: number;
+  /** Unset, the layout decides. In freeform, give the arrangement's. */
+  readonly outline?: Outline;
   /** Shadows and frames. Without it photos have neither. */
   readonly photoStyle?: PhotoStyle;
   /** A plain color is short for a solid background without grain. */
@@ -99,7 +118,8 @@ export interface Collage {
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
  * Canvas pixels, origin at the top left. Photos fill their rectangle, or what a frame leaves of it: see `photoArea`. Unless a photo has its own crop, the sides are cropped equally;
- * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
+ * when height is lost, a third comes off the top, but at most 8% of the photo, and the rest off the bottom, because heads are usually near the top.
+ * In hexagons and circles only an eighth comes off the top, with the same limit, because their outline already cuts there.
  */
 export type Placements = Float32Array;
 
@@ -129,6 +149,8 @@ export interface Arrangement {
    */
   readonly width: number;
   readonly height: number;
+  /** How its tiles are cut out. Unset: rectangles. */
+  readonly outline?: Outline;
   /** In stacking order, the bottom tile first. */
   readonly tiles: readonly Tile[];
 }

@@ -41,9 +41,9 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
       const { topColor, color, orientation } = photos[i]!;
       expected.push([x + 2 * scale, y + 2 * scale, "#ffffff"]); // Outside the rounded corner.
       const upright = sizes[i]!;
-      // Where the colors meet. A third of the height that doesn't fit is cut off at the top.
+      // Where the colors meet. A third of the height that doesn't fit is cut off at the top, but at most 8% of the photo.
       const lostHeight = Math.max(0, upright.height - (upright.width * height) / width);
-      const middle = y + ((upright.height / 2 - lostHeight / 3) / (upright.height - lostHeight)) * height;
+      const middle = y + ((upright.height / 2 - Math.min(lostHeight / 3, upright.height * 0.08)) / (upright.height - lostHeight)) * height;
       if (orientation === 6) expected.push([x + width * 0.45, y + height / 2, color], [x + width * 0.55, y + height / 2, topColor!]);
       // A thumbnail would blur them over many of the file's pixels.
       else expected.push([x + width / 2, middle - 5, topColor ?? color], [x + width / 2, middle + 5, color]);
@@ -51,6 +51,14 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     expect(await saved.wrongColors(expected)).toEqual([]);
     await expect(page.locator("#saving-result")).toHaveText(/Your collage is now in Downloads/);
     await expect(page.locator("#saving")).toBeHidden();
+  });
+
+// A pattern has many more edges.
+for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005]] as const)
+  test(`a collage saved with the preset ${name} is what is on screen`, async ({ page }) => {
+    await choose(page, await generatePhotos(page, photos));
+    await page.locator("#preset-strip").getByRole("radio", { name }).click();
+    await expectSavedAsShown(page, edges);
   });
 
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
@@ -95,6 +103,22 @@ test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await expect(ring).toBeHidden();
   await expectSavedAsShown(page);
 });
+
+// Every edge is slanted or round, so more pixels lie on one.
+for (const layout of ["Honeycomb", "Circles"])
+  test(`${layout} is saved as it is on screen, also with a crop and in Freeform`, async ({ page }) => {
+    await choose(page, await generatePhotos(page, photos));
+    await page.getByRole("radio", { name: layout }).click();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowUp");
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+    await expectSavedAsShown(page, 0.002);
+    await page.getByRole("radio", { name: "Freeform" }).click();
+    await expectSavedAsShown(page, 0.002);
+  });
 
 test("Freeform is saved as it is on screen before anything is moved", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
@@ -335,8 +359,12 @@ test.describe("on a touch screen", () => {
 
   test("the collage keeps its size until the last finger is up", async ({ page }) => {
     await choose(page, await generatePhotos(page, photos));
+    // A tall collage, because a wide one has room to spare above and below it.
+    await page.locator("#panel-choice [value=settings]").click();
+    await page.locator("aside > details > summary", { hasText: "Size" }).click();
+    await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
-    await exportPicture(page, "PNG", "Quick share");
+    await exportPicture(page, "PNG", "Full quality");
     await expect(page.locator("#saving-result")).toBeVisible();
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const smaller = await zoom.textContent();
@@ -583,7 +611,7 @@ test("on a phone everything fits", async ({ page }) => {
 });
 
 /** Saves a picture and compares it with the fitted collage in the window. */
-async function expectSavedAsShown(page: Page): Promise<void> {
+async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
   await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
   await page.locator("#dismiss-saving-result").evaluate((button: HTMLElement) => button.click());
@@ -611,7 +639,7 @@ async function expectSavedAsShown(page: Page): Promise<void> {
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
     return different / (width * height);
   }, { screen, saved, place });
-  expect(share).toBeLessThan(0.001); // Edges only.
+  expect(share).toBeLessThan(edges);
 }
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {

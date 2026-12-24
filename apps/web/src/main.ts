@@ -1,6 +1,6 @@
 import "@ui-sdk/web/progress";
-import { fitView, keepCanvasInView, panView, photoIndexAt, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
-import type { Photo, Placements, Point, View } from "@quilto/engine";
+import { cornerRadiusOf, fitView, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeLayout, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import type { Outline, Photo, Placements, Point, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
@@ -24,6 +24,7 @@ import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
+import { createPresetStrip } from "./preset-strip.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
@@ -54,6 +55,8 @@ const numbers = new Intl.NumberFormat("en");
 let view: View = { scale: 1, offsetX: 0, offsetY: 0 };
 let drawnView = view;
 let viewIsFitted = true;
+/** Since the last frame, by the person. */
+let viewMoved = false;
 let layoutChanged = true;
 /** Which part of the photos shows changed, but not where they are. */
 let cropsChanged = false;
@@ -74,8 +77,8 @@ let timesStartedOver = 0;
 let isComingBack = false;
 
 /** What is drawn: `ids[i]` at `placements` index i, turned by `angles[i]` in Freeform. */
-let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; cornerRadius: number } = {
-  ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), cornerRadius: 0, rowsOrColumns: 1, startsInCorner: true,
+let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Placements; angles: Float32Array; outline: Outline } = {
+  ids: [], indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true,
 };
 
 const renderer = startRenderer();
@@ -89,7 +92,10 @@ const library = createPhotoLibrary(renderer, decoder, requestFrame, () => {
   requestFrame();
 });
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestFrame);
-const backgroundPictures = createBackgroundPictures(renderer, library, requestFrame, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+const backgroundPictures = createBackgroundPictures(renderer, library, () => {
+  presetStrip.noteBackgroundPicture();
+  requestFrame();
+}, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
 const editing = createEditing(startingChoices, (before) => {
   showChange(before);
   keeping.noteChange(editing.choices, editing.history.gesture !== null);
@@ -100,12 +106,14 @@ function showChange(before: CollageChoices): void {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     return;
   }
   if (differsOnlyInBackground(choices, before)) {
     showBackground();
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     requestFrame();
     return;
@@ -113,6 +121,7 @@ function showChange(before: CollageChoices): void {
   if (differsOnlyInCrops(choices, before)) {
     cropsChanged = true;
     settings.show(choices, drawn);
+    presetStrip.show(choices);
     showScreen();
     requestFrame();
     return;
@@ -167,13 +176,22 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
+const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf,
-  boxOf,
+  boxOf(id) {
+    const index = drawn.indexes.get(id);
+    if (index === undefined) return undefined;
+    const { placement, cornerRadius } = photoPlacementOf(index);
+    return { ...onScreen(placement, drawn.angles[index]!), cornerRadius: cornerRadius * view.scale };
+  },
+  get outline() {
+    return drawn.outline;
+  },
   wholeBoxOf(id) {
     const whole = wholePlacementOf(id);
-    return whole && onScreen(whole, drawn.angles?.[drawn.indexes.get(id)!] ?? 0);
+    return whole && onScreen(whole, drawn.angles[drawn.indexes.get(id)!]!);
   },
   comeCloser,
   goBack,
@@ -192,10 +210,14 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
     const { width, height } = collageNow().canvas;
     return { x: view.offsetX, y: view.offsetY, width: width * view.scale, height: height * view.scale, angle: 0 };
   },
+  get outline() {
+    return drawn.outline;
+  },
   get isZoomedIn() {
     return view.scale > fittedView(0).scale * 1.001; // A message about saving doesn't zoom in.
   },
   reveal,
+  revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
 }, announce, requestFrame);
@@ -225,6 +247,11 @@ listenForFiles(async (files) => {
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
   if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
+});
+// Only there on a narrow screen, where presets and settings together would leave no room for the collage.
+element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => {
+  document.body.dataset.panel = detail.value ?? "presets";
+  requestFrame(); // Previews are only drawn while they show.
 });
 listenForViewInput(canvas, { pan, zoom, fit }, picking);
 element("start-over").addEventListener("click", startOver);
@@ -421,6 +448,7 @@ function pan(dx: number, dy: number): void {
   if (canvas.hidden || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
+  viewMoved = true;
   requestFrame();
 }
 
@@ -428,6 +456,7 @@ function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.c
   if (canvas.hidden) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
+  viewMoved = true;
   requestFrame();
 }
 
@@ -500,7 +529,7 @@ function findEdge(): void {
 }
 
 function collageNow() {
-  return collageFrom(editing.choices, drawn.ids.length);
+  return { ...collageFrom(editing.choices, drawn.ids.length), outline: drawn.outline };
 }
 
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
@@ -510,7 +539,7 @@ function idAt({ x, y }: Point): string | undefined {
   const reach = Math.min(NEAR_PHOTO, (collageNow().gap * view.scale) / 2 + 1);
   for (const [dx, dy] of [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]] as const) {
     const at = { x: x + dx, y: y + dy };
-    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at, drawn.angles)];
+    const id = arrangement ? tileAt(arrangement, canvas, view, at) : drawn.ids[photoIndexAt(drawn.placements, view, at, drawn.angles, drawn.outline)];
     if (id) return id;
   }
   return undefined;
@@ -533,11 +562,22 @@ function photoOf(photoId: string) {
 
 const cropOf = (photoId: string) => editing.choices.crops[photoId];
 
-/** Where all of the photo would be, also what its frame cuts off. */
+/** Where the photo is inside its tile: all of it, or what a frame around it leaves. */
+function photoPlacementOf(index: number): { placement: [number, number, number, number]; cornerRadius: number } {
+  const collage = collageNow();
+  const [tileRadius, frame] = [cornerRadiusOf(collage), collage.photoStyle?.frame];
+  const tile = drawn.placements.subarray(index * 4, index * 4 + 4);
+  return {
+    placement: photoInTile(tile, drawn.angles[index]!, tileRadius, frame, drawn.outline),
+    cornerRadius: photoArea(tile[2]!, tile[3]!, tileRadius, frame, drawn.outline).cornerRadius,
+  };
+}
+
+/** Where all of the photo would be, also what is cut off. */
 function wholePlacementOf(photoId: string): [number, number, number, number] | undefined {
   const [photo, index, crop] = [photoOf(photoId), drawn.indexes.get(photoId), cropOf(photoId)];
   if (!photo || index === undefined) return undefined;
-  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, drawn.placements.subarray(index * 4, index * 4 + 4), drawn.angles[index]!);
+  return wholePhotoPlacement(crop ? { ...photo, crop } : photo, photoPlacementOf(index).placement, drawn.angles[index]!, drawn.outline);
 }
 
 function reveal(photoId: string): void {
@@ -551,6 +591,20 @@ function reveal(photoId: string): void {
   pan(outside(x - width / 2, width, stage.clientWidth), outside(y - height / 2, height, stage.clientHeight));
 }
 
+function revealWhole(photoId: string): void {
+  if (viewIsFitted) return;
+  if (layoutChanged) {
+    placeAll();
+    sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
+  }
+  const { x, y, width, height } = boxOf(photoId)!;
+  const free = freeArea(roomForMessages());
+  zoom(Math.min(1, free.width / width, free.height / height), { x, y });
+  const box = boxOf(photoId)!;
+  const outside = (start: number, size: number, from: number, area: number) => Math.max(0, from - start) + Math.min(0, from + area - start - size);
+  pan(outside(box.x, box.width, free.x, free.width), outside(box.y, box.height, free.y, free.height));
+}
+
 function requestFrame(): void {
   if (frameRequested) return;
   frameRequested = true;
@@ -560,18 +614,19 @@ function requestFrame(): void {
 /** The only place that uploads, places photos and draws. */
 function drawFrame(): void {
   frameRequested = false;
-  const hasResized = stageResized;
-  let hasMoved = hasResized;
-  if (stageResized) {
-    renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
-    stageResized = false;
-  }
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   showProgress();
-  hasMoved ||= layoutChanged || cropsChanged;
+  let hasMoved = layoutChanged || cropsChanged;
   if (layoutChanged) placeAll();
   else if (cropsChanged) sendCollage();
+  const hasResized = stageResized; // Only now, because the editor can have just opened.
+  if (hasResized) {
+    renderer.resize(stage.clientWidth, stage.clientHeight, devicePixelRatio);
+    document.body.style.setProperty("--below-stage", `${innerHeight - stage.getBoundingClientRect().bottom}px`);
+    stageResized = false;
+    hasMoved = true;
+  }
   const hasOtherRoom = savingRoomChanged && !isPressed;
   if (hasOtherRoom) savingRoomChanged = false;
   if ((hasResized || hasOtherRoom) && cropping.photoId) {
@@ -583,6 +638,10 @@ function drawFrame(): void {
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
   hasMoved ||= view.scale !== drawnView.scale || view.offsetX !== drawnView.offsetX || view.offsetY !== drawnView.offsetY;
   drawnView = view;
+  // Previews wait while the view or a photo moves, so that it moves smoothly.
+  if (viewMoved && presetStrip.isOutdated) requestFrame();
+  else if (!picking.isCarrying && presetStrip.drawNext()) sendCollage();
+  viewMoved = false;
   stage.style.setProperty("--room-for-messages", `${roomForMessages()}px`);
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
@@ -591,7 +650,7 @@ function drawFrame(): void {
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   // The photo toolbar can have gone since the last frame.
   keepFocus(() => {
-    picking.showMarks(drawn.cornerRadius * view.scale, view);
+    picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
   });
   backgroundPanel.showPicked(picking.pickedId);
@@ -617,16 +676,20 @@ function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): 
 function placeAll(): void {
   layoutChanged = false;
   const photos = photosNow();
+  const arrangement = editing.choices.isFreeform ? freeform.arrangement : undefined;
   const collage = collageFrom(editing.choices, photos.length);
-  const { photoIds: ids, placements, angles } = editing.choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage);
+  // An arrangement can have started from another layout than the one that is chosen now.
+  const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
+  const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : placeLayout(photos, collage);
   const { kind } = collage.layout;
   const rowsOrColumns = differentStarts(placements, kind === "justified" ? 1 : 0, kind === "grid");
   const startsInCorner = Math.max(placements[0] ?? 0, placements[1] ?? 0) < collage.margin + 1;
-  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles, cornerRadius: collage.cornerRadius, rowsOrColumns, startsInCorner };
+  drawn = { ids, indexes: new Map(ids.map((id, i) => [id, i])), placements, angles, outline, rowsOrColumns, startsInCorner };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
   findEdge();
   settings.show(editing.choices, drawn);
+  presetStrip.show(editing.choices);
   keepFocus(showScreen);
 }
 
@@ -660,6 +723,7 @@ function showEdge(): void {
 function showScreen(): void {
   const count = library.photosOf(editing.choices.photoIds).length;
   if (count === 0 && !document.body.hasAttribute("data-empty")) keeping.findOthers();
+  if (document.body.hasAttribute("data-empty") !== (count === 0)) stageResized = true; // The observer tells only after this frame.
   document.body.toggleAttribute("data-empty", count === 0);
   element("empty").hidden = count > 0;
   canvas.hidden = count === 0;

@@ -1,6 +1,7 @@
 import { turned } from "./arrangement.ts";
 import { usableCanvasSide } from "./canvas-side.ts";
-import type { CanvasSize, Placements, Point, View } from "./collage.ts";
+import type { CanvasSize, Outline, Placements, Point, View } from "./collage.ts";
+import { isInOutline } from "./outline.ts";
 
 /** Centers the whole canvas in a viewport, leaving `padding` CSS pixels on each side. */
 export function fitView(canvas: CanvasSize, viewport: CanvasSize, padding: number): View {
@@ -54,8 +55,8 @@ export function keepCanvasInView(view: View, canvas: CanvasSize, viewport: Canva
   };
 }
 
-/** Index of the topmost photo at a screen point, or -1. Without angles the photos are straight. */
-export function photoIndexAt(placements: Placements, view: View, screenPoint: Point, angles?: Float32Array): number {
+/** Index of the topmost photo at a screen point, or -1. Without angles the photos are straight, and without an outline rectangles. */
+export function photoIndexAt(placements: Placements, view: View, screenPoint: Point, angles?: Float32Array, outline: Outline = "rectangle"): number {
   const x = (screenPoint.x - view.offsetX) / view.scale;
   const y = (screenPoint.y - view.offsetY) / view.scale;
   // Later photos are drawn on top.
@@ -70,7 +71,8 @@ export function photoIndexAt(placements: Placements, view: View, screenPoint: Po
       const fromMiddle = turned(x - middle.x, y - middle.y, -angles[i / 4]!);
       at = { x: middle.x + fromMiddle.x, y: middle.y + fromMiddle.y };
     }
-    if (at.x >= left && at.x < left + width && at.y >= top && at.y < top + height) return i / 4;
+    if (at.x >= left && at.x < left + width && at.y >= top && at.y < top + height
+      && (outline === "rectangle" || isInOutline(at.x - left - width / 2, at.y - top - height / 2, width, height, outline))) return i / 4;
   }
   return -1;
 }

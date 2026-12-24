@@ -1,4 +1,5 @@
-import type { Point } from "@quilto/engine";
+import type { Outline, Point } from "@quilto/engine";
+import { outlinePath } from "./outline-path.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { fromMiddle, middleOf } from "./tile-frame.ts";
 
@@ -12,7 +13,7 @@ const PADLOCK = "M8 11V8.5a4 4 0 0 1 8 0V11h.5A1.5 1.5 0 0 1 18 12.5v4a1.5 1.5 0
  * Draws a padlock in the top right corner of each locked photo, or in another one if that is outside the collage or under another photo. They are on a canvas of their own, so they are never
  * part of the collage. Photos that overlap go bottom first, and hide the marks under them. Locked ones are enough otherwise.
  */
-export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photos: readonly { box: ScreenBox; isLocked: boolean }[], cornerRadius: number, collage: ScreenBox): void {
+export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photos: readonly { box: ScreenBox; isLocked: boolean }[], cornerRadius: number, outline: Outline, collage: ScreenBox): void {
   const firstLocked = photos.findIndex(({ isLocked }) => isLocked);
   marks.hidden = firstLocked < 0;
   if (marks.hidden) return;
@@ -32,13 +33,13 @@ export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photo
     const [cos, sin] = [Math.cos(radians) * devicePixelRatio, Math.sin(radians) * devicePixelRatio];
     context.setTransform(cos, sin, -sin, cos, (x + width / 2) * devicePixelRatio, (y + height / 2) * devicePixelRatio);
     context.globalCompositeOperation = "destination-out";
-    context.fillRect(-width / 2, -height / 2, width, height);
+    context.fill(outlinePath(outline, width, height, outline === "circle" ? cornerRadius : 0));
     if (!isLocked) continue;
     context.globalCompositeOperation = "source-over";
     const side = Math.min(width, height);
     const size = Math.min(MARK_SIZE, side / 2.5);
     const inset = Math.min(6, side / 10) + Math.min(cornerRadius, side / 2) * 0.3; // Inside the rounded corner.
-    const [fromSide, fromTop] = [width / 2 - inset - size / 2, height / 2 - inset - size / 2];
+    const [fromSide, fromTop] = [width / 2 - inset - size / 2, (outline === "hexagon" ? height / 4 : height / 2 - inset) - size / 2];
     const places = CORNERS.map(([sideX, sideY]) => ({ x: sideX * fromSide, y: sideY * fromTop })).map((mark) => ({
       ...mark,
       middle: {

@@ -8,7 +8,7 @@ import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
 const choices: CollageChoices = {
-  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" },
+  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, enlargedPhotoId: "photo-3",
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
@@ -115,8 +115,19 @@ describe("readCollage", () => {
     const layouts: { [Kind in Layout["kind"]]: Extract<Layout, { kind: Kind }> } = {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
       mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
+      honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" },
     };
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
+  });
+
+  it("keeps how the photos of an arrangement are cut out", () => {
+    for (const outline of ["hexagon", "circle"] as const) {
+      const arrangement = { ...choices.arrangement!, outline };
+      const opened = read({ ...stored, choices: { ...choices, arrangement } });
+      expect(opened.choices.arrangement).toEqual(arrangement);
+      expect(withHiddenTiles({ ...choices, arrangement }, arrangement).arrangement).toEqual(arrangement);
+    }
+    expect(read(stored).choices.arrangement).not.toHaveProperty("outline");
   });
 
   it("replaces only what is broken", () => {
@@ -124,11 +135,12 @@ describe("readCollage", () => {
       photoIds: ["photo-3", [1], ["photo-3", "photo-3"], [""], ["x".repeat(300)], ["image-5"], ["photo-1e3"], ["__proto__"]],
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
+      enlargedPhotoId: [3, "image-1", "__proto__"],
       crops: [null, [], "photo-3", 4],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
       isFreeform: ["true", 1],
       arrangement: [{}, { width: 0, height: 1, tiles: [] }, { width: 1, height: 1, tiles: [{ ...choices.arrangement!.tiles[0], angle: Infinity }] },
-        { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }],
+        { ...choices.arrangement, tiles: [...choices.arrangement!.tiles, ...choices.arrangement!.tiles] }, { ...choices.arrangement, tiles: new Array(5) }, { ...choices.arrangement, outline: "star" }],
       keepLayout: [null],
       size: ["constructor", "__proto__", 3],
       gap: ["wide", -1, NaN, 1e9],
@@ -153,10 +165,11 @@ describe("readCollage", () => {
     }
   });
 
-  it("falls back to the background's color when its picture is gone, and forgets locks of photos that are not there", () => {
-    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"] } }, new Set(["photo-3"]));
+  it("falls back to the background's color when its picture is gone, and forgets what was chosen for photos that are not there", () => {
+    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"], enlargedPhotoId: "photo-99" } }, new Set(["photo-3"]));
     expect(opened.background).toEqual({ kind: "solid", color: photoBackground.color, grain: 0.1 });
     expect(opened.lockedPhotoIds).toEqual(["photo-0"]);
+    expect(opened.enlargedPhotoId).toBeNull();
   });
 
   it("never throws, whatever part is replaced by whatever", () => {
