@@ -1,9 +1,9 @@
-import { expect, it } from "vitest";
-import type { PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { describe, expect, it } from "vitest";
+import type { Background, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { collageFrom, sheetOf, startingChoices } from "../src/collage-choices.ts";
 import type { ChosenSize } from "../src/collage-choices.ts";
 import { pictureDpi } from "../src/picture.ts";
-import { softPhotos } from "../src/soft-photos.ts";
+import { isBackgroundSoft, softPhotos } from "../src/soft-photos.ts";
 
 const poster: ChosenSize = { width: 40, height: 30, unit: "cm" };
 
@@ -27,4 +27,32 @@ it("counts only what shows of a photo, and only the place inside its frame", () 
   expect(soft([1600, 1600], [3000, 3000], { crops: [{ zoom: 2 }] })).toEqual([0]);
   expect(soft([1450], [3000])).toEqual([0]);
   expect(soft([1450], [3000], { photoStyle: { frame: { kind: "border", width: 100, color: [1, 1, 1, 1] } } })).toEqual([]);
+});
+
+describe("isBackgroundSoft", () => {
+  const image = { kind: "image", imageId: "i", fit: "cover", blur: 0, color: [1, 1, 1, 1], grain: 0 } as const;
+  const photo = { kind: "photo", photoId: "p", blur: 0, color: [1, 1, 1, 1], grain: 0 } as const;
+  /** The poster has 4724 x 3543 pixels. `covered` is how much of its width photos cover. */
+  function isSoft(side: number, background: Background = image, { covered = 0.5, scale = 1 } = {}): boolean {
+    const collage = { ...collageFrom({ ...startingChoices, size: poster }, 1), background };
+    const placements = new Float32Array([0, 0, collage.canvas.width * covered, collage.canvas.height]);
+    return isBackgroundSoft({ collage, placements, angles: undefined, backgroundPhoto: { file: undefined as never, width: side, height: side } }, scale, pictureDpi(collage, scale, sheetOf(poster)));
+  }
+
+  it("finds a picture with under 150 of its own pixels for each inch", () => {
+    for (const background of [image, photo]) expect([320, 2350, 2370, 4000].map((side) => isSoft(side, background))).toEqual([true, true, false, false]);
+    expect(isSoft(4000, image, { scale: 2 })).toBe(true);
+  });
+
+  it("counts how large the picture is shown", () => {
+    expect([1760, 1780].map((side) => isSoft(side, { ...image, fit: "contain" }))).toEqual([true, false]);
+    expect(isSoft(320, { ...image, fit: "tile" })).toBe(false); // Never larger than it is.
+    expect(isSoft(320, { ...image, fit: "tile" }, { scale: 2.1 })).toBe(true);
+  });
+
+  it("says nothing about blur, other backgrounds and a picture that hardly shows", () => {
+    expect(isSoft(320, { ...image, blur: 0.02 })).toBe(false);
+    expect(isSoft(320, { kind: "solid", color: [1, 1, 1, 1], grain: 0 })).toBe(false);
+    expect([0.9, 0.98].map((covered) => isSoft(320, photo, { covered }))).toEqual([true, false]);
+  });
 });
