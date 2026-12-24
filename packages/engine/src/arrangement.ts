@@ -13,8 +13,8 @@ export interface CanvasArea {
   readonly halfHeight: number;
 }
 
-/** Starts from where a layout put the photos on this canvas. */
-export function arrangementFrom(photos: readonly Photo[], placements: Placements, canvas: CanvasSize): Arrangement {
+/** Starts from where a layout put the photos on this canvas. Without angles they are straight. */
+export function arrangementFrom(photos: readonly Photo[], placements: Placements, canvas: CanvasSize, angles?: Float32Array): Arrangement {
   const width = usableCanvasSide(canvas.width);
   const height = usableCanvasSide(canvas.height);
   const tiles = photos.map((photo, i): Tile => {
@@ -26,7 +26,7 @@ export function arrangementFrom(photos: readonly Photo[], placements: Placements
       y: placements[i * 4 + 1]! + tileHeight / 2 - height / 2,
       width: tileWidth,
       height: tileHeight,
-      angle: 0,
+      angle: angles?.[i] ?? 0,
       locked: false,
     };
   });
