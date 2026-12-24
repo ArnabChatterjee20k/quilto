@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { noAdjustments } from "@quilto/engine";
 import type { CollageText } from "@quilto/engine";
-import { startingChoices } from "../src/collage-choices.ts";
+import { photoReplaced, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "../src/editing.ts";
 
 const title: CollageText = {
@@ -25,6 +26,39 @@ test("a cancelled drag leaves no step, and the rest of it is ignored until it en
   editing.change("Gap", { gap: 30 });
   expect(editing.choices.gap).toBe(30);
   expect(editing.cancelDrag()).toBe(false);
+});
+
+test("undo brings back the captions of removed and replaced photos, and the marked preset stays", () => {
+  const editing = startEditing();
+  const captions = { a: { words: "Mia" }, b: { words: "Grandma" } };
+  editing.change("Caption", { captions });
+  expect(editing.choices.presetId).toBe(startingChoices.presetId);
+  editing.change("Replace photo", photoReplaced(editing.choices, "a", "new", 1));
+  editing.change("Remove photo", withoutPhotos(editing.choices, new Set(["b"])));
+  expect(editing.choices.captions).toEqual({});
+  editing.undo();
+  editing.undo();
+  expect(editing.choices.captions).toBe(captions);
+  editing.redo();
+  expect(editing.choices.captions).toEqual({ b: { words: "Grandma" } });
+});
+
+test("typing in a caption and taking it back leaves no step", () => {
+  const editing = createEditing({ ...startingChoices, photoIds: ["a"], captions: { a: { words: "Mia" } } }, () => {});
+  editing.startDrag("Edit caption");
+  editing.change("Edit caption", { captions: { a: { words: "Mian" } } });
+  editing.change("Edit caption", { captions: { a: { words: "Mia" } } });
+  editing.endDrag();
+  expect(editing.history.undoSteps).toEqual([]);
+});
+
+test("typing a caption needs no new layout, but it is something to see and to keep", () => {
+  const before = startingChoices;
+  const after = { ...before, captions: { a: { words: "Mia" } } };
+  expect(differsOnlyInTexts(after, before)).toBe(true);
+  expect(differsOnlyInTexts({ ...after, gap: 3 }, before)).toBe(false);
+  expect(differsOnlyInTexts({ ...before, captions: {} }, { ...before, gap: 3 })).toBe(false);
+  expect(looksTheSame(before, after)).toBe(false);
 });
 
 test("the preset goes when the look changes, and comes back with undo", () => {
@@ -108,6 +142,16 @@ describe("forgetPhotos", () => {
     editing.change("Warmth", { ownAdjustments: { b: noAdjustments } });
     editing.forgetPhotos(["a"]);
     expect(editing.history.undoSteps.map(({ label }) => label)).toEqual(["Photo colors", "Fade", "Warmth"]);
+  });
+
+  test("keeps the steps that changed a caption, and takes out those that only did it for a forgotten photo", () => {
+    const editing = startEditing();
+    editing.change("Caption", { captions: { a: { words: "Mia" } } });
+    editing.change("Caption", { captions: { a: { words: "Mia" }, b: { words: "Grandma" } } });
+    editing.change("Caption", { captions: { a: { words: "Mia" }, b: { words: "Grandma and Bob" } } });
+    editing.forgetPhotos(["a"]);
+    expect(editing.history.undoSteps.map(({ state }) => state.captions)).toEqual([{}, { b: { words: "Grandma" } }]);
+    expect(editing.choices.captions).toEqual({ b: { words: "Grandma and Bob" } });
   });
 
   test("takes out a step that only wrote down where photos were put automatically, but none that moved one", () => {
@@ -223,7 +267,7 @@ test("a correction of a text is in every step and is none itself", () => {
   editing.change("Remove text", { texts: [] });
   editing.undo();
   const steps = editing.history.undoSteps.length;
-  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text));
+  editing.correctTexts((text) => (text === title ? { ...text, width: 0.7 } : text), (_, after) => after);
   expect(editing.choices.texts).toEqual([{ ...title, width: 0.7 }]);
   expect(editing.history.undoSteps).toHaveLength(steps);
   editing.undo();

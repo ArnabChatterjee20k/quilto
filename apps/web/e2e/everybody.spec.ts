@@ -1,5 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { captionInk } from "./caption-ink.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoSpec } from "./generated-photos.ts";
@@ -40,6 +42,68 @@ async function choosePreset(page: Page, name: string): Promise<void> {
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   await page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
 }
+
+test("a caption goes off a face as soon as that is found, on screen and in the saved picture, unless it is wanted there", async ({ page }) => {
+  const bringFaceFinder = await holdFaceFinder(page);
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 600, height: 800, face: [0.5, 0.62, 0.4] }]));
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  const mouthOnScreen = async () => mouthIn(page, await page.locator("#stage").screenshot());
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).click();
+  await page.keyboard.type("Mia at the sea in summer");
+  await page.keyboard.press("Escape");
+  const before = (await captionInk(page))!;
+
+  bringFaceFinder();
+  await expect.poll(async () => (await captionInk(page))!.y, FACE_WAIT).toBeLessThan(before.y - 50);
+  const [whole, saved] = [await mouthOnScreen(), await mouthIn(page, await savedPicture(page))];
+  expect(whole).toBeGreaterThan(200);
+
+  await page.getByRole("radio", { name: "Bottom" }).click();
+  await expect.poll(async () => (await captionInk(page))!.y).toBeCloseTo(before.y, 0);
+  expect(await mouthOnScreen()).toBeLessThan(whole * 0.9);
+  expect(await mouthIn(page, await savedPicture(page))).toBeLessThan(saved * 0.9);
+});
+
+/** How many pixels are as red as a mouth. */
+function mouthIn(page: Page, picture: Buffer): Promise<number> {
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i]! > 130 && data[i + 1]! < 78 && data[i + 2]! < 78) count++;
+    return count;
+  }, picture.toString("base64"));
+}
+
+async function savedPicture(page: Page): Promise<Buffer> {
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  await page.locator("#dismiss-saving-result").click(); // The collage makes room for this message.
+  return readFile(await download.path());
+}
+
+test("Show everybody takes a caption along with its photo", async ({ page }) => {
+  await start(page, "Snapshots");
+  await page.locator("#text-section > summary").click();
+  await note(page).getByRole("button", { name: "Look at them" }).click(FACE_WAIT);
+  const status = page.locator("#status");
+  await expect(status).toHaveText(/^Photo \d+ of 12: \d+\.jpg$/);
+  const [, name] = (await status.textContent())!.split(": ");
+  await page.getByLabel("Caption of this photo").fill("Lena");
+  await page.keyboard.press("Escape");
+  const before = (await captionInk(page))!;
+  await round(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Show everybody");
+  const caption = (await captionInk(page))!;
+  expect(Math.hypot(caption.x - before.x, caption.y - before.y)).toBeGreaterThan(5);
+  await page.mouse.click(caption.x, caption.y);
+  await expect(status).toHaveText(new RegExp(`: ${name}, “Lena”$`));
+});
 
 test("a note says who is missing, leads there, and one undo step shows everybody", async ({ page }) => {
   await start(page, "Snapshots");
