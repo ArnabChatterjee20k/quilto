@@ -156,7 +156,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
 function isSameEntries(one: Readonly<Record<string, unknown>>, other: Readonly<Record<string, unknown>>): boolean {
   if (one === other) return true;
   const ids = Object.keys(one);
-  return ids.length === Object.keys(other).length && ids.every((id) => one[id] === other[id]);
+  return ids.length === Object.keys(other).length && ids.every((id) => isSame(one[id], other[id]));
 }
 
 /** Every photo that undo or redo can still bring back, and the current ones, also behind the collage. */

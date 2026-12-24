@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionLimits, captionPlace, higherCaptionPlaces, isInOutline, photoArea, usableCaption } from "@quilto/engine";
+import { captionLimits, captionPlace, captionPlacesOnPhoto, isInOutline, photoArea, usableCaption } from "@quilto/engine";
 import type { CanvasSize, CaptionPlace, Outline, PhotoFrame } from "@quilto/engine";
 
 const canvas: CanvasSize = { width: 2400, height: 1600 };
@@ -15,8 +15,8 @@ function cornersIn([x, y, width, height]: readonly number[], angle: number, plac
   return [-1, 1].flatMap((side) => [-1, 1].map((end): [number, number] => [across + (side * place.width) / 2, down + (end * place.height) / 2]));
 }
 
-describe("higherCaptionPlaces", () => {
-  it("go from the usual place up to the upper edge, all inside the photo and never on paper", () => {
+describe("captionPlacesOnPhoto", () => {
+  it("go from the lowest place on the photo up to the upper edge, all inside it, as wide as the lowest and never on paper", () => {
     for (const outline of outlines)
       for (const [width, height] of [[600, 400], [400, 600], [60, 900], [1600, 90]] as const)
         for (const frame of [undefined, paper])
@@ -24,12 +24,13 @@ describe("higherCaptionPlaces", () => {
             const label = JSON.stringify([outline, width, height, frame?.kind, angle]);
             const tile = [300, 200, width, height];
             const radius = outline === "circle" ? ROUND : 0;
-            const places = higherCaptionPlaces(tile, angle, radius, frame, outline, canvas);
+            const places = captionPlacesOnPhoto(tile, angle, radius, frame, outline, canvas);
             const area = photoArea(width, height, radius, frame, outline);
             const [left, top] = [area.x - width / 2, area.y - height / 2];
             let before = Infinity;
             for (const place of places) {
               expect(place.isOnPaper, label).toBe(false);
+              expect(place.width, label).toBeGreaterThanOrEqual(places[0]!.width - 1e-6);
               const corners = cornersIn(tile, angle, place);
               for (const [x, y] of corners) {
                 expect(x, label).toBeGreaterThanOrEqual(left - 1e-6);
@@ -48,7 +49,7 @@ describe("higherCaptionPlaces", () => {
 
   it("are none for a tile without a size", () => {
     for (const tile of [[0, 0, 0, 100], [0, 0, 100, -1], [NaN, 0, 100, 100], [0, 0, Infinity, 100]])
-      expect(higherCaptionPlaces(tile, 0, 0, undefined, "rectangle", canvas)).toEqual([]);
+      expect(captionPlacesOnPhoto(tile, 0, 0, undefined, "rectangle", canvas)).toEqual([]);
   });
 });
 

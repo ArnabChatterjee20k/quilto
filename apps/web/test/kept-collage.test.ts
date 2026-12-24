@@ -20,7 +20,7 @@ const choices: CollageChoices = {
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
   adjustments: { brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
   ownAdjustments: { "photo-12": { brightness: 0, contrast: 0, saturation: -100, warmth: 0, fade: 0 } },
-  captions: { "photo-0": "Grandma", "photo-12": "שלום 🎉" },
+  captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } },
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }],
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
@@ -134,7 +134,8 @@ describe("readCollage", () => {
       expect(opened.choices.captions).toEqual(choices.captions);
       expect(Object.keys(broken).length === 0 || opened.isRepaired).toBe(true);
     }
-    expect(read({ ...stored, choices: { ...choices, captions: { "photo-3": `Mia\n${"a".repeat(1000)}` } } }).choices.captions["photo-3"]).toMatch(/^Mia a{76}$/);
+    expect(read({ ...stored, choices: { ...choices, captions: { "photo-3": { words: `Mia\n${"a".repeat(1000)}`, side: "top" } } } }).choices.captions["photo-3"]).toEqual({ words: `Mia ${"a".repeat(76)}`, side: "top" });
+    expect(read({ ...stored, choices: { ...choices, captions: { "photo-3": { words: "Mia", side: "left" } } } }).choices.captions["photo-3"]).toEqual({ words: "Mia" });
     const { captions: _, ...older } = choices;
     expect(read({ ...stored, choices: older })).toMatchObject({ choices: { ...older, captions: {} }, isRepaired: false });
   });

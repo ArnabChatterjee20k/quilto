@@ -96,7 +96,7 @@ test("the saved picture has it at the same place with the same letters", async (
   expect(saved.middle).toBeCloseTo((shown.x - edge.x) / edge.width, 2);
 });
 
-test("a caption is typed as one undo step, and Next photo goes on in the order of the collage", async ({ page }) => {
+test("a caption is typed as one undo step, and Enter or Next photo goes on in the order of the collage", async ({ page }) => {
   const [field, next, status] = [page.getByLabel("Caption of this photo"), page.getByRole("button", { name: "Next photo" }), page.locator("#status")];
   await page.locator("#text-section > summary").click();
   await expect(page.getByText("Pick a photo to give it a caption.")).toBeVisible();
@@ -109,11 +109,11 @@ test("a caption is typed as one undo step, and Next photo goes on in the order o
   await expect(field).toHaveValue("Grandma and ");
   await page.keyboard.type("Mia");
   await expectOnPhoto(page, colors[0]!);
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
   await expect(page.locator("#collage")).toBeFocused();
   await expect(field).toHaveValue("Grandma and Mia");
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add caption");
-  await next.click();
+  await field.press("Enter");
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("");
   await expect(status).toHaveText("Photo 2 of 6: 1.jpg");
@@ -136,10 +136,19 @@ test("a caption is typed as one undo step, and Next photo goes on in the order o
   const caption = (await ink(page))!;
   await page.mouse.click(caption.x, caption.y);
   await expect(field).toHaveValue("Grandma and Mia"); // Its photo is picked.
-  for (let i = 0; i < 5; i++) await next.click();
+  for (let i = 0; i < 4; i++) await field.press("Enter");
+  await expect(status).toHaveText("Photo 5 of 6: 4.jpg");
+  await page.keyboard.type("Ann");
+  await page.keyboard.press("Enter");
   await expect(status).toHaveText("Photo 6 of 6: 5.jpg");
-  await expect(next).toBeDisabled();
-  await expect(field).toBeFocused();
+  await expect(next).toBeHidden(); // There, the button says Done.
+  await page.keyboard.type("Zoe");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#collage")).toBeFocused();
+  await expect(field).toHaveValue("Zoe");
+  await page.getByRole("button", { name: "Done", exact: true }).and(page.locator("#next-caption")).click();
+  await expect(page.locator("#collage")).toBeFocused();
+  await expect(field).toHaveValue("Zoe");
 });
 
 test("Replace takes the caption along, says so, and Undo brings both back", async ({ page }) => {
@@ -147,7 +156,7 @@ test("Replace takes the caption along, says so, and Undo brings both back", asyn
   await page.locator("#text-section > summary").click();
   await pickFirst(page);
   await field.fill("Grandma");
-  await field.press("Enter");
+  await field.press("Escape");
   const [another] = await generatePhotos(page, [{ name: "better.jpg", width: 300, height: 260, color: "#f8f8f8" }]);
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Replace with another photo" }).click();
@@ -155,9 +164,38 @@ test("Replace takes the caption along, says so, and Undo brings both back", asyn
   await expect(page.locator("#status")).toHaveText("Photo replaced. Its caption is gone, Undo brings both back.");
   await expect(field).toHaveValue("");
   await expect(page.locator("#captions")).toBeHidden();
-  await page.locator("#undo").click();
+  const message = page.locator("#removed");
+  await expect(message).toContainText("The caption went with the old photo");
+  await message.getByRole("button", { name: "Undo" }).click();
+  await expect(message).toBeHidden();
+  await page.keyboard.press("Escape");
   await expectOnPhoto(page, colors[0]!);
 });
+
+for (const [width, height] of [[1200, 800], [390, 780]] as const)
+  test(`Caption leads from a picked photo to the field, where its place can be chosen, at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const field = page.getByLabel("Caption of this photo");
+    await pickFirst(page);
+    const button = page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true });
+    await button.click();
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport();
+    const place = page.getByRole("radiogroup", { name: "Place of the caption" });
+    await expect(place).toBeHidden(); // There is nothing to place yet.
+    await page.keyboard.type("Mia");
+    await page.keyboard.press("Escape");
+    const bottom = (await ink(page))!;
+    await place.getByRole("radio", { name: "Top" }).click();
+    await expect.poll(async () => (await ink(page))!.y).toBeLessThan(bottom.y - 30);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move caption");
+    await place.getByRole("radio", { name: "Bottom" }).click();
+    await expect.poll(async () => (await ink(page))!.y).toBeCloseTo(bottom.y, 0);
+    await page.locator("#undo").click();
+    await page.locator("#undo").click();
+    await expect(place.getByRole("radio", { name: "Off faces" })).toBeChecked();
+    await expect(field).toHaveValue("Mia");
+  });
 
 test("in Freeform a caption goes along with its photo, up when another covers it, and the field says when there is no room", async ({ page }) => {
   await openWithCaption(page, 2, "Mia");
@@ -190,11 +228,11 @@ test("in Freeform a caption goes along with its photo, up when another covers it
   await page.locator("#text-section > summary").click();
   await pickFirst(page);
   const next = page.getByRole("button", { name: "Next photo" });
-  await expect(page.getByText("Another photo covers this caption.")).toBeHidden();
+  await expect(page.getByText("This caption is hidden")).toBeHidden();
   await next.click();
   await next.click();
   await expect(page.getByLabel("Caption of this photo")).toHaveValue("Mia");
-  await expect(page.getByText("Another photo covers this caption.")).toBeVisible();
+  await expect(page.getByText("This caption is hidden")).toBeVisible();
 });
 
 test("a caption that has to go up goes past a face", async ({ page }) => {
@@ -308,7 +346,7 @@ async function openWithCaption(page: Page, index: number, words: string, face?: 
     const [key] = await ask(database.transaction("collages").objectStore("collages").getAllKeys());
     const collage = await ask(database.transaction("collages").objectStore("collages").get(key!)) as { data: Blob };
     const stored = JSON.parse(await collage.data.text());
-    stored.choices.captions = { [stored.choices.photoIds[index]]: words };
+    stored.choices.captions = { [stored.choices.photoIds[index]]: { words } };
     await ask(database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(stored)]) }, key));
     if (face) {
       const id: IDBValidKey = [key!, stored.choices.photoIds[index]];

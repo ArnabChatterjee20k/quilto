@@ -50,15 +50,17 @@ export function captionPlace(
   return onPhoto(captioned, outline, 0);
 }
 
-/** Other places for when something lies on the usual one, all on the photo, from its lower edge up. */
-export function higherCaptionPlaces(
+/** All on the photo, in even steps from the lowest up to the one that is as far from the upper edge. */
+export function captionPlacesOnPhoto(
   tile: ArrayLike<number>, angle: number, tileCornerRadius: number, frame: PhotoFrame | undefined, outline: Outline, canvas: CanvasSize,
 ): readonly CaptionPlace[] {
   const captioned = captionedPhoto(tile, angle, tileCornerRadius, frame, outline, canvas);
   if (!captioned) return [];
-  const step = captioned.usualSize * BOX_HEIGHT * STEP;
-  const count = Math.ceil(captioned.area.height / step);
-  return Array.from({ length: count }, (_, i) => onPhoto(captioned, outline, i * step)).filter((place) => place !== undefined);
+  const { area, usualSize } = captioned;
+  const height = usualSize * BOX_HEIGHT;
+  const wayUp = Math.max(0, 2 * lowestEdge(captioned, outline) - height);
+  const count = Math.ceil(wayUp / (height * STEP));
+  return Array.from({ length: count + 1 }, (_, i) => onPhoto(captioned, outline, (wayUp * i) / Math.max(1, count)));
 }
 
 type CaptionedPhoto = NonNullable<ReturnType<typeof captionedPhoto>>;
@@ -76,15 +78,19 @@ function captionedPhoto(tile: ArrayLike<number>, angle: number, tileCornerRadius
   return { tileWidth, tileHeight, area, usualSize, placed };
 }
 
-/** `up` is how far above the lowest place. Undefined where it would reach out of the photo at the top. */
-function onPhoto({ tileWidth, tileHeight, area, usualSize, placed }: CaptionedPhoto, outline: Outline, up: number): CaptionPlace | undefined {
-  const [space, height] = [usualSize * SPACE, usualSize * BOX_HEIGHT];
-  const lowerEdge = Math.min(area.height / 2 - space, lowestWideEnough(area.width, area.height, area.cornerRadius, outline)) - up;
-  if (up > 0 && lowerEdge - height < space - area.height / 2) return undefined;
+/** `up` is how far above the lowest place. */
+function onPhoto(captioned: CaptionedPhoto, outline: Outline, up: number): CaptionPlace {
+  const { tileWidth, tileHeight, area, usualSize, placed } = captioned;
+  const height = usualSize * BOX_HEIGHT;
+  const lowerEdge = lowestEdge(captioned, outline) - up;
   // A shape is as wide above its middle as below.
-  const width = Math.min(...[lowerEdge, height - lowerEdge].map((y) => widthAt(y, area.width, area.height, area.cornerRadius, outline))) - space * 2;
-  if (up > 0 && width <= 0) return undefined;
+  const width = Math.min(...[lowerEdge, height - lowerEdge].map((y) => widthAt(y, area.width, area.height, area.cornerRadius, outline))) - usualSize * SPACE * 2;
   return placed(area.x + (area.width - tileWidth) / 2, area.y + (area.height - tileHeight) / 2 + lowerEdge - height / 2, width, usualSize, false);
+}
+
+/** Where the box ends in the lowest place, from the middle of the photo. */
+function lowestEdge({ area, usualSize }: CaptionedPhoto, outline: Outline): number {
+  return Math.min(area.height / 2 - usualSize * SPACE, lowestWideEnough(area.width, area.height, area.cornerRadius, outline));
 }
 
 /** How wide a shape is at a height below its middle. */

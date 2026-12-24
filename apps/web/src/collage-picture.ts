@@ -1,6 +1,6 @@
 import type { CollageText } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
-import { captionsAsText, drawCaptionsOver, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
+import { captionsAsText, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos } from "./captions.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { loadTextFonts } from "./text-fonts.ts";
@@ -26,7 +26,7 @@ export async function collagePicture(photos: CaptionsOfPhotos, texts: readonly C
   const context = element.getContext("2d")!;
   context.putImageData(image, 0, 0);
   const view = { scale: image.width / canvas.width, offsetX: 0, offsetY: 0 };
-  drawCaptionsOver(context, placeCaptions(photos), photos, view, (SMALLEST_LETTERS * LONGER_SIDE) / SHOWN_SIDE);
+  drawCaptions(context, placeCaptions(photos), photos.captionFont, view, (SMALLEST_LETTERS * LONGER_SIDE) / SHOWN_SIDE);
   drawTexts(context, texts, canvas, view);
   // Where a browser can't write WebP, it is a PNG.
   return new Promise((resolve) => element.toBlob((file) => resolve(file ?? undefined), "image/webp", 0.85));

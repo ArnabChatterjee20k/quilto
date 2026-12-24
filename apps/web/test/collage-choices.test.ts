@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { arrangementOf, collagePresets, lookOf, noAdjustments, placeLayout, placePhotos, shuffledLook, spacesOf } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
-import { canvasSizes, collageFrom, cornersChoice, cornersFor, drawnLayout, gapFor, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, startingChoices, withCaption, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
+import { canvasSizes, collageFrom, cornersChoice, cornersFor, drawnLayout, gapFor, mostSpacing, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, placesAllAnew, startingChoices, withCaption, withCaptionSide, withCrop, withoutPhotos, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 
 const layouts: Layout[] = [
@@ -312,8 +312,8 @@ describe("photoReplaced", () => {
   });
 
   it("doesn't give the new photo the other one's caption, which names somebody else", () => {
-    const captions = { b: "Grandma", c: "Mia" };
-    expect(photoReplaced({ ...choices, captions }, "b", "new", 1).captions).toEqual({ c: "Mia" });
+    const captions = { b: { words: "Grandma" }, c: { words: "Mia" } };
+    expect(photoReplaced({ ...choices, captions }, "b", "new", 1).captions).toEqual({ c: { words: "Mia" } });
   });
 
   it("puts the new photo behind the collage too if the other one was there, blurred as before", () => {
@@ -379,17 +379,27 @@ describe("withCrop", () => {
 });
 
 describe("captions", () => {
-  const captions = { a: "Grandma", c: "Mia" };
+  const captions = { a: { words: "Grandma" }, c: { words: "Mia" } };
   const from: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"], captions };
 
   it("are one tidy line, and an empty one is none", () => {
-    expect(withCaption(captions, "b", " Uncle\nBob ")).toEqual({ ...captions, b: "Uncle Bob" });
-    expect(withCaption(captions, "a", " ")).toEqual({ c: "Mia" });
+    expect(withCaption(captions, "b", " Uncle\nBob ")).toEqual({ ...captions, b: { words: "Uncle Bob" } });
+    expect(withCaption(captions, "a", " ")).toEqual({ c: { words: "Mia" } });
   });
 
   it("are the same when nothing changes, so typing a word and taking it back is no undo step", () => {
     expect(withCaption(captions, "a", "Grandma ")).toBe(captions);
     expect(withCaption(captions, "b", "")).toBe(captions);
+  });
+
+  it("keep the side that was chosen for them while their words change, and lose it with their last word", () => {
+    const onTop = withCaptionSide(captions, "a", "top");
+    expect(onTop).toEqual({ ...captions, a: { words: "Grandma", side: "top" } });
+    expect(withCaption(onTop, "a", "Mia").a).toEqual({ words: "Mia", side: "top" });
+    expect(withCaption(withCaption(onTop, "a", ""), "a", "Mia").a).toEqual({ words: "Mia" });
+    expect(withCaptionSide(onTop, "a", undefined)).toEqual(captions);
+    expect(withCaptionSide(onTop, "a", "top")).toBe(onTop);
+    expect(withCaptionSide(captions, "b", "top")).toBe(captions);
   });
 
   it("stay with their photos through a swap and a photo made large", () => {
@@ -398,7 +408,7 @@ describe("captions", () => {
   });
 
   it("go with their photos", () => {
-    expect(withoutPhotos(from, new Set(["a"])).captions).toEqual({ c: "Mia" });
+    expect(withoutPhotos(from, new Set(["a"])).captions).toEqual({ c: { words: "Mia" } });
     expect(withoutPhotos(from, new Set(["b"])).captions).toBe(captions);
   });
 });
