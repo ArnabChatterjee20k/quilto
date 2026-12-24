@@ -748,15 +748,33 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
 });
 
 test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
+  test.slow();
   await choose(page, await photos(page, 3));
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
-  const colorMix = page.locator("#preset-strip").getByRole("radio", { name: "Color mix" });
-  await colorMix.click();
+  const centerpiece = page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" });
+  await centerpiece.click();
+  // One photo made large as well: both are kept, and neither ends the other.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Make large" }).click();
+  await page.keyboard.press("Escape");
+  const keepBoxes = ["Keep layout", "Keep background"].map((name) => page.getByRole("checkbox", { name }));
+  for (const box of keepBoxes) await box.click();
   await kept(page);
+  const before = await page.locator("#background-summary").textContent();
   await page.reload();
   await expectPhotos(page, 3);
-  await expect(colorMix).toBeChecked();
-  await expect(page.locator("#preset-name")).toHaveText("Color mix");
+  for (const box of keepBoxes) await expect(box).toBeChecked();
+  await expect(centerpiece).toBeChecked();
+  await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
+  const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
+  expect(keptChoices).toMatchObject({ presetId: "centerpiece", enlargedPhotoId: expect.stringMatching(/^photo-/), keepLayout: true, keepBackground: true });
+  await page.getByRole("button", { name: "Shuffle" }).click();
+  await expect(page.locator("#status")).toHaveText("Shuffled");
+  await expect(page.locator("#background-summary")).toHaveText(before!);
+  await page.keyboard.press("Control+z");
+  await expect(centerpiece).toBeChecked();
 
   await setSlider(page, "Space around the edge", 2);
   await expect(page.locator("#preset-name")).toHaveText("Your own mix");
@@ -764,7 +782,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await page.reload();
   await expectPhotos(page, 3);
   await expect(page.locator("#preset-name")).toHaveText("Your own mix");
-  await expect(colorMix).not.toBeChecked();
+  await expect(centerpiece).not.toBeChecked();
 });
 
 test("a crop is back after a reload", async ({ page }) => {

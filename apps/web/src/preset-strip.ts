@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, cornerRadiusOf, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, cornerRadiusOf, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos, visiblePhotoStyle } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -73,18 +73,18 @@ export function createPresetStrip(
 
   /** The look without what stays as it is. */
   function chosenPart({ layout, gap, margin, corners, photoStyle, background }: CollageLook): Partial<CollageChoices> {
-    return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(keepBackground.checked ? {} : { background }) };
+    return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
   function choose(presetId: string): void {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const chosen = { ...chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))), presetId };
-    if (editing.choices.keepLayout && keepBackground.checked && !changesPicture(chosen)) {
+    if (editing.choices.keepLayout && editing.choices.keepBackground && !changesPicture(chosen)) {
       show(editing.choices); // The strip has marked the preset already.
-      return sayNothingNew("Presets change nothing here.");
+      return sayNothingNew();
     }
     editing.change("Preset", chosen);
-    if (!keepBackground.checked) onBackground();
+    if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
   }
   joinDrags(strip, "Preset");
@@ -101,7 +101,7 @@ export function createPresetStrip(
   element("shuffle").addEventListener("click", () => {
     const { choices } = editing;
     const photos = library.photosOf(choices.photoIds);
-    const keep = { layout: choices.keepLayout, background: keepBackground.checked === true };
+    const keep = { layout: choices.keepLayout, background: choices.keepBackground };
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
@@ -112,9 +112,8 @@ export function createPresetStrip(
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {} }),
     });
     let next = shuffled();
-    // Another look can put locked photos where they are already. Then the next one hardly will.
-    for (let i = 0; i < 9 && !changesPicture(next); i++) next = shuffled();
-    if (!changesPicture(next)) return sayNothingNew("Nothing left to shuffle.");
+    // A look can differ in what doesn't show, like the corners of hexagons. There is always one with another frame or shadow.
+    for (let i = 0; i < 50 && !changesPicture(next); i++) next = shuffled();
     editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");
@@ -130,7 +129,7 @@ export function createPresetStrip(
     const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
     const collage = drawnCollage(choices, photos.length, choices.isFreeform);
     const { photoIds, placements, angles } = choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage);
-    return JSON.stringify([choices.background, outlineOf(collage), cornerRadiusOf(collage), photoIds, [...placements], [...angles]]);
+    return JSON.stringify([choices.background, visiblePhotoStyle(collage.photoStyle), outlineOf(collage), cornerRadiusOf(collage), photoIds, [...placements], [...angles]]);
   }
 
   /** An arrangement can have started from another layout than the one that is chosen now. */
@@ -139,22 +138,18 @@ export function createPresetStrip(
     return isArranged ? { ...collage, outline: freeform.arrangement.outline ?? "rectangle" } : collage;
   }
 
-  function sayNothingNew(what: string): void {
-    note.textContent = `${what} Turn off Keep layout or Keep background.`;
+  function sayNothingNew(): void {
     note.hidden = false;
     clearTimeout(noteTimer);
     noteTimer = window.setTimeout(hideNote, NOTE_MS);
-    announce(note.textContent);
+    announce(note.textContent!);
   }
   function hideNote(): void {
     note.hidden = true;
   }
 
   keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
-  keepBackground.addEventListener("checkedchange", () => {
-    hideNote();
-    queueMicrotask(() => show(editing.choices));
-  });
+  keepBackground.addEventListener("checkedchange", (event) => editing.change("Keep background", { keepBackground: event.detail.value === true }));
   // A mouse wheel only turns up and down.
   strip.addEventListener("wheel", (event) => {
     if (event.deltaX === 0 && !event.ctrlKey) strip.scrollLeft += event.deltaY;
@@ -164,6 +159,7 @@ export function createPresetStrip(
     if (choices !== shown) hideNote();
     shown = choices;
     if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
+    if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
     const current = previews.find(({ preset }) => preset.id === choices.presetId);
     if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
@@ -220,7 +216,7 @@ export function createPresetStrip(
           return;
         }
         // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
-        const behind = choices.background.kind === "photo" && !keepBackground.checked
+        const behind = choices.background.kind === "photo" && !choices.keepBackground
           ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }) : null;
         if (preview.drawnFor !== drawnFor) return behind?.close();
         preview.picture.width = image.width;
@@ -276,7 +272,7 @@ export function createPresetStrip(
   return {
     show,
     noteBackgroundPicture() {
-      if (!keepBackground.checked) return;
+      if (!editing.choices.keepBackground) return;
       for (const preview of previews) preview.drawnFor = "";
       show(editing.choices);
     },

@@ -27,6 +27,7 @@ export interface CollageChoices {
   readonly arrangement: Arrangement | null;
   /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
   readonly keepLayout: boolean;
+  readonly keepBackground: boolean;
   /** A name in `canvasSizes`. */
   readonly size: string;
   /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
@@ -64,6 +65,7 @@ export const startingChoices: CollageChoices = {
   isFreeform: false,
   arrangement: null,
   keepLayout: false,
+  keepBackground: false,
   size: "Photo 3:2",
   gap: "auto",
   margin: 56,

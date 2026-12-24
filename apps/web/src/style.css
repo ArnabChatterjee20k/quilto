@@ -739,7 +739,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   pointer-events: none;
 }
 
-/* Close to Shuffle, and over everything else for the short time. */
+/* Close to the presets, and over everything else for the short time. */
 #nothing-new-note {
   position: absolute;
   bottom: 14px;

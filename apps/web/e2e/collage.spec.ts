@@ -2312,7 +2312,7 @@ test("Shuffle changes the order and the look in one undo step, except for a lock
   expect(await undoTitle(page)).toBe("Undo: Shuffle");
   await page.keyboard.press("Control+z");
   await expectPhotoColors(page, colors.slice(0, 3));
-  expect(await undoTitle(page)).toBe("Undo: Keep layout");
+  expect(await undoTitle(page)).toBe("Undo: Keep background");
 });
 
 test("presets work with the keyboard, and wait while the view moves", async ({ page }) => {
@@ -2849,45 +2849,38 @@ test("Keep layout has previews with hexagons, also in front of a blurred photo",
   }
 });
 
-for (const layout of ["Honeycomb", "Circles"])
-  test(`with both Keep boxes on, Shuffle says when nothing of ${layout} can change, and adds no undo step`, async ({ page }) => {
-    await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
-    await importFinished(page, "3 photos");
+for (const { layout, count, isFreeform } of [{ layout: "Honeycomb", count: 3, isFreeform: true }, { layout: "Circles", count: 1, isFreeform: false }])
+  test(`with both Keep boxes on in ${layout}, a preset says when it changes nothing, and every Shuffle changes something`, async ({ page }) => {
+    await choose(page, await solidPhotos(page, Array(count).fill([200, 200])));
+    await importFinished(page, count === 1 ? "1 photo" : `${count} photos`);
+    await openSection(page, "Photo style");
+    await page.getByRole("slider", { name: "Rounded corners" }).press("End"); // Neither shape shows them.
+    await openSection(page, "Layout");
     await page.getByRole("radio", { name: layout }).click();
+    if (isFreeform) await page.getByRole("radio", { name: "Freeform" }).click();
+    else await page.getByRole("checkbox", { name: "Keep layout" }).click();
     await page.getByRole("checkbox", { name: "Keep background" }).click();
-    const [keepLayout, shuffle, note] = [page.getByRole("checkbox", { name: "Keep layout" }), page.getByRole("button", { name: "Shuffle" }), page.locator("#nothing-new-note")];
-    await keepLayout.click();
-    await shuffle.click(); // The photos can still change places.
-    await expect(page.locator("#status")).toHaveText("Shuffled");
-    await expect(note).toBeHidden();
 
-    await page.getByRole("radio", { name: "Freeform" }).click();
-    expect(await undoTitle(page)).toBe("Undo: Freeform layout");
-    await shuffle.click();
-    await expect(note).toHaveText("Nothing left to shuffle. Turn off Keep layout or Keep background.");
-    await expect(note).toBeVisible();
-    await expect(page.locator("#status")).toHaveText((await note.textContent())!);
+    const note = page.locator("#nothing-new-note");
     await preset(page, "Blush").click();
-    await expect(note).toHaveText("Presets change nothing here. Turn off Keep layout or Keep background.");
+    await expect(note).toBeVisible();
+    await expect(page.locator("#status")).toHaveText("With Keep layout and Keep background on, this preset changes nothing.");
     await expect(preset(page, "Blush")).not.toBeChecked();
-    expect(await undoTitle(page)).toBe("Undo: Freeform layout");
+    expect(await undoTitle(page)).toBe("Undo: Keep background");
 
-    await page.getByRole("checkbox", { name: "Keep background" }).click();
+    const picture = async () => {
+      await nextFrame(page);
+      return (await page.locator("#collage").screenshot()).toString("base64");
+    };
+    for (let i = 0, before = await picture(); i < 4; i++) {
+      await page.getByRole("button", { name: "Shuffle" }).click();
+      const after = await picture();
+      expect(after === before, `Shuffle ${i + 1} changes nothing`).toBe(false);
+      before = after;
+    }
     await expect(note).toBeHidden();
-    await shuffle.click();
-    await expect(page.locator("#status")).toHaveText("Shuffled");
     expect(await undoTitle(page)).toBe("Undo: Shuffle");
   });
-
-test("Shuffle says that nothing is left when the only photo in Honeycomb keeps its look", async ({ page }) => {
-  await choose(page, await solidPhotos(page, [[200, 200]]));
-  await importFinished(page, "1 photo");
-  await page.getByRole("radio", { name: "Honeycomb" }).click();
-  for (const name of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name }).click();
-  await page.getByRole("button", { name: "Shuffle" }).click();
-  await expect(page.locator("#nothing-new-note")).toBeVisible();
-  expect(await undoTitle(page)).toBe("Undo: Keep layout");
-});
 
 test("zoomed in, the arrow keys bring all of a turned photo into view", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
