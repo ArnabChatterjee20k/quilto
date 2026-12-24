@@ -42,9 +42,17 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
     timer = setTimeout(() => {
       if (isPressed || photos.isImporting) return; // Letting go and the end of the import start this again.
       if (photos.isBringingBack) return askWhenStill();
+      const preparing = renderer.prepareSharperCopies();
+      if (preparing) return void prepareFirst(preparing);
       isStill = true;
       ask();
     }, STILL_MS);
+  }
+
+  async function prepareFirst(preparing: Promise<void>): Promise<void> {
+    const waiting = timer;
+    await preparing;
+    if (timer === waiting) askWhenStill(); // Otherwise something moved, and that starts it.
   }
 
   function ask(): void {

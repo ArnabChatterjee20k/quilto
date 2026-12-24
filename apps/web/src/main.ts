@@ -170,6 +170,8 @@ const requestQuietFrame = (): void => {
 for (const button of document.querySelectorAll(".no-drawing button")) button.addEventListener("click", () => location.reload());
 const renderer = startRenderer();
 watchGraphics();
+/** The graphics compile while the last collage is read. */
+const canDraw = prepareDrawing();
 const noteSmallCopy = createSmallCopiesNote(announce);
 const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
@@ -643,6 +645,8 @@ async function bringBack(): Promise<void> {
       hasSaidSo = true;
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
   });
+  // Drawn sooner, the page would stand still until the graphics are ready.
+  if (opened.choices && !(await canDraw && await prepareDrawing(opened.choices))) return;
   clearTimeout(timer);
   element("opening").hidden = true;
   document.body.removeAttribute("data-opening");
@@ -728,6 +732,24 @@ function showKeptWithoutGraphics(): void {
     : "Your collage is kept, and trying again usually helps.";
 }
 
+/** False when nothing can be drawn at all. Then the last collage stays as it is. */
+async function prepareDrawing(choices = startingChoices): Promise<boolean> {
+  try {
+    await renderer.prepareDrawing(collageFrom(choices, choices.photoIds.length), Object.values(choices.ownAdjustments));
+    return true;
+  } catch (error) {
+    console.error(error);
+    sayNoGraphics();
+    return false;
+  }
+}
+
+/** In the desktop app, another browser or its settings are no help. */
+function sayNoGraphics(): void {
+  for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
+  element("no-graphics").hidden = false;
+}
+
 function startRenderer(): Renderer {
   try {
     return createRenderer(canvas, {
@@ -746,9 +768,7 @@ function startRenderer(): Renderer {
     });
   } catch (error) {
     // Nothing after this runs, so the last collage stays as it is.
-    // In the desktop app, another browser or its settings are no help.
-    for (const words of document.querySelectorAll(window.smallCopies ? ".in-browser" : ".in-app")) words.remove();
-    element("no-graphics").hidden = false;
+    sayNoGraphics();
     throw error;
   }
 }

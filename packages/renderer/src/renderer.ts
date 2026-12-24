@@ -81,6 +81,11 @@ export interface Renderer {
    */
   updateSharperCopies(): readonly SharperCopy[];
   /**
+   * Gets ready for sharper copies, without holding anything up. The graphics compile for them when the first one arrives.
+   * Undefined when that is done. Call it before the first `updateSharperCopies`, which otherwise waits for all that is drawn.
+   */
+  prepareSharperCopies(): Promise<void> | undefined;
+  /**
    * Copies a bitmap made as `copy` asks to the GPU, one per frame at most. Make it by drawing the part onto an
    * OffscreenCanvas with high smoothing quality: cropping and shrinking in one createImageBitmap call skips pixels in
    * Chromium. The caller still owns the bitmap and closes it. Ignored unless it is the latest
@@ -90,11 +95,11 @@ export interface Renderer {
   /** CSS size and device pixel ratio of the canvas element. */
   resize(width: number, height: number, pixelRatio: number): void;
   /**
-   * Gets ready for the first drawing of such a collage, without holding anything up. The graphics compile for it when it
+   * Gets ready for the first drawing of such a collage, without holding anything up. `own` are adjustments of single photos. The graphics compile for it when it
    * is first drawn, and the browser waits for that when the canvas gets its size and when the picture goes on the screen.
    * Throws when the shaders don't build. Only useful until the first `draw`, which otherwise does all of it.
    */
-  prepareDrawing(collage?: Pick<Collage, "photoStyle">, hasAdjustments?: boolean): Promise<void>;
+  prepareDrawing(collage: Pick<Collage, "photoStyle" | "adjustments">, own?: readonly PhotoAdjustments[]): Promise<void>;
   /**
    * Gets ready for changed colors of the photos without holding anything up. The graphics compile that part when it is
    * first used, which can take a second. Call it when the controls for the colors come in sight. Again does nothing.
@@ -239,6 +244,7 @@ export function createRenderer(
   let requestCount = 0;
   let sharper: SharperTexture | undefined;
   let hasRoomForSharper = true;
+  let areCopiesPrepared = false;
 
   /** The photo is gone or looks different now. */
   function dropBackgroundPhoto(photoId: string): void {
@@ -291,6 +297,24 @@ export function createRenderer(
       copyLevel(target, square, level - 1, level, width >> (level - 1), height >> (level - 1));
     }
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+  }
+
+  /** Makes mipmaps once, in a texture of its own. */
+  async function prepareCopies(): Promise<void> {
+    if (!(await finished()) || disposed) return;
+    const texture = gl!.createTexture();
+    gl!.activeTexture(gl!.TEXTURE0 + SHARPER_UNIT);
+    const before = gl!.getParameter(gl!.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    gl!.bindTexture(gl!.TEXTURE_2D, texture);
+    const size = 2 ** (SHARPER_MIP_LEVELS - 1);
+    gl!.texStorage2D(gl!.TEXTURE_2D, SHARPER_MIP_LEVELS, gl!.RGBA8, size, size);
+    const target = { texture, from: gl!.createFramebuffer(), to: gl!.createFramebuffer() };
+    makeSharperMipmaps(target, { x: 0, y: 0, side: size }, size, size);
+    gl!.deleteFramebuffer(target.from);
+    gl!.deleteFramebuffer(target.to);
+    gl!.deleteTexture(texture);
+    gl!.bindTexture(gl!.TEXTURE_2D, before);
+    if (await finished()) areCopiesPrepared = true;
   }
 
   /** Moves a smaller mipmap level to the top of the square, so the copy takes less room without a new decode. */
@@ -690,6 +714,7 @@ export function createRenderer(
 
   function onContextRestored(): void {
     resources.clear();
+    areCopiesPrepared = false;
     startedPrograms.clear();
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunks = [];
@@ -805,6 +830,8 @@ export function createRenderer(
         .sort((a, b) => b.copyWidth * b.copyHeight - a.copyWidth * a.copyHeight);
     },
 
+    prepareSharperCopies: () => (areCopiesPrepared || disposed || gl.isContextLost() ? undefined : prepareCopies()),
+
     setSharperCopy(copy, bitmap) {
       const { photoId, copyWidth, copyHeight } = copy;
       if (disposed || gl.isContextLost()) return;
@@ -839,8 +866,9 @@ export function createRenderer(
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    async prepareDrawing(next, hasAdjustments = false) {
-      const { shadow, frame } = visiblePhotoStyle(next?.photoStyle);
+    async prepareDrawing({ photoStyle, adjustments }, own = []) {
+      const { shadow, frame } = visiblePhotoStyle(photoStyle);
+      const hasAdjustments = [undefined, ...own].some((one) => adjustmentAmounts(adjustments, one) !== undefined);
       await Promise.all([prepareBackground(), prepare(programFor(shadow !== undefined || frame !== undefined, hasAdjustments))]);
     },
     prepareAdjustments: () => prepare("adjusted"),

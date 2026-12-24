@@ -14,9 +14,10 @@ function setUp() {
   let missing: SharperCopy[] = [];
   const listeners = new Map<string, (event: { buttons: number; isTrusted: boolean }) => void>();
   vi.stubGlobal("addEventListener", (type: string, listener: (event: { buttons: number; isTrusted: boolean }) => void) => listeners.set(type, listener));
-  const state = { isImporting: false, isBringingBack: false, asked: 0, uploaded: [] as number[], closed: [] as number[] };
+  const state = { isImporting: false, isBringingBack: false, asked: 0, uploaded: [] as number[], closed: [] as number[], preparing: undefined as Promise<void> | undefined };
   const waiting: { request: CopyRequest; done(bitmap: ImageBitmap | null): void }[] = [];
   const renderer = {
+    prepareSharperCopies: () => state.preparing,
     updateSharperCopies: () => (state.asked++, missing),
     setSharperCopy: (copy: SharperCopy) => {
       state.uploaded.push(copy.request);
@@ -101,6 +102,24 @@ test("waits for thumbnails that are brought back, and goes on by itself", () => 
   vi.advanceTimersByTime(STILL);
   expect(state.asked).toBe(1);
   expect(sharper.isDone).toBe(true);
+});
+
+test("asks only once the graphics are ready for it, and not if something moved meanwhile", async () => {
+  const { sharper, state } = setUp();
+  let finish!: () => void;
+  state.preparing = new Promise((resolve) => (finish = resolve));
+  sharper.postpone();
+  await vi.advanceTimersByTimeAsync(STILL * 5);
+  expect(state.asked).toBe(0);
+  sharper.postpone();
+  state.preparing = undefined;
+  finish();
+  await vi.advanceTimersByTimeAsync(STILL - 1);
+  expect(state.asked).toBe(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(state.asked).toBe(1);
+  await vi.advanceTimersByTimeAsync(STILL * 5);
+  expect(state.asked).toBe(1);
 });
 
 test("a touch that the browser takes over counts as let go", () => {

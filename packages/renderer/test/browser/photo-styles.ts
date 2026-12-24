@@ -489,4 +489,35 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     await other.renderer.prepareStyles();
     expectSame(show(other, style, placements), styled);
   },
+
+  async "preparing the first drawing changes nothing, the drawing then builds nothing, and a lost context meanwhile does no harm"() {
+    const placements = grid(4, 2, 30, 26, 4);
+    for (const style of [{}, { shadow: SHADOW, frame: PAPER }]) {
+      const open = async () => {
+        const stage = openStage(70, 60, 1, undefined, true);
+        for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+        return stage;
+      };
+      const expected = show(await open(), style, placements);
+      const stage = await open();
+      const kinds = ["Framebuffer", "Renderbuffer", "Texture"];
+      const calls = countCalls(stage.gl, ["linkProgram", "fenceSync", "deleteSync", ...kinds.flatMap((kind) => [`create${kind}`, `delete${kind}`])]);
+      await stage.renderer.prepareDrawing({ photoStyle: style });
+      await stage.renderer.prepareSharperCopies();
+      expectEqual(stage.renderer.prepareSharperCopies(), undefined, "preparing copies again");
+      expectEqual(calls.linkProgram, 1, "programs built ahead"); // The background's was begun with the renderer.
+      expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
+      for (const kind of kinds) expectEqual(calls[`delete${kind}`], calls[`create${kind}`], `deleted ${kind}s`);
+      expectSame(show(stage, style, placements), expected);
+      expectEqual(calls.linkProgram, 1, "programs after drawing");
+
+      const other = await open();
+      const lost = [other.renderer.prepareDrawing({ photoStyle: style }), other.renderer.prepareSharperCopies()];
+      await loseAndRestore(other, async () => {
+        await Promise.all([other.renderer.prepareDrawing({ photoStyle: style }), other.renderer.prepareSharperCopies()]);
+      });
+      await Promise.all(lost);
+      expectSame(show(other, style, placements), expected);
+    }
+  },
 };
