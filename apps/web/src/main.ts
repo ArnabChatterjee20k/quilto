@@ -409,7 +409,14 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  get graphicsStops() {
+    return graphicsStops;
+  },
   loadFonts: () => textPicking.loadFonts(),
+  blurBackground(blur) {
+    const { background } = editing.choices;
+    if ("blur" in background) editing.change("Background blur", { background: { ...background, blur } });
+  },
   countCutPhotos: () => findCutPhotos().length,
   showCutPhotos() {
     everybodyNote.look();
@@ -671,10 +678,13 @@ function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof kee
   }
 }
 
+let graphicsStops = 0;
+
 /** The graphics can stop at any time, as when the driver fails. The renderer draws again once they are back. */
 function watchGraphics(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   canvas.addEventListener("webglcontextlost", () => {
+    graphicsStops++;
     timer ??= setTimeout(() => {
       showKeptWithoutGraphics();
       element("graphics-stopped").hidden = false;
@@ -685,6 +695,9 @@ function watchGraphics(): void {
     timer = undefined;
     element("graphics-stopped").hidden = true;
   });
+  // The previews, marks and texts are lost as well, and come back at other times.
+  for (const [news, isLost] of [["webglcontextlost", true], ["contextlost", true], ["webglcontextrestored", false], ["contextrestored", false]] as const)
+    addEventListener(news, ({ target }) => (target as HTMLElement).toggleAttribute?.("data-is-lost", isLost), { capture: true });
 }
 
 function showKeptWithoutGraphics(): void {

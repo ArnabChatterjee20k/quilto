@@ -19,6 +19,19 @@ test.afterEach(() => {
   expect(pageErrors).toEqual([]);
 });
 
+test("a long text or a long word stays in one line of its section's heading", async ({ page }) => {
+  await addText(page, "Mia");
+  const heading = page.locator("#text-section > summary");
+  const { height } = (await heading.boundingBox())!;
+  for (const words of ["Our long summer by the sea with all of the cousins, and the dog. ".repeat(3).trim(), "Donaudampfschifffahrtsgesellschaftskapitän".repeat(2)]) {
+    await page.locator("#text-words").fill(words);
+    await expect(page.locator("#text-summary")).toHaveText(words);
+    expect((await heading.boundingBox())!.height).toBe(height);
+    expect(await page.locator("aside").evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+    await expect(heading.getByText("Text", { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test("a typed text is one undo step, and presets, layouts, sizes and Shuffle leave it", async ({ page }) => {
   await addText(page, "Mia is 7! 100+ - 0");
   await expect(page.locator("#text-words")).toHaveValue("Mia is 7! 100+ - 0");

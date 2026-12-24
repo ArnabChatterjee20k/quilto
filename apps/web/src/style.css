@@ -356,6 +356,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #show-soft-photo,
+#blur-background,
 #show-cut-faces,
 #show-text {
   align-self: start;
@@ -436,6 +437,11 @@ h1 {
 .no-drawing div {
   display: grid;
   justify-items: center;
+}
+
+/* Out of sight, because it would be white with the browser's sad face. The background stays. */
+canvas[data-is-lost] {
+  object-position: 0 200vh;
 }
 
 /* They would lie on top of each other, and what these change can't be seen. */
@@ -1558,6 +1564,7 @@ aside > details > summary {
   min-height: 54px;
   padding: 0 20px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1569,8 +1576,14 @@ aside > details > summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   color: var(--quiet);
   font-weight: 400;
+}
+
+.summary > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #background-swatch {
@@ -2511,7 +2524,7 @@ body[data-keyboard] {
   }
 }
 
-/* A message about saving, or the way to the next small photo, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
+/* A message about saving, one about missing people, or the way through photos, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
 @media (width >= 480px) and (height <= 520px) {
   ui-dialog-content {
     gap: 10px;
@@ -2530,7 +2543,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
+  body:has(:is(#saving, #saving-result, #photo-round, #everybody-note):not([hidden])) #presets {
     display: none;
   }
 
@@ -2841,6 +2854,18 @@ body[data-keyboard] {
   .hint,
   .message:not([hidden]) ~ #zoom {
     display: none;
+  }
+}
+
+/* Beside the settings of a phone held sideways. All buttons in one line. */
+@container (width < 340px) and (height < 400px) {
+  #everybody-note {
+    column-gap: 0;
+  }
+
+  :is(#everybody-note, #photo-round) button {
+    padding-inline: 5px;
+    font-size: 13px;
   }
 }
 
