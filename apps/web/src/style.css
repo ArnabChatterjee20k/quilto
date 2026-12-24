@@ -2433,7 +2433,7 @@ body[data-keyboard] {
 }
 
 @container (width < 800px) {
-  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden])) {
+  #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"], #back-to-all-photos):not([hidden]))) {
     max-width: calc(100% - 24px);
     margin: 0 auto;
   }
