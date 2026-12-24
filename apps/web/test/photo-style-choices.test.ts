@@ -68,7 +68,7 @@ it("the width slider ends where a wider frame changes nothing", () => {
   const placements = Float32Array.of(0, 0, 300, 200, 300, 0, 90, 400);
   for (const kind of kinds) {
     const most = widestUsefulFrame(kind, placements, 1000);
-    const areaWith = (width: number) => photoArea(300, 200, 0, { kind, width, color: [0, 0, 0, 1] });
+    const areaWith = (width: number) => photoArea(300, 200, 0, { kind, width, color: [0, 0, 0, 1] }, "rectangle");
     expect(areaWith(most)).toEqual(areaWith(1000));
     expect(areaWith(most - 1)).not.toEqual(areaWith(1000));
     expect(widestUsefulFrame(kind, new Float32Array(), 1000)).toBe(1);

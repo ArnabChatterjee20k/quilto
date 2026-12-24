@@ -290,7 +290,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
   async "a turned photo in paper gets a sharper copy only where it is seen, not where its paper is"() {
     const stage = openStage(200, 200);
     await stage.set("photo-0", photo(64, 64, () => RED), { width: 4096, height: 4096 });
-    const { y: narrow, height } = photoArea(200, 200, 0, PAPER);
+    const { y: narrow, height } = photoArea(200, 200, 0, PAPER, "rectangle");
     const wide = 200 - narrow - height;
     // The wide edge of the paper is below the photo, and turned by half a circle above it.
     for (const [angle, above, below] of [[0, narrow, wide], [180, wide, narrow]] as const) {

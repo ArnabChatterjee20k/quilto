@@ -12,6 +12,7 @@ const choices: CollageChoices = {
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, size: "A4 print", gap: 7, margin: 0, corners: 80, background: photoBackground,
+  photoStyle: { shadow: { strength: 0.6, softness: 34, distance: 12 }, frame: { kind: "border", width: 5.5, color: [1, 0.5, 0, 1] } },
 };
 const stored: KeptCollage = { format: KEPT_FORMAT, changedAt: 5, choices, photoNames: ["a.jpg", "b.jpg", "<b>c</b>.jpg"] };
 const pictures = new Set(["photo-3", "photo-0", "photo-12", "photo-7"]);
@@ -105,9 +106,9 @@ describe("readCollage", () => {
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
-    const { corners: _, ...older } = choices;
+    const { corners: _, photoStyle: __, ...older } = choices;
     const { choices: opened, isRepaired } = read({ ...stored, choices: { ...older, sparkles: 3 } });
-    expect(opened).toEqual({ ...choices, corners: startingChoices.corners });
+    expect(opened).toEqual({ ...choices, corners: startingChoices.corners, photoStyle: {} });
     expect(isRepaired).toBe(false);
   });
 
@@ -145,6 +146,7 @@ describe("readCollage", () => {
       gap: ["wide", -1, NaN, 1e9],
       margin: ["auto", Infinity, -1],
       corners: [undefined, -1, 1e9],
+      photoStyle: [null, 4, { shadow: { strength: 2, softness: 1, distance: 1 } }, { shadow: {} }, { frame: { kind: "gold", width: 4 } }, { frame: { kind: "border", width: 4 } }, { frame: { kind: "print", width: -1 } }],
       background: [null, { kind: "solid" }, { ...photoBackground, blur: 2 }, "#fff", { ...photoBackground, photoId: "image-1" }, { kind: "image", imageId: "photo-0", fit: "tile", blur: 0, color: [0, 0, 0, 1], grain: 0 }],
     };
     for (const [name, values] of Object.entries(broken))

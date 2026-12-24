@@ -111,7 +111,7 @@ test("cropping in a frame works on the photo in it, not on the paper", async ({ 
   const choices: CollageChoices = { ...startingChoices, photoStyle: withFrame({}, "paper", solid("#ffffff")) };
   const collage = collageFrom(choices, 2);
   const tile = placePhotos(sizes.map(([width, height], i) => ({ id: `${i}`, width, height })), collage).subarray(0, 4);
-  const [x, y, width, height] = photoInTile(tile, 0, collage.cornerRadius, collage.photoStyle!.frame);
+  const [x, y, width, height] = photoInTile(tile, 0, collage.cornerRadius, collage.photoStyle!.frame, "rectangle");
   const box = (await frame.boundingBox())!;
   expect(Math.abs(box.height - (height * box.width) / width)).toBeLessThan(1.5);
   const [above, below] = [y - tile[1]!, tile[1]! + tile[3]! - y - height];

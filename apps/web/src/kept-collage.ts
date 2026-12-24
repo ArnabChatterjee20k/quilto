@@ -1,4 +1,4 @@
-import { parseBackground, photoZoomLimits } from "@quilto/engine";
+import { parseBackground, parsePhotoStyle, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./background-worker.ts";
 import { canvasSizes, cornersChoice, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -63,6 +63,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   gap: (value) => (value === "auto" ? value : number(value, 0, widestGap)),
   margin: (value) => number(value, 0, widestMargin),
   corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
+  photoStyle: (value) => {
+    const parsed = parsePhotoStyle(value);
+    if (!parsed.ok) throw new Unreadable();
+    return parsed.photoStyle;
+  },
   background: (value): Background => {
     const parsed = parseBackground(value);
     if (!parsed.ok) throw new Unreadable();
