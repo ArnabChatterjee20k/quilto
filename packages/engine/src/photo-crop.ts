@@ -39,7 +39,7 @@ function partStart(whole: number, part: number, usualLoss: number, point: number
 /**
  * The crop after dragging a photo inside its frame, so the photo follows the pointer.
  * `photo` is as it was when the drag began, and `dx` and `dy` are the whole way since then, in CSS pixels on screen.
- * `frame` is the size of its placement and `angle` its turn in clockwise degrees.
+ * `frame` is the size of its `photoArea`, which is its placement without a drawn frame, and `angle` its turn in clockwise degrees.
  * At the photo's edge the point is that edge, 0 or 1, so what was dragged into view there still shows in every other
  * frame shape. Zooming in then stays at that edge too.
  * A direction in which the frame already shows the whole photo keeps its old point, also when that is unset.

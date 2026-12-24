@@ -1,6 +1,7 @@
 import { fitView, placePhotos, type Collage, type PhotoCrop } from "@quilto/engine";
 import { createRenderer, THUMBNAIL_SIZE, type RendererStats, type SharperCopy } from "../../src/index.ts";
 import { backgroundChecks } from "./backgrounds.ts";
+import { photoStyleChecks } from "./photo-styles.ts";
 import {
   BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage,
   photo, RED, WHITE, YELLOW, type Color, type Stage,
@@ -859,7 +860,8 @@ const checks: Record<string, () => Promise<void>> = {
     await stage.set("a", photo(64, 64, () => RED));
     stage.renderer.setView({ scale: 1, offsetX: 20.5, offsetY: 20.5 });
     const show = (showsOutside?: boolean) => {
-      stage.renderer.setCollage(collageOf(50, 50), ["a"], Float32Array.of(-15, 10, 80, 20), undefined, undefined, showsOutside);
+      const placement = [-15, 10, 80, 20] as const;
+      stage.renderer.setCollage(collageOf(50, 50), ["a"], Float32Array.from(placement), undefined, undefined, showsOutside ? { index: 0, placement } : undefined);
       return stage.pixels();
     };
     const clipped = show();
@@ -877,7 +879,8 @@ const checks: Record<string, () => Promise<void>> = {
     const show = (canvasAt: number, canvasSize: number, angle: number, gap: number) => {
       stage.renderer.setView({ scale: 1, offsetX: canvasAt, offsetY: canvasAt });
       const collage = collageOf(canvasSize, canvasSize, { gap, cornerRadius: gap, background: [0, 0, 0, 0] });
-      stage.renderer.setCollage(collage, ["a"], Float32Array.of(50 - canvasAt, 60 - canvasAt, 100, 80), Float32Array.of(angle), undefined, true);
+      const placement = [50 - canvasAt, 60 - canvasAt, 100, 80] as const;
+      stage.renderer.setCollage(collage, ["a"], Float32Array.from(placement), Float32Array.of(angle), undefined, { index: 0, placement });
       return stage.pixels();
     };
     for (const angle of [0, 90, 30]) {
@@ -1186,6 +1189,9 @@ const checks: Record<string, () => Promise<void>> = {
       stage.renderer.draw();
       stage.renderer.setBackground({ kind: "mesh", points: [{ x: 0, y: 0, color: [1, 0, 0, 1] }, { x: 1, y: 1, color: [0, 0, 1, 1] }], grain: 0 });
       stage.renderer.draw();
+      stage.renderer.setCollage(
+        collageOf(300, 300, { photoStyle: { shadow: { strength: 0.3, softness: 20, distance: 5 }, frame: { kind: "print", width: 9 } } }), ["large"], grid(1, 1, 200, 200));
+      stage.renderer.draw();
       stage.renderer.dispose();
       for (const kind of kinds) {
         if (!calls?.[`create${kind}`]) throw new Error(`no ${kind} was created`);
@@ -1200,7 +1206,7 @@ const checks: Record<string, () => Promise<void>> = {
 
 async function runChecks(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
-  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks })) {
+  for (const [name, check] of Object.entries({ ...checks, ...backgroundChecks, ...photoStyleChecks })) {
     let problem = "";
     try {
       await check();

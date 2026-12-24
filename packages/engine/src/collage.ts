@@ -1,4 +1,5 @@
 import type { Background, Color } from "./background.ts";
+import type { PhotoStyle } from "./photo-style.ts";
 
 /** A photo in the collage. Width and height are upright pixels, after EXIF rotation. */
 export interface Photo {
@@ -67,7 +68,15 @@ export interface FeatureLayout {
   readonly at: "corner" | "center";
 }
 
-export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout;
+/**
+ * Slightly turned, overlapping photos, like prints on a table. They cover the area inside the margin, and only
+ * corners hang over it. They have no gap. `placeLayout` also gives the angles.
+ */
+export interface ScatterLayout {
+  readonly kind: "scatter";
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
@@ -76,13 +85,15 @@ export interface Collage {
   readonly margin: number;
   readonly gap: number;
   readonly cornerRadius: number;
+  /** Shadows and frames. Without it photos have neither. */
+  readonly photoStyle?: PhotoStyle;
   /** A plain color is short for a solid background without grain. */
   readonly background: Background | Color;
 }
 
 /**
  * Where each photo goes, in photo order: x, y, width, height for photo i start at index i * 4.
- * Canvas pixels, origin at the top left. Photos fill their rectangle. Unless a photo has its own crop, the sides are cropped equally;
+ * Canvas pixels, origin at the top left. Photos fill their rectangle, or what a frame leaves of it: see `photoArea`. Unless a photo has its own crop, the sides are cropped equally;
  * when height is lost, a third comes off the top and two thirds off the bottom, because heads are usually near the top.
  */
 export type Placements = Float32Array;
@@ -117,7 +128,7 @@ export interface Arrangement {
   readonly tiles: readonly Tile[];
 }
 
-/** An arrangement on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
+/** An arrangement or a layout on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
 export interface TilePlacements {
   readonly photoIds: readonly string[];
   /** Each tile before it is turned around its center. */
