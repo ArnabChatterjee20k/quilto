@@ -1227,6 +1227,33 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
+/* With Make large in it, the toolbar fits in one row from 480px on. */
+@container (width < 1120px) {
+  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+    column-gap: 0;
+
+    & button {
+      padding: 0 9px;
+    }
+
+    & [data-photo="arrange"] span,
+    & [aria-pressed="true"] ~ [data-photo="lock"] {
+      display: none;
+    }
+  }
+}
+
+@container (width < 700px) {
+  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+    max-width: calc(100% - 24px);
+    margin: 0 auto;
+  }
+
+  #photo-toolbar:not([hidden]):has([data-photo="enlarge"]:not([hidden])) ~ #zoom {
+    display: none;
+  }
+}
+
 @container (width < 800px) {
   #photo-toolbar {
     column-gap: 0;

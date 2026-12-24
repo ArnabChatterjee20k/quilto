@@ -279,8 +279,9 @@ function fit(): void {
 function fittedView(): View {
   const { clientWidth: width, clientHeight: height } = stage;
   const side = width < 600 ? 16 : 28;
-  // The toolbar has more buttons in these layouts, in two rows if the window is narrow.
-  const bottom = (editing.choices.isFreeform || editing.choices.layout.kind === "feature") && width < 800 ? 124 : width < 600 ? 72 : 88;
+  // Below this, the buttons of the toolbar need two rows. These layouts have more of them.
+  const twoRowsBelow = editing.choices.isFreeform ? 800 : editing.choices.layout.kind === "feature" ? 480 : 0;
+  const bottom = width < twoRowsBelow ? 124 : width < 600 ? 72 : 88;
   const fitted = fitView(collageNow().canvas, { width: width - side * 2, height: height - side - bottom }, 0);
   return { scale: fitted.scale, offsetX: fitted.offsetX + side, offsetY: fitted.offsetY + side };
 }
