@@ -47,6 +47,8 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   let looked: { readonly size: ChosenSize; readonly unit: SizeUnit } | undefined;
   /** Numbers that wait for the other side, so that the collage doesn't become a strip in between. The last one typed comes last. */
   let typed: readonly { readonly side: "width" | "height"; readonly value: number }[] = [];
+  /** The size they were typed for. It can be one that isn't shown yet. */
+  let typedFor: ChosenSize | undefined;
 
   const inOwnNumbers = (size: ChosenSize) => (typeof size === "string" ? inUnit(canvasOf(size), sheetOf(size), sheetOf(size) ? "cm" : "px") : size);
   /** In the numbers that the fields show. */
@@ -81,7 +83,9 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     for (const [type, isPressed] of [["keydown", true], ["keyup", false], ["focusout", false]] as const)
       fields[side].addEventListener(type, ({ key }: Partial<KeyboardEvent>) => setStep(fields[side], isPressed && /^(Arrow|Page)/.test(key ?? "")), { capture: true });
     createTypedNumber(fields[side], { maximumFractionDigits: 2, useGrouping: false }, (value, isStep) => {
-      typed = [...typed.filter((number) => number.side !== side), { side, value }];
+      const { size } = editing.choices;
+      typed = [...(typedFor === size ? typed.filter((number) => number.side !== side) : []), { side, value }];
+      typedFor = size;
       if (isStep) takeTyped(label);
     }, {
       with: Object.values(fields),
@@ -142,7 +146,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
       const { size } = choices;
       if (size === shown) return;
       shown = size;
-      typed = [];
+      if (size !== typedFor) typed = [];
       const own = asSeen(size);
       if (typeof size !== "string") lastOwn = size;
       const isListed = (name: string | undefined) => listed.some(({ value }) => value === name);
@@ -150,7 +154,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
       const tile = typeof size === "string" && isListed(size) ? size : isListed(other) ? other! : "own";
       if (tiles.value !== tile) tiles.value = tile;
       if (unit.value !== own.unit) unit.value = own.unit;
-      showNumbers(own);
+      showNumbers(typed.reduce((numbers, { side, value }) => ({ ...numbers, [side]: value }), own));
       turn.disabled = own.width === own.height;
       showShape(element("own-shape"), tile === "own" ? own : lastOwn ?? own);
       for (const item of listed) {
