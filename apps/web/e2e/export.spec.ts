@@ -707,6 +707,31 @@ test("a canceled export saves nothing and leaves nothing behind, and the next on
   await exportPicture(page, "PNG", "Quick share");
 });
 
+test("canceling stops all workers that change the colors of a poster, and the next one is saved", async ({ page }) => {
+  await page.route(/adjusting-worker/, (route) => route.fulfill({
+    contentType: "text/javascript", // Never done.
+    body: `const alive = new BroadcastChannel("alive"); const name = Math.random(); setInterval(() => alive.postMessage(name), 50);`,
+  }));
+  await page.evaluate(() => {
+    const alive = Object.assign(window, { alive: new Set<number>() }).alive;
+    new BroadcastChannel("alive").onmessage = ({ data }) => alive.add(data);
+  });
+  const workersAlive = async () => {
+    await page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.clear());
+    await page.waitForTimeout(1000);
+    return page.evaluate(() => (window as unknown as { alive: Set<number> }).alive.size);
+  };
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
+  await startExport(page, "JPEG", "Large print");
+  await expect.poll(workersAlive, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(workersAlive).toBe(0);
+  await page.unrouteAll();
+  await exportPicture(page, "JPEG", "Large print");
+});
+
 test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
