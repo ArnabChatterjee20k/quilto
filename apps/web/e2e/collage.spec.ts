@@ -619,10 +619,11 @@ test.describe("on a phone", () => {
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#photo-toolbar")).toBeVisible();
+    await page.addStyleTag({ content: "#photo-toolbar button { letter-spacing: 0.012em }" }); // Letters are about 2% wider on some devices.
     for (const layout of ["Rows", "Rows, locked", "Freeform, locked"]) {
       if (layout === "Rows, locked") await page.getByRole("button", { name: "Lock place" }).click(); // Unlock is longer.
       if (layout === "Freeform, locked") await page.getByRole("button", { name: "Move and resize" }).click();
-      for (const width of [320, 346, 360, 375, 383, 384, 390, 412, 430, 440]) {
+      for (const width of [320, 346, 359, 360, 375, 384, 389, 390, 399, 400, 412, 430, 440, 459, 460]) {
         await page.setViewportSize({ width, height: 664 });
         await nextFrame(page);
         const { hiddenPart, count, left, right } = await page.locator("#photo-toolbar").evaluate((bar) => {
