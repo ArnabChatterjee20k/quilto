@@ -1,5 +1,5 @@
 import { collagePresets, spacesOf } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollagePreset, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollagePreset, CollageText, Layout, Photo, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -38,6 +38,8 @@ export interface CollageChoices {
   readonly photoStyle: PhotoStyle;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
+  /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
+  readonly texts: readonly CollageText[];
 }
 
 export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
@@ -68,11 +70,12 @@ export const startingChoices: CollageChoices = {
   corners: 0,
   photoStyle: {},
   background: solid("#ffffff"),
+  texts: [],
 };
 
-/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it. */
-export function backgroundWithoutPhotos({ background }: CollageChoices): Background {
-  return background.kind === "photo" || background.kind === "image" ? startingChoices.background : background;
+/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text on it. */
+export function withoutPersonalThings({ background }: CollageChoices): Pick<CollageChoices, "background" | "texts"> {
+  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts };
 }
 
 export const widestGap = 50;

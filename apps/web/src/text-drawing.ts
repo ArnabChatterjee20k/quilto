@@ -1,4 +1,4 @@
-import { breakLines, textLimits } from "@quilto/engine";
+import { breakLines, textLimits, widthsNeeded } from "@quilto/engine";
 import type { CanvasSize, CollageText, TextLine, View } from "@quilto/engine";
 import { cssFont, fontShapes, loadedFileCount } from "./text-fonts.ts";
 
@@ -26,10 +26,11 @@ const SHADOW_BLURS = [0.4 * EM, 0.14 * EM];
 const SHADOW_DOWN = 0.02 * EM;
 /** How far the wide one can be seen. */
 const SHADOW_REACH = 0.7 * EM;
+const ROOM_STEP = EM / 200;
 /** For one shadow, 2 MB. A long text gets a coarser one. */
 const MOST_SHADOW_PIXELS = 500_000;
-/** Kept lines and shadows: one for each text there can be. Each frame of a drag that changes a text's shape adds one. */
-const MOST_KEPT = textLimits.texts;
+/** Kept lines and shadows: one for each text there can be, and some for the shapes that a drag has just left. */
+const MOST_KEPT = textLimits.texts + 10;
 
 /** Neither depends on a text's place or turn, or on the view. */
 const keptLines = new Map<string, readonly TextLine[]>();
@@ -39,6 +40,29 @@ const measuring = new OffscreenCanvas(1, 1).getContext("2d")!;
 
 export function textFrame(text: CollageText, canvas: CanvasSize): TextFrame {
   return frameOf(text, canvas, linesOf(text).length);
+}
+
+/** How a text fills its frame. Widths are shares of the canvas's width, with the space beside the letters. */
+export interface TextFit {
+  readonly lineCount: number;
+  /** A line ends where the person didn't end it. */
+  readonly isBroken: boolean;
+  /** Its widest line. */
+  readonly width: number;
+  /** What it needs to break no word, and to break no line. */
+  readonly widthForWords: number;
+  readonly widthForLines: number;
+}
+
+export function textFit(text: CollageText): TextFit {
+  const lines = linesOf(text);
+  prepare(measuring, text);
+  const needed = widthsNeeded(text.words, (words) => measuring.measureText(words).width);
+  const share = (width: number) => ((width + PADDING_X * 2 + ROOM_STEP) * text.size) / EM; // `roomOf` can round it down.
+  return {
+    lineCount: lines.length, isBroken: lines.length > text.words.split("\n").length,
+    width: share(Math.max(...lines.map(({ width }) => width))), widthForWords: share(needed.word), widthForLines: share(needed.paragraph),
+  };
 }
 
 /**
@@ -147,14 +171,19 @@ function linesOf(text: CollageText): readonly TextLine[] {
   });
 }
 
-const roomOf = ({ width, size }: CollageText) => (width / size) * EM - PADDING_X * 2;
+/** Rounded, so that making a text and its frame larger together keeps its lines and shadow. */
+const roomOf = ({ width, size }: CollageText) => Math.round(((width / size) * EM - PADDING_X * 2) / ROOM_STEP) * ROOM_STEP;
 
 /** Everything that decides where its letters are. Loaded fonts change it too. */
 const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, roomOf(text), loadedFileCount()]);
 
 function kept<T>(all: Map<string, T>, key: string, make: () => T): T {
   const known = all.get(key);
-  if (known) return known;
+  if (known) {
+    all.delete(key); // Moves to the end, so what is still used isn't the oldest.
+    all.set(key, known);
+    return known;
+  }
   if (all.size >= MOST_KEPT) all.delete(all.keys().next().value!);
   const made = make();
   all.set(key, made);

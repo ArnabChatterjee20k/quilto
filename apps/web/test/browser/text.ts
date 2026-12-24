@@ -1,4 +1,4 @@
-import { textFonts } from "@quilto/engine";
+import { textFonts, textLimits } from "@quilto/engine";
 import type { Color, CollageText, TextBacking } from "@quilto/engine";
 import { drawTexts, textFrame } from "../../src/text-drawing.ts";
 import { cssFont, loadTextFonts } from "../../src/text-fonts.ts";
@@ -99,6 +99,21 @@ export const textChecks: Record<string, () => Promise<void>> = {
     const after = await drawn([text]);
     const fresh = await drawn([{ ...text, words: `${text.words} ` }]); // The space can't be seen, but nothing is kept for these words.
     expect(different(after, fresh, 8) === 0, "old lines or an old shadow are still used");
+  },
+  "texts: another width for one of as many as there can be makes only its own shadow again": async () => {
+    const texts = Array.from({ length: textLimits.texts }, (_, i) => ({ ...plain, id: `${i}`, words: `Text ${i}`, y: i / 50, backing: backings[1]! }));
+    await drawn(texts);
+    const RealCanvas = window.OffscreenCanvas;
+    let made = 0;
+    window.OffscreenCanvas = class extends RealCanvas {
+      constructor(width: number, height: number) {
+        super(width, height);
+        made++;
+      }
+    };
+    for (let i = 1; i <= 20; i++) await drawn(texts.with(7, { ...texts[7]!, width: 0.7 + i / 100 }));
+    window.OffscreenCanvas = RealCanvas;
+    expect(made === 40, `it made ${made} canvases for 20 pictures and 20 shadows`);
   },
   "texts: every font is drawn as itself, not as the device's font": async () => {
     const lettersIn = (cssFont: string) => {
