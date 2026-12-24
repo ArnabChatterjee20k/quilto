@@ -627,12 +627,12 @@ const leave = createLeaving({
 }, announce);
 // Its tab may be closed next. While somebody edits, no time goes into this picture.
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && !isLeaving && void keepPictureOfCollage());
-const showCollages = createCollageList({
+const collageList = createCollageList({
   open: (id) => void leave(() => goTo(id)),
   delete: (collage) => keeping.deleteOther(collage),
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, showCollages, (state) => {
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state);
   showKeptWithoutGraphics();
   askBeforeLosing();
@@ -653,6 +653,7 @@ async function bringBack(): Promise<void> {
   });
   clearTimeout(timer);
   element("opening").hidden = true;
+  if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
   try {
     showOpened(opened);
@@ -901,7 +902,7 @@ function afterStep(text: string): void {
 function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
-  if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
+  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !focused.checkVisibility()) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
