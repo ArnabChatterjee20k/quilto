@@ -301,7 +301,7 @@ test("arrow keys move over the collage, but typing a color doesn't", async ({ pa
   await expect.poll(() => zoomLevel(page)).toBeGreaterThan(fitted);
   const closer = await zoomLevel(page);
   await openSection(page, "Background");
-  await page.getByText("Your own color").click();
+  await page.locator("#background-color").getByText("Your own color").click();
   await page.getByRole("textbox").focus();
   for (const key of ["-", "+", "0"]) {
     await page.keyboard.press(key);
@@ -552,7 +552,7 @@ test.describe("on a phone", () => {
       const toolbar = (await page.locator("#photo-toolbar").boundingBox())!;
       expect(toolbar.height).toBeLessThan(64);
       const names = await page.locator("#photo-toolbar button:visible").evaluateAll((all) => all.map((button) => button.ariaLabel ?? button.textContent));
-      expect(names).toEqual(["Swap", "Lock place", "Crop", "Bring to front", "Send to back", "Remove", "Done"]);
+      expect(names).toEqual(["Swap", "Lock place", "Crop", "Replace with another photo", "Bring to front", "Send to back", "Remove", "Done"]);
       const done = page.getByRole("button", { name: "Done" });
       for (const name of names) {
         // Its middle takes a tap once it is scrolled to, and Done is there all the time.
@@ -595,7 +595,7 @@ test.describe("on a phone", () => {
       return `${button.dataset.photo}${isInSight ? "" : " is partly hidden"}`;
     });
     const seen: string[] = [];
-    for (const [key, count] of [["Tab", 5], ["Shift+Tab", 4]] as const) {
+    for (const [key, count] of [["Tab", 6], ["Shift+Tab", 5]] as const) {
       for (let i = 0; i < count; i++) {
         await page.keyboard.press(key);
         await nextFrame(page);
@@ -603,7 +603,7 @@ test.describe("on a phone", () => {
       }
     }
     // Front and back can't be used on this photo.
-    expect(seen).toEqual(["swap", "lock", "crop", "remove", "done", "remove", "crop", "lock", "swap"]);
+    expect(seen).toEqual(["swap", "lock", "crop", "replace", "remove", "done", "remove", "replace", "crop", "lock", "swap"]);
   });
 
   test("Make large is in the same one row", async ({ page }) => {
@@ -833,32 +833,53 @@ test.describe("on a phone", () => {
     await expect(page.locator("#photo-toolbar")).toBeHidden();
   });
 
-  test("a finger that moved early pans, also when a busy page notices the time before the move", async ({ page }) => {
-    await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
-    await importFinished(page, "4 photos");
-    const [first] = (await photoMiddles(page, 4)) as [Point, Point];
-    const { lift } = await fingers(page);
-    /** Then the page is busy for longer than a rest takes, and hears of the move right after its timers. */
-    const press = (move: Point | undefined) =>
-      page.locator("#collage").evaluate((collage, { from, move }) => {
-        const send = (type: string, { x, y }: Point) => collage.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "touch", bubbles: true }));
-        send("pointerdown", from);
-        if (move) setTimeout(() => send("pointermove", move), 351);
-        for (const start = performance.now(); performance.now() - start < 500; );
-      }, { from: first, move });
-    const carried = page.locator("#carried-photo");
-    await press(undefined);
-    await expect(carried).toBeVisible();
-    await lift(1, first.x, first.y);
-    await expect(carried).toBeHidden();
-    await page.getByRole("button", { name: "Done" }).click();
+  for (const layout of ["Rows", "Freeform"])
+    test(`${layout}: a late move decides by its own time whether the finger rested, and takes a wrong pick-up back`, async ({ page }) => {
+      await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+      await importFinished(page, "4 photos");
+      const [first, second] = (await photoMiddles(page, 4)) as [Point, Point];
+      await showSettings(page);
+      await page.getByRole("radio", { name: layout }).click();
+      await page.touchscreen.tap(second.x, second.y);
+      const [toolbar, undo] = [page.locator("#photo-toolbar"), page.locator("#undo")];
+      await expect(toolbar).toBeVisible();
+      const place = async (selector: string) => {
+        await expect(page.locator(selector)).toBeVisible(); // It comes a frame after the toolbar.
+        await nextFrame(page);
+        return (await page.locator(selector).boundingBox())!;
+      };
+      const before = await place("#picked-ring");
+      const steps = (await undo.getAttribute("title"))!;
+      const { lift } = await fingers(page);
+      /** The finger moves this long after the press, but the page only hears of it once it has picked the photo up. */
+      const swipe = async (restedFor: number) => {
+        await page.locator("#collage").evaluate((collage, { from, restedFor }) => {
+          const make = (type: string, x: number, coalescedEvents: PointerEvent[] = []) =>
+            new PointerEvent(type, { pointerId: 1, clientX: x, clientY: from.y, pointerType: "touch", bubbles: true, coalescedEvents });
+          collage.dispatchEvent(make("pointerdown", from.x));
+          for (const start = performance.now(); performance.now() - start < restedFor; );
+          Object.assign(window, { lateMove: make("pointermove", from.x + 60, [make("pointermove", from.x + 2), make("pointermove", from.x + 30), make("pointermove", from.x + 60)]) });
+        }, { from: first, restedFor });
+        await expect(toolbar).toBeHidden(); // Something is carried.
+        await page.locator("#collage").evaluate((collage) => collage.dispatchEvent((window as unknown as { lateMove: Event }).lateMove));
+        await nextFrame(page);
+      };
 
-    await press({ x: first.x + 60, y: first.y });
-    await expectColors(page, [[{ x: first.x + 60, y: first.y }, colors[0]!]]);
-    await expect(carried).toBeHidden();
-    await lift(1, first.x + 60, first.y);
-    await expect(page.locator("#photo-toolbar")).toBeHidden();
-  });
+      await swipe(100);
+      await expect(toolbar).toBeVisible();
+      const after = await place("#picked-ring");
+      expect(after.x).toBeCloseTo(before.x + 60, 0);
+      expect(after.y).toBeCloseTo(before.y, 0);
+      await lift(1, first.x + 60, first.y);
+      await expect(undo).toHaveAttribute("title", steps);
+
+      await page.keyboard.press("0");
+      await swipe(400);
+      await expect(toolbar).toBeHidden();
+      await lift(1, first.x + 60, first.y);
+      await expect(toolbar).toBeVisible();
+      expect((await place("#picked-ring")).x).toBeLessThan(before.x - 20); // The first photo is picked now.
+    });
 
   test("presets scroll sideways and a tap chooses one", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
@@ -1205,11 +1226,13 @@ test("a hidden folder the person picks themselves is read, without the hidden on
 
     await page.locator("#choose-folder").setInputFiles(picked);
     await importFinished(page, "1 photo");
+    await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
     await expectPhotoColors(page, colors.slice(0, 1));
 
     await page.getByRole("button", { name: "Start over" }).click();
     await drop(page, [picked, join(folder, ".DS_Store")]);
     await importFinished(page, "1 photo");
+    await previewsDrawn(page);
     await expectPhotoColors(page, colors.slice(0, 1));
     await expect(page.locator("#skipped")).toBeHidden();
   } finally {
@@ -1592,6 +1615,7 @@ for (const [takeBack, bringBack] of [["Undo", "Redo"], ["Start over", "Undo"]] a
     await press(page, bringBack);
     await importFinished(page, "1 photo");
     await expect(page.locator("#skipped li")).toHaveText(["a.mp4", "b.mp4"]);
+    await previewsDrawn(page); // Until then, a screenshot can take seconds on a slow machine.
     await expectPhotoColors(page, [colors[0]!]);
   });
 }
@@ -1827,7 +1851,7 @@ test("Ctrl+Z in the color field undoes typing, not the collage", async ({ page }
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
   await openSection(page, "Background");
-  await page.getByText("Your own color").click();
+  await page.locator("#background-color").getByText("Your own color").click();
   await page.getByRole("textbox").press("a");
   await page.keyboard.press("Control+z");
   await nextFrame(page);
@@ -2122,7 +2146,7 @@ test("spacing gets smaller with many photos for presets and Shuffle, but not in 
   await preset(page, "Sunshine").click();
   await expect(page.locator("#layout-summary")).toHaveText("Mosaic, gap 13");
   await preset(page, "Pebbles").click();
-  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 40"); // 80 with up to 24 photos.
+  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 40 · soft shadow"); // 80 with up to 24 photos.
   await preset(page, "Gallery").click();
   await page.evaluate(() => (Math.random = () => 0.5));
   await page.getByRole("button", { name: "Shuffle" }).click();
@@ -3628,6 +3652,40 @@ test("a padlock is never beside the collage", async ({ page }) => {
     [{ x: middle.x + width / 2 - 17, y: y - height / 2 + 19 }, "#161617"],
     [{ x: middle.x - width / 2 + 17, y: y - height / 2 + 19 }, "#f4f3f1"],
   ]);
+});
+
+test("a turned photo in a paper frame is outlined where it shows, and follows the pointer while it is cropped", async ({ page }) => {
+  await startWithOnePhoto(page);
+  await openSection(page, "Photo style");
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  const ring = await boxOf(page, "#picked-ring");
+  await dragHandle(page, "turn", { x: ring.height / 2 + 30, y: ring.height / 2 + 30 });
+  const paper = await boxOf(page, "#picked-ring");
+  expect(paper.width / paper.height).toBeCloseTo(ring.height / ring.width, 1); // By a quarter.
+  await page.getByRole("button", { name: "Crop" }).click();
+  await page.locator("#crop-toolbar").getByRole("slider").focus();
+  for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowRight");
+  await nextFrame(page);
+  const [frame, whole] = [await boxOf(page, "#crop-frame"), await boxOf(page, "#crop-whole")];
+  expect(whole.width).toBeGreaterThan(frame.width + 40);
+  await drag(page, middleOf(frame), { x: middleOf(frame).x + 15, y: middleOf(frame).y - 10 });
+  await nextFrame(page);
+  const moved = await boxOf(page, "#crop-whole");
+  expect(Math.abs(moved.x - whole.x - 15)).toBeLessThan(1);
+  expect(Math.abs(moved.y - whole.y + 10)).toBeLessThan(1);
+
+  const zoom = await zoomLevel(page);
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.keyboard.press("Escape");
+  await nextFrame(page);
+  expect(await zoomLevel(page)).toBe(zoom); // So that the outline can be compared with what is drawn now.
+  const { x, y } = middleOf(frame);
+  const [left, right, top, bottom] = [frame.x, frame.x + frame.width, frame.y, frame.y + frame.height];
+  await expectColors(page, [
+    ...[{ x: left + 3, y }, { x: right - 3, y }, { x, y: top + 3 }, { x, y: bottom - 3 }].map((point) => [point, colors[0]!] as const),
+    ...[{ x: left - 3, y }, { x: right + 2, y }, { x, y: top - 2 }, { x, y: bottom + 2 }].map((point) => [point, "#fbf9f2"] as const),
+  ]);
+  expect(left - paper.x).toBeGreaterThan((paper.x + paper.width - right) * 1.5); // The wide edge was below the photo.
 });
 
 test("the padlock of a turned photo is in the first of its own corners that is on the collage", async ({ page }) => {

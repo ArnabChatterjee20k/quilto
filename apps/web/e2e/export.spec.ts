@@ -66,6 +66,18 @@ test("a collage saved with a preset is what is on screen", async ({ page }) => {
     });
 });
 
+test("a collage saved with a frame, a shadow and other colors is what is on screen", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  await page.locator("#shadow").getByRole("radio", { name: "Strong" }).click();
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+  await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click({ timeout: 20_000 });
+  await expectSavedAsShown(page, 0.002);
+});
+
 test("previews show turned photos in paper frames, a large photo in the middle and shadows on a blurred photo as the collage does, with a cropped one", async ({ page }) => {
   test.setTimeout(90_000); // All previews are drawn first.
   await choose(page, await generatePhotos(page, photos));
@@ -1085,6 +1097,18 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator("#share-saved")).toHaveText("Share");
     await undo(page);
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
+    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
+    expect(await shared(page)).toEqual([]);
+  });
+
+  test("a finished picture can't be shared once a photo in it was replaced", async ({ page }) => {
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("Your collage is ready to share");
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Replace with another photo" }).tap()]);
+    await chooser.setFiles((await generatePhotos(page, [{ name: "new.jpg", width: 300, height: 200, color: "#101010" }]))[0]!);
+    await expect(page.locator(result)).toContainText(outdated);
     await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
     expect(await shared(page)).toEqual([]);
   });

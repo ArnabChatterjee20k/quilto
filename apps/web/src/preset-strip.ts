@@ -135,7 +135,7 @@ export function createPresetStrip(
     const staying = enlargedPhotoId !== null && photos[0]?.id === enlargedPhotoId ? [...choices.lockedPhotoIds, enlargedPhotoId] : choices.lockedPhotoIds;
     const shuffled = (): Partial<CollageChoices> => ({
       ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
-      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {} }),
+      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
     });
     let next = shuffled();
     // A look can differ in what nobody sees, like the corners of hexagons.

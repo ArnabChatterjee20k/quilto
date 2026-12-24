@@ -95,6 +95,8 @@ export function createTextPicking(
   let draftFitsFiles = 0;
   let drag: { readonly label: string; readonly text: CollageText; readonly handle: FrameHandle | undefined; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
   let guides: readonly SnapGuide[] = [];
+  /** Picks again what was picked before the last `pickUp`. */
+  let pickAgain = () => {};
   let heldKey: string | undefined;
   /** The picked text when the key went down. */
   let heldFrom: CollageText | undefined;
@@ -372,6 +374,16 @@ export function createTextPicking(
     void loadTextFonts(all).then(() => wasMissing && onFontsArrived(), () => undefined).then(requestFrame); // Others can have arrived.
   }
 
+  function putBack(): void {
+    if (!drag) return photos.putBack();
+    draft &&= drag.draft;
+    drag = undefined;
+    guides = [];
+    editing.cancelDrag();
+    editing.endDrag();
+    requestFrame();
+  }
+
   function draw(view: View): void {
     // A photo that is being cropped is over everything.
     const texts = photos.isCropping ? [] : textsOf(editing.choices);
@@ -439,6 +451,12 @@ export function createTextPicking(
       }
     },
     pickUp(at, source) {
+      const [idBefore, draftBefore, pickPhotoAgain] = [pickedId, draft, photos.rememberPick()];
+      pickAgain = () => {
+        pickPhotoAgain();
+        [pickedId, draft] = [idBefore, draftBefore];
+        requestFrame();
+      };
       const reach = reachOf(source);
       const handle = handleOfPicked(at, reach);
       const id = handle ? pickedId : photos.needsPress || photos.hasHandleAt(at, source) ? undefined : idAt(at);
@@ -461,14 +479,10 @@ export function createTextPicking(
       if (drag) endDrag();
       else photos.drop();
     },
-    putBack() {
-      if (!drag) return photos.putBack();
-      draft &&= drag.draft;
-      drag = undefined;
-      guides = [];
-      editing.cancelDrag();
-      editing.endDrag();
-      requestFrame();
+    putBack,
+    takeBackPickUp() {
+      putBack();
+      pickAgain();
     },
     startPinch: photos.startPinch,
     pinch: photos.pinch,
