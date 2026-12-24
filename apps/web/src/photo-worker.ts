@@ -3,12 +3,16 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
+import { openCopy } from "./small-copies.ts";
+import type { KeptCopy } from "./small-copies.ts";
 
 /** Asks for a thumbnail, or for `copy` when there is one. */
 export interface PhotoRequest {
   readonly photoId: string;
   readonly file: File;
   readonly copy?: SharperCopy;
+  /** From an earlier import, for a thumbnail. */
+  readonly kept?: KeptCopy;
 }
 
 /** `width` and `height` are the original's upright pixels. Thumbnails come with a `sample`. A file that can't be read has no bitmap. */
@@ -24,10 +28,23 @@ export interface SmallCopy {
   readonly width: number;
   readonly height: number;
   readonly sample: Thumbnail;
+  /** It was not made now. */
+  readonly wasKept: boolean;
 }
 
 addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
-  const decoded = await decode(data);
+  const bitmap = data.kept && (await openCopy(data.kept));
+  if (data.kept && bitmap) {
+    const { photoId, kept: { small, width, height } } = data;
+    const sample = sampleOf(bitmap);
+    postMessage({ photoId, bitmap, width, height, sample } satisfies DecodedPhoto, { transfer: [bitmap] });
+    return postMessage({ photoId, small, width, height, sample, wasKept: true } satisfies SmallCopy);
+  }
+  await makeAnew(data);
+});
+
+async function makeAnew(request: PhotoRequest): Promise<void> {
+  const decoded = await decode(request);
   if (!decoded.bitmap || !decoded.sample) return postMessage(decoded, { transfer: decoded.bitmap ? [decoded.bitmap] : [] });
   const { photoId, bitmap, width, height, sample } = decoded;
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -35,8 +52,8 @@ addEventListener("message", async ({ data }: MessageEvent<PhotoRequest>) => {
   postMessage(decoded, { transfer: [bitmap] });
   const isOpaque = sample.pixels.every((value, i) => i % 4 !== 3 || value === 255);
   const small = await canvas.convertToBlob(isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
-  postMessage({ photoId, small: new Uint8Array(await small.arrayBuffer()), width, height, sample } satisfies SmallCopy);
-});
+  postMessage({ photoId, small: new Uint8Array(await small.arrayBuffer()), width, height, sample, wasKept: false } satisfies SmallCopy);
+}
 
 async function decode({ photoId, file, copy }: PhotoRequest): Promise<DecodedPhoto> {
   let original: ImageBitmap | undefined;

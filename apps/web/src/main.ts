@@ -30,6 +30,7 @@ import { createPresetStrip } from "./preset-strip.ts";
 import { createSettings } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { middleOf } from "./tile-frame.ts";
@@ -86,11 +87,13 @@ let drawn: DrawnLayout & { indexes: ReadonlyMap<string, number>; placements: Pla
 
 const { soon: requestFrame, whenFree: requestQuietFrame } = createFramePace(drawFrame);
 const renderer = startRenderer();
-const decoder = createPhotoDecoder(({ photoId, ...copy }) => {
+const noteSmallCopy = createSmallCopiesNote(announce);
+const decoder = createPhotoDecoder(({ photoId, wasKept, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
-});
+  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+}, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
