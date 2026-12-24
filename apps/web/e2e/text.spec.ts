@@ -207,6 +207,7 @@ test.describe("on a phone", () => {
     await page.locator("[data-text=done]").tap();
     const [collage, middle] = [await edge(page), { x: start.x, y: start.y + 60 }];
     await swipe(page, middle, { x: middle.x + 40, y: middle.y });
+    await expect(page.locator("#text-ring")).toBeHidden(); // A finger that rests first would pick the text up instead.
     expect((await edge(page)).x).toBeCloseTo(collage.x + 40, 0);
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
     await page.touchscreen.tap(middle.x + 40, middle.y);
