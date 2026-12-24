@@ -778,6 +778,7 @@ test("every layout is back after a reload", async ({ page }) => {
 test("hexagons moved by hand are still hexagons after a reload, also in the previews", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, [0, 1, 2].map((i) => ({ name: `photo-${i}.jpg`, width: 200, height: 200, color: colors[i]! }))));
+  await expect(page.locator("#status")).toHaveText("Added 3 photos");
   await page.getByRole("radio", { name: "Honeycomb" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   await page.locator("#collage").focus();
