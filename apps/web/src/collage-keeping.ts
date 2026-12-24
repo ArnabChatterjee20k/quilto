@@ -11,6 +11,16 @@ const READ_MS = 20_000;
 /** Survives a reload, but is this tab's own. */
 const LAST_ID = "collage";
 
+declare global {
+  interface Window {
+    /**
+     * Set before the page starts by a program that knows better than `navigator.storage` how much room the disk has. Gives
+     * how many bytes of photos may still be kept.
+     */
+    roomToKeep?: () => Promise<number>;
+  }
+}
+
 /** Keeps the collage in this browser, so it is still there after the tab was closed. A worker does all of it. */
 export interface CollageKeeping {
   /**
@@ -97,6 +107,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           written = opened = data.opened.choices;
           resolve({ ...data.opened, pictures });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
+        else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("others" in data) onOthers(data.others, data.leftCount);
         else if ("othersAfterStart" in data) onStartedAnew?.(data.othersAfterStart);
         else show(data.state);
@@ -106,7 +117,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       try {
         lastId = sessionStorage.getItem(LAST_ID) || undefined;
       } catch {}
-      ask({ task: "open", lastId });
+      ask({ task: "open", lastId, asksForRoom: window.roomToKeep !== undefined });
     }),
     noteChange(choices, isDragging) {
       if (choices === (unwritten ?? written)) {

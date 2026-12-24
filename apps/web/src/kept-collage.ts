@@ -1,6 +1,6 @@
 import { collagePresets, parseBackground, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
-import type { SwatchPicture } from "./background-worker.ts";
+import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";

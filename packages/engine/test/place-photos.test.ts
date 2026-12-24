@@ -195,12 +195,37 @@ describe("placePhotos", () => {
     }));
   };
 
-  it("makes three rows of three of 9 mixed photos on 3:2, where uneven rows would cut off more", () => {
-    const canvas = { width: 2400, height: 1600 };
-    for (const shapes of [[4 / 3, 3 / 4], [3 / 2, 2 / 3], [4 / 3, 4 / 3, 3 / 4, 16 / 9], [4 / 3, 3 / 4, 3 / 2, 4 / 3, 2 / 3, 1, 3 / 4, 16 / 9, 4 / 3]]) {
-      const photos = repeated(9, shapes);
-      expect(rowLengths(photos, collage(canvas, "auto", 19)), `${shapes}`).toEqual([3, 3, 3]);
-      expect(worstLoss(photos, collage(canvas, 5, 19))).toBeGreaterThan(worstLoss(photos, collage(canvas, 3, 19)));
+  it("weighs each photo of a grid against the one that loses as much in uneven rows, and heights more than widths", () => {
+    const wide = { width: 2400, height: 1600 }, square = { width: 2160, height: 2160 };
+    const some = (count: number, shape: number) => Array<number>(count).fill(shape);
+    for (const [canvas, shapes, rows] of [
+      // The panoramas lose most in any rows, so they may.
+      [wide, [...some(5, 1), ...some(4, 2.75)], [3, 3, 3]], [square, [...some(14, 2 / 3), ...some(2, 2.75)], [4, 4, 4, 4]],
+      // But that is no excuse for others.
+      [square, [...some(7, 9 / 16), ...some(2, 2.75)], [5, 4]], [square, [...some(12, 9 / 16), ...some(4, 2.75)], [6, 5, 5]],
+      // Here it is widths in uneven rows, but heads in full ones.
+      [wide, [...some(2, 3 / 4), ...some(7, 16 / 9)], [5, 4]],
+    ] as const)
+      expect(rowLengths(repeated(shapes.length, shapes), collage(canvas, "auto", canvas.width * 0.014, canvas.width * 0.056)), `${shapes}`).toEqual(rows);
+  });
+
+  it("doesn't cut the heads off upright photos for full rows, also when a panorama or landscapes lose as much in uneven rows", () => {
+    const canvas = { width: 2400, height: 1600 }, por = 900 / 1100, close = 3 / 4, high = 9 / 16, wide = 3 / 2, pano = 2.75;
+    for (const [shapes, uneven] of [
+      [[close, wide, por, por, pano, wide, close, wide, por], [5, 4]],
+      [[close, wide, por, por, pano, wide, close, wide, por, close, por, wide, high, por, wide, close], [6, 5, 5]],
+      [[close, wide, 5 / 3, por, pano, 5 / 8, close, wide, por], [5, 4]],
+      [[pano, close, close, close, close, close, close, close, close], [5, 4]],
+      [[4 / 3, close], [5, 4]], [[wide, 2 / 3], [5, 4]], [[4 / 3, close, wide, 4 / 3, 2 / 3, 1, close, 16 / 9, 4 / 3], [5, 4]],
+    ] as const) {
+      const count = Math.max(9, shapes.length);
+      const photos = repeated(count, shapes);
+      const settings = collage(canvas, "auto", 34, 134);
+      expect(rowLengths(photos, settings), `${shapes}`).toEqual(uneven);
+      expect(Math.max(...heightLost(photos, settings)), `${shapes}`).toBeLessThan(0.45);
+      expect(Math.max(...heightLost(photos, collage(canvas, Math.sqrt(count), 34, 134)))).toBeGreaterThan(0.45);
+      // In any order.
+      for (let i = 1; i < count; i++) expect(rowLengths([...photos.slice(i), ...photos.slice(0, i)], settings)).toEqual(uneven);
     }
   });
 
