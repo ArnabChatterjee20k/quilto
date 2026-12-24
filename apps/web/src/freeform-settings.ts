@@ -7,9 +7,10 @@ import { unitsFor } from "./own-size.ts";
 import { layoutNames } from "./settings.ts";
 import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
-import type { NumberField, Units } from "./typed-number.ts";
+import type { NumberField } from "./typed-number.ts";
+import type { Units } from "./written-number.ts";
 
-const percent = { style: "unit", unit: "percent" } as const;
+const percent = { style: "unit", unit: "percent", useGrouping: false } as const;
 /** How many times the collage's side a photo's can be. Only a drag makes it larger. */
 const LARGEST = 1.2;
 
@@ -75,7 +76,7 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
     if (next.unit === whole.unit && next.width === whole.width && next.height === whole.height) return;
     whole = next;
     const { unit, steps } = whole;
-    const format = unit ? ({ style: "unit", unit: unit === "cm" ? "centimeter" : "inch", maximumFractionDigits: 2 } as const) : percent;
+    const format = unit ? ({ style: "unit", unit: unit === "cm" ? "centimeter" : "inch", maximumFractionDigits: 2, useGrouping: false } as const) : percent;
     for (const [slider, side] of [[width, "width"], [height, "height"]] as const) {
       const rounded = (value: number) => Math.max(1, Math.round(value * steps)) / steps;
       const [min, max, step] = [rounded(whole[side] / 100), rounded(whole[side] * LARGEST), 1 / steps];

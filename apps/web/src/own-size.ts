@@ -1,5 +1,5 @@
 import type { CanvasSize } from "@quilto/engine";
-import type { Units } from "./typed-number.ts";
+import type { Units } from "./written-number.ts";
 
 export type SizeUnit = "px" | "cm" | "in";
 
@@ -18,7 +18,7 @@ export const CM_PER_INCH = 2.54;
 
 /** How people write them, and how many cm one is. */
 const lengths: Readonly<Record<string, number>> = {
-  cm: 1, mm: 0.1, in: CM_PER_INCH, inch: CM_PER_INCH, inches: CM_PER_INCH, '"': CM_PER_INCH, "″": CM_PER_INCH, "”": CM_PER_INCH,
+  cm: 1, mm: 0.1, in: CM_PER_INCH, inch: CM_PER_INCH, inches: CM_PER_INCH, '"': CM_PER_INCH, ft: 12 * CM_PER_INCH, foot: 12 * CM_PER_INCH, feet: 12 * CM_PER_INCH, "'": 12 * CM_PER_INCH,
 };
 
 /** What can be typed in a field that counts in this unit. How long a pixel is depends on the print. */
