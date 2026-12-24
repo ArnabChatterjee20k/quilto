@@ -2,15 +2,11 @@ import { describe, expect, it } from "vitest";
 import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
 import { planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
+import { randomFrom } from "./random.ts";
 
 const colors: PhotoColor[] = [{ color: [0.8, 0.3, 0.2, 1], share: 0.7 }, { color: [0.1, 0.3, 0.6, 1], share: 0.3 }];
 const photos = (count: number, from = colors): PhotosToSuit => ({ ids: Array.from({ length: count }, (_, i) => `photo-${i}`), colors: from });
 const everyKeep: KeptParts[] = [false, true].flatMap((layout) => [false, true].map((background) => ({ layout, background })));
-
-/** Repeatable, and different for every seed. */
-function randomFrom(seed: number): Random {
-  return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-}
 
 describe("collagePresets", () => {
   it("have their own id, name and look", () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { placePhotos, placeTiles } from "@quilto/engine";
 import type { Photo, View } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
@@ -21,6 +22,7 @@ function startWith(ids: readonly string[], view: View = { scale: 0.5, offsetX: 1
     set photos(value) {
       photos = value;
     },
+    photosOf: (choices: CollageChoices) => choices.photoIds.map(square),
     /** The app has the number of photos of the last frame here. */
     drawnCount: undefined as number | undefined,
     get collage() {
