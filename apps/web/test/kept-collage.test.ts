@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { collagePresets, lookOf } from "@quilto/engine";
 import type { Background, CollageText, Layout } from "@quilto/engine";
-import { cornersChoice, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
+import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
 import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
@@ -13,7 +13,7 @@ const text: CollageText = {
   backing: { kind: "shadow", color: [0, 0, 0, 0.8] },
 };
 const choices: CollageChoices = {
-  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, enlargedPhotoId: "photo-3",
+  photoIds: ["photo-3", "photo-0", "photo-12"], lockedPhotoIds: ["photo-0"], placesTaken: { "photo-3": "photo-12", "photo-12": "photo-3" }, replacedShapes: { "photo-0": 0.75 }, largePhotoIds: ["photo-3", "photo-0"],
   crops: { "photo-3": { zoom: 2.5, x: 0, y: 1 }, "photo-12": { zoom: 1, y: 0.25 } }, layout: { kind: "mosaic", seed: 9 }, isFreeform: true, keepsLayoutForFreeform: true,
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
@@ -155,7 +155,7 @@ describe("readCollage", () => {
       expect(presetIn({ corners: -1 })).toBeNull();
       for (const id of ["matted", "carnival", "from a later Quilto"]) expect(presetIn({ presetId: id })).toBeNull(); // Not on the list, or no longer.
       expect(presetIn({ photoStyle: { frame: { kind: "print", width: 1e9 } } })).toBeNull();
-      expect(presetIn({ enlargedPhotoId: "photo-99" })).toBe(preset.id); // Not part of the look.
+      expect(presetIn({ largePhotoIds: ["photo-99"] })).toBe(preset.id); // Not part of the look.
       expect(presetIn({ presetId: undefined })).toBeNull(); // Stored before it was kept.
       if (look.background.kind === "photo") expect(presetIn({}, new Set(["photo-0"]))).toBeNull();
     }
@@ -205,7 +205,7 @@ describe("readCollage", () => {
       lockedPhotoIds: [null, { length: 3 }],
       placesTaken: [null, [], "photo-3", 4],
       replacedShapes: [null, [], "photo-3", 4],
-      enlargedPhotoId: [3, "image-1", "__proto__"],
+      largePhotoIds: [null, 3, "photo-3", ["image-1"], ["photo-3", "photo-3"], ["__proto__"]],
       crops: [null, [], "photo-3", 4],
       layout: [null, [], { kind: "spiral" }, { kind: "grid" }, { kind: "grid", columns: 0 }, { kind: "justified", rows: 1.5 }, { kind: "mosaic", seed: NaN }, { kind: "feature" }, { kind: "feature", at: "left" }],
       isFreeform: ["true", 1],
@@ -257,10 +257,20 @@ describe("readCollage", () => {
   });
 
   it("falls back to the background's color when its picture is gone, and forgets what was chosen for photos that are not there", () => {
-    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"], enlargedPhotoId: "photo-99" } }, new Set(["photo-3"]));
+    const { choices: opened } = read({ ...stored, choices: { ...choices, lockedPhotoIds: ["photo-0", "photo-99"], largePhotoIds: ["photo-3", "photo-99"] } }, new Set(["photo-3"]));
     expect(opened.background).toEqual({ kind: "solid", color: photoBackground.color, grain: 0.1 });
     expect(opened.lockedPhotoIds).toEqual(["photo-0"]);
-    expect(opened.enlargedPhotoId).toBeNull();
+    expect(opened.largePhotoIds).toEqual(["photo-3"]);
+  });
+
+  it("opens a collage from when only one photo could be large", () => {
+    const { largePhotoIds: _, ...older } = choices;
+    for (const [enlargedPhotoId, large] of [["photo-3", ["photo-3"]], ["photo-0", []], [null, []], [3, []], ["__proto__", []]] as const) {
+      const opened = read({ ...stored, choices: { ...older, layout: { kind: "feature", at: "corner" }, enlargedPhotoId } });
+      expect(opened.choices.largePhotoIds, String(enlargedPhotoId)).toEqual(large);
+      expect(opened.isRepaired).toBe(false);
+      expect(drawnLayout(opened.choices)).toEqual({ kind: "feature", at: "corner" });
+    }
   });
 
   it("never throws, whatever part is replaced by whatever", () => {
