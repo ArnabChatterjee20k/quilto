@@ -18,8 +18,11 @@ export interface Editing {
   redo(): void;
   /** Starts from these choices, with nothing to undo. */
   startFrom(choices: CollageChoices): void;
-  /** Corrects texts in every step, so it is no step of its own. The same text if there is nothing to correct. */
-  correctTexts(correct: (text: CollageText) => CollageText): void;
+  /**
+   * Corrects texts in every step, so it is no step of its own. The same text if there is nothing to correct. `alsoCorrect`
+   * gets the choices of each step, also where no text changed.
+   */
+  correctTexts(correct: (text: CollageText) => CollageText, alsoCorrect: (before: CollageChoices, after: CollageChoices) => CollageChoices): void;
   /** Makes it as if these photos were never added: steps that did nothing else are gone, and an open drag goes on. */
   forgetPhotos(photoIds: readonly string[]): void;
 }
@@ -76,12 +79,14 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     startFrom: (choices) => moveTo(startHistory(choices)),
     undo: () => moveTo(undo(history)),
     redo: () => moveTo(redo(history)),
-    correctTexts(correct) {
+    correctTexts(correct, alsoCorrect) {
       const known = new Map<CollageChoices, CollageChoices>(); // Steps share their choices, and an open drag compares them by identity.
       const corrected = (choices: CollageChoices) => {
-        const texts = choices.texts.map(correct);
-        if (texts.every((text, i) => text === choices.texts[i])) return choices;
-        if (!known.has(choices)) known.set(choices, { ...choices, texts });
+        if (!known.has(choices)) {
+          const texts = choices.texts.map(correct);
+          const isSameTexts = texts.every((text, i) => text === choices.texts[i]);
+          known.set(choices, withKeepLayout(alsoCorrect(choices, isSameTexts ? choices : { ...choices, texts }), choices));
+        }
         return known.get(choices)!;
       };
       const inStep = <Step extends EditStep<CollageChoices>>(step: Step) => ({ ...step, state: corrected(step.state) });
@@ -149,14 +154,14 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepsLayoutForFreeform === second.keepsLayoutForFreeform && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
     && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
-    && first.texts === second.texts;
+    && first.texts === second.texts && isSameEntries(first.captions, second.captions);
 }
 
 /** Taking a photo out makes a new list of crops, also when it is the same for both. */
 function isSameEntries(one: Readonly<Record<string, unknown>>, other: Readonly<Record<string, unknown>>): boolean {
   if (one === other) return true;
   const ids = Object.keys(one);
-  return ids.length === Object.keys(other).length && ids.every((id) => one[id] === other[id]);
+  return ids.length === Object.keys(other).length && ids.every((id) => isSame(one[id], other[id]));
 }
 
 /** Every photo that undo or redo can still bring back, and the current ones, also behind the collage. */
@@ -183,9 +188,10 @@ export function differsOnlyInBackground(one: CollageChoices, other: CollageChoic
   return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
 }
 
-/** Texts are drawn on their own, so they can follow typing and drags with any number of photos. */
+/** Texts and captions are drawn on their own, so they can follow typing and drags with any number of photos. */
 export function differsOnlyInTexts(one: CollageChoices, other: CollageChoices): boolean {
-  return one.texts !== other.texts && isSameChoices({ ...one, texts: other.texts }, other);
+  const { texts, captions } = other;
+  return (one.texts !== texts || one.captions !== captions) && isSameChoices({ ...one, texts, captions }, other);
 }
 
 /** Which part of a photo shows doesn't change where photos are, so this can follow a drag as well. */
