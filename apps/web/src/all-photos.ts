@@ -1,8 +1,9 @@
 import "@ui-sdk/web/segmented-control";
-import type { Color, Photo } from "@quilto/engine";
+import type { Color, Photo, Placements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
+import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
-import { cellAt, indexAt, listAsCollage, placeList, shortNameOf, shownBetween } from "./photo-list.ts";
+import { cellAt, indexAt, isOnTick, listAsCollage, photoCountText, placeList, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 
 /** What it needs to know about the page. */
@@ -14,18 +15,22 @@ export interface ListedPhotos {
   readonly pageColor: Color;
   /** For messages at the bottom. */
   readonly roomBelow: number;
-  remove(photoId: string): void;
+  /** As one step. Returns what the message says. */
+  remove(photoIds: readonly string[]): string;
+  hideRemoved(): void;
 }
 
 /**
  * All photos in even places with their names, instead of the collage. It scrolls and changes nothing in the collage. The renderer
- * draws the photos and a canvas over it the names, so no photo has an element. An empty element lies on top and scrolls.
+ * draws the photos and a canvas over it the names, so no photo has an element. Photos can be ticked, to remove them together. An empty element lies on top and scrolls.
  */
 export interface AllPhotos {
   readonly isOpen: boolean;
   /** Where it was scrolled to the last time. `photoId` is marked and in sight. */
   open(photoId: string | undefined): void;
   close(): void;
+  /** Ticks none, or closes when none was ticked. */
+  stepBack(): void;
   /** Another photo has the place of one. */
   noteReplaced(goneId: string, newId: string): void;
   /** Photos came, went or changed, or the window did. */
@@ -50,7 +55,7 @@ export function createAllPhotos(
     if (isByDate() && !placePhotos()) return;
     if (saidWithoutDate !== undefined && saidWithoutDate === currentId) {
       bringIntoSight(indexOf(currentId));
-      say(currentId);
+      say(currentId, saidBefore); // It may still be read out.
     } else if (isByDate()) announce("Photos are in the order of their dates");
     hasScrolled = true;
     requestFrame();
@@ -64,12 +69,21 @@ export function createAllPhotos(
   let marked: string | undefined;
   /** The one that the arrow keys are at. */
   let currentId: string | undefined;
-  /** It was just removed here. */
-  let removedId: string | undefined;
+  /** What was just removed here, in words. */
+  let saidRemoved: string | undefined;
   /** Only then is it marked. */
   let usesKeys = false;
   let saidWithoutDate: string | undefined;
+  let saidBefore = "";
   let photos: readonly Photo[] = [];
+  let placements: Placements = new Float32Array();
+  let locked = new Set<string>();
+  /** They stay ticked while the list is closed, so that people can look at one in the collage. */
+  let ticked = new Set<string>();
+  /** With Shift, everything from here is ticked, on top of what was ticked before. */
+  let range: { readonly from: string; readonly before: ReadonlySet<string> } | undefined;
+  /** Where Shift and a click begin. */
+  let lastTicked: string | undefined;
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
   let shortNames = new Map<string, string>();
@@ -85,7 +99,7 @@ export function createAllPhotos(
   /** Returns false if the current photo is gone. The nearest one is the current one then, and was read out. */
   function placePhotos(): boolean {
     isDue = false;
-    const before = photos;
+    const photosBefore = photos;
     const goneFrom = indexOf(currentId);
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
     element("photo-order-note").hidden = !isByDate() || !dates.isReading;
@@ -94,19 +108,26 @@ export function createAllPhotos(
     if (isGone) {
       const left = new Set(photos.map(({ id }) => id));
       const isLeft = ({ id }: Photo) => left.has(id);
-      currentId = (before.slice(goneFrom + 1).find(isLeft) ?? before.slice(0, Math.max(0, goneFrom)).findLast(isLeft))?.id;
+      currentId = (photosBefore.slice(goneFrom + 1).find(isLeft) ?? photosBefore.slice(0, Math.max(0, goneFrom)).findLast(isLeft))?.id;
     }
     currentId ??= photos[0]?.id;
     const width = scroller.clientWidth;
     list = placeList(photos.length, width, 8, listed.roomBelow, isByDate() ? 2 : 1);
     shortNames = new Map();
     inScroller.style.height = `${list.height}px`;
-    const { collage, placements } = listAsCollage(list, photos, width, listed.pageColor);
-    renderer.setCollage(collage, photos.map(({ id }) => id), placements);
-    scroller.ariaLabel = `All ${numbers.format(photos.length)} photos. Arrow keys go through them, Enter picks one in the collage, and Delete removes it.`;
+    const asCollage = listAsCollage(list, photos, width, listed.pageColor);
+    placements = asCollage.placements;
+    renderer.setCollage(asCollage.collage, photos.map(({ id }) => id), placements);
+    locked = new Set(listed.lockedIds);
+    ticked = new Set(photos.map(({ id }) => id).filter((id) => ticked.has(id)));
+    if (range && indexOf(range.from) < 0) range = undefined;
+    showTicked();
+    scroller.ariaLabel = `All ${numbers.format(photos.length)} photos. Arrow keys go through them, Enter picks one in the collage, Space ticks it, Shift and arrow keys tick several, and Delete removes what is ticked, or else the one you are at.`;
+    const before = saidRemoved ?? "That photo is gone";
+    saidRemoved = undefined;
     if (!isGone || !usesKeys || currentId === undefined) return true;
     bringIntoSight(indexOf(currentId));
-    say(currentId, before[goneFrom]?.id === removedId ? "Photo removed. " : "That photo is gone. ");
+    say(currentId, `${before}. `);
     return false;
   }
 
@@ -131,8 +152,8 @@ export function createAllPhotos(
     dates.find([id]);
     const date = dateOf(id);
     saidWithoutDate = date === undefined ? id : undefined;
-    const locked = listed.lockedIds.includes(id) && "locked";
-    announce([`${before}Photo ${numbers.format(indexOf(id) + 1)} of ${numbers.format(photos.length)}: ${listed.fileOf(id).name}`, date, locked].filter(Boolean).join(", "));
+    saidBefore = before;
+    announce([`${before}Photo ${numbers.format(indexOf(id) + 1)} of ${numbers.format(photos.length)}: ${listed.fileOf(id).name}`, date, locked.has(id) && "locked", ticked.has(id) && "ticked"].filter(Boolean).join(", "));
   }
 
   function bringIntoSight(index: number): void {
@@ -159,17 +180,64 @@ export function createAllPhotos(
     goTo(isInSight ? current : Math.min(photos.length - 1, shownBetween(list, scroller.scrollTop + list.photoHeight / 2, 0)[0]));
   }
 
-  function removeCurrent(): void {
-    if (indexOf(currentId) < 0) return;
-    removedId = currentId;
-    listed.remove(currentId!);
+  function remove(photoIds: readonly string[]): void {
+    if (ticked.size > 0) marked = undefined; // The next Delete reads a photo out first, not the one that was looked at before.
+    ticked = new Set();
+    range = undefined;
+    saidRemoved = listed.remove(photoIds);
+    showTicked();
     placeAnew();
+  }
+
+  function showTicked(): void {
+    element("ticked-photos").hidden = ticked.size === 0;
+    if (ticked.size === 0) return;
+    element("remove-ticked").textContent = `Remove ${photoCountText(ticked.size)}`;
+    element("ticked-locks").textContent = locksText();
+  }
+
+  function locksText(): string {
+    const count = [...ticked].filter((id) => locked.has(id)).length;
+    return count === 0 ? "" : ticked.size === 1 ? "It is locked" : `${numbers.format(count)} of them locked`;
+  }
+
+  function noteTicked(text: string): void {
+    saidWithoutDate = undefined; // Its date would be read out over this.
+    showTicked();
+    listed.hideRemoved();
+    announce(text);
+    requestFrame();
+  }
+
+  function tick(index: number): void {
+    const { id } = photos[index]!;
+    currentId = id;
+    if (!ticked.delete(id)) ticked.add(id);
+    lastTicked = id;
+    range = undefined;
+    noteTicked(`${ticked.has(id) ? "Ticked" : "Not ticked"}: ${listed.fileOf(id).name}${locked.has(id) ? ", locked" : ""}. ${photoCountText(ticked.size)} ticked`);
+  }
+
+  /** Everything between where Shift began and this photo. Going back unticks again. */
+  function tickUpTo(index: number, start: string): void {
+    range ??= { from: start, before: new Set(ticked) };
+    const from = Math.max(0, indexOf(range.from));
+    ticked = new Set([...range.before, ...photos.slice(Math.min(from, index), Math.max(from, index) + 1).map(({ id }) => id)]);
+    currentId = photos[index]!.id;
+    noteTicked([`${photoCountText(ticked.size)} ticked, up to ${listed.fileOf(currentId).name}`, locksText()].filter(Boolean).join(", "));
+  }
+
+  function tickNone(): void {
+    ticked.clear();
+    range = undefined;
+    noteTicked("No photo is ticked");
   }
 
   const photoAt = ({ clientX, clientY }: MouseEvent) => {
     const { left, top } = scroller.getBoundingClientRect();
-    const index = indexAt(list, clientX - left, clientY - top + scroller.scrollTop);
-    return index === undefined ? undefined : photos[index]!.id;
+    const [x, y] = [clientX - left, clientY - top + scroller.scrollTop];
+    const index = indexAt(list, x, y);
+    return index === undefined ? undefined : { index, id: photos[index]!.id, isOnTick: isOnTick(placements.subarray(index * 4, index * 4 + 4), x, y) };
   };
 
   scroller.addEventListener("scroll", () => {
@@ -181,37 +249,57 @@ export function createAllPhotos(
     requestFrame();
   });
   scroller.addEventListener("click", (event) => {
-    const photoId = photoAt(event);
-    if (photoId === undefined) return;
-    marked = currentId = photoId;
-    close(photoId);
+    const photo = photoAt(event);
+    if (!photo) return;
+    if (event.shiftKey && ticked.size > 0) tickUpTo(photo.index, lastTicked !== undefined && ticked.has(lastTicked) ? lastTicked : currentId!);
+    else if (photo.isOnTick || event.shiftKey || event.ctrlKey || event.metaKey || ticked.size > 0) tick(photo.index); // Once one is ticked, all of a photo is the target.
+    else close(marked = currentId = photo.id);
   });
   scroller.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse") return;
-    const photoId = photoAt(event);
-    scroller.style.cursor = photoId ? "pointer" : "";
-    scroller.title = photoId ? listed.fileOf(photoId).name : "";
+    const photo = photoAt(event);
+    scroller.style.cursor = photo ? "pointer" : "";
+    scroller.title = photo ? listed.fileOf(photo.id).name : "";
   });
   scroller.addEventListener("focus", requestFrame);
   scroller.addEventListener("blur", requestFrame);
   scroller.addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const { key } = event;
-    const isForCurrent = ["Enter", "Delete", "Backspace"].includes(key);
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && key.toLowerCase() === "a") {
+      event.preventDefault();
+      if (isDue) placePhotos();
+      ticked = new Set(photos.map(({ id }) => id));
+      range = undefined;
+      noteTicked(`All ${photoCountText(ticked.size)} ticked`);
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (key === " " && event.repeat) return event.preventDefault(); // Holding it would tick and untick in turn, or scroll.
+    const isRemoving = key === "Delete" || key === "Backspace";
+    const isForCurrent = isRemoving || key === "Enter" || key === " ";
     if (isDue && !placePhotos() && isForCurrent) return event.preventDefault(); // Another photo was just read out.
+    const current = indexOf(currentId);
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -list.columns, ArrowDown: list.columns }[key];
-    if (key === "Home") goTo(0);
-    else if (key === "End") goTo(photos.length - 1);
-    else if (step !== undefined) {
-      if (usesKeys) goTo(indexOf(currentId) + step);
-      else startKeys();
-    } else if (!isForCurrent) return;
-    else if (!usesKeys) {
-      if (marked === undefined || currentId !== marked || indexOf(marked) < 0) return startKeys();
-      if (key === "Enter") close(marked);
-      else removeCurrent();
+    const to = key === "Home" ? 0 : key === "End" ? photos.length - 1 : step !== undefined ? current + step : undefined;
+    if (to !== undefined) {
+      const isAtHome = usesKeys || key === "Home" || key === "End" || (currentId !== undefined && ticked.has(currentId));
+      if (!isAtHome) startKeys();
+      else if (event.shiftKey && photos[to]) {
+        usesKeys = true;
+        bringIntoSight(to);
+        tickUpTo(to, currentId!);
+      } else {
+        range = undefined;
+        goTo(to);
+      }
+    } else if (isRemoving && ticked.size > 0) remove([...ticked]);
+    else if (!isForCurrent) return;
+    else if (!usesKeys && (marked === undefined || currentId !== marked || current < 0)) startKeys();
+    else if (key === " ") {
+      usesKeys = true;
+      tick(current);
     } else if (key === "Enter") close(marked = currentId);
-    else removeCurrent();
+    else if (current >= 0) remove([currentId!]);
     event.preventDefault();
   });
   order.addEventListener("valuechange", () => {
@@ -223,6 +311,14 @@ export function createAllPhotos(
     placeAnew();
   });
   element("all-photos-done").addEventListener("click", () => close());
+  element("remove-ticked").addEventListener("click", () => {
+    remove([...ticked]);
+    if (isOpen) scroller.focus({ preventScroll: true });
+  });
+  element("untick-photos").addEventListener("click", () => {
+    tickNone();
+    scroller.focus({ preventScroll: true });
+  });
 
   function open(photoId: string | undefined): void {
     if (isOpen) return;
@@ -247,6 +343,10 @@ export function createAllPhotos(
     },
     open,
     close,
+    stepBack() {
+      if (ticked.size > 0) tickNone();
+      else close();
+    },
     noteReplaced(goneId, newId) {
       if (marked === goneId) marked = newId;
       if (currentId === goneId) currentId = newId;
@@ -273,6 +373,7 @@ export function createAllPhotos(
       context.textAlign = "center";
       const accent = getComputedStyle(names).getPropertyValue("--accent");
       const [first, end] = shownBetween(list, from, from + scroller.clientHeight);
+      const padlock = new Path2D(PADLOCK);
       const showsCurrent = usesKeys && scroller === document.activeElement;
       for (let i = first; i < end; i++) {
         const { id } = photos[i]!;
@@ -288,6 +389,14 @@ export function createAllPhotos(
           context.fillText(date, middle, y + list.photoHeight + 37);
           context.globalAlpha = 1;
         }
+        const placement = [0, 1, 2, 3].map((side) => placements[i * 4 + side]!) as [number, number, number, number];
+        const isTicked = ticked.has(id);
+        if (isTicked) {
+          context.fillStyle = "rgb(22 22 23 / 55%)";
+          context.fillRect(...placement);
+        }
+        drawTick(context, placement, isTicked, accent);
+        if (locked.has(id)) drawPadlock(context, padlock, placement[0] + placement[2] - TICK_SIZE - 6, placement[1] + 6, TICK_SIZE);
         const isCurrent = showsCurrent && id === currentId;
         if (id !== marked && !isCurrent) continue;
         context.strokeStyle = isCurrent ? color : accent;
@@ -298,4 +407,23 @@ export function createAllPhotos(
       }
     },
   };
+}
+
+function drawTick(context: CanvasRenderingContext2D, placement: ArrayLike<number>, isTicked: boolean, accent: string): void {
+  const { x, y } = tickAt(placement);
+  const radius = TICK_SIZE / 2;
+  context.beginPath();
+  context.arc(x + radius, y + radius, radius - 1, 0, 7);
+  context.fillStyle = isTicked ? accent : "rgb(22 22 23 / 55%)";
+  context.fill();
+  context.lineWidth = 2;
+  context.strokeStyle = isTicked ? accent : "#f4f3f1";
+  context.stroke();
+  if (!isTicked) return;
+  context.beginPath();
+  context.moveTo(x + radius - 5, y + radius + 0.5);
+  context.lineTo(x + radius - 1.5, y + radius + 4);
+  context.lineTo(x + radius + 5, y + radius - 4);
+  context.strokeStyle = "#24100a";
+  context.stroke();
 }

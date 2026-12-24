@@ -64,14 +64,20 @@ test("starts nothing new once it may not, and does the rest later", async () => 
 });
 
 test("waits until it's calm, but not forever", async () => {
-  const { state, preparation } = setUp();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { state, preparation, finishStep } = setUp();
   state.isCalm = false;
   preparation.goOn();
-  await vi.advanceTimersByTimeAsync(9000);
+  await vi.advanceTimersByTimeAsync(900);
   expect(state.done).toEqual([]);
   expect(preparation.isUnderway).toBe(true);
-  await vi.advanceTimersByTimeAsync(2000);
+  await vi.advanceTimersByTimeAsync(200); // The previews wait for the first step, so it is soon.
   expect(state.done).toEqual(["a"]);
+  await finishStep();
+  await vi.advanceTimersByTimeAsync(7000);
+  expect(state.done).toEqual(["a"]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(state.done).toContain("b");
 });
 
 test("does everything again after the graphics stopped, also in the middle of a step", async () => {

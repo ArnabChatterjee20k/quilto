@@ -4,6 +4,7 @@ import { clearedIfEmpty, largeInFront, photoMadeLarge, photoMadeSmall, photosSwa
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
+import { photoCountText } from "./photo-list.ts";
 import { drawLockMarks } from "./lock-marks.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoCropping } from "./photo-cropping.ts";
@@ -50,7 +51,7 @@ export interface ShownPhotos {
   /** Moves the view, and zooms out if it has to, until all of the photo is in sight. Also right after a change to the choices. */
   revealWhole(photoId: string): void;
   describe(photoId: string): string;
-  onRemoved(photoId: string): void;
+  onRemoved(photoIds: readonly string[]): void;
   /** The person chose a file to put in the place of this photo. */
   onReplace(photoId: string, file: File): void;
 }
@@ -65,8 +66,8 @@ export interface PhotoPicking extends PhotoCommands {
   /** As if it was pressed, and moves the view until all of it is in sight. */
   pick(photoId: string): void;
   unpick(): void;
-  /** Also one that isn't picked. */
-  remove(photoId: string): void;
+  /** Also ones that aren't picked. One undo step for all of them. */
+  remove(photoIds: readonly string[]): void;
   /** Gives what picks again what is picked now. */
   rememberPick(): () => void;
   /** The photo stays picked. */
@@ -301,15 +302,23 @@ export function createPhotoPicking(
     else show(id);
   }
 
-  function remove(id: string): void {
+  function remove(photoIds: readonly string[]): void {
     show(undefined);
-    const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set([id]));
-    editing.change("Remove photo", clearedIfEmpty(left));
-    announce("Photo removed");
+    const what = photoIds.length === 1 ? "photo" : photoCountText(photoIds.length);
+    const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set(photoIds));
+    editing.change(`Remove ${what}`, clearedIfEmpty(left));
+    announce(photoIds.length === 1 ? "Photo removed" : `${what} removed`);
     canvas.focus({ preventScroll: true });
-    shown.onRemoved(id);
+    shown.onRemoved(photoIds);
   }
 
+  // Undo can take the photo away, and the buttons are only hidden in the next frame.
+  toolbar.addEventListener("click", (event) => {
+    if (picked !== undefined && editing.choices.photoIds.includes(picked)) return;
+    event.stopPropagation();
+    show(undefined);
+    canvas.focus({ preventScroll: true });
+  }, { capture: true });
   swapButton.addEventListener("click", () => {
     isSwapping = !isSwapping;
     show(picked);
@@ -408,7 +417,7 @@ export function createPhotoPicking(
     replacement.value = ""; // So choosing the same file again counts as a change.
     if (file) shown.onReplace(toReplace, file);
   });
-  button("remove").addEventListener("click", () => remove(picked!));
+  button("remove").addEventListener("click", () => remove([picked!]));
   button("done").addEventListener("click", () => {
     show(undefined);
     canvas.focus({ preventScroll: true });
@@ -432,7 +441,7 @@ export function createPhotoPicking(
         requestFrame();
       } else if (next) show(next);
       if (next) shown.reveal(next);
-    } else if (event.key === "Delete" || event.key === "Backspace") remove(picked);
+    } else if (event.key === "Delete" || event.key === "Backspace") remove([picked]);
     else return;
     event.preventDefault();
   });

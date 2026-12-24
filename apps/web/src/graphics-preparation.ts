@@ -10,7 +10,9 @@ export interface GraphicsPreparation {
 /** So that a person gets their turn between two steps. */
 const PAUSE_MS = 30;
 /** Someone who doesn't stop doing things still wants to see the previews. */
-const MOST_PATIENCE_MS = 10_000;
+const MOST_PATIENCE_MS = 1000;
+/** The later steps are only for what is opened sometimes. */
+const MOST_PATIENCE_LATER_MS = 10_000;
 
 /**
  * One step follows the other, each when `isCalm`. A step can't be stopped, so nothing that `mayGoOn` rules out may start.
@@ -23,9 +25,9 @@ export function createGraphicsPreparation(steps: readonly (() => Promise<unknown
   async function goOn(): Promise<void> {
     if (isUnderway || next === steps.length || !mayGoOn()) return;
     isUnderway = true;
-    const patientUntil = performance.now() + MOST_PATIENCE_MS;
+    const startedAt = performance.now();
     while (next < steps.length && mayGoOn()) {
-      if (isCalm() || performance.now() > patientUntil) try {
+      if (isCalm() || performance.now() - startedAt > (next === 0 ? MOST_PATIENCE_MS : MOST_PATIENCE_LATER_MS)) try {
         await steps[next++]!();
       } catch (error) {
         console.warn("The graphics were not prepared:", error); // It is built when it is needed.
