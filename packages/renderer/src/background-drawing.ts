@@ -45,15 +45,22 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   const [colorsUnit, pictureUnit, blurredUnit, sourceUnit, linearUnit] = [0, 1, 2, 3, 4].map((i) => firstUnit + i) as [number, number, number, number, number];
   const vertexArray = gl.createVertexArray();
   const main = startBackgroundProgram(gl, BACKGROUND_FRAGMENT_SHADER);
-  main.use();
-  gl.uniform1i(main.uniform("colors"), colorsUnit);
-  gl.uniform1i(main.uniform("picture"), pictureUnit);
-  gl.uniform1i(main.uniform("blurredPicture"), blurredUnit);
+  let hasUnits = false;
   let colorsTexture: WebGLTexture | undefined;
   /** The stops or points in colorsTexture. */
   let colorsOf: GradientBackground["stops"] | MeshBackground["points"] | undefined;
   let picture: (Omit<BackgroundPicture, "bitmap" | "request"> & { readonly texture: WebGLTexture; readonly bytes: number; readonly texels: CanvasSize }) | undefined;
   const blur = createBackgroundBlur(gl, { pictureUnit, blurredUnit, sourceUnit, linearUnit }, setPictureUniforms);
+
+  /** Not before something is drawn, because the first time waits until the program is built. */
+  function useMain(): void {
+    main.use();
+    if (hasUnits) return;
+    gl.uniform1i(main.uniform("colors"), colorsUnit);
+    gl.uniform1i(main.uniform("picture"), pictureUnit);
+    gl.uniform1i(main.uniform("blurredPicture"), blurredUnit);
+    hasUnits = true;
+  }
 
   function uploadColors(background: GradientBackground | MeshBackground): void {
     const source = background.kind === "mesh" ? background.points : background.stops;
@@ -96,6 +103,8 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   }
 
   return {
+    program: main.program,
+
     get textureBytes() {
       return (picture?.bytes ?? 0) + blur.textureBytes;
     },
@@ -135,7 +144,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     /** Fills the scissored part of the element. */
     draw(background: Background, canvas: CanvasSize, { scale, offsetX, offsetY }: CanvasPlace, elementHeightPx: number, checkerPx: number): void {
       const { uniform } = main;
-      main.use();
+      useMain();
       gl.bindVertexArray(vertexArray);
       gl.uniform1f(uniform("elementHeightPx"), elementHeightPx);
       gl.uniform3f(uniform("viewPx"), scale, offsetX, offsetY);
@@ -191,7 +200,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
 
     /** Leaves this share of what the scissored part of the element shows. */
     fade(share: number): void {
-      gl.useProgram(main.program);
+      useMain();
       gl.bindVertexArray(vertexArray);
       gl.uniform1i(main.uniform("kind"), SHAPE_KINDS.solid);
       gl.uniform1f(main.uniform("grain"), 0);
