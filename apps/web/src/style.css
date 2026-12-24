@@ -107,7 +107,7 @@ button.icon {
 }
 
 button.icon svg,
-[data-photo="remove"] svg {
+:is(#show-all-photos, #back-to-all-photos, [data-photo="remove"]) svg {
   display: block;
   width: 20px;
   margin: auto;
@@ -542,6 +542,75 @@ h1 {
 
 #collage:focus-visible {
   outline-offset: -2px;
+}
+
+/* All photos, instead of the collage */
+
+#all-photos,
+#photo-names {
+  position: absolute;
+  inset: 0;
+}
+
+#photo-names {
+  top: 60px;
+  width: 100%;
+  height: calc(100% - 60px);
+  color: var(--soft);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+#all-photos {
+  display: flex;
+  flex-direction: column;
+}
+
+#all-photos-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  height: 60px;
+  padding: 0 14px 0 28px;
+  background: var(--stage);
+
+  & h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  & button {
+    margin-left: auto;
+  }
+}
+
+#photo-order-note {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+#photo-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+#photo-list:focus-visible {
+  outline: none; /* It goes around the current photo. */
+}
+
+[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, .message, #status) {
+  display: none;
+}
+
+#show-all-photos,
+#back-to-all-photos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 [data-empty] #collage-edge {
@@ -1971,6 +2040,11 @@ body[data-keyboard] {
     outline-offset: -3px;
   }
 
+  /* They are for the collage, and the photos need the room. */
+  [data-all-photos] :is(#panel-choice, #presets, aside) {
+    display: none !important;
+  }
+
   /* On the narrowest phones, in two lines. */
   #preset-controls label {
     line-height: 18px;
@@ -2150,6 +2224,20 @@ body[data-keyboard] {
   .message {
     max-width: calc(100% - 24px);
     margin: 0 auto;
+  }
+
+  #show-all-photos span,
+  #zoom-level {
+    display: none;
+  }
+
+  #all-photos-bar {
+    gap: 8px;
+    padding: 0 4px 0 12px;
+
+    & h2 {
+      display: none;
+    }
   }
 
   /* One row that scrolls where it is too narrow, because a second one would shrink the collage. */

@@ -1,0 +1,82 @@
+import type { Collage, Color, Photo, Placements } from "@quilto/engine";
+
+/** Below this width, photos are smaller, so that three fit beside each other on a phone. */
+const NARROW = 600;
+
+/** Even places for all photos, in CSS pixels from the top left of the list. */
+export interface PhotoList {
+  readonly columns: number;
+  readonly cellWidth: number;
+  /** Without the name below it. */
+  readonly photoHeight: number;
+  readonly rowHeight: number;
+  readonly left: number;
+  readonly top: number;
+  readonly gap: number;
+  readonly count: number;
+  readonly height: number;
+}
+
+/** `top` and `bottom` stay free above the first and below the last row, and `lines` lines of text go below each photo. */
+export function placeList(count: number, width: number, top: number, bottom: number, lines: number): PhotoList {
+  const isNarrow = width < NARROW;
+  const [side, gap, smallest] = isNarrow ? [12, 10, 96] : [28, 20, 170];
+  const columns = Math.max(1, Math.floor((width - side * 2 + gap) / (smallest + gap)));
+  const cellWidth = (width - side * 2 - gap * (columns - 1)) / columns;
+  const photoHeight = Math.round(cellWidth * 0.85);
+  const rowHeight = photoHeight + 6 + lines * 18 + gap;
+  return { columns, cellWidth, photoHeight, rowHeight, left: side, top, gap, count, height: top + Math.ceil(count / columns) * rowHeight - gap + bottom };
+}
+
+export function cellAt({ columns, cellWidth, rowHeight, left, top, gap }: PhotoList, index: number): { readonly x: number; readonly y: number } {
+  return { x: left + (index % columns) * (cellWidth + gap), y: top + Math.floor(index / columns) * rowHeight };
+}
+
+/** The photo at a point of the list, with its name. Undefined between photos. */
+export function indexAt(list: PhotoList, x: number, y: number): number | undefined {
+  const column = Math.floor((x - list.left) / (list.cellWidth + list.gap));
+  const row = Math.floor((y - list.top) / list.rowHeight);
+  if (column < 0 || column >= list.columns || row < 0) return undefined;
+  const index = row * list.columns + column;
+  const cell = cellAt(list, index);
+  return index < list.count && x < cell.x + list.cellWidth && y < cell.y + list.rowHeight - list.gap ? index : undefined;
+}
+
+/** The first photo that shows between two heights, and the one after the last. */
+export function shownBetween({ columns, rowHeight, top, count }: PhotoList, from: number, to: number): [number, number] {
+  const row = (y: number) => Math.max(0, Math.floor((y - top) / rowHeight));
+  return [Math.min(count, row(from) * columns), Math.min(count, (row(to) + 1) * columns)];
+}
+
+/** Whole photos in the middle of their places, as a collage that the renderer can draw. */
+export function listAsCollage(list: PhotoList, photos: readonly Photo[], width: number, background: Color): { readonly collage: Collage; readonly placements: Placements } {
+  const placements = new Float32Array(photos.length * 4);
+  photos.forEach((photo, i) => {
+    const { x, y } = cellAt(list, i);
+    const scale = Math.min(list.cellWidth / photo.width, list.photoHeight / photo.height);
+    const [photoWidth, photoHeight] = [photo.width * scale, photo.height * scale];
+    placements.set([x + (list.cellWidth - photoWidth) / 2, y + (list.photoHeight - photoHeight) / 2, photoWidth, photoHeight], i * 4);
+  });
+  return {
+    collage: { canvas: { width, height: list.height }, layout: { kind: "grid", columns: list.columns }, margin: 0, gap: 0, cornerRadius: 0, background },
+    placements,
+  };
+}
+
+/** Shortened in the middle, because names of photos differ at the end. */
+export function shortened(name: string, width: number, widthOf: (text: string) => number): string {
+  if (widthOf(name) <= width) return name;
+  const characters = [...name];
+  let [fits, tooMany] = [2, characters.length];
+  while (tooMany - fits > 1) {
+    const kept = (fits + tooMany) >> 1;
+    if (widthOf(withMiddleGone(characters, kept)) <= width) fits = kept;
+    else tooMany = kept;
+  }
+  return withMiddleGone(characters, fits);
+}
+
+function withMiddleGone(characters: readonly string[], kept: number): string {
+  const start = Math.floor(kept / 2);
+  return `${characters.slice(0, start).join("")}…${characters.slice(characters.length - (kept - start)).join("")}`;
+}
