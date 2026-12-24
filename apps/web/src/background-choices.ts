@@ -128,7 +128,7 @@ export function blendsWithPage(background: Background, pixels: Thumbnail["pixels
 /** Below this contrast ratio, two areas next to each other look like one. */
 const CLEAR_CONTRAST = 1.4;
 
-function contrast(one: Color, other: Color): number {
+export function contrast(one: Color, other: Color): number {
   const [darker, lighter] = [luminance(one), luminance(other)].sort((a, b) => a - b) as [number, number];
   return (lighter + 0.05) / (darker + 0.05);
 }

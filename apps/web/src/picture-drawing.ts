@@ -3,6 +3,7 @@ import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
+import { drawTexts } from "./text-drawing.ts";
 
 /** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
 const BAND_PIXELS = 16_000_000;
@@ -24,7 +25,7 @@ export class UnreadablePhotos extends Error {
 
 /**
  * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.
- * It draws one band of the picture at a time. A photo that crosses into the next band is decoded again.
+ * The fonts of its texts have to be there. It draws one band of the picture at a time. A photo that crosses into the next band is decoded again.
  */
 export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
@@ -69,6 +70,7 @@ export async function drawPicture(
         advance(photoSteps);
       });
       drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
+      drawTexts(context, picture.texts, picture.collage.canvas, { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top });
       for (let y = top; y < bottom; y += STRIP_ROWS) {
         onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
         advance(1);
