@@ -2992,6 +2992,7 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
 
       // The marked one again. Enter does the same as a click there.
       if (by === "arrow keys") await preset(page, "Darkroom").focus();
+      await page.waitForTimeout(1000); // Sooner, it would count as part of the choice before.
       expect(await go("Darkroom", "Enter")).toBe(1);
       await expectMarked("Darkroom");
 
@@ -2999,6 +3000,69 @@ for (const by of ["mouse", "finger", "arrow keys"] as const)
       await expectMarked("Backdrop");
     });
   });
+
+const keepBoth = async (page: Page) => {
+  for (const box of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name: box }).click();
+};
+
+test("with both Keep boxes on, round corners on one photo and thin lines between touching ones are a change", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await keepBoth(page);
+  await preset(page, "Blush").click();
+  await expect(preset(page, "Blush")).toBeChecked();
+  await expect(page.locator("#nothing-new-note")).toBeHidden();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await choose(page, await solidPhotos(page, Array(5).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await preset(page, "Edge to edge").click();
+  await page.getByRole("checkbox", { name: "Keep layout" }).click();
+  await preset(page, "Spotlight").click();
+  await expect(preset(page, "Spotlight")).toBeChecked();
+  await expect(page.locator("#nothing-new-note")).toBeHidden();
+});
+
+test("the second half of a double click never says that a preset changes nothing", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(3).fill([200, 200])));
+  await importFinished(page, "3 photos");
+  await keepBoth(page);
+  const said = await page.evaluateHandle(() => {
+    const texts: string[] = [];
+    const status = document.querySelector("#status")!;
+    new MutationObserver(() => texts.push(status.textContent!)).observe(status, { childList: true });
+    return texts;
+  });
+  const saidNothingNew = async () => (await said.jsonValue()).filter((text) => text === nothingNew).length;
+  const note = page.locator("#nothing-new-note");
+
+  await preset(page, "Snapshots").dblclick();
+  await nextFrame(page);
+  await expect(preset(page, "Snapshots")).toBeChecked();
+  await expect(note).toBeHidden();
+  expect(await saidNothingNew()).toBe(0);
+  // Two clicks that are no double click, but follow each other within a second.
+  await preset(page, "Prints").evaluate((item: HTMLElement) => {
+    item.click();
+    item.click();
+  });
+  await nextFrame(page);
+  await expect(preset(page, "Prints")).toBeChecked();
+  expect(await saidNothingNew()).toBe(0);
+  await page.waitForTimeout(1000);
+  await preset(page, "Prints").click();
+  await expect(note).toBeVisible();
+  expect(await saidNothingNew()).toBe(1);
+
+  await preset(page, "Gallery").click();
+  await expect(note).toBeHidden();
+  await preset(page, "Classic").dblclick();
+  await nextFrame(page);
+  await expect(note).toBeVisible();
+  await expect(preset(page, "Gallery")).toBeChecked();
+  expect(await saidNothingNew()).toBe(2);
+});
 
 for (const { layout, count, isFreeform, from } of [
   { layout: "Honeycomb", count: 3, isFreeform: true, from: "Edge to edge" }, { layout: "Honeycomb", count: 12, isFreeform: true, from: "Beehive" },
