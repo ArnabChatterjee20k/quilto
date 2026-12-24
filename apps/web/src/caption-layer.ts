@@ -48,6 +48,8 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
   let framesSince = 0;
   let isStill = false;
   let draggedIndex: number | undefined;
+  /** Fitted for a tile of this size, so it can move without fitting it again. */
+  let fitted: { readonly from: PlacedCaption; readonly tile: PlacedTile; readonly caption: PlacedCaption | undefined } | undefined;
   /** What the dragged caption was drawn for. */
   let draggedLook = "";
   /** In CSS pixels. Kept, because reading it in every frame can make the browser lay out the page again. */
@@ -93,13 +95,21 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     }, STILL_MS);
   }
 
+  function draggedCaption({ index, tile }: DraggedPhoto): PlacedCaption | undefined {
+    const from = placed.find((caption) => caption.index === index);
+    if (!from) return undefined;
+    if (fitted?.from !== from || fitted.tile.width !== tile.width || fitted.tile.height !== tile.height || fitted.tile.angle !== tile.angle)
+      fitted = { from, tile, caption: captionInDrag(shown!, from, tile) };
+    const { tile: before, caption } = fitted;
+    return caption && { ...caption, x: caption.x + tile.x - before.x, y: caption.y + tile.y - before.y };
+  }
+
   function showDragged(dragged: DraggedPhoto | undefined, view: View): void {
-    const start = dragged && placed.find(({ index }) => index === dragged.index);
-    const caption = start && captionInDrag(shown!, start, dragged.tile);
+    const caption = dragged && draggedCaption(dragged);
     const { width: canvasWidth, height: canvasHeight } = shown!.collage.canvas;
     // Where the collage ends, its photos end too.
     draggedCanvas.hidden = !caption || caption.x < 0 || caption.y < 0 || caption.x > canvasWidth || caption.y > canvasHeight;
-    if (dragged) {
+    if (dragged && placed.some((lower) => lower.index < dragged.index && mayLieOn(dragged.tile, lower))) {
       const { width, height } = room!;
       const corners = cornersOf(dragged.tile, outlineOf(shown!.collage)).map(([x, y]) => `${x * drawnView.scale + drawnView.offsetX} ${y * drawnView.scale + drawnView.offsetY}`);
       canvas.style.clipPath = `path(evenodd, "M0 0H${width}V${height}H0ZM${corners.join("L")}Z")`; // It lies on the lower captions there.
@@ -166,4 +176,9 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     },
     loadFont: () => loadFont(true),
   };
+}
+
+/** Whether the circles around both touch. */
+function mayLieOn(tile: PlacedTile, caption: PlacedCaption): boolean {
+  return Math.hypot(tile.x - caption.x, tile.y - caption.y) < (Math.hypot(tile.width, tile.height) + Math.hypot(caption.width, caption.height)) / 2;
 }
