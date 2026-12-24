@@ -49,6 +49,35 @@ it("covers the whole area inside the margin and hides no photo", () => {
         }
 });
 
+it("shows most of the height of every photo, although it is cropped and partly covered", () => {
+  const shapes = [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1, 1, 3 / 4, 16 / 9, 9 / 16];
+  for (const [counts, limit] of [[[5, 7, 8, 10, 12], 0.47], [[13, 16, 20, 24], 0.42], [[36, 60], 0.36]] as const) {
+    let most = { lost: 0, label: "" };
+    for (const canvas of canvases.slice(0, 3))
+      for (const count of counts)
+        for (let seed = 1; seed <= 8; seed++) {
+          const input = photos(count, seed, shapes);
+          const { placements, angles } = placeLayout(input, scatter(canvas));
+          input.forEach((photo, i) => {
+            const [left, top, width, height] = placements.slice(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+            const turn = (angles[i]! * Math.PI) / 180;
+            // Three lines down the photo, where a face would be.
+            let shown = 0;
+            for (const across of [-0.2, 0, 0.2])
+              for (let down = -0.4875; down < 0.5; down += 0.025) {
+                const x = left + width / 2 + across * width * Math.cos(turn) - down * height * Math.sin(turn);
+                const y = top + height / 2 + across * width * Math.sin(turn) + down * height * Math.cos(turn);
+                if (x >= 0 && x <= canvas.width && y >= 0 && y <= canvas.height && photoIndexAt(placements, noZoom, { x, y }, angles) === i) shown++;
+              }
+            const wholeHeight = Math.max(height, (width * photo.height) / photo.width);
+            const lost = 1 - ((shown / 120) * height) / wholeHeight;
+            if (lost > most.lost) most = { lost, label: `photo ${i} of ${count}, seed ${seed}, ${canvas.width}x${canvas.height}` };
+          });
+        }
+    expect(most.lost, most.label).toBeLessThan(limit);
+  }
+});
+
 it("turns every photo a little, both ways", () => {
   for (const canvas of canvases) {
     const angles = [...placeLayout(photos(60), scatter(canvas)).angles];
