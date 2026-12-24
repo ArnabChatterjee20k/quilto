@@ -50,7 +50,7 @@ Photos can be broken or hostile. One bad file must not stop the others. Cap how 
 
 ## The kept collage
 
-The browser keeps the last collage and its photos (`apps/web/src/keeping-worker.ts`). A new field of `CollageChoices` needs a reader in `kept-collage.ts`; a stored collage without it gets the usual value. Raise `KEPT_FORMAT` only when an older version would misread what is stored. What leaves the collage must also leave the storage. Take the limits for reading from what sets the value, never a copy of them. Only the person deletes: what can't be read or decoded in one visit stays stored, is named, and is tried again at the next.
+The browser keeps the last collage and its photos (`apps/web/src/keeping-worker.ts`). A new field of `CollageChoices` needs a reader in `kept-collage.ts`; a stored collage without it gets the usual value. Raise `KEPT_FORMAT` only when an older version would misread what is stored. What leaves the collage must also leave the storage. Take the limits for reading from what sets the value, never a copy of them. Only the person deletes: what can't be read or decoded in one visit stays stored, is named, and is tried again at the next. Where the faces are is kept in the picture's record; without it, faces are looked for once more.
 
 ## Naming
 

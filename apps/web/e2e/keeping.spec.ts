@@ -818,6 +818,45 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   expect(await seenIn(preview)).toEqual([true, false]);
 });
 
+test("faces are kept with each photo, and only looked for when that is still to be done", async ({ page }) => {
+  test.slow();
+  let searches = 0;
+  await page.context().route(/quilto_faces.*\.wasm/, async (route) => {
+    searches++;
+    await route.continue();
+  });
+  const low = { width: 1200, height: 3000, topColor: "#d02020", color: "#2050d0" };
+  await choose(page, await generatePhotos(page, [{ ...low, name: "face.jpg", face: [0.5, 0.8, 0.14] }, { ...low, name: "plain.jpg" }]));
+  await expectPhotos(page, 2);
+  const kept = async () => (await read(page, `await Promise.all((await ask(stores("pictures").getAll())).map((picture) => picture.text()))`) as string[]).map((text) => /"faces":\[(\{)?/.exec(text)?.[0]);
+  const both = ['"faces":[{', '"faces":['];
+  await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
+  await nextFrame(page);
+  const before = await screenshotOf(page);
+  expect(searches).toBe(1);
+
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  await page.waitForTimeout(1500); // Longer than finding two faces takes.
+  expect(searches).toBe(1);
+
+  // As an older Quilto stored them: without the field.
+  const pictures = await read(page, `await Promise.all((await ask(stores("pictures").getAll())).map(async (picture) => [...new Uint8Array(await picture.arrayBuffer())]))`) as number[][];
+  const changed = pictures.map((bytes) => {
+    bytes[Buffer.from(bytes).indexOf('"faces"') + 1] = "x".charCodeAt(0);
+    return bytes;
+  });
+  await change(page, `const keys = await ask(stores("pictures").getAllKeys()); ${JSON.stringify(changed)}.forEach((bytes, i) => stores("pictures").put(new Blob([new Uint8Array(bytes)]), keys[i]))`);
+  expect(await kept()).toEqual([undefined, undefined]);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect.poll(kept, { timeout: 15_000 }).toEqual(both);
+  expect(searches).toBe(2);
+  await nextFrame(page);
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+});
+
 test("swapped photos are back where they were, also after Start over and other swaps", async ({ page }) => {
   test.slow();
   const swapFirstTwo = async () => {

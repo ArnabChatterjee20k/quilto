@@ -64,11 +64,13 @@ for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005]] as const)
 test("a saved picture shows the faces that the screen shows", async ({ page }) => {
   const [topColor, color] = ["#d02020", "#2050d0"];
   await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
+  await expect(page.locator("#status")).toContainText("Added");
+  await page.getByRole("radio", { name: "Grid" }).click();
   const colorOnScreen = () => page.locator("#collage").screenshot().then((png) => page.evaluate(async (base64) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
     const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
     context.drawImage(bitmap, 0, 0);
-    return context.getImageData(bitmap.width / 6, bitmap.height / 2, 1, 1).data[0]!;
+    return context.getImageData(bitmap.width / 4, bitmap.height / 2, 1, 1).data[0]!;
   }, png.toString("base64")));
   await expect.poll(colorOnScreen).toBeLessThan(60); // The bottom color has little red.
   const saved = await openSaved(page, await exportPicture(page, "PNG", "Full quality"));
