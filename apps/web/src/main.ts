@@ -19,6 +19,7 @@ import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes } from "./keeping-notes.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
+import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -112,6 +113,7 @@ function showChange(before: CollageChoices): void {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
+    photoColorsPanel.show(picking.pickedId);
     presetStrip.show(choices);
     showScreen();
     return;
@@ -181,13 +183,9 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-})), (photoIds) => {
-  for (const id of photoIds) {
-    const picture = library.pictureOf(id);
-    if (picture) return picture.sample;
-  }
-});
+})));
 const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestFrame, () => backgroundPanel.stopOpening());
+const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"));
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf,
@@ -251,7 +249,7 @@ const exporting = createExporting({
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf), adjustments: [],
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map(cropOf), adjustments: drawn.ids.map(ownAdjustmentsOf),
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: editing.choices.texts,
     };
   },
@@ -430,7 +428,7 @@ function startOver(): void {
   picking.unpick();
   skipped.hidden = true;
   viewIsFitted = true;
-  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, placesTaken: {}, ...withoutPersonalThings(editing.choices) });
+  editing.change("Start over", { photoIds: [], lockedPhotoIds: [], crops: {}, ownAdjustments: {}, placesTaken: {}, ...withoutPersonalThings(editing.choices) });
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -593,6 +591,7 @@ function photoOf(photoId: string) {
 }
 
 const cropOf = (photoId: string) => editing.choices.crops[photoId];
+const ownAdjustmentsOf = (photoId: string) => editing.choices.ownAdjustments[photoId];
 
 /** Where the photo is inside its tile: all of it, or what a frame around it leaves. */
 function photoPlacementOf(index: number): { placement: [number, number, number, number]; cornerRadius: number } {
@@ -686,6 +685,7 @@ function drawFrame(): void {
   keepFocus(() => {
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
+    photoColorsPanel.show(picking.pickedId);
     textPicking.show(view);
     textPanel.show();
   });
@@ -745,7 +745,7 @@ function sendCollage(): void {
   cropsChanged = false;
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
-  renderer.setCollage(collageNow(), ids, placements, angles, ids.map(cropOf), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole });
+  renderer.setCollage(collageNow(), ids, placements, angles, ids.map(cropOf), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf));
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */

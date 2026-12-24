@@ -1251,6 +1251,11 @@ ui-checkbox svg {
   gap: 12px;
 }
 
+#own-colors-note {
+  margin: 0;
+  color: var(--quiet);
+}
+
 #photo-looks {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -1936,7 +1941,7 @@ body[data-keyboard] {
 }
 
 /* With Make large or Bring to front in it, the toolbar needs more room. */
-@container (width < 1180px) {
+@container (width < 1260px) {
   #photo-toolbar:where(:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden]))) {
     column-gap: 0;
 
@@ -1945,7 +1950,7 @@ body[data-keyboard] {
     }
 
     & [data-photo="arrange"] span,
-    & [aria-pressed="true"] ~ [data-photo="lock"] {
+    & [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]) {
       display: none;
     }
   }
@@ -1977,6 +1982,12 @@ body[data-keyboard] {
 
   #photo-toolbar .more + span {
     text-transform: capitalize;
+  }
+}
+
+@container (740px <= width < 880px) {
+  #photo-toolbar:has(:is([data-photo="enlarge"], [data-photo="front"]):not([hidden])) button {
+    padding: 0 6px;
   }
 }
 
@@ -2055,16 +2066,25 @@ body[data-keyboard] {
   }
 
   .hint,
-  [aria-pressed="true"] ~ [data-photo="lock"],
+  [aria-pressed="true"] ~ :is([data-photo="lock"], [data-photo="colors"]),
   .message:not([hidden]) ~ #zoom {
     display: none;
   }
 }
 
-@container (width < 480px) {
+@container (width < 520px) {
+  #photo-toolbar {
+    padding-inline: 6px;
+  }
+
+  #photo-toolbar [data-photo="done"] {
+    right: -6px;
+  }
+
   #photo-toolbar button {
     min-width: 42px;
-    padding: 0 4px;
+    padding: 0 3px;
+    font-size: 13px;
   }
 }
 

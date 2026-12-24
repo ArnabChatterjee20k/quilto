@@ -39,6 +39,8 @@ export interface CollageChoices {
   readonly photoStyle: PhotoStyle;
   /** The colors of all photos. Presets and Shuffle leave them alone. */
   readonly adjustments: PhotoAdjustments;
+  /** By photo id, for photos that have other colors than the rest. They stay when `adjustments` changes. */
+  readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
@@ -76,6 +78,7 @@ export const startingChoices: CollageChoices = {
   corners: 0,
   photoStyle: {},
   adjustments: noAdjustments,
+  ownAdjustments: {},
   background: solid("#ffffff"),
   texts: [],
   presetId: "gallery",
@@ -167,12 +170,17 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
     left[place] = id;
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
-  const crops = Object.entries(choices.crops);
-  const leftCrops = crops.filter(([id]) => !goneIds.has(id));
   return {
     ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
-    crops: leftCrops.length < crops.length ? Object.fromEntries(leftCrops) : choices.crops,
+    crops: withoutIds(choices.crops, goneIds), ownAdjustments: withoutIds(choices.ownAdjustments, goneIds),
   };
+}
+
+/** The same object if none of them is in it. */
+export function withoutIds<Value>(byId: Readonly<Record<string, Value>>, goneIds: ReadonlySet<string>): Readonly<Record<string, Value>> {
+  const entries = Object.entries(byId);
+  const left = entries.filter(([id]) => !goneIds.has(id));
+  return left.length < entries.length ? Object.fromEntries(left) : byId;
 }
 
 /** The crops with this one, or without the photo's own when it shows the usual part. The same object if nothing changes. */

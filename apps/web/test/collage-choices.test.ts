@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, lookOf, placeLayout, placePhotos } from "@quilto/engine";
+import { collagePresets, lookOf, noAdjustments, placeLayout, placePhotos } from "@quilto/engine";
 import type { Background, Layout } from "@quilto/engine";
 import { patternChoices, suggestedChoices } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, cornersChoice, cornersFor, gapFor, mostSpacing, photoMadeLarge, photosInPlaces, photosSwapped, startingChoices, withCrop, withoutPhotos } from "../src/collage-choices.ts";
@@ -209,6 +209,13 @@ describe("withCrop", () => {
 });
 
 describe("withoutPhotos", () => {
+  it("forgets the own colors of photos that are gone", () => {
+    const ownAdjustments = { a: { ...noAdjustments, fade: 20 }, b: noAdjustments };
+    const from = { ...startingChoices, photoIds: ["a", "b", "c"], ownAdjustments };
+    expect(withoutPhotos(from, new Set(["a"])).ownAdjustments).toEqual({ b: noAdjustments });
+    expect(withoutPhotos(from, new Set(["c"])).ownAdjustments).toBe(ownAdjustments);
+  });
+
   it("forgets the crops of photos that are gone", () => {
     const crops = { a: { zoom: 2 }, b: { zoom: 3 } };
     const from = { ...startingChoices, photoIds: ["a", "b", "c"], crops };

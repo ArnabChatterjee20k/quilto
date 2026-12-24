@@ -219,7 +219,7 @@ export function createPresetStrip(
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return false;
-    const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
+    const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => [shown.crops[id], shown.ownAdjustments[id]])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       const collage = drawnCollage(choices, sample.length, keepsPlaces);
@@ -259,7 +259,7 @@ export function createPresetStrip(
    */
   function drawAndRead(collage: Collage, { photoIds, placements, angles }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     const fit = Math.min(1, canvas.width / width, canvas.height / height);
-    renderer.setCollage(collage, photoIds, placements, angles, photoIds.map((id) => shown.crops[id]));
+    renderer.setCollage(collage, photoIds, placements, angles, photoIds.map((id) => shown.crops[id]), undefined, photoIds.map((id) => shown.ownAdjustments[id]));
     renderer.setView({ scale: (width * fit) / collage.canvas.width / devicePixelRatio, offsetX: 0, offsetY: 0 });
     renderer.draw();
     underway++;

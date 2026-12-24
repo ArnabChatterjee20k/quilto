@@ -1,23 +1,32 @@
 import "@ui-sdk/web/segmented-control";
 import { adjustmentAmounts, adjustPixels, isSame, noAdjustments, photoLooks } from "@quilto/engine";
 import type { PhotoAdjustments, Thumbnail } from "@quilto/engine";
+import { withoutIds } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { showWithin, slider, summarize } from "./settings.ts";
+import { showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 
 export interface PhotoColorsPanel {
-  /** `sample` is a small copy of the photo that the looks are shown on. */
-  show(choices: CollageChoices, sample: Thumbnail | undefined): void;
+  /** Puts the colors in the controls: those of the picked photo if the person chose to change only that one. */
+  show(pickedId: string | undefined): void;
 }
 
 const original = { id: "original", name: "Original", adjustments: noAdjustments };
 const sliders = { brightness: "Brightness", contrast: "Contrast", saturation: "Saturation", warmth: "Warmth", fade: "Fade" } as const satisfies Record<keyof PhotoAdjustments, string>;
 
-/** The colors of all photos: ready looks, and sliders to go on from there. */
-export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges): PhotoColorsPanel {
+/**
+ * The colors of all photos or of the picked one: ready looks, and sliders to go on from there. `sampleOf` gives a small
+ * copy of a photo, which the looks are shown on. `openSettings` shows the settings where they aren't always in sight.
+ */
+export function createPhotoColorsPanel(
+  editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges, sampleOf: (photoId: string) => Thumbnail | undefined, openSettings: () => void,
+): PhotoColorsPanel {
   const section = document.querySelector<HTMLDetailsElement>("#photo-colors-section")!;
+  const colorsFor = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#colors-for")!;
   const looks = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-looks")!;
+  const sameButton = section.querySelector<HTMLButtonElement>("#same-colors")!;
+  const note = section.querySelector<HTMLElement>("#own-colors-note")!;
   const tiles = [original, ...photoLooks].map((look) => {
     const item = document.createElement("ui-segmented-control-item");
     item.value = look.id;
@@ -26,23 +35,73 @@ export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, c
     return { look, item, picture };
   });
   looks.append(...tiles.map(({ item }) => item));
-  let sample: Thumbnail | undefined;
+  let picked: string | undefined;
+  let isForOne = false;
   let drawnSample: Thumbnail | undefined;
 
-  joinDrags(looks, "Photo colors");
-  looks.addEventListener("valuechange", (event) => {
-    const { look } = tiles.find(({ item }) => item.value === event.detail.value)!;
-    editing.change("Photo colors", { adjustments: look.adjustments });
+  const ownNow = () => (isForOne && picked !== undefined ? editing.choices.ownAdjustments[picked] : undefined);
+  const shownNow = () => ownNow() ?? editing.choices.adjustments;
+
+  function changedTo(adjustments: PhotoAdjustments): Partial<CollageChoices> {
+    if (!isForOne || picked === undefined) return { adjustments };
+    return { ownAdjustments: { ...editing.choices.ownAdjustments, [picked]: adjustments } };
+  }
+
+  colorsFor.addEventListener("valuechange", (event) => showFor(event.detail.value === "one"));
+  document.querySelector("#photo-toolbar [data-photo=colors]")!.addEventListener("click", () => {
+    showFor(true);
+    section.open = true;
+    openSettings();
+    showFromTop(section); // It can be open already, but scrolled away.
   });
+  sameButton.addEventListener("click", () => {
+    editing.change("Same colors as the collage", { ownAdjustments: withoutIds(editing.choices.ownAdjustments, new Set([picked!])) });
+    show();
+    colorsFor.querySelector<HTMLElement>("[data-checked]")?.focus(); // The button can't be used now.
+  });
+  joinDrags(looks, "Photo colors");
+  looks.addEventListener("valuechange", (event) => editing.change("Photo colors", changedTo(tiles.find(({ item }) => item.value === event.detail.value)!.look.adjustments)));
   const controls = (Object.keys(sliders) as (keyof PhotoAdjustments)[]).map((name) => {
     const control = slider(name);
-    changesInDrags(control, sliders[name], (value) => ({ adjustments: { ...editing.choices.adjustments, [name]: value } }));
+    changesInDrags(control, sliders[name], (value) => changedTo({ ...shownNow(), [name]: value }));
     return { name, control };
   });
-  section.addEventListener("toggle", drawLooks);
+  section.addEventListener("toggle", show);
 
-  function drawLooks(): void {
-    if (!section.open || !sample || sample === drawnSample) return;
+  function showFor(one: boolean): void {
+    isForOne = one;
+    show();
+  }
+
+  function show(): void {
+    const { adjustments, ownAdjustments, photoIds } = editing.choices;
+    if (picked === undefined) isForOne = false;
+    colorsFor.hidden = picked === undefined;
+    if (colorsFor.value !== (isForOne ? "one" : "all")) colorsFor.value = isForOne ? "one" : "all";
+    sameButton.hidden = !isForOne;
+    sameButton.disabled = ownNow() === undefined;
+    const ownCount = Object.keys(ownAdjustments).length;
+    note.hidden = isForOne || ownCount === 0;
+    note.textContent = ownCount === 1 ? "One photo has its own colors and keeps them." : `${ownCount} photos have their own colors and keep them.`;
+
+    const shown = shownNow();
+    const nameOf = (colors: PhotoAdjustments) => tiles.find(({ look }) => isSame(look.adjustments, colors))?.look;
+    const current = nameOf(shown);
+    if (looks.value !== (current?.id ?? null)) looks.value = current?.id ?? null;
+    for (const { name, control } of controls) showWithin(control, shown[name], 100);
+    summarize("photo-colors", nameOf(adjustments)?.name ?? "Your own");
+    if (section.open) drawLooks(isForOne ? sampleOf(picked!) : firstSample(photoIds));
+  }
+
+  function firstSample(photoIds: readonly string[]): Thumbnail | undefined {
+    for (const id of photoIds) {
+      const sample = sampleOf(id);
+      if (sample) return sample;
+    }
+  }
+
+  function drawLooks(sample: Thumbnail | undefined): void {
+    if (!sample || sample === drawnSample) return;
     drawnSample = sample;
     const { width, height, pixels } = sample;
     for (const { look, picture } of tiles) {
@@ -56,13 +115,9 @@ export function createPhotoColorsPanel(editing: Editing, joinDrags: JoinDrags, c
   }
 
   return {
-    show({ adjustments }, nextSample) {
-      sample = nextSample;
-      drawLooks();
-      const current = tiles.find(({ look }) => isSame(look.adjustments, adjustments))?.look;
-      if (looks.value !== (current?.id ?? null)) looks.value = current?.id ?? null;
-      for (const { name, control } of controls) showWithin(control, adjustments[name], 100);
-      summarize("photo-colors", current?.name ?? "Your own");
+    show(pickedId) {
+      picked = pickedId;
+      show();
     },
   };
 }

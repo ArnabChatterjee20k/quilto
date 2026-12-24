@@ -141,7 +141,7 @@ function isSameChoices(first: CollageChoices, second: CollageChoices): boolean {
     && isSameCrops(first.crops, second.crops) && isSamePlacesTaken(first.placesTaken, second.placesTaken)
     && first.layout === second.layout && first.isFreeform === second.isFreeform && first.arrangement === second.arrangement
     && first.keepLayout === second.keepLayout && first.keepBackground === second.keepBackground && first.size === second.size && first.gap === second.gap
-    && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && isSame(first.adjustments, second.adjustments) && first.background === second.background
+    && first.margin === second.margin && first.corners === second.corners && JSON.stringify(first.photoStyle) === JSON.stringify(second.photoStyle) && isSame(first.adjustments, second.adjustments) && isSame(first.ownAdjustments, second.ownAdjustments) && first.background === second.background
     && first.texts === second.texts;
 }
 
@@ -187,7 +187,8 @@ export function differsOnlyInCrops(one: CollageChoices, other: CollageChoices): 
 
 /** The colors of photos don't change where they are either. */
 export function differsOnlyInAdjustments(one: CollageChoices, other: CollageChoices): boolean {
-  return one.adjustments !== other.adjustments && isSameChoices({ ...one, adjustments: other.adjustments }, other);
+  const { adjustments, ownAdjustments } = other;
+  return (one.adjustments !== adjustments || one.ownAdjustments !== ownAdjustments) && isSameChoices({ ...one, adjustments, ownAdjustments }, other);
 }
 
 /** Whether there are photos in the collage, also ones still being added, or undo or redo could bring some back. */

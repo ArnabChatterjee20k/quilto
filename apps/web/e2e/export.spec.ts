@@ -65,7 +65,7 @@ test("a collage saved with a preset is what is on screen", async ({ page }) => {
     });
 });
 
-test("a collage saved with a frame, a shadow and other colors is what is on screen", async ({ page }) => {
+test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
@@ -74,6 +74,11 @@ test("a collage saved with a frame, a shadow and other colors is what is on scre
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
   await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click({ timeout: 20_000 });
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: 20_000 });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
+  await page.locator("[data-photo=done]").click({ timeout: 20_000 });
   await expectSavedAsShown(page, 0.002);
 });
 
