@@ -67,7 +67,15 @@ export interface FeatureLayout {
   readonly at: "corner" | "center";
 }
 
-export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout;
+/**
+ * Slightly turned, overlapping photos, like prints on a table. They cover the area inside the margin, and only
+ * corners hang over it. They have no gap. `placeLayout` also gives the angles.
+ */
+export interface ScatterLayout {
+  readonly kind: "scatter";
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
@@ -117,7 +125,7 @@ export interface Arrangement {
   readonly tiles: readonly Tile[];
 }
 
-/** An arrangement on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
+/** An arrangement or a layout on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
 export interface TilePlacements {
   readonly photoIds: readonly string[];
   /** Each tile before it is turned around its center. */
