@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, cornerRadiusOf, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos, visiblePhotoStyle } from "@quilto/engine";
+import { collagePresets, cornerRadiusOf, lookOf, outlineOf, photoShadow, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundPictures } from "./background-pictures.ts";
@@ -11,6 +11,8 @@ import type { Freeform } from "./freeform.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 import type { JoinDrags } from "./settings.ts";
+import { looksDifferent } from "./visible-change.ts";
+import type { PlacedCollage } from "./visible-change.ts";
 
 /** In CSS pixels. */
 const PREVIEW_HEIGHT = 84;
@@ -76,24 +78,31 @@ export function createPresetStrip(
     return { corners, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
   }
 
-  function choose(presetId: string): void {
+  /** Whether the collage has the preset now. It is refused when that would change nothing and nobody would see why. */
+  function choose(presetId: string): boolean {
     const { preset } = previews.find(({ item }) => item.value === presetId)!;
     const chosen = { ...chosenPart(lookOf(preset, photosToSuit(library.photosOf(editing.choices.photoIds)))), presetId };
     if (editing.choices.keepLayout && editing.choices.keepBackground && !changesPicture(chosen)) {
-      show(editing.choices); // The strip has marked the preset already.
-      return sayNothingNew();
+      sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+      return false;
     }
     editing.change("Preset", chosen);
     if (!editing.choices.keepBackground) onBackground();
     show(editing.choices);
+    return true;
   }
   joinDrags(strip, "Preset");
-  strip.addEventListener("valuechange", (event) => choose(String(event.detail.value)));
+  strip.addEventListener("valuechange", (event) => {
+    if (!choose(String(event.detail.value))) event.preventDefault(); // So the mark stays where it is.
+  });
   // The marked preset can give something else by now: other photos have come, or it was chosen with a Keep box on.
   const chooseAgain = ({ target }: Event) => {
     const item = (target as HTMLElement).closest("ui-segmented-control-item");
-    if (item && item.value === strip.value) choose(item.value);
+    if (item && item.value === markedBefore) choose(item.value);
   };
+  // The strip marks another preset during the same click, and that one is chosen already.
+  let markedBefore = strip.value;
+  for (const press of ["click", "keydown"] as const) strip.addEventListener(press, () => (markedBefore = strip.value), { capture: true });
   strip.addEventListener("click", chooseAgain);
   strip.addEventListener("keydown", (event) => {
     if (event.key === " " || event.key === "Enter") chooseAgain(event);
@@ -112,24 +121,23 @@ export function createPresetStrip(
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {} }),
     });
     let next = shuffled();
-    // A look can differ in what doesn't show, like the corners of hexagons. There is always one with another frame or shadow.
-    for (let i = 0; i < 50 && !changesPicture(next); i++) next = shuffled();
+    // A look can differ in what nobody sees, like the corners of hexagons.
+    let isNew = changesPicture(next);
+    for (let i = 0; i < 50 && !isNew; i++) isNew = changesPicture((next = shuffled()));
+    if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
     editing.change("Shuffle", next);
     if (!keep.background) onBackground();
     announce("Shuffled");
   });
 
-  /** Whether anyone would see it. */
   function changesPicture(changed: Partial<CollageChoices>): boolean {
-    return pictureOf(editing.choices) !== pictureOf({ ...editing.choices, ...changed });
+    return looksDifferent(placed(editing.choices), placed({ ...editing.choices, ...changed }));
   }
 
-  /** All that these choices can change about what is drawn. */
-  function pictureOf(choices: CollageChoices): string {
+  function placed(choices: CollageChoices): PlacedCollage {
     const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
     const collage = drawnCollage(choices, photos.length, choices.isFreeform);
-    const { photoIds, placements, angles } = choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage);
-    return JSON.stringify([choices.background, visiblePhotoStyle(collage.photoStyle), outlineOf(collage), cornerRadiusOf(collage), photoIds, [...placements], [...angles]]);
+    return { collage, tiles: choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : placeLayout(photos, collage) };
   }
 
   /** An arrangement can have started from another layout than the one that is chosen now. */
@@ -138,11 +146,12 @@ export function createPresetStrip(
     return isArranged ? { ...collage, outline: freeform.arrangement.outline ?? "rectangle" } : collage;
   }
 
-  function sayNothingNew(): void {
+  function sayNothingNew(text: string): void {
+    note.textContent = text;
     note.hidden = false;
     clearTimeout(noteTimer);
     noteTimer = window.setTimeout(hideNote, NOTE_MS);
-    announce(note.textContent!);
+    announce(text);
   }
   function hideNote(): void {
     note.hidden = true;
