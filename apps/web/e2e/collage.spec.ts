@@ -1684,6 +1684,39 @@ test("the colors from the photos come from all of them once an import is done", 
   expect(redness - blueness).toBeGreaterThan(25);
 });
 
+test("colors from the photos that are found late still reach the previews", async ({ page }) => {
+  const [grey, red] = (await generatePhotos(page, ["#808080", "#e02020"].map((color) => ({ name: "photo.jpg", width: 200, height: 200, color })))) as [PhotoFile, PhotoFile];
+  await choose(page, [grey]);
+  await importFinished(page, "1 photo");
+  await previewsDrawn(page);
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    const held: (() => void)[] = [];
+    Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
+      if (message.request?.task === "find colors") held.push(() => post.call(this, message, ...rest));
+      else post.call(this, message, ...rest);
+    };
+    (window as unknown as { findColors: () => number }).findColors = () => {
+      Worker.prototype.postMessage = post;
+      return held.splice(0).map((ask) => ask()).length;
+    };
+  });
+  const lastPreview = () => preset(page, "Color mix").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data].join());
+  const before = await lastPreview();
+  await choose(page, Array(8).fill(red));
+  await importFinished(page, "9 photos");
+  // Frames in the meantime, here from moving the view, draw the previews with the new photos but the old colors.
+  await page.waitForTimeout(400);
+  await page.locator("#collage").hover();
+  await page.mouse.wheel(0, 40);
+  await expect.poll(lastPreview).not.toBe(before);
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => (window as unknown as { findColors: () => number }).findColors())).toBeGreaterThan(0);
+  await previewsDrawn(page);
+  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Color mix", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
+  expect(redness - blueness).toBeGreaterThan(25);
+});
+
 test("previews still get drawn after the graphics card was gone for a moment", async ({ page }) => {
   await choose(page, await solidPhotos(page, [[200, 200]]));
   await importFinished(page, "1 photo");
