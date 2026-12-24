@@ -10,6 +10,7 @@ import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
 import { outlinePath } from "./outline-path.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
+import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -204,7 +205,8 @@ export function createPresetStrip(
 
   function drawNext(): void {
     // With Keep layout on, previews follow the sliders, but only once they are let go.
-    if (!isOutdated || editing.history.gesture) return;
+    const { gesture } = editing.history;
+    if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
     if (!strip.checkVisibility()) {
       findColorsForTexts();

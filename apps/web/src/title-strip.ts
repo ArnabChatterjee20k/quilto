@@ -1,12 +1,12 @@
 import type { Background, CanvasSize, CollageText, TitleRoom } from "@quilto/engine";
 import { isSame, textLimits } from "@quilto/engine";
-import { clearestOn } from "./background-choices.ts";
+import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import { textFit, textFrame } from "./text-drawing.ts";
 import { WIDEST, withWholeWords } from "./text-fitting.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 
-/** Of what the margin leaves of the canvas's height. A larger title gets smaller letters. */
-const HIGHEST = 0.4;
+/** What the strip can take of the height that photos would have without it. A larger title gets smaller letters. */
+const MOST_FOR_TITLE = 0.4;
 /** Free above and below the title, as a part of the margin and at least as a share of the canvas's width. */
 const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
@@ -33,10 +33,11 @@ export function placeTitle(title: CollageText, canvas: CanvasSize, margin: numbe
 function placeNew(title: CollageText, canvas: CanvasSize, margin: number): PlacedTitle {
   const side = title.titleAt!;
   let text = withWholeWords({ ...title, x: 0.5, angle: 0, width: WIDEST }, WIDEST);
-  const highest = (canvas.height - margin * 2) * HIGHEST;
+  const beside = Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE);
+  const highest = (canvas.height - margin * 2) * MOST_FOR_TITLE + margin - beside * 2;
   while (textFrame(text, canvas).height > highest && text.size > textLimits.minSize) text = { ...text, size: Math.max(textLimits.minSize, text.size * 0.95) };
   const { height } = textFrame(text, canvas);
-  const strip = height + Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE) * 2;
+  const strip = height + beside * 2;
   const middle = strip / 2 / canvas.height;
   return {
     text: { ...text, width: Math.max(textLimits.minWidth, Math.min(WIDEST, textFit(text).width)), y: side === "top" ? middle : 1 - middle },
@@ -57,9 +58,18 @@ export function coloredTitle(title: CollageText, background: Background): Collag
   return text;
 }
 
+/** What changes when a text becomes the title. On the background it needs no box, unless the person chose its colors. */
+export function asTitle(text: CollageText, side: TitleRoom["side"], background: Background): Partial<CollageText> {
+  const { color, backing } = text;
+  const isChosen = !isSame(color, WHITE) && !isSame(color, INK);
+  if (backing.kind === "box" && !isChosen && isSame(backing, boxBehind(color))) return { titleAt: side, followsBackground: true, backing: { kind: "none" } };
+  const isReadable = backing.kind !== "none" || colorsOf(background).every((behind) => contrast(color, behind) >= READABLE_CONTRAST);
+  return { titleAt: side, ...(!isReadable && { followsBackground: true }) };
+}
+
 /** The title as a text like others, on the photos. Letters that suited the background get a box. */
 export function withoutStrip({ titleAt: _, followsBackground, ...text }: CollageText): CollageText {
-  if (!followsBackground || text.backing.kind !== "none") return text;
-  const isLight = text.color[0] > 0.5;
-  return { ...text, backing: { kind: "box", color: isLight ? [0.106, 0.106, 0.11, 1] : [1, 1, 1, 1] } };
+  return followsBackground && text.backing.kind === "none" ? { ...text, backing: boxBehind(text.color) } : text;
 }
+
+const boxBehind = (color: CollageText["color"]): CollageText["backing"] => ({ kind: "box", color: color[0] > 0.5 ? INK : WHITE });

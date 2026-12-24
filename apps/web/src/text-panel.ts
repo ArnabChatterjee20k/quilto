@@ -1,7 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import { changeText, textFonts, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
-import { colorOf, contrast, hexOf } from "./background-choices.ts";
+import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
@@ -15,7 +15,6 @@ const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
 /** Below this contrast ratio, letters and what is behind them are too alike to read. */
-const READABLE_CONTRAST = 2.5;
 const SHADOW_OPACITY = 0.8;
 
 export interface TextPanel {

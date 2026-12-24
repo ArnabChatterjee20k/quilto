@@ -33,6 +33,8 @@ import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createTextPicking } from "./text-picking.ts";
+import { areaOf, clearlyLargest } from "./text-place.ts";
+import type { Area } from "./text-place.ts";
 import { middleOf } from "./tile-frame.ts";
 import { listenForViewInput } from "./view-input.ts";
 
@@ -265,12 +267,17 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   get arrangement() {
     return freeform.arrangement;
   },
+  get takenAreas() {
+    const largest = clearlyLargest(drawn.placements);
+    return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
+  },
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
 
 const exporting = createExporting({
   picture() {
     if (library.isImporting || library.hasArrivals) return undefined;
+    if (textPicking.waitingTitle) textPicking.pick(undefined); // Its strip would be empty in the picture.
     makeRoomForTitle();
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
@@ -592,8 +599,14 @@ function findEdge(): void {
   element("collage-edge").hidden = !blendsWithPage(background, backgroundPictures.pixelsOf(background), pageColor);
 }
 
+/** With the title that is about to be typed, so the photos don't move at its first letter. */
+function shownChoices(): CollageChoices {
+  const { waitingTitle } = textPicking;
+  return waitingTitle ? { ...editing.choices, texts: [...editing.choices.texts, waitingTitle] } : editing.choices;
+}
+
 function collageNow() {
-  return { ...collageFrom(editing.choices, drawn.ids.length), outline: drawn.outline };
+  return { ...collageFrom(shownChoices(), drawn.ids.length), outline: drawn.outline };
 }
 
 /** Small photos have small targets, so a point between photos counts for the one next to it. */
@@ -663,6 +676,27 @@ function wholePlacementOf(photoId: string): [number, number, number, number] | u
   return wholePhotoPlacement(photo, photoPlacementOf(index).placement, drawn.angles[index]!, drawn.outline);
 }
 
+function tileArea(index: number): Area {
+  const [x, y, width, height] = drawn.placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+  return areaOf(x + width / 2, y + height / 2, width, height, drawn.angles[index]!);
+}
+
+/** Where found faces can be seen, in canvas pixels. */
+function facesOnCollage(): Area[] {
+  return drawn.ids.flatMap((id, index) => {
+    const [faces, whole, tile] = [library.facesOf(id), wholePlacementOf(id), tileArea(index)];
+    if (!faces || !whole) return [];
+    const [x, y, width, height] = whole;
+    const turn = (drawn.angles[index]! * Math.PI) / 180;
+    return faces.flatMap((face) => {
+      const [across, down] = [(face.x + face.width / 2 - 0.5) * width, (face.y + face.height / 2 - 0.5) * height];
+      const [middleX, middleY] = [x + width / 2 + across * Math.cos(turn) - down * Math.sin(turn), y + height / 2 + across * Math.sin(turn) + down * Math.cos(turn)];
+      const isSeen = middleX > tile.left && middleX < tile.right && middleY > tile.top && middleY < tile.bottom;
+      return isSeen ? [areaOf(middleX, middleY, face.width * width, face.height * height, drawn.angles[index]!)] : [];
+    });
+  });
+}
+
 function reveal(photoId: string): void {
   const box = boxOf(photoId)!;
   const radians = (box.angle * Math.PI) / 180;
@@ -725,9 +759,10 @@ function drawFrame(): void {
 
 /** The title needs other room after typing, and also when its font arrives. */
 function makeRoomForTitle(): void {
-  const room = titleIn(editing.choices)?.room;
-  if (room === titleRoom) return;
+  const room = titleIn(shownChoices())?.room;
+  const isSameRoom = room?.side === titleRoom?.side && room?.height === titleRoom?.height;
   titleRoom = room;
+  if (isSameRoom) return;
   if (layoutChanged) return;
   picking.stopCropping(); // Its frame is about to be somewhere else.
   layoutChanged = true;
@@ -815,7 +850,7 @@ function placeAll(): void {
   allPlacesAreNew = false;
   const photos = photosNow();
   const arrangement = editing.choices.isFreeform ? freeform.arrangement : undefined;
-  const collage = collageFrom(editing.choices, photos.length);
+  const collage = collageFrom(shownChoices(), photos.length);
   // An arrangement can have started from another layout than the one that is chosen now.
   const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
   const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : placeLayout(photos, collage);
