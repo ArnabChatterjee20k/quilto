@@ -140,7 +140,7 @@ const exporting = createExporting({
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles,
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, adjustments: [],
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background),
     };
   },

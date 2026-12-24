@@ -1,5 +1,5 @@
-import { gradientPresets, meshPresets, placePhotos, placeTiles } from "@quilto/engine";
-import type { Arrangement, Background, Collage, PhotoStyle } from "@quilto/engine";
+import { adjustmentAmounts, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
+import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import { drawPicture, UnreadablePhotos } from "../../src/picture-drawing.ts";
 import { pictureSize } from "../../src/picture.ts";
@@ -91,7 +91,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, backgroundPhoto: undefined };
+  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, adjustments: [], backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -129,18 +129,18 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), angles: undefined, backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], placements: new Float32Array(), angles: undefined, adjustments: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "angles" | "backgroundPhoto"> & Partial<Pick<Picture, "angles" | "backgroundPhoto">>;
+type SimplePicture = Omit<Picture, "angles" | "adjustments" | "backgroundPhoto"> & Partial<Pick<Picture, "angles" | "adjustments" | "backgroundPhoto">>;
 
 async function drawn(picture: SimplePicture, scale: number, bandPixels?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await drawPicture({ angles: undefined, adjustments: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -152,7 +152,7 @@ async function drawn(picture: SimplePicture, scale: number, bandPixels?: number)
 }
 
 /** What the app shows, with one screen pixel for each pixel of the file. */
-async function preview({ collage, photos: all, placements, angles, backgroundPhoto }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
+async function preview({ collage, photos: all, placements, angles, adjustments, backgroundPhoto }: SimplePicture, scale: number): Promise<Uint8ClampedArray> {
   const { width, height } = pictureSize(collage, scale);
   const element = document.createElement("canvas");
   const renderer = createRenderer(element, { onRestored() {} });
@@ -163,7 +163,7 @@ async function preview({ collage, photos: all, placements, angles, backgroundPho
     const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "high" });
     renderer.setThumbnail(`${i}`, small, original);
   }
-  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles);
+  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, undefined, adjustments);
   const { background } = collage;
   if (backgroundPhoto && "kind" in background && (background.kind === "photo" || background.kind === "image")) {
     const bitmap = await create(backgroundPhoto.file);
@@ -484,6 +484,8 @@ const styles: Record<string, PhotoStyle> = {
   "a print": { frame: { kind: "print", width: 12 } },
   "a shadow and paper": { shadow: SHADOW, frame: { kind: "paper", width: 11.3 } },
 };
+/** Some photos have their own colors, and one keeps its original ones. */
+const ownAdjustments: readonly (PhotoAdjustments | undefined)[] = [undefined, { ...noAdjustments, saturation: -100 }, undefined, { ...noAdjustments, warmth: -80, brightness: 30 }, noAdjustments];
 /** How far each saved pixel is outside the colors that the preview has in and around it. */
 function compareAround(saved: Uint8ClampedArray, shown: Uint8ClampedArray, width: number, tolerance: number): { count: number; most: number; at: number } {
   const result = { count: 0, most: 0, at: -1 };
@@ -520,6 +522,41 @@ for (const [name, photoStyle] of Object.entries(styles))
         expect(around.count <= 0.3 * width && around.most <= 40, where(around));
       }
     };
+
+for (const layout of ["Grid", "Freeform"])
+  checks[`looks like the preview: ${layout} with adjusted colors`] = async () => {
+    for (const [adjustments, photoStyle, cornerRadius, gap, scale, rows] of [
+      [photoLooks[3]!.adjustments, undefined, 0, 13.3, 1, 301],
+      [{ brightness: 60, contrast: -70, saturation: 50, warmth: 90, fade: 40 }, styles["a shadow and paper"], 30, 13.3, 0.5, 400],
+      [{ brightness: -40, contrast: 90, saturation: 100, warmth: -50, fade: 0 }, styles["a sharp shadow and a border"], 0, 0, 2, 700],
+      [undefined, undefined, 20, 13.3, 1, 500],
+    ] as const) {
+      const changes: Partial<Collage> = { cornerRadius, gap, ...(adjustments ? { adjustments } : {}), ...(photoStyle ? { photoStyle } : {}) };
+      const picture = { ...(layout === "Grid" ? await pictureOf({ ...changes, layout: { kind: "grid", columns: 3 } }) : await freeformPicture(changes)), adjustments: ownAdjustments };
+      const { width } = pictureSize(picture.collage, scale);
+      const [saved, shown] = [premultiplied(await drawn(picture, scale, width * rows)), premultiplied(await preview(picture, scale))];
+      const where = ({ count, most, at }: ReturnType<typeof compare>) => `at ${scale}, corners ${cornerRadius}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
+      const colors = compare(saved, shown, 8);
+      expect(colors.count <= (saved.length / 4) * 0.02, where(colors));
+      const around = compareAround(saved, shown, width, 8);
+      expect(around.count <= 0.5 * width && around.most <= 60, where(around));
+    }
+  };
+checks["adjusted colors are the same whatever the height of the bands"] = async () => {
+  const picture = await pictureOf({ gap: 0, adjustments: photoLooks[1]!.adjustments });
+  const whole = await drawn(picture, 1);
+  for (const rows of [64, 101, 400]) {
+    const { count, most } = compare(await drawn(picture, 1, 1200 * rows), whole, 2);
+    expect(count === 0, `bands of ${rows} rows: ${count} pixels differ, most ${most}`);
+  }
+};
+checks["adjustments that change nothing give the same pixels as none"] = async () => {
+  for (const make of [pictureOf, freeformPicture]) {
+    const plain = await drawn(await make({ cornerRadius: 20 }), 1);
+    const picture = await make({ cornerRadius: 20, adjustments: noAdjustments });
+    expect(adjustmentAmounts(noAdjustments) === undefined && compare(plain, await drawn({ ...picture, adjustments: picture.photos.map(() => noAdjustments) }, 1), 0).count === 0, "the pixels differ");
+  }
+};
 
 for (const [name, background] of Object.entries(backgrounds))
   checks[`has shadows and frames on the background of the preview: ${name}`] = async () => {
@@ -616,7 +653,7 @@ window.runChecks = async (only) => {
   return results;
 };
 /** On a plain color, which needs no graphics card by itself. */
-const styledPicture = () => freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]! });
+const styledPicture = () => freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoLooks[4]!.adjustments });
 window.save = async (choices, isStyled) => savePicture(await (isStyled ? styledPicture() : pictureOf({ cornerRadius: 20 })), choices, 300, () => {}).result;
 window.saveOnClear = async (format) => savePicture(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 }, 300, () => {}).result;
 window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;

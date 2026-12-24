@@ -1,4 +1,5 @@
-import { photoArea, visiblePhotoStyle } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, photoArea, visiblePhotoStyle } from "@quilto/engine";
+import type { AdjustmentAmounts } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
@@ -63,7 +64,7 @@ export async function drawPicture(
         drawUpTo(levels[indexes[at]!]!);
         // Whole rows only, so a photo comes out the same in every band.
         context.setTransform(1, 0, 0, 1, 0, -top);
-        drawPhoto(context, bitmap, boxes[indexes[at]!]!, top, bottom);
+        drawPhoto(context, bitmap, boxes[indexes[at]!]!, adjustmentAmounts(picture.collage.adjustments, picture.adjustments[indexes[at]!]), top, bottom);
         context.resetTransform();
         advance(photoSteps);
       });
@@ -136,10 +137,10 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
 }
 
 /** Draws the rows of a photo that are in the band from `bandTop` to `bandBottom`. */
-function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, bandTop: number, bandBottom: number): void {
+function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, amounts: AdjustmentAmounts | undefined, bandTop: number, bandBottom: number): void {
   const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height);
   const { x, y, width, height, radius, turn: [cos, sin] } = box;
-  if (radius === 0 && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
+  if (!amounts && radius === 0 && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, ...crop, x, y, width, height);
     return;
@@ -169,6 +170,14 @@ function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitm
   shape.globalCompositeOperation = "copy";
   shape.drawImage(bitmap, ...crop, -width / 2, -height / 2, width, height);
   shape.restore();
+  // At the file's size, as the screen does it after shrinking the photo.
+  if (amounts) {
+    for (let row = 0; row < cutOut.height; row += STRIP_ROWS) {
+      const strip = shape.getImageData(0, row, cutOut.width, Math.min(STRIP_ROWS, cutOut.height - row));
+      adjustPixels(strip.data, cutOut.width, left, top + row, amounts);
+      shape.putImageData(strip, 0, row);
+    }
+  }
   shape.globalCompositeOperation = "destination-in";
   shape.beginPath();
   shape.roundRect(-width / 2, -height / 2, width, height, radius);
