@@ -94,7 +94,7 @@ describe("photoMadeLarge", () => {
   const choices: CollageChoices = { ...startingChoices, photoIds: ["a", "b", "c", "d"], layout: { kind: "feature", at: "corner" } };
 
   it("trades the places, and forgets only which ones these two took before", () => {
-    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {} });
+    expect(photoMadeLarge(choices, "c", "a")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: {}, enlargedPhotoId: "c" });
     const chained = { ...choices, placesTaken: { a: "b", b: "c", c: "a" } };
     expect(photoMadeLarge(chained, "c", "a").placesTaken).toEqual({ b: "c" });
     expect(withoutPhotos({ ...chained, ...photoMadeLarge(chained, "c", "a") }, new Set(["c"])).placesTaken).toEqual({});
@@ -125,7 +125,15 @@ describe("photosSwapped", () => {
   const remove = (now: CollageChoices, ...ids: string[]) => withoutPhotos(now, new Set(ids));
 
   it("trades two places and keeps the rest", () => {
-    expect(photosSwapped(choices, "a", "c")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: { a: "c", c: "a" } });
+    expect(photosSwapped(choices, "a", "c")).toEqual({ photoIds: ["c", "b", "a", "d"], placesTaken: { a: "c", c: "a" }, enlargedPhotoId: null });
+  });
+
+  it("ends the hold on the large photo when that is swapped, but not for other swaps or when it is locked", () => {
+    const large = { ...choices, enlargedPhotoId: "a" };
+    expect(swap(large, "a", "c").enlargedPhotoId).toBeNull();
+    expect(swap(large, "c", "a").enlargedPhotoId).toBeNull();
+    expect(swap(large, "b", "c").enlargedPhotoId).toBe("a");
+    expect(swap({ ...large, lockedPhotoIds: ["a"] }, "a", "c").enlargedPhotoId).toBe("a");
   });
 
   it("keeps a locked photo where it is, whichever way it is swapped", () => {

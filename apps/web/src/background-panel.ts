@@ -55,6 +55,8 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
   const nameOfColor = (hex: string) => colorItems.find((item) => item.value === hex)?.ariaLabel ?? undefined;
 
   let tab: BackgroundTab = "color";
+  /** The tab that was last scrolled into sight. After that, the person can scroll the row as they like. */
+  let tabInSight: BackgroundTab | undefined;
   let shown: Background | undefined;
   let shownSize = "";
   let lastColor = "#ffffff";
@@ -206,6 +208,7 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     showTab("photo-colors", photoColorsOf.choices.length > 0 || tabOf(background) === "photo-colors");
     showTab("photo", photos.ids.length > 0 || background.kind === "photo");
     if (tabs.value !== tab) tabs.value = tab;
+    if (tabInSight !== tab) scrollToTab();
     buildChoices();
     for (const swatch of [...swatches, ...suggested]) swatch.input.checked = isSameChoice(swatch.background, background);
 
@@ -219,8 +222,20 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     showSliders(background);
   }
 
+  const itemOf = (value: BackgroundTab) => tabs.querySelector<HTMLElementTagNameMap["ui-segmented-control-item"]>(`[value=${value}]`)!;
+
+  /** On a small screen the tabs are in one row, with room for its faded end. */
+  function scrollToTab(): void {
+    tabInSight = tab;
+    const [item, row, style] = [itemOf(tab).getBoundingClientRect(), tabs.getBoundingClientRect(), getComputedStyle(tabs)];
+    const [before, after] = [item.left - row.left - parseFloat(style.paddingLeft), item.right - row.right + parseFloat(style.paddingRight)];
+    if (before < 0) tabs.scrollLeft += before;
+    else if (after > 0) tabs.scrollLeft += after;
+  }
+
   function showTab(value: BackgroundTab, isUseful: boolean): void {
-    const item = tabs.querySelector<HTMLElementTagNameMap["ui-segmented-control-item"]>(`[value=${value}]`)!;
+    const item = itemOf(value);
+    if (item.hidden === isUseful) tabInSight = undefined; // The others move.
     item.hidden = !isUseful;
     item.disabled = !isUseful;
     if (!isUseful && tab === value) tab = tabOf(current());
@@ -328,7 +343,10 @@ export function createBackgroundPanel(editing: Editing, joinDrags: JoinDrags, pi
     const background = current();
     if (background.kind === "image") change({ ...background, fit: event.detail.value as "cover" | "contain" | "tile" });
   });
-  section.addEventListener("toggle", showControls);
+  section.addEventListener("toggle", () => {
+    tabInSight = undefined;
+    showControls();
+  });
 
   element("choose-background").addEventListener("click", () => file.click());
   file.addEventListener("change", async () => {
