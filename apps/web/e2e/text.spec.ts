@@ -413,6 +413,22 @@ test("a text goes when none of the first photos can be opened", async ({ page })
   for (const part of ["#text-ring", "#text-toolbar", "#texts"]) await expect(page.locator(part)).toBeHidden();
 });
 
+test("a text is no part of the look: the preset stays marked and still changes nothing", async ({ page }) => {
+  const marked = page.locator("#preset-strip").getByRole("radio", { checked: true });
+  const note = page.locator("#nothing-new-note");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click();
+  for (const name of ["Keep layout", "Keep background"]) await page.getByRole("checkbox", { name }).click();
+  await marked.click();
+  await expect(note).toBeVisible();
+  await addText(page, "Mia is 7!");
+  await expect(note).toBeHidden(); // A change ends it.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#preset-name")).toHaveText("Classic");
+  await marked.click();
+  await expect(note).toBeVisible();
+  await expect(page.locator("#undo")).toHaveAttribute("title", /text/i); // The preset made no step.
+});
+
 test("starting over takes texts away with the photos, and undo brings both back", async ({ page }) => {
   await addText(page, "For Grandma");
   await page.locator("#start-over").click();
