@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cellAt, indexAt, listAsCollage, placeList, shortNameOf, shownBetween } from "../src/photo-list.ts";
+import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, placeList, shortNameOf, shownBetween } from "../src/photo-list.ts";
 
 test("every place finds its photo again, and there is none between them", () => {
   for (const width of [320, 390, 600, 1120, 2400]) {
@@ -46,4 +46,15 @@ test("a name that is too long loses its ending first, and then its middle", () =
   expect(shortNameOf("IMG_20240512_173045.jpeg", 12, widthOf)).toBe("IMG_2…173045");
   expect(shortNameOf("👨‍🎨 am See.png", 3, widthOf)).toMatch(/…/);
   expect(shortNameOf(".jpg", 2, widthOf)).toMatch(/…/);
+});
+
+test("the button that shows a photo large has room for a finger, and leaves the tick alone", () => {
+  const usual = [100, 50, 115, 98];
+  expect(isOnLook(usual, 100 + 115 - 19, 50 + 98 - 19)).toBe(true);
+  expect(isOnLook(usual, 100 + 115 - 39, 50 + 98 - 39)).toBe(true);
+  expect(isOnLook(usual, 157, 90)).toBe(false);
+  // On a very small photo they would lie over each other.
+  const small = [100, 50, 40, 40];
+  expect([isOnTick(small, 118, 68), isOnLook(small, 118, 68)]).toEqual([true, false]);
+  expect(isOnLook(small, 142, 92)).toBe(true);
 });

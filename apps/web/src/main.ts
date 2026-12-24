@@ -3,6 +3,7 @@ import { cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, outlineOf
 import type { CanvasSize, Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { createAlikePhotos } from "./alike-photos.ts";
 import { createAllPhotos } from "./all-photos.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
@@ -183,7 +184,12 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
 }, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
-const searchPause = createQuietTime(500, () => library.goOnFindingFaces());
+const searchPause = createQuietTime(500, () => {
+  library.goOnFindingFaces();
+  alikePhotos.goOn();
+});
+/** For Shuffle. It takes long, so it stops when the person does something. */
+const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
 const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
@@ -261,6 +267,7 @@ const freeform = createFreeform(editing, layoutPlaces, {
   get photos() {
     return photosNow();
   },
+  photosOf: (choices) => photosInPlaces(library.photosOf(choices.photoIds), choices),
   get collage() {
     return collageNow();
   },
@@ -287,7 +294,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   nameOf: (id) => library.fileOf(id).name,
 })));
 const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
@@ -360,7 +367,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
-const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
+const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
 
 const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame, () => exporting.noteChange());
 
@@ -599,6 +606,7 @@ const messageSizes = new ResizeObserver(makeRoomForMessages);
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   library.goOnFindingFaces(); // The end of a press can be missed, and then nothing else says that it's over.
+  alikePhotos.goOn();
   makeRoomForMessages();
 });
 for (const message of [...savingMessages, element("photo-round"), element("kept-note"), element("added-twice"), element("everybody-note")]) messageSizes.observe(message);
@@ -857,6 +865,8 @@ function goTo(collageId?: string): void {
 }
 
 function stepBack(): void {
+  if (textPanel.giveUpLastFont()) return afterStep("Undone: Font");
+  textPanel.giveUpFonts();
   const { undoSteps, gesture } = editing.history;
   if (!canUndo(editing.history)) return;
   const label = gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)!.label;
@@ -868,6 +878,7 @@ function stepBack(): void {
 
 function stepForward(): void {
   if (!canRedo(editing.history)) return;
+  textPanel.giveUpFonts();
   const { label } = editing.history.redoSteps.at(-1)!;
   settlePicked();
   editing.redo();
@@ -891,7 +902,7 @@ function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
   if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
-    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element("photo-list") : canvas).focus({ preventScroll: true });
+    (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
 function pan(dx: number, dy: number): void {
@@ -1145,6 +1156,7 @@ function showPanel(name: string): void {
 
 /** Opens the Size section and brings it to the top of the settings. */
 function showSizes(): void {
+  if (allPhotos.isLooking) allPhotos.stepBack(); // It covers the panel.
   showPanel("settings");
   const section = element<HTMLDetailsElement>("size-section");
   section.open = true;
@@ -1207,7 +1219,10 @@ function drawCollageFrame(): void {
   isCollageDue = false;
   drawnAt = performance.now();
   const finished = library.takeArrivals(isComingBack);
-  if (finished) finishImport(finished);
+  if (finished) {
+    finishImport(finished);
+    alikePhotos.goOn();
+  }
   if (isBringingBack && !library.isBringingBack) {
     isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
@@ -1412,7 +1427,8 @@ function showScreen(): void {
   keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting, !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
   const { undoSteps, redoSteps, gesture } = editing.history;
-  showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
+  if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
+  else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();
 }
