@@ -72,6 +72,15 @@ describe("layout places", () => {
     expect((await openAgain(swapped, opened.toKeep(inPlaces(swapped), swapped))).placed().placements).toEqual(older);
   });
 
+  it("arranges the same photos by today's rules when they are added again after Start over, and undoing that brings the old places back", async () => {
+    const { opened, placed } = await openAgain(choices, olderPlaces);
+    const added = library.map((photo, i) => ({ ...photo, id: `photo-${i + 5}` }));
+    const next = { ...choices, photoIds: added.map(({ id }) => id) };
+    expect(opened.place(added, next).placements).toEqual(today(choices).placements);
+    expect(opened.toKeep(added, next)!.placements).not.toEqual(olderPlaces.placements);
+    expect(placed().placements).toEqual(older);
+  });
+
   it("changes nothing about a collage while the rules are the same", async () => {
     const layouts: Layout[] = [
       { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: 2 }, { kind: "mosaic", seed: 9 }, { kind: "feature", at: "corner" },

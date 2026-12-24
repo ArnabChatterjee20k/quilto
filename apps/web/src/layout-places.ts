@@ -22,6 +22,7 @@ export function createLayoutPlaces(): LayoutPlaces {
 
   function openedPlacesOf(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined {
     if (!opened || !isMadeFor(opened.places, photos, choices)) return undefined;
+    if (!photos.some(({ id }) => opened!.choices.photoIds.includes(id))) return undefined; // Another collage, after Start over.
     // If the rules are still the same, a swap can fit the cells to the photos again.
     if (!opened.isOlder && isSame(goneBy(choices), goneBy(opened.choices))) {
       if (isAsPlaced(opened.places, placeLayout(photos, collageFrom(choices, photos.length)))) opened = undefined;
