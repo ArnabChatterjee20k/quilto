@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { placeLayout } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
@@ -329,8 +329,13 @@ for (const width of [390, 1280])
     await next.locator("button.kept-collage").click();
     await expect(bar).toContainText("0 of 4");
     await expect(status).toHaveText("Your collage is open. Its photos are still being opened.");
+    if (width === 1280) {
+      // Only what is added meanwhile counts as added.
+      await next.locator("#choose-photos").setInputFiles((await photos(next, 6)).slice(4));
+      await expect(next.locator("#photo-count")).toHaveText("6 photos");
+    }
     await next.evaluate(() => new BroadcastChannel("go-on").postMessage(""));
-    await expect(status).toHaveText("All photos are open");
+    await expect(status).toHaveText(width === 1280 ? "Added 2 photos" : "All photos are open");
     await expect(bar).toBeHidden();
   });
 
@@ -520,7 +525,7 @@ test("two collages are both there after going back and forth and after a reload"
   await expect(page.locator("#kept-collages-hint")).toContainText("“New” always leads back to this list.");
   const listed = page.locator("#kept-collages li");
   await expect(listed).toContainText([/2 photos, today \d\d:\d\d/]);
-  await expect(listed.locator("img")).toHaveCount(2);
+  await expect(listed.locator(".collage-picture img")).toHaveCount(1);
   await page.reload();
   await expect(listed).toHaveCount(1); // Nothing opens by itself, and the line is said only once.
   await expect(page.locator("#empty")).toBeVisible();
@@ -544,6 +549,97 @@ test("two collages are both there after going back and forth and after a reload"
   await expectPhotos(page, 3);
   await expect(page.getByRole("radio", { name: "Mosaic" })).toBeChecked();
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
+});
+
+test("the next visit opens the collage that was open last, or none after New, and only a change moves one in the list", async ({ page, context }) => {
+  test.slow();
+  for (const count of [3, 2]) {
+    await choose(page, await photos(page, count));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+  }
+  const listed = page.locator("#kept-collages li");
+  await listed.nth(1).locator(".kept-collage").click();
+  await expectPhotos(page, 3);
+  await page.close();
+
+  const next = await openTab(context);
+  await expectPhotos(next, 3);
+  await next.locator("#new-collage").click();
+  await expect(next.locator("#kept-collages li")).toContainText(["2 photos", "3 photos"]);
+  await next.close();
+
+  const last = await openTab(context);
+  await expect(last.locator("#kept-collages li")).toContainText(["2 photos", "3 photos"]);
+  await expect(last.locator("#collage")).toBeHidden();
+});
+
+test("the list shows a small picture of the whole collage, never with a photo that was removed", async ({ page }) => {
+  test.slow();
+  const all = await photos(page, 2);
+  await choose(page, all);
+  await section(page, "Size");
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
+  await kept(page);
+  expect(await storedCollagePictures(page)).toBe(0); // Nothing is drawn for it while somebody edits.
+
+  await hide(page);
+  await expect.poll(() => storedCollagePictures(page)).toBe(1);
+  await removeFirstPhoto(page);
+  await expect.poll(() => storedCollagePictures(page)).toBe(0);
+  await page.locator("#undo").click();
+  await expectPhotos(page, 2);
+  await kept(page);
+
+  // Removed while the picture is being drawn.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete (document as { visibilityState?: unknown }).visibilityState;
+    document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+  });
+  await expectPhotos(page, 1);
+  await kept(page, 1500);
+  expect(await storedCollagePictures(page)).toBe(0);
+  await page.locator("#undo").click();
+  await expectPhotos(page, 2);
+  await kept(page);
+
+  await page.locator("#new-collage").click();
+  const picture = page.locator("#kept-collages .collage-picture img");
+  await expect(picture).toHaveCount(1);
+  expect(await colorsOf(picture)).toEqual([true, true]);
+  const { width, height } = (await picture.boundingBox())!;
+  expect([Math.round(width), Math.round(height)]).toEqual([36, 64]);
+  await page.locator("#kept-collages .kept-collage").click();
+  await expectPhotos(page, 2);
+  await removeFirstPhoto(page);
+  await page.locator("#new-collage").click();
+  await expect(picture).toHaveCount(1);
+  expect(await colorsOf(picture)).toEqual([false, true]);
+
+  await page.locator("#kept-collages li").getByRole("button", { name: /^Delete/ }).click();
+  await expect.poll(() => storedCollagePictures(page), { timeout: 30_000 }).toBe(0);
+
+  /** Which of the two photos are in it. */
+  function colorsOf(image: Locator): Promise<boolean[]> {
+    return image.evaluate(async (element: HTMLImageElement, wanted) => {
+      await element.decode();
+      const canvas = new OffscreenCanvas(element.naturalWidth, element.naturalHeight);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(element, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      return wanted.map((color) => {
+        const parts = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) if (parts.every((part, channel) => Math.abs(part - data[i + channel]!) < 16)) count++;
+        return count > 100;
+      });
+    }, colors.slice(0, 2));
+  }
 });
 
 test("a collage is called by its first text, or by its title", async ({ page }) => {
@@ -660,10 +756,10 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await expect(fourth.locator("#collage")).toBeHidden();
   await fourth.close();
 
-  // The next visit gets the latest one.
+  // The next visit gets the one that was open last, although the other one was changed later.
   await page.close();
   const later = await openTab(context);
-  await expectPhotos(later, 4);
+  await expectPhotos(later, 2);
   await expect(later.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device. “New” leads to the others.");
 });
 
@@ -676,6 +772,7 @@ test("only a collage that is as it was listed is deleted", async ({ page, contex
   await expect(listed).toHaveCount(1);
   await change(page, `stores("collages").put({ format: 99 }, "newer");`);
   const other = await openTab(context);
+  await other.locator("#kept-collages .kept-collage").click();
   await expectPhotos(other, 2);
   await listed.getByRole("button", { name: /^Delete/ }).click();
   await expect(listed).toContainText(["Open in another tab"]);
@@ -2128,6 +2225,69 @@ test("a full disk with another name for it is not taken for moved files, and the
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
+for (const makesRoom of [true, false])
+  test(`on a full disk, a removed photo is gone in the next visit, ${makesRoom ? "and what it leaves is enough for the change" : "also when nothing more can be written"}`, async ({ page }) => {
+    await beforeKeepingWorker(page, `{
+      const { put, delete: remove } = IDBObjectStore.prototype;
+      let isFull = false;
+      new BroadcastChannel("disk").onmessage = () => (isFull = true);
+      IDBObjectStore.prototype.put = function (...input) {
+        if (!isFull) return put.apply(this, input);
+        this.transaction.abort(); // The browser finds out after the call too.
+      };
+      IDBObjectStore.prototype.delete = function (...input) {
+        if (${makesRoom} && this.name === "originals") isFull = false;
+        return remove.apply(this, input);
+      };
+    }`);
+    await page.reload();
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000); // The originals too.
+    await hide(page);
+    await expect.poll(() => storedCollagePictures(page)).toBe(1);
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+    await page.evaluate(() => new BroadcastChannel("disk").postMessage(""));
+    page.on("dialog", (dialog) => void dialog.accept());
+    await removeFirstPhoto(page);
+    await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+    await expect(page.locator("#keeping")).toHaveText(makesRoom ? "Kept on this device" : "Not kept");
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 2);
+    await expect(page.locator("#kept-note")).toBeHidden(); // It isn't one that couldn't be brought back.
+    await kept(page);
+  });
+
+test("on a full disk, a photo that is removed right before closing is gone in the next visit, and the collage opens without a word about it", async ({ page, context }) => {
+  await beforeKeepingWorker(page, `{
+    const { put } = IDBObjectStore.prototype;
+    let isFull = false;
+    new BroadcastChannel("disk").onmessage = () => (isFull = true);
+    IDBObjectStore.prototype.put = function (...input) {
+      if (!isFull) return put.apply(this, input);
+      if (this.name === "collages") new BroadcastChannel("disk").postMessage("refused");
+      this.transaction.abort();
+    };
+  }`);
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page, 2000); // The originals too.
+  await page.evaluate(() => {
+    const disk = new BroadcastChannel("disk");
+    Object.assign(window, { refused: new Promise((resolve) => (disk.onmessage = resolve)) });
+    disk.postMessage("");
+  });
+  await removeFirstPhoto(page);
+  await page.evaluate(() => (window as unknown as { refused: Promise<unknown> }).refused);
+  await page.close(); // The question about leaving only comes with a button or a reload.
+  const later = await openTab(context);
+  await expectPhotos(later, 2);
+  await expect(later.locator("#kept-note")).toContainText("Your last collage is back.");
+  await expect(later.locator("#kept-note")).not.toContainText("couldn’t");
+  await kept(later);
+  expect(await storedIds(later)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+});
+
 test("a program that knows how much room the disk has is asked before each photo is kept", async ({ page }) => {
   await withShortMinute(page);
   await page.addInitScript(() => {
@@ -2384,8 +2544,20 @@ function change(page: Page, script: string): Promise<unknown> {
 
 const read = (page: Page, value: string) => change(page, `return ${value}`);
 
+/** As when another tab is chosen. */
+function hide(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete (document as { visibilityState?: unknown }).visibilityState;
+  });
+}
+
+const storedCollagePictures = (page: Page) => read(page, `(await ask(stores("pictures").getAllKeys())).filter(([owner]) => owner === "collage picture").length`);
+
+/** Without the small pictures of whole collages. */
 async function storedIds(page: Page): Promise<{ collages: number; pictures: number; originals: number }> {
-  return (await change(page, `return { collages: await ask(stores("collages").count()), pictures: await ask(stores("pictures").count()), originals: await ask(stores("originals").count()) }`)) as never;
+  return (await change(page, `return { collages: await ask(stores("collages").count()), pictures: (await ask(stores("pictures").getAllKeys())).filter(([owner]) => owner !== "collage picture").length, originals: await ask(stores("originals").count()) }`)) as never;
 }
 
 /** What left the collage is deleted after 0.3 s instead of a minute. */

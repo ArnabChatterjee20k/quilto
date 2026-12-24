@@ -37,12 +37,15 @@
             <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
-          <p id="print-note" aria-live="polite"></p>
+          <p id="print-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
-          <p id="text-note" aria-live="polite"></p>
+          <p id="faces-note" tabindex="-1" aria-live="polite"></p>
+          <button type="button" id="show-cut-faces" hidden>See who is missing</button>
+          <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
+            <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
             <button type="button" id="share-picture" hidden>Share</button>
             <button type="button" id="save-picture" class="primary">Save image</button>
@@ -65,6 +68,7 @@
     <main id="stage" aria-label="Canvas">
       <canvas id="collage" tabindex="0" role="application" aria-label="Collage" hidden></canvas>
       <div id="collage-edge" hidden></div>
+      <div id="covered-by-apps" aria-hidden="true"></div>
       <canvas id="texts" aria-hidden="true" hidden></canvas>
       <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
       <canvas id="photo-names" aria-hidden="true" hidden></canvas>
@@ -194,8 +198,16 @@
         <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 
+      <div id="everybody-note" class="message" hidden>
+        <span id="everybody-note-text"></span>
+        <button type="button" id="look-at-cut" class="quiet"></button>
+        <button type="button" id="show-everybody" class="quiet accent">Show everybody</button>
+        <button type="button" id="dismiss-everybody-note" class="quiet">Dismiss</button>
+      </div>
+
       <div id="photo-round" class="message" role="group" hidden>
         <button type="button" id="next-in-round" class="quiet"></button>
+        <button type="button" id="solve-round" class="quiet" hidden></button>
         <button type="button" id="dismiss-round" class="quiet accent">Dismiss</button>
       </div>
 
@@ -474,25 +486,31 @@
       <details name="settings" id="size-section">
         <summary><span>Size</span><span class="summary"><span id="size-summary"></span></span></summary>
         <div class="controls">
-          <ui-segmented-control id="size" class="tiles" aria-label="Size" default-value="Photo 3:2">
-            <ui-segmented-control-item value="Square"><i style="width: 40px; height: 40px"></i>Square</ui-segmented-control-item>
-            <ui-segmented-control-item value="Post 4:5"><i style="width: 32px; height: 40px"></i>Post 4:5</ui-segmented-control-item>
-            <ui-segmented-control-item value="Story 9:16"><i style="width: 22.5px; height: 40px"></i>Story 9:16</ui-segmented-control-item>
-            <ui-segmented-control-item value="Wide 16:9"><i style="width: 40px; height: 22.5px"></i>Wide 16:9</ui-segmented-control-item>
-            <ui-segmented-control-item value="Photo 3:2"><i style="width: 40px; height: 26.7px"></i>Photo 3:2</ui-segmented-control-item>
-            <ui-segmented-control-item value="Banner 2:1"><i style="width: 40px; height: 20px"></i>Banner 2:1</ui-segmented-control-item>
-            <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i>A4 print</ui-segmented-control-item>
-            <ui-segmented-control-item value="A3 print"><i style="width: 40px; height: 28.3px"></i>A3 print</ui-segmented-control-item>
-            <ui-segmented-control-item value="Desktop 16:10"><i style="width: 40px; height: 25px"></i>Desktop 16:10</ui-segmented-control-item>
-            <ui-segmented-control-item value="20 × 15 cm"><i style="width: 40px; height: 30px"></i>20 × 15 cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="40 × 30 cm"><i style="width: 40px; height: 30px"></i>40 × 30 cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="80 × 60 cm"><i style="width: 40px; height: 30px"></i>80 × 60 cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="own"><i id="own-shape"></i>Your own</ui-segmented-control-item>
+          <ui-segmented-control id="size" aria-label="Size" default-value="Photo 3:2">
+            <div class="tiles" role="group" aria-labelledby="sizes-to-share">
+              <span id="sizes-to-share">To share</span>
+              <ui-segmented-control-item value="Square"><i style="width: 40px; height: 40px"></i><span>Square</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Post 4:5"><i style="width: 32px; height: 40px"></i><span>Post 4:5</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Story 9:16"><i style="width: 22.5px; height: 40px"></i><span>Story 9:16</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Wide 16:9"><i style="width: 40px; height: 22.5px"></i><span>Wide 16:9</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Photo 3:2"><i style="width: 40px; height: 26.7px"></i><span>Photo 3:2</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Banner 2:1"><i style="width: 40px; height: 20px"></i><span>Banner 2:1</span></ui-segmented-control-item>
+            </div>
+            <div class="tiles" role="group" aria-labelledby="sizes-to-print">
+              <span id="sizes-to-print">To print</span>
+              <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i><span>A4</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="A3 portrait"><i style="width: 28.3px; height: 40px"></i><span>A3</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="30 × 40 cm"><i style="width: 30px; height: 40px"></i><span>30 × 40 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="50 × 70 cm"><i style="width: 28.6px; height: 40px"></i><span>50 × 70 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="60 × 80 cm"><i style="width: 30px; height: 40px"></i><span>60 × 80 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="70 × 100 cm"><i style="width: 28px; height: 40px"></i><span>70 × 100 cm</span></ui-segmented-control-item>
+            </div>
+            <div class="tiles" id="own-size"><ui-segmented-control-item value="own"><i id="own-shape"></i><span>Your own</span></ui-segmented-control-item></div>
           </ui-segmented-control>
           <div id="size-sides">
             <span aria-hidden="true">Width</span>
             <span aria-hidden="true">Height</span>
-            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="next" /></ui-number-input-control></ui-number-input>
             <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
             <button type="button" id="turn-size">Turn</button>
           </div>

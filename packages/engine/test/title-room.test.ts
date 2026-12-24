@@ -40,6 +40,32 @@ it("no layout puts a photo into the title's room, and photos fill the rest", () 
   }
 });
 
+it("turned photos stay off a title that keeps their corners out, and still come close to it", () => {
+  const cornersOf = (count: number, input: Collage) => {
+    const { placements, angles } = placeLayout(photos(count), input);
+    return Array.from(angles, (angle, i) => {
+      const [, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+      const turn = (Math.abs(angle) * Math.PI) / 180;
+      const half = (Math.sin(turn) * width + Math.cos(turn) * height) / 2;
+      return [y + height / 2 - half, y + height / 2 + half] as const;
+    });
+  };
+  for (const canvas of [...canvases, { width: 2160, height: 2160 }, { width: 400, height: 1600 }])
+    for (const count of [1, 2, 3, 4, 5, 6, 7, 9, 12, 24, 60, 300, 1000])
+      for (const margin of [0, 60])
+        for (const share of [0.08, 0.25, 0.4]) {
+          const what = `${count} photos, ${canvas.width} x ${canvas.height}, margin ${margin}, ${share}`;
+          const height = canvas.height * share;
+          const withRoom = (side: "top" | "bottom") => ({ ...collage(canvas, { kind: "scatter" }, { side, height, keepsCornersOut: true }), margin });
+          const below = Math.min(...cornersOf(count, withRoom("top")).map(([top]) => top)) - margin - height;
+          const above = canvas.height - margin - height - Math.max(...cornersOf(count, withRoom("bottom")).map(([, bottom]) => bottom));
+          for (const free of [below, above]) {
+            expect(free, what).toBeGreaterThan(-canvas.height * 0.0005);
+            if (count > 1) expect(free, what).toBeLessThan(canvas.height * 0.04);
+          }
+        }
+});
+
 it("room without a height changes nothing, whatever it says", () => {
   for (const layout of layouts) {
     const plain = placeLayout(photos(7), collage(canvases[0]!, layout));
