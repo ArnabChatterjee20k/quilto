@@ -292,6 +292,7 @@ const makeRoomForMessages = () => {
   requestFrame();
 };
 const messageSizes = new ResizeObserver(makeRoomForMessages);
+setTimeout(prepareStyles, 300); // When the page has been shown.
 listenForPress((nowPressed) => {
   isPressed = nowPressed;
   makeRoomForMessages();
@@ -483,11 +484,18 @@ function freeArea(messagesHeight: number, savingHeight = savingRowHeight) {
   return { x: side, y: side, width: width - side * 2, height: height - side - bottom };
 }
 
+/** For the photo toolbar and every message that isn't about saving. */
+function roomForMessages(): number {
+  const { clientWidth: width, clientHeight: height } = stage;
+  // On a phone the message about the kept collage takes several lines.
+  return width < 600 ? Math.max(72, Math.min(keptNoteHeight + 16, height / 2)) : 88;
+}
+
 /** Shows a small photo larger and one outside the window in it, until `goBack`. */
 function comeCloser(photoId: string): void {
   if (viewIsFitted) view = fittedView();
   const { x, y, width, height, angle } = boxOf(photoId)!;
-  const [free, turn] = [freeArea(roomForMessages(false)), (angle * Math.PI) / 180];
+  const [free, turn] = [freeArea(roomForMessages()), (angle * Math.PI) / 180];
   const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
   const part = Math.max((width * cos + height * sin) / free.width, (width * sin + height * cos) / free.height);
   const middle = { x: x + width / 2, y: y + height / 2 };
@@ -503,16 +511,6 @@ function comeCloser(photoId: string): void {
 function goBack(): void {
   if (viewBeforeCropping) ({ view, isFitted: viewIsFitted } = viewBeforeCropping);
   viewBeforeCropping = undefined;
-}
-
-/** For the photo toolbar and every message that isn't about saving. */
-function roomForMessages(canHaveTwoRows = true): number {
-  const { clientWidth: width, clientHeight: height } = stage;
-  // Below this, the buttons of the photo toolbar need two rows. These layouts have more of them.
-  const twoRowsBelow = editing.choices.isFreeform ? 800 : editing.choices.layout.kind === "feature" ? 520 : 0;
-  const toolbar = canHaveTwoRows && width < twoRowsBelow ? 124 : width < 600 ? 72 : 88;
-  // On a phone the message about the kept collage takes several lines.
-  return width < 600 ? Math.max(toolbar, Math.min(keptNoteHeight + 16, height / 2)) : toolbar;
 }
 
 /** The photos stay as they are, so this can follow a slider. */
@@ -665,7 +663,8 @@ function drawFrame(): void {
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
 function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
-  picking.stopCropping(); // Real sizes can move its frame.
+  // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
+  if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
   const news = openedCount > 0 && !isComingBack ? [`Added ${photoCountText(openedCount)}`] : [];
   if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
@@ -674,6 +673,20 @@ function finishImport({ openedCount, unreadableIds, keptIds }: FinishedImport): 
   isComingBack = false;
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
+}
+
+/**
+ * Draws a shadow and a frame once where nobody sees them. The graphics card prepares them the first time, which can take
+ * over a second on a slow one. On the start screen that disturbs nothing, and right after the first photos it would.
+ */
+function prepareStyles(): void {
+  if (editing.choices.photoIds.length > 0) return; // The previews are about to do it.
+  const photoStyle = { shadow: { strength: 0.5, softness: 10, distance: 5 }, frame: { kind: "print", width: 5 } } as const;
+  renderer.setCollage({ ...collageNow(), photoStyle }, ["none"], Float32Array.of(-1000, -1000, 100, 100));
+  renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+  renderer.draw();
+  layoutChanged = true;
+  requestFrame();
 }
 
 function placeAll(): void {
