@@ -5,6 +5,7 @@ import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts"
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
+import { drawShrunk } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -149,9 +150,10 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
 async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, adjusting: PhotoAdjusting, bandTop: number, bandBottom: number): Promise<void> {
   const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, photoCrop, box.outline);
   const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
+  const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
   if (!amounts && radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
     context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, ...crop, x, y, width, height);
+    drawShrunk(bitmap, timesSmaller, (source, scale) => context.drawImage(source, ...scaled(crop, scale), x, y, width, height));
     return;
   }
   // Canvas doesn't smooth the edges of pictures and clips, only of filled shapes. So the photo is drawn a little too
@@ -167,18 +169,21 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   shape.translate(x + width / 2 - left, y + height / 2 - top);
   shape.transform(cos, sin, -sin, cos, 0, 0);
   const reachX = width / 2 + 1, reachY = height / 2 + 1;
-  shape.drawImage(bitmap, ...crop, -reachX, -reachY, reachX * 2, reachY * 2);
-  // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
-  // would get stronger from a second drawing.
-  shape.save();
-  shape.beginPath();
-  // Slanted, the photo's own edge is smoothed already and would fade twice.
-  const inset = cos === 0 || sin === 0 ? 0 : 1;
-  shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
-  shape.clip();
-  shape.globalCompositeOperation = "copy";
-  shape.drawImage(bitmap, ...crop, -width / 2, -height / 2, width, height);
-  shape.restore();
+  drawShrunk(bitmap, timesSmaller, (source, scale) => {
+    const part = scaled(crop, scale);
+    shape.drawImage(source, ...part, -reachX, -reachY, reachX * 2, reachY * 2);
+    // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
+    // would get stronger from a second drawing.
+    shape.save();
+    shape.beginPath();
+    // Slanted, the photo's own edge is smoothed already and would fade twice.
+    const inset = cos === 0 || sin === 0 ? 0 : 1;
+    shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
+    shape.clip();
+    shape.globalCompositeOperation = "copy";
+    shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
+    shape.restore();
+  });
   // At the file's size, as the screen does it after shrinking the photo.
   if (amounts) await adjusting.adjust(shape, left, top, amounts);
   shape.globalCompositeOperation = "destination-in";
@@ -192,6 +197,8 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   context.drawImage(cutOut, left, top);
   cutOut.width = cutOut.height = 0; // Frees it now instead of at some later moment.
 }
+
+const scaled = (part: readonly [number, number, number, number], scale: number) => part.map((side) => side * scale) as [number, number, number, number];
 
 /** Decodes a few photos ahead, but draws them in order and closes each at once. */
 async function inOrder(photos: readonly PhotoToDraw[], draw: (bitmap: ImageBitmap, index: number) => Promise<void>): Promise<void> {

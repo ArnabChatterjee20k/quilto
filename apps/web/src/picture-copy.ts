@@ -1,3 +1,5 @@
+import { drawShrunk } from "./picture-shrinking.ts";
+
 /** In pixels of the original. */
 export interface PicturePart {
   readonly x: number;
@@ -16,6 +18,7 @@ export function copyForGraphicsCard(original: ImageBitmap, { x, y, width, height
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new RangeError("No memory for a copy of a picture");
   context.imageSmoothingQuality = "high";
-  context.drawImage(original, x, y, width, height, 0, 0, copyWidth, copyHeight);
+  drawShrunk(original, Math.min(width / copyWidth, height / copyHeight), (source, scale) =>
+    context.drawImage(source, x * scale, y * scale, width * scale, height * scale, 0, 0, copyWidth, copyHeight));
   return canvas.transferToImageBitmap();
 }

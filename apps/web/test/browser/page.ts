@@ -684,20 +684,39 @@ for (const [count, scale, cornerRadius] of [[6, 1, 0], [60, 0.5, 0], [60, 1, 6],
   };
 
 checks["shrinks thin lines to an even grey"] = async () => {
-  // Black and white lines of 4 pixels, 16 times smaller. A quick way of shrinking skips some and leaves stripes.
-  const canvas = new OffscreenCanvas(3200, 3200);
-  const context = canvas.getContext("2d")!;
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, 3200, 3200);
-  context.fillStyle = "#000";
-  for (let x = 0; x < 3200; x += 8) context.fillRect(x, 0, 4, 3200);
-  const lines = { file: new File([await canvas.convertToBlob()], "lines.png"), width: 3200, height: 3200 };
-  for (const [size, cornerRadius] of [[200, 0], [203.4, 20]] as const) {
+  const problems: string[] = [];
+  // Black and white lines, about 16 times smaller. A quick way of shrinking skips some and leaves stripes.
+  // Lines of 3 pixels never fit the pixels of a copy, so some of them is left in every browser.
+  for (const [size, cornerRadius, side, line, most] of [[200, 0, 3200, 4, 24], [203.4, 20, 3200, 4, 24], [203, 0, 3200, 4, 24], [203.4, 20, 3201, 1, 24], [203, 0, 3001, 1, 24], [203.4, 20, 3200, 3, 70]] as const) {
+    const canvas = new OffscreenCanvas(side, side);
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, side, side);
+    context.fillStyle = "#000";
+    for (let x = 0; x < side; x += line * 2) context.fillRect(x, 0, line, side);
+    const lines = { file: new File([await canvas.convertToBlob()], "lines.png"), width: side, height: side };
     const collage: Collage = { canvas: { width: 240, height: 240 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 1, cornerRadius, background: [1, 1, 1, 1] };
     const pixels = await drawn({ collage, photos: [lines], placements: Float32Array.of(20, 20, size, size) }, 1);
     const row = [...pixels.slice((120 * 240 + 24) * 4, (120 * 240 + 200) * 4)].filter((_, i) => i % 4 === 0);
-    expect(Math.max(...row) - Math.min(...row) < 24, `at ${size} the greys go from ${Math.min(...row)} to ${Math.max(...row)}`);
+    problems.push(Math.max(...row) - Math.min(...row) < most ? "" : `lines of ${line} in ${side}, at ${size}: the greys go from ${Math.min(...row)} to ${Math.max(...row)}`);
   }
+  expect(problems.join("") === "", problems.filter(Boolean).join("; "));
+};
+
+checks["shrinks a large photo to the same place"] = async () => {
+  // 7 times smaller, with odd sides, cropped and turned: a white square whose edges must end up where the crop puts them.
+  const canvas = new OffscreenCanvas(2101, 1403);
+  const context = canvas.getContext("2d")!;
+  context.fillRect(0, 0, 2101, 1403);
+  context.fillStyle = "#fff";
+  context.fillRect(1050, 701, 1051, 702);
+  const file = { file: new File([await canvas.convertToBlob()], "square.png"), width: 2101, height: 1403 };
+  const collage: Collage = { canvas: { width: 320, height: 220 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 1, cornerRadius: 0, background: [1, 0, 0, 1] };
+  const pixels = await drawn({ collage, photos: [file], placements: Float32Array.of(10, 10, 2101 / 7, 1403 / 7) }, 1);
+  const at = (x: number, y: number) => pixels[(y * 320 + x) * 4 + 1]!;
+  // Its edges are at 160 and 110.1.
+  const seen = [at(157, 200), at(162, 200), at(300, 107), at(300, 112), at(308, 208)];
+  expect(seen.every((value, i) => Math.abs(value - [0, 255, 0, 255, 255][i]!) < 12), `it has ${seen}`);
 };
 
 window.drawWithoutGraphics = async (isStyled) => {
