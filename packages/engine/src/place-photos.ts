@@ -110,7 +110,7 @@ function photosInRow(row: number, rows: number, columns: number, count: number):
 
 /** With more photos than this, a shorter last row hardly stands out. */
 const MOST_FOR_FULL_ROWS = 16;
-/** Of one photo's height or width. Where full rows would cut off more, uneven ones are better than cut off people. */
+/** Of one photo's height or width. Full rows can cut off this much, or as much as uneven ones do. */
 const MOST_LOST_FOR_FULL_ROWS = 0.4;
 
 /**
@@ -150,25 +150,24 @@ function bestColumns(photos: readonly Photo[], width: number, height: number, re
   }
   if (best === 0) return 1;
   if (count > MOST_FOR_FULL_ROWS || count % best === 0) return best;
-  const uneven = lossesWith(photos, best, width, height, requestedGap);
-  return full.sort((one, other) => one.cost - other.cost).find(({ columns }) =>
-    lossesWith(photos, columns, width, height, requestedGap).every((lost, i) => lost <= Math.max(MOST_LOST_FOR_FULL_ROWS, uneven[i]!)),
-  )?.columns ?? best;
+  const most = Math.max(MOST_LOST_FOR_FULL_ROWS, worstLoss(photos, best, width, height, requestedGap));
+  return full.sort((one, other) => one.cost - other.cost).find(({ columns }) => worstLoss(photos, columns, width, height, requestedGap) <= most)?.columns ?? best;
 }
 
-/** The part that is cut off each photo, in the row where that is least. So here too, every photo is weighed against every row. */
-function lossesWith(photos: readonly Photo[], columns: number, width: number, height: number, requestedGap: number): number[] {
+/**
+ * The part that is cut off the photo that loses most, in the order of the photos where that is least: the narrowest one in the
+ * narrowest cell, and so on. So moving photos around doesn't change it, and no order of them loses less.
+ */
+function worstLoss(photos: readonly Photo[], columns: number, width: number, height: number, requestedGap: number): number {
   const rows = Math.ceil(photos.length / columns);
   const gap = fittingGap(requestedGap, width, height, columns, rows);
   const cellHeight = (height - gap * (rows - 1)) / rows;
-  const shapes = Array.from({ length: rows }, (_, row) => {
+  const cells = Array.from({ length: rows }, (_, row) => {
     const across = photosInRow(row, rows, columns, photos.length);
-    return (width - gap * (across - 1)) / across / cellHeight;
-  });
-  return photos.map((photo) => {
-    const ratio = cellRatio(photo, 1 / 3, 3);
-    return Math.min(...shapes.map((shape) => 1 - Math.min(ratio / shape, shape / ratio)));
-  });
+    return Array<number>(across).fill((width - gap * (across - 1)) / across / cellHeight);
+  }).flat().sort((one, other) => one - other);
+  const ratios = photos.map((photo) => cellRatio(photo, 1 / 3, 3)).sort((one, other) => one - other);
+  return Math.max(...ratios.map((ratio, i) => 1 - Math.min(ratio / cells[i]!, cells[i]! / ratio)));
 }
 
 function between(from: number, to: number, part: number): number {
