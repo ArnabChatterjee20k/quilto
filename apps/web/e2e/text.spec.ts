@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
@@ -555,6 +555,26 @@ test.describe("on a phone", () => {
     await expect(page.locator("#text-words")).not.toBeFocused();
     await page.touchscreen.tap(middle.x + 40, middle.y);
     await expect(page.locator("#text-words")).toBeFocused();
+  });
+
+  test("a tap right after a flick counts", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    await page.locator("#add-text").tap();
+    await page.keyboard.type("Mia");
+    await page.locator("#stop-typing").evaluate((button: HTMLElement) => button.click());
+    const start = await ring(page);
+    const [done, undo] = [await middleOf(page.locator("[data-text=done]")), await middleOf(page.locator("#undo"))];
+    await flickAndTap(page, start, { x: start.x, y: start.y - 60 }, done);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+    await expect(page.locator("#text-ring")).toBeHidden();
+
+    await page.touchscreen.tap(start.x, start.y - 60);
+    await expect(page.locator("#text-ring")).toBeVisible();
+    const slider = page.locator("#text-size ui-slider-control");
+    await slider.scrollIntoViewIfNeeded();
+    const middle = await middleOf(slider);
+    await flickAndTap(page, middle, { x: middle.x + 60, y: middle.y }, undo);
+    await expect(page.locator("#redo")).toHaveAttribute("title", "Redo: Text size");
   });
 
   test("a text picked up by mistake goes back when a late move says that the finger didn't rest", async ({ page }) => {
@@ -1371,6 +1391,27 @@ async function swipe(page: Page, from: { x: number; y: number }, to: { x: number
   // All at once, because a finger that seems to rest before it moves picks up what is under it.
   const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
   await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
+}
+
+async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
+  const { x, y, width, height } = (await locator.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+}
+
+/** With the times of a real finger, however busy the machine is. */
+async function flickAndTap(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, tapAt: { x: number; y: number }): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  let time = Date.now();
+  const send = async (type: "touchStart" | "touchMove" | "touchEnd", after: number, at?: { x: number; y: number }) => {
+    time += after;
+    await new Promise((resolve) => setTimeout(resolve, time - Date.now()));
+    await client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [], timestamp: time / 1000 });
+  };
+  await send("touchStart", 0, from);
+  for (let i = 1; i <= 8; i++) await send("touchMove", 12, { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 });
+  await send("touchEnd", 4);
+  await send("touchStart", 100, tapAt);
+  await send("touchEnd", 60);
 }
 
 /** Browsers for tests have no keyboard on the screen, so this only says that one covers the bottom. */
