@@ -4,6 +4,7 @@
  * With `debug` it opens the debug app, which must have been built with test/reach-network.js in apps/web/dist.
  */
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -12,7 +13,7 @@ import { join, resolve } from "node:path";
 
 const PROFILE = process.argv[2] ?? "release";
 const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
-const PORT = 4478;
+const PORT = await freePort();
 /** Easy to tell apart, also after JPEG changed them a little. */
 const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
 
@@ -248,6 +249,15 @@ async function inPage<Answer, Input = undefined>(run: (input: Input) => Answer |
   const { answer, error } = await ask("POST", `${session}/execute/async`, { script, args: [input ?? null] });
   if (error) throw new Error(error);
   return answer;
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, "close");
+  return port;
 }
 
 async function until(isTrue: () => Promise<boolean>, problem: string): Promise<void> {
