@@ -162,7 +162,7 @@ test("a photo keeps its own colors when it is made large, when another one is, a
   await page.getByRole("button", { name: "Make large" }).click();
   await expect.poll(pickedPart).toBeGreaterThan(0.4);
   await expect(look(page, "Black and white")).toBeChecked();
-  await expect(page.locator("#photo-note")).toBeHidden(); // It covers colors.
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It covers colors, for five seconds.
   await expect.poll(seen).toEqual(["green", "grey", "red"]);
   await page.locator("#collage").focus();
   await page.keyboard.press("ArrowRight");

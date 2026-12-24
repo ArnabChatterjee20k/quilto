@@ -2783,7 +2783,7 @@ test("a second photo becomes large, and the large ones can be in the middle", as
   // It is another large one, next to the first.
   await expect(page.locator("#status")).toHaveText("Large, 2 of 4");
   const both = { layout: { kind: "feature", at: "corner", large: 2 } } as const;
-  await expect(page.locator("#photo-note")).toBeHidden(); // It covers a color.
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It covers a color.
   await expectPhotoColors(page, seen.with(1, seen[4]!).with(4, seen[1]!), both);
   await expect(large).toBeHidden();
   await expect(page.locator("#picked-ring")).toBeVisible();
@@ -2792,7 +2792,7 @@ test("a second photo becomes large, and the large ones can be in the middle", as
   const [first] = await photoMiddles(page, 13, both);
   await page.mouse.click(first!.x, first!.y);
   await page.getByRole("button", { name: "Make small" }).click();
-  await expect(page.locator("#photo-note")).toBeHidden();
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
   await expectPhotoColors(page, [seen[4]!, seen[0]!, ...seen.slice(2, 4), seen[1]!, ...seen.slice(5)], corner);
   // One always is.
   await page.mouse.click(first!.x, first!.y);
@@ -2902,7 +2902,7 @@ test("with five photos only one can be large, and it takes turns", async ({ page
   await page.mouse.click(fourth!.x, fourth!.y);
   await page.getByRole("button", { name: "Make large" }).click();
   await expect(page.locator("#status")).toHaveText("Large");
-  await expect(page.locator("#photo-note")).toBeHidden(); // It covers a color.
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It covers a color.
   await expectPhotoColors(page, colors.slice(0, 5).with(0, colors[3]!).with(3, colors[0]!), layout);
   // A locked one doesn't give its place up.
   await page.mouse.click(first!.x, first!.y);
@@ -5290,7 +5290,7 @@ async function startShufflingOneLarge(page: Page) {
       await nextFrame(page);
       await page.mouse.click(places[0]!.x, places[0]!.y); // The one that was large before, still at the top left.
       await page.getByRole("button", { name: "Make small" }).click();
-      await expect(page.locator("#photo-note")).toBeHidden(); // It covers a color.
+      await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It covers a color.
       return (await colorsAt(page, places))[0]!;
     },
     async expectLargeToChange() {

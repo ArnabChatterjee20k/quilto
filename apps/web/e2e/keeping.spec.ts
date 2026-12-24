@@ -1201,9 +1201,10 @@ test("a photo that was swapped with one that is large now stays where it is afte
   await page.keyboard.press("Enter");
   await expect(page.locator("#status")).toHaveText("Swapped");
   await page.getByRole("button", { name: "Make large" }).click();
+  await expect(page.locator("#photo-note")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#photo-toolbar")).toBeHidden();
-  await expect(page.locator("#photo-note")).toBeHidden(); // Not in the pictures that are compared.
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // Not in the pictures that are compared.
   await page.locator("#collage").blur(); // Without its outline.
   await kept(page);
   const { placesTaken } = (await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`)) as { placesTaken: object };
