@@ -1,7 +1,7 @@
 import type { FeatureLayout, Photo } from "./collage.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
-import { cellRatio, cut, photosInPlaces } from "./slices.ts";
+import { FIT, cellRatio, cut, photosInPlaces } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 import { evenGroups, MOST_AMONG_FEW, spreadAmongFew } from "./spread-among-few.ts";
 import { waysToCut } from "./uncropped-ways.ts";
@@ -89,8 +89,8 @@ const LEAST_TIMES = 5;
 const MOST_SHARE = 0.8;
 const MOST_SHARE_SPREAD = 0.65;
 
-/** Fitted as closely as at the usual size, a swapped photo that is larger than usual would push small ones far away. */
-const FIT_OF_SIZES = 0.5;
+/** At the ends of the slider, swapped photos are fitted this much less closely than at the usual size. The larger one is, the farther it would push small ones away. */
+const LESS_FIT_AT_ENDS = 0.3;
 
 /** What `cropCost` gives for a photo that loses a third of its height. */
 const CUT_BY_A_THIRD = 0.24;
@@ -100,7 +100,7 @@ export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout,
   if (photos.length === 1) return 0;
   const { min, max } = largeSizeLimits;
   const size = Math.max(min, Math.min(max, layout.size || 0));
-  const { inPlaces, fitted } = photosInPlaces(photos, size === 0 ? undefined : FIT_OF_SIZES);
+  const { inPlaces, fitted } = photosInPlaces(photos);
   if (size === 0 && lastFound?.collage !== collageOf(inPlaces, layout, shape)) return fitted(usualIn(inPlaces, layout, shape));
   const { slices, usual } = sizesOf(inPlaces, layout, shape);
   const mostSteps = size < 0 ? usual : slices.length - 1 - usual;
@@ -120,7 +120,7 @@ export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout,
     const now = partOf(slice);
     return now > least && now < most && Math.sign(now - partOf(atUsual)) === Math.sign(size);
   };
-  return [fitted(chosen), chosen].find(isInOrder) ?? atUsual;
+  return [photosInPlaces(photos, FIT - LESS_FIT_AT_ENDS * (steps / mostSteps)).fitted(chosen), chosen].find(isInOrder) ?? atUsual;
 }
 
 const usualIn = (photos: readonly Photo[], layout: FeatureLayout, shape: number): Slice =>
