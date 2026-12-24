@@ -749,6 +749,23 @@ test("canceling stops all workers that change the colors of a poster, and the ne
   await exportPicture(page, "JPEG", "Large print");
 });
 
+for (const [when, script] of [["at its start", `throw new Error("planned");`], ["with its first rows", `onmessage = () => { throw new Error("planned"); };`]] as const)
+  test(`a poster is saved when every worker that changes its colors fails ${when}`, async ({ page }) => {
+    await beforePictureWorker(page, `{
+      const { Worker } = self;
+      self.Worker = class extends Worker { constructor() { super(URL.createObjectURL(new Blob([${JSON.stringify(script)}]))); new BroadcastChannel("started").postMessage(1); } };
+    }`);
+    await page.evaluate(() => {
+      const counted = Object.assign(window, { started: 0 });
+      new BroadcastChannel("started").onmessage = () => counted.started++;
+    });
+    await choose(page, await generatePhotos(page, photos));
+    await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
+    await page.locator("#photo-looks").getByRole("radio", { name: "Vivid" }).click();
+    await exportPicture(page, "JPEG", "Large print");
+    expect(await page.evaluate(() => (window as unknown as { started: number }).started)).toBeGreaterThan(1);
+  });
+
 test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
