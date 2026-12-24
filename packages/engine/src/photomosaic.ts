@@ -198,7 +198,7 @@ function isCopyNear(chosen: Int32Array, columns: number, apart: number, photo: n
   return false;
 }
 
-/** The mosaic from before with every photo of now. Undefined if copies are too close in it. */
+/** The mosaic from before with every photo of now. Undefined if copies are too close in it, or a photo is there far more often than it should be. */
 function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Array, columns: number, apart: number, lockedCells: ReadonlySet<number>): Int32Array | undefined {
   const photoCount = looks.length / VALUES;
   const chosen = Int32Array.from(before, (photo) => (photo >= 0 && photo < photoCount ? photo : -1));
@@ -237,6 +237,8 @@ function mendedMosaic(before: Int32Array, cells: Float32Array, looks: Float32Arr
     if (best < 0) return undefined;
     put(best, cell);
   }
+  // After many photos came in small groups, the first ones would be nearly everywhere.
+  if (added.length > 0 && uses.some((count) => count > mostUses * 2)) return undefined;
   return chosen.some((photo, cell) => isCopyNear(chosen, columns, apart, photo, cell, cell)) ? undefined : chosen;
 }
 

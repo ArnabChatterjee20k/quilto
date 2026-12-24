@@ -192,7 +192,9 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
     const part = canvas.getContext("2d")!;
     part.imageSmoothingQuality = "high";
     part.drawImage(originals[Number(copy.photoId)]!, copy.x, copy.y, copy.width, copy.height, 0, 0, copy.copyWidth, copy.copyHeight);
-    renderer.setSharperCopy(copy, canvas.transferToImageBitmap());
+    const bitmap = canvas.transferToImageBitmap();
+    renderer.setSharperCopy(copy, bitmap);
+    bitmap.close();
   }
   renderer.draw();
   for (const original of originals) original.close();
@@ -293,6 +295,7 @@ const checks: Record<string, () => Promise<void>> = {
         expect(opened === all.length, `${opened} originals were decoded for ${all.length} photos`);
         expect(open.size === before, `${open.size - before} photos were not closed`);
         const { count, most, at } = compare(premultiplied(saved), premultiplied(await preview({ ...picture, adjustments }, 1)), 8);
+        expect(open.size === before, `${open.size - before} pictures of the preview were not closed`);
         // Each photo is shrunk to a tenth here, where the two smooth fine lines differently.
         expect(count <= (saved.length / 4) * 0.03, `gap ${gap}, corners ${cornerRadius}: ${count} pixels are off, most ${most} at ${at % CANVAS.width},${Math.floor(at / CANVAS.width)}`);
         const { count: untinted } = compare(premultiplied(saved), premultiplied(await drawn({ ...picture, adjustments, tints: undefined }, 1)), 8);

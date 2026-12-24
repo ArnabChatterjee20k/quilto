@@ -94,6 +94,27 @@ test("many small photos form one of them, more so with the slider, and undo brin
   await expect(page.locator("#photomosaic")).toBeHidden();
 });
 
+test("the photo that is picked last comes first in the row, but forms the mosaic only once it is chosen there", async ({ page }) => {
+  test.slow();
+  await open(page, 70);
+  const row = page.locator("#formed-photos").getByRole("radio");
+  await expect(page.locator("#more-to-form")).toContainText("All photos");
+  for (const place of [6, 9]) {
+    const photo = formed(page, `photo-${place}.jpg`);
+    await expect(photo).toBeVisible(); // In the row already.
+    await page.getByRole("button", { name: /all photos$/i }).click(); // "Back to all photos" once one is picked.
+    for (const key of ["Home", ...Array<string>(place).fill("ArrowRight"), "Enter"]) await page.keyboard.press(key);
+    await expect(row.first()).toHaveAccessibleName(`photo-${place}.jpg`);
+    await expect(row).toHaveCount(11);
+    await expect(page.locator("#formed-photos span:visible")).toHaveCount(1);
+    await expect(row.first()).toHaveAccessibleDescription("Picked");
+    await expect(formed(page, "formed.jpg")).toBeChecked();
+  }
+  await row.first().check();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await expect(row.first()).toBeChecked();
+});
+
 test("a photo in the mosaic can be locked, and it stays there through Shuffle", async ({ page }) => {
   test.slow();
   await open(page, 40);
@@ -116,8 +137,15 @@ test("a photo in the mosaic can be locked, and it stays there through Shuffle", 
   await expect(lock).toHaveAccessibleName("Unlock");
 });
 
-test("adding a photo leaves the mosaic nearly as it was, and it is the same after a visit", async ({ page }) => {
+test("adding a photo leaves the mosaic nearly as it was, and it is the same after a visit, also when a face is found only then", async ({ page }) => {
   test.slow();
+  let findFaces = () => {};
+  const untilFaces = new Promise<void>((resolve) => (findFaces = resolve));
+  await page.context().route(/quilto_faces.*wasm/, async (route) => {
+    await untilFaces;
+    await route.continue().catch(() => {}); // The page that asked can be gone.
+  });
+  await page.reload();
   await open(page, 65);
   const first = await collagePicture(page);
   await add(page, specs(1, 65), 66);
@@ -130,5 +158,9 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   await expect(page.locator("#photo-count")).toHaveText("66 photos");
   await expect(page.locator("#export")).toBeEnabled();
   expect(await changedTiles(page, before, await collagePicture(page))).toBe(0);
+  findFaces();
+  const changed = async () => changedTiles(page, before, await collagePicture(page));
+  await expect.poll(changed).toBeGreaterThan(0); // Its own copies show the face in the middle now.
+  expect(await changed()).toBeLessThan(150);
   await expect(formed(page, "formed.jpg")).toBeChecked();
 });

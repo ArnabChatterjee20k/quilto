@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOATS_PER_TINT, photomosaicGrid } from "@quilto/engine";
-import type { FaceBox, Photo, PhotomosaicLayout, Thumbnail } from "@quilto/engine";
+import type { FaceBox, Photo, PhotoCrop, PhotomosaicLayout, Thumbnail } from "@quilto/engine";
 import { collageFrom, cornersFor, drawnLayout, gapFor, mostSpacing, photoReplaced, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
+import { KEPT_FORMAT, placesWithout, readCollage } from "../src/kept-collage.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "../src/photomosaics.ts";
@@ -19,7 +19,7 @@ const photosIn = ({ photoIds }: CollageChoices) => photoIds.map((id) => library.
 class HeldWorker {
   static all: HeldWorker[] = [];
   requests: PhotomosaicRequest[] = [];
-  onmessage: ((event: { data: PhotomosaicAnswer }) => void) | undefined;
+  onmessage: ((event: { data: PhotomosaicAnswer | null }) => void) | undefined;
   onerror: ((event: { message: string }) => void) | undefined;
   constructor() {
     HeldWorker.all.push(this);
@@ -37,10 +37,10 @@ class HeldWorker {
   }
 }
 
-function open() {
+function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined) {
   const onMade = vi.fn();
   const files = new Map(library.map(({ id }) => [id, new File([], id)]));
-  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }) }, () => undefined, onMade);
+  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }) }, cropOf, onMade);
   const make = (now: CollageChoices) => mosaics.make(photosIn(now), now);
   return { mosaics, onMade, make, place: (now: CollageChoices) => mosaics.place(photosIn(now), now), worker: () => HeldWorker.all.at(-1)! };
 }
@@ -142,6 +142,58 @@ describe("photomosaics", () => {
     expect(make(choices)).toBe(true);
     expect(new Set(place(choices)!.photoIds.slice(0, 40))).toEqual(new Set(choices.photoIds));
     expect(place(choices)!.tints).toBeUndefined();
+  });
+
+  it("stay when a face is found in the formed photo and it shows the same part, and a kept one also when it shows another", () => {
+    const wide: FaceBox = { x: 0.4, y: 0.45, width: 0.2, height: 0.1 };
+    const high: FaceBox = { x: 0.4, y: 0, width: 0.2, height: 0.1 };
+    let faces: FaceBox[] = [];
+    const cropOf = () => (faces.length ? { zoom: 1, faces } : undefined);
+    const first = open(cropOf);
+    first.make(choices);
+    first.worker().answer();
+    const tiles = first.place(choices)!;
+    faces = [wide];
+    expect(first.make(choices)).toBe(true);
+
+    faces = [];
+    const next = open(cropOf);
+    next.mosaics.open(choices, first.mosaics.toKeep(photosIn(choices), choices)!);
+    next.make(choices);
+    next.worker().answer();
+    faces = [high];
+    expect(next.make(choices)).toBe(false);
+    next.worker().answer();
+    expect(next.place(choices)!.photoIds).toEqual(tiles.photoIds);
+    expect(next.make({ ...choices, layout: { ...layout, seed: 2 } })).toBe(false);
+    expect(next.worker().requests.at(-1)!.before).toBeUndefined();
+  });
+
+  it("are in their order when matching failed once, and the next change tries again", () => {
+    const { make, place, worker } = open();
+    make(choices);
+    worker().onmessage!({ data: null });
+    expect(make(choices)).toBe(true);
+    expect(place(choices)!.tints).toBeUndefined();
+    const other = { ...choices, layout: { ...layout, seed: 2 } };
+    expect(make(other)).toBe(false);
+    worker().answer();
+    expect(place(other)!.tints).toBeDefined();
+  });
+
+  it("keep the cells of the others when photos can't be brought back", () => {
+    const first = open();
+    first.make(choices);
+    first.worker().answer();
+    const kept = createLayoutPlaces(first.mosaics).toKeep(photosIn(choices), choices)!;
+    const lost = new Set(["photo-0", "photo-20"]);
+    const fewer = { ...choices, photoIds: choices.photoIds.filter((id) => !lost.has(id)) };
+    expect(placesWithout(kept, choices, new Set(["photo-3"]))).toBeUndefined(); // The one that it shows.
+    const next = open();
+    next.mosaics.open(fewer, placesWithout(kept, choices, lost)!.mosaic!);
+    next.make(fewer);
+    const { before, photoIds } = next.worker().requests[0]!;
+    expect(Array.from(before!, (photo) => photoIds[photo])).toEqual(first.place(choices)!.photoIds.map((id) => (lost.has(id) ? undefined : id)));
   });
 
   it("come back from a kept collage as they were, and only their colors are found again", async () => {

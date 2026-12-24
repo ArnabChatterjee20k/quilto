@@ -1,10 +1,11 @@
-import { areaForPhotos, cellColors, cellTint, FLOATS_PER_TINT, isSame, photomosaicGrid, placePhotomosaic } from "@quilto/engine";
+import { areaForPhotos, cellColors, cellTint, coverCrop, FLOATS_PER_TINT, isSame, photomosaicGrid, placePhotomosaic } from "@quilto/engine";
 import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, PhotomosaicLayout, Rgb, Thumbnail, TilePlacements } from "@quilto/engine";
 import { collageFrom, photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest } from "./photomosaic-worker.ts";
+import { loadedFileCount } from "./text-fonts.ts";
 
-/** What is kept of one, so that the same photos stay in the same cells. `cells` has the place in the collage's `photoIds` of the photo in each cell. */
+/** What is kept of one, so that the same photos stay in the same cells. `cells` has the place in the collage's `photoIds` of the photo in each cell, or -1 where it is gone. */
 export interface KeptCells extends PhotomosaicGrid {
   readonly cells: readonly number[];
 }
@@ -63,10 +64,11 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   let next: { readonly photos: readonly Photo[]; readonly choices: CollageChoices } | undefined;
 
   /** Asked for by every locked photo in every frame. */
-  let lastPlan: { readonly photos: readonly Photo[]; readonly choices: CollageChoices; readonly plan: Plan } | undefined;
+  let lastPlan: { readonly photos: readonly Photo[]; readonly choices: CollageChoices; readonly fileCount: number; readonly plan: Plan } | undefined;
   function planFor(photos: readonly Photo[], choices: CollageChoices): Plan {
-    if (lastPlan && lastPlan.photos === photos && lastPlan.choices === choices && isSame(cropOf(lastPlan.plan.formedId), lastPlan.plan.crop)) return lastPlan.plan;
-    lastPlan = { photos, choices, plan: makePlan(photos, choices) };
+    const fileCount = loadedFileCount(); // The title can need other room then.
+    if (lastPlan && lastPlan.fileCount === fileCount && lastPlan.photos === photos && lastPlan.choices === choices && isSame(cropOf(lastPlan.plan.formedId), lastPlan.plan.crop)) return lastPlan.plan;
+    lastPlan = { photos, choices, fileCount, plan: makePlan(photos, choices) };
     return lastPlan.plan;
   }
 
@@ -80,7 +82,9 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     const photoIds = photos.map(({ id }) => id).sort();
     const formedId = formedPhotoId(photoIds, layout)!;
     const crop = cropOf(formedId);
-    const forms = JSON.stringify([formedId, crop, layout.seed, grid]);
+    const { width, height } = photos.find(({ id }) => id === formedId)!;
+    const shown = coverCrop(width, height, grid.columns, grid.rows, crop, "rectangle").map(Math.round); // A face that is found later often changes nothing about it.
+    const forms = JSON.stringify([formedId, shown, layout.seed, grid]);
     const lockedCells = lockedCellsIn(photoIds, choices, layout, grid);
     return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, madeFor: JSON.stringify([forms, photoIds, shaped]), locks: JSON.stringify([...lockedCells]) };
   }
@@ -117,7 +121,8 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   /** Where the photos of now were in the last one, if it was of the same picture and most of them are in it. */
   function cellsBefore(plan: Plan, choices: CollageChoices): Int32Array | undefined {
     const last = made.at(-1);
-    const former = last ? (last.colors && last.forms === plan.forms ? last : undefined) : openedFor(plan, choices);
+    // The kept one also counts when it was made anew at first, for a title without its font. Or its picture moved because a face was found.
+    const former = last?.colors && last.forms === plan.forms ? last : openedFor(plan, choices);
     if (!former) return undefined;
     const places = new Map(plan.photoIds.map((id, i) => [id, i]));
     const staying = former.photoIds.filter((id) => places.has(id)).length;
@@ -156,7 +161,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       start();
       onMade();
     };
-    started.onmessage = ({ data }: MessageEvent<PhotomosaicAnswer>) => finish(data);
+    started.onmessage = ({ data }: MessageEvent<PhotomosaicAnswer | null>) => finish(data ?? {});
     started.onerror = (event) => {
       console.warn("The photomosaic can’t be made:", event.message);
       started.terminate();
@@ -219,7 +224,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
 function mosaicOf(photoIds: readonly string[], { cells, ...grid }: KeptCells): Mosaic {
   const sorted = [...photoIds].sort();
   const places = new Map(sorted.map((id, i) => [id, i]));
-  return { madeFor: "", forms: "", locks: "", photoIds: sorted, ...grid, cells: Int32Array.from(cells, (photo) => places.get(photoIds[photo]!) ?? 0) };
+  return { madeFor: "", forms: "", locks: "", photoIds: sorted, ...grid, cells: Int32Array.from(cells, (photo) => places.get(photoIds[photo]!) ?? -1) };
 }
 
 /** The photo that the others form: the chosen one, or after that is gone the one that sorts first, wherever it is in the collage. */
