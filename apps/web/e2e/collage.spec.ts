@@ -1701,7 +1701,7 @@ test("colors from the photos that are found late still reach the previews", asyn
       return held.splice(0).map((ask) => ask()).length;
     };
   });
-  const lastPreview = () => preset(page, "Color mix").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data].join());
+  const lastPreview = () => preset(page, "Centerpiece").locator("canvas").evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data].join());
   const before = await lastPreview();
   await choose(page, Array(8).fill(red));
   await importFinished(page, "9 photos");
@@ -1713,7 +1713,7 @@ test("colors from the photos that are found late still reach the previews", asyn
   await page.waitForTimeout(1000);
   expect(await page.evaluate(() => (window as unknown as { findColors: () => number }).findColors())).toBeGreaterThan(0);
   await previewsDrawn(page);
-  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Color mix", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
+  const [redness, , blueness] = [...Buffer.from((await previewColor(page, "Centerpiece", 0.02, 0.02)).slice(1), "hex")] as [number, number, number];
   expect(redness - blueness).toBeGreaterThan(25);
 });
 
