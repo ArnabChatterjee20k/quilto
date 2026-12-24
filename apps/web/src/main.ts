@@ -78,6 +78,7 @@ declare global {
 }
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+if (!element("too-old").hidden) throw new Error("This browser is too old");
 const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
 const progress = document.querySelector("ui-progress")!;
