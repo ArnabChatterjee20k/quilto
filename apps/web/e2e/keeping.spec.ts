@@ -497,6 +497,8 @@ test("the list shows a small picture of the whole collage, never with a photo th
   test.slow();
   const all = await photos(page, 2);
   await choose(page, all);
+  await section(page, "Size");
+  await page.getByRole("radio", { name: "Story 9:16" }).click();
   await kept(page);
   expect(await storedCollagePictures(page)).toBe(0); // Nothing is drawn for it while somebody edits.
 
@@ -528,6 +530,8 @@ test("the list shows a small picture of the whole collage, never with a photo th
   const picture = page.locator("#kept-collages .collage-picture img");
   await expect(picture).toHaveCount(1);
   expect(await colorsOf(picture)).toEqual([true, true]);
+  const { width, height } = (await picture.boundingBox())!;
+  expect([Math.round(width), Math.round(height)]).toEqual([36, 64]);
   await page.locator("#kept-collages .kept-collage").click();
   await expectPhotos(page, 2);
   await removeFirstPhoto(page);
