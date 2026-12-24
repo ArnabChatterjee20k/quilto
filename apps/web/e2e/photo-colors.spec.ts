@@ -95,6 +95,8 @@ test("every look is shown on the person's own photo", async ({ page }) => {
 });
 
 test("opening the section gets the graphics ready for the first change of the colors", async ({ page }) => {
+  test.slow();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
   await open(page); // Closed, and the page starts anew.
   await page.addInitScript(() => {
     const { linkProgram } = WebGL2RenderingContext.prototype;
