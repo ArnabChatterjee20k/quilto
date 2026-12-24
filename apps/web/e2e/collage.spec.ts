@@ -663,6 +663,62 @@ test.describe("on a phone", () => {
   });
 });
 
+test("letting go swaps with the photo under the pointer, also when others arrived during the drag", async ({ page }) => {
+  const files = await solidPhotos(page, Array(12).fill([200, 200]));
+  await choose(page, files.slice(0, 4));
+  await importFinished(page, "4 photos");
+  const [from, ...others] = (await photoMiddles(page, 4)) as [Point, ...Point[]];
+  const { x, y, scale } = await wholeCanvas(page);
+  const placements = placePhotos(Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, width: 200, height: 200 })), collageFrom(startingChoices, 12));
+  const indexAt = (at: Point) => files.findIndex((_, i) => {
+    const [left, top, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const [across, down] = [(at.x - x) / scale - left, (at.y - y) / scale - top];
+    return across > 0 && down > 0 && across < width && down < height;
+  });
+  // On one of the first four now, and on another photo among twelve.
+  const to = others.flatMap((at, i) => [[0, 0], [-40, -40], [40, 40]].map(([dx, dy]) => ({ x: at.x + dx!, y: at.y + dy!, i: i + 1 })))
+    .find((at) => indexAt(at) > 0 && indexAt(at) !== at.i)!;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  const ring = page.locator("#swap-target-ring");
+  await expect(ring).toBeVisible();
+  await page.locator("#choose-photos").setInputFiles(files.slice(4)); // Without the mouse, which is busy.
+  await importFinished(page, "12 photos");
+  const target = indexAt(to);
+  await expect.poll(async () => Math.round((await ring.boundingBox())!.x + (await ring.boundingBox())!.width / 2))
+    .toBe(Math.round((await photoMiddles(page, 12))[target]!.x));
+  await page.mouse.up();
+  await expectPhotoColors(page, colors.with(0, colors[target]!).with(target, colors[0]!));
+});
+
+for (const pointer of ["resting finger", "mouse that moved a little"] as const) {
+  test(`a photo held by a ${pointer} swaps with none when others arrive under it`, async ({ page }) => {
+    const files = await solidPhotos(page, Array(12).fill([200, 200]));
+    await choose(page, files.slice(0, 4));
+    await importFinished(page, "4 photos");
+    const { x, y } = (await photoMiddles(page, 4))[3]!;
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchEnd", ...points: Point[]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+    if (pointer === "resting finger") await touch("touchStart", { x, y });
+    else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 8, y);
+    }
+    await expect(page.locator("#carried-photo")).toBeVisible();
+    await page.locator("#choose-photos").setInputFiles(files.slice(4));
+    await importFinished(page, "12 photos");
+    await nextFrame(page);
+    await expect(page.locator("#swap-target-ring")).toBeHidden();
+    if (pointer === "resting finger") await touch("touchEnd");
+    else await page.mouse.up();
+    await expect(page.locator("#carried-photo")).toBeHidden();
+    await expect(page.locator("#status")).not.toHaveText("Swapped");
+    await expectPhotoColors(page, colors.slice(0, 12));
+  });
+}
+
 test("with many photos, the corners slider stays where it is put and shows what is drawn", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(60).fill([60, 60])));
   await importFinished(page, "60 photos");
@@ -3522,6 +3578,7 @@ const [TOP, BOTTOM] = ["#d02020", "#2050d0"] as const;
 async function startWithTallPhotos(page: Page, count: number, height = 2400): Promise<void> {
   await choose(page, await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `tall ${i}.jpg`, width: 400, height, color: BOTTOM, topColor: TOP }))));
   await importFinished(page, count === 1 ? "1 photo" : `${count} photos`);
+  await showSettings(page);
   await page.getByRole("radio", { name: "Grid" }).click();
   await page.locator("#collage").focus();
 }
