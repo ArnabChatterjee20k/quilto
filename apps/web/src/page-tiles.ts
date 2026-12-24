@@ -51,10 +51,10 @@ export function drawTilesFor(port: MessagePort): () => void {
     }
     if (request.task === "set picture") return tiles!.setPicture(request.picture);
     if (request.task === "check") return tiles!.checkDrawn();
-    // In ordinary memory: see `copyForGraphicsCard`.
+    // In ordinary memory, and copied from there: see `copyForGraphicsCard`.
     const copy = new OffscreenCanvas(size.width, size.height);
     await tiles!.draw(copy.getContext("2d", { willReadFrequently: true })!, request, 0, 0);
-    return copy.transferToImageBitmap();
+    return createImageBitmap(copy);
   }
 
   port.onmessage = async ({ data }: MessageEvent<PageRequest>) => {
