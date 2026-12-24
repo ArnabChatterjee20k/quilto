@@ -346,18 +346,18 @@ h1 {
 
 /* On a small screen the drawing makes way, so the buttons can be seen as well. */
 @media (height < 760px) {
-  #stage:has(.message:not([hidden])) #empty {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #empty {
     gap: 14px;
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #sample-photos {
     display: none;
   }
 }
 
 @media (height < 420px) {
-  #stage:has(.message:not([hidden])) #empty :is(h1, p) {
+  #stage:has(.message:not([hidden]), #kept-others:not([hidden])) #empty :is(h1, p) {
     display: none;
   }
 }

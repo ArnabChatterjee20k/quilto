@@ -275,9 +275,10 @@ test("after Start over, the start screen tells of another kept collage and can d
   const [opened] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: "Open it" }).click()]);
   await expectPhotos(opened, 3);
   await opened.close();
-  await page.setViewportSize({ width: 360, height: 740 }); // The message with Undo must not cover it.
+  await expectStartScreenInView(page, ["Choose photos", "Choose a folder", "Open it", "Delete it"]);
   await page.getByRole("button", { name: "Delete it" }).click();
   await expect(page.locator("#kept-others")).toContainText("Delete the other collage with 3 photos from this device? This can’t be undone.");
+  await expectStartScreenInView(page, ["Choose photos", "Choose a folder", "Delete 3 photos", "Keep"]);
   await page.getByRole("button", { name: "Delete 3 photos" }).click();
   await expect(page.locator("#kept-others")).toBeHidden();
   page.on("dialog", (dialog) => void dialog.accept());
@@ -792,6 +793,21 @@ const read = (page: Page, value: string) => change(page, `return ${value}`);
 
 async function storedIds(page: Page): Promise<{ collages: number; pictures: number; originals: number }> {
   return (await change(page, `return { collages: await ask(stores("collages").count()), pictures: await ask(stores("pictures").count()), originals: await ask(stores("originals").count()) }`)) as never;
+}
+
+/** On small phones too, without scrolling, and not under the message with Undo. */
+async function expectStartScreenInView(page: Page, names: readonly string[]): Promise<void> {
+  await expect(page.locator("#removed")).toBeVisible();
+  for (const [width, height] of [[1280, 800], [390, 844], [390, 664], [360, 640], [320, 568], [568, 320]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const inView = await page.locator("#empty :is(button, a):visible").evaluateAll((controls) =>
+      controls.filter((control) => {
+        const { left, right, top, bottom } = control.getBoundingClientRect();
+        return [[left + 9, top + 9], [right - 9, bottom - 9]].every(([x, y]) => control.contains(document.elementFromPoint(x!, y!)));
+      }).map((control) => control.textContent!.trim()));
+    expect(inView, `${width} x ${height}`).toEqual(names);
+  }
 }
 
 /** What left the collage is deleted after 0.3 s instead of a minute. */

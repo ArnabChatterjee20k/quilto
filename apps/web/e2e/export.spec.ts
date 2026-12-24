@@ -397,7 +397,7 @@ test.describe("on a touch screen", () => {
           await page.setViewportSize({ width, height });
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           // Without scrolling, which a click would do first.
-          const covered = await page.locator("#empty button").evaluateAll((buttons) =>
+          const covered = await page.locator("#empty button:visible").evaluateAll((buttons) =>
             buttons.filter((button) => {
               const { left, right, top, bottom } = button.getBoundingClientRect();
               return [[left + 9, top + 9], [right - 9, bottom - 9]].some(([x, y]) => !button.contains(document.elementFromPoint(x!, y!)));
