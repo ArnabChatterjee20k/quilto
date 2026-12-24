@@ -39,6 +39,9 @@ test("a caption stays on its photo through a reload, Shuffle, other layouts and 
 test("a photomosaic shows none, says so, and leaves them to the other layouts", async ({ page }) => {
   test.slow();
   await openWithCaption(page, 2, "Grandma");
+  const { x, y } = (await ink(page))!;
+  await page.mouse.click(x, y - 30);
+  await expect(page.locator("#caption-words")).toHaveValue("Grandma");
   await page.getByRole("radio", { name: "Photomosaic", exact: true }).click();
   await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
   await expect(page.locator("#captions")).toBeHidden();
