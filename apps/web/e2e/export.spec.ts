@@ -465,6 +465,7 @@ test("Export says which photo is too small for its place in print, and shows it"
     for (const name of ["Cancel", "Save image"]) await expect(dialog.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Cancel" }).focus();
     await page.keyboard.press("Shift+Tab");
+    if (await dialog.locator("#go-to-note").evaluate((button) => button === document.activeElement)) await page.keyboard.press("Shift+Tab"); // It is there while the note is out of sight.
     const show = dialog.getByRole("button", { name: "Show the photo" });
     await expect(show).toBeFocused();
     const [showBox, saveBox] = [(await show.boundingBox())!, (await dialog.getByRole("button", { name: "Save image" }).boundingBox())!];
@@ -508,6 +509,42 @@ test("in a low window, Export says that there is a note below, and Tab keeps wha
   await expect(goToNote).toBeHidden();
   const { y: noteTop, height: noteHeight } = (await note.boundingBox())!;
   expect(noteTop + noteHeight).toBeLessThanOrEqual((await dialog.getByRole("button", { name: "Save image" }).boundingBox())!.y);
+
+  // With two more warnings, each press leads to the next one that is out of sight.
+  await page.keyboard.press("Escape");
+  for (const size of [[320, 568], [375, 320], [430, 320], [480, 320], [533, 320], [568, 320]] as const) {
+    await resizeWindow(page, { width: size[0], height: size[1] });
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.evaluate(() => {
+      document.querySelector("#faces-note")!.textContent = "3 photos don’t show everybody.";
+      document.querySelector("#text-note")!.textContent = "The text “Summer” is hard to read on its background.";
+    });
+    const inSight = () => dialog.evaluate((content) => {
+      const bottom = content.querySelector(".dialog-buttons")!.getBoundingClientRect().top;
+      return ["print-note", "faces-note", "text-note"].filter((id) => content.querySelector(`#${id}`)!.getBoundingClientRect().top + 16 <= bottom);
+    });
+    for (let presses = 0; ; presses++) {
+      await nextFrames(page);
+      if (await goToNote.isHidden()) break;
+      expect(presses, `${size}`).toBeLessThan(3);
+      const seen = await inSight();
+      const button = (await goToNote.boundingBox())!;
+      await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+      await expect.poll(async () => (await inSight()).length, { message: `${size}` }).toBeGreaterThan(seen.length);
+      expect(await page.evaluate(() => document.activeElement!.id)).toBe(["print-note", "faces-note", "text-note"][seen.length]);
+    }
+    expect(await inSight(), `${size}`).toHaveLength(3);
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Export" }).click();
+
+  // Another choice can bring a problem that takes no more room.
+  await dialog.evaluate((content) => {
+    content.scrollTo(0, 0);
+    document.querySelector<HTMLElement>("#go-to-note")!.hidden = true;
+  });
+  await dialog.locator("#export-scale ui-segmented-control-item").nth(1).click();
+  await expect(goToNote).toBeVisible();
 
   // Once around with Tab, also over the button that leads to the note.
   await dialog.evaluate((content) => content.scrollTo(0, 0));
@@ -584,11 +621,12 @@ test("all photos that are too small for the print are found one after the other"
     expect(box.height).toBeLessThan(64); // One row.
   }
   // Held sideways, the note takes the place of the presets, so that the photo stays large enough to look at.
-  for (const [width, height] of [[568, 320], [844, 390]] as const) {
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [844, 390]] as const) {
     await page.setViewportSize({ width, height });
     await expect(page.locator("#presets")).toBeHidden();
     await expect.poll(async () => { const photo = (await page.locator("#picked-ring").boundingBox())!; return photo.y + photo.height - (await note.boundingBox())!.y; }, { message: `${width}` }).toBeLessThanOrEqual(0);
-    if (width === 568) expect((await page.locator("#picked-ring").boundingBox())!.width).toBeGreaterThan(40);
+    expect((await note.boundingBox())!.height).toBeLessThan(60);
+    if (width < 844) expect((await page.locator("#picked-ring").boundingBox())!.width).toBeGreaterThan(40);
   }
   await note.getByRole("button", { name: "Dismiss" }).click();
   await expect(note).toBeHidden();
@@ -1484,6 +1522,10 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     return different / (width * height);
   }, { screen, saved, place });
   expect(share).toBeLessThan(edges);
+}
+
+async function nextFrames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {

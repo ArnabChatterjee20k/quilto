@@ -1,26 +1,13 @@
 import "@ui-sdk/web/number-input";
+import { writtenNumber } from "./written-number.ts";
+import type { Units } from "./written-number.ts";
 
 export type NumberField = HTMLElementTagNameMap["ui-number-input"];
-
-/** Part of a unit, as people write it. */
-const UNIT = /[\p{L}%°"″”]/u;
-
-/** By how people write a unit, how many of the field's own one of it is. */
-export type Units = Readonly<Record<string, number>>;
-
-/** "10 cm" as a number for a field that counts in something else. Undefined without a unit, and "unknown" for one that isn't among `units`. */
-export function withoutUnit(text: string, units: Units): number | "unknown" | undefined {
-  const [, number, unit] = /^([-+−\d.\s]*)([^-+−\d.\s].*)$/u.exec(text.trim()) ?? [];
-  if (unit === undefined) return undefined;
-  const typed = Number(number!.replace("−", "-").replace(/\s/g, "") || NaN);
-  const factor = units[unit.trim().toLowerCase().replace(/\.$/, "")];
-  return factor === undefined || Number.isNaN(typed) ? "unknown" : typed * factor;
-}
 
 /**
  * A number that can be typed. `apply` runs on Enter, on leaving the field and at each step of an arrow key, and has to
  * put the number in the field. Text that is no number, and Escape, bring the old one back. `data-typed` is on the field while the text isn't applied.
- * With a unit that isn't among `units`, the text is no number, so it is never read as the field's own.
+ * The field keeps all that is typed, and `writtenNumber` says what counts as a number.
  * A press on one of the fields `with` it leaves it like the Tab key does. `goOn` can take the focus somewhere else after Enter, and says so.
  */
 export function createTypedNumber(
@@ -46,20 +33,23 @@ export function createTypedNumber(
     markTyped(false);
     if (detail.value !== null) apply(detail.value, detail.reason === "step-key");
   });
-  // The field refuses letters, and "10 cm" would be 10 of something else.
+  // The field would leave out what isn't part of a plain number, and the rest is another one: "8 1/2" became 812.
   field.addEventListener("beforeinput", (event) => {
-    if (event.data && /^[\p{L}%°"″”\d.,\s]+$/u.test(event.data) && UNIT.test(input.value + event.data)) event.stopPropagation();
+    event.stopPropagation();
+    if (/\S\s*[\r\n]\s*\S/.test(event.data ?? "")) event.preventDefault(); // The browser would join the pasted lines.
   }, { capture: true });
-  const takeUnit = () => {
-    const value = field.hasAttribute("data-typed") ? withoutUnit(input.value, units()) : undefined;
-    if (value === undefined) return;
-    input.value = value === "unknown" ? "?" : `${Number(value.toFixed(6))}`; // "?" is no number, so the old one comes back.
+  const read = () => {
+    if (!field.hasAttribute("data-typed")) return;
+    const value = writtenNumber(input.value, units());
+    const isUsable = value !== undefined && (value >= 0 || (field.min ?? -1) < 0);
+    // "?" is no number, so the old one comes back. The field has its limits, and a longer number would be written with an "e".
+    input.value = isUsable ? `${Number(Math.min(value, 1e9).toFixed(6))}` : "?";
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
   };
   field.addEventListener("keydown", ({ key }) => {
-    if (/^(Enter|Arrow(Up|Down)|Page(Up|Down))$/.test(key)) takeUnit();
+    if (/^(Enter|Arrow(Up|Down)|Page(Up|Down))$/.test(key)) read();
   }, { capture: true });
-  field.addEventListener("focusout", takeUnit, { capture: true });
+  field.addEventListener("focusout", read, { capture: true });
   field.addEventListener("input", () => {
     markTyped(true);
     // Many phones only have a comma on the number keyboard, and the field would skip it: 21,5 became 215.

@@ -2354,6 +2354,7 @@ body[data-keyboard] {
 
   ui-dialog-content {
     padding: 26px 18px 0;
+    scroll-padding-bottom: 144px; /* The buttons can take two rows. */
   }
 
   .dialog-buttons {
@@ -2494,6 +2495,17 @@ body[data-keyboard] {
 
   body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
     display: none;
+  }
+
+  /* Its buttons take two lines rather than two rows, which leave no room for the photo. */
+  #photo-round {
+    flex-wrap: nowrap !important;
+    padding: 2px 4px;
+
+    & button {
+      line-height: 17px;
+      white-space: normal;
+    }
   }
 }
 
@@ -2805,7 +2817,7 @@ body[data-keyboard] {
 }
 
 /* So that all buttons fit from 346 pixels on. On narrower phones the row scrolls, and shows it by a button that is cut off. */
-@container (width < 440px) {
+@container (width < 460px) {
   #photo-toolbar {
     right: 6px;
     left: 6px;
@@ -2826,8 +2838,8 @@ body[data-keyboard] {
   }
 }
 
-/* Up to where Unlock, which is longer than Lock, fits too. */
-@container (345px <= width < 384px) {
+/* Up to where Unlock, which is longer than Lock, fits too, with some room because letters are a little wider on some devices. */
+@container (345px <= width < 390px) {
   #photo-toolbar button {
     min-width: 34px;
     padding: 0 1px;
@@ -2835,7 +2847,13 @@ body[data-keyboard] {
   }
 }
 
-@container (345px <= width < 352px) {
+@container (390px <= width < 400px) {
+  #photo-toolbar button {
+    padding: 0 1px;
+  }
+}
+
+@container (345px <= width < 360px) {
   #photo-toolbar button {
     min-width: 33px;
     padding: 0;
