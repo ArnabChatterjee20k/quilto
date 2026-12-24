@@ -19,6 +19,7 @@ test("without WebGL2 the page says what is missing, and the last collage is ther
   await expect(message).toBeVisible();
   await expect(message).toContainText("hardware acceleration");
   await expect(message).toContainText("still kept");
+  await expect(message).not.toContainText("computer"); // That is for the desktop app.
   await expect(page.getByRole("button")).toHaveText(["Try again"]);
 
   await page.getByRole("button", { name: "Try again" }).click();

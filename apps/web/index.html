@@ -84,9 +84,11 @@
       <section id="no-graphics" role="alert" hidden>
         <div>
           <h1>Quilto can’t draw here</h1>
-          <p>It draws with WebGL 2, which is missing here or switched off.</p>
+          <p class="in-browser">Quilto draws with your device’s graphics (WebGL 2), and this browser doesn’t offer them right now.</p>
+          <p class="in-app">Quilto draws with your device’s graphics (WebGL 2), and they aren’t available right now.</p>
         </div>
-        <p>Switching on hardware acceleration in the browser’s settings can help, and so can another browser or a newer graphics driver.</p>
+        <p class="in-browser">Starting the browser again can help, and so can switching on hardware acceleration in its settings, a newer graphics driver or another browser.</p>
+        <p class="in-app">Starting your computer again can help, and so can a newer graphics driver.</p>
         <p>A collage you made here before is still kept. Nothing about it was changed.</p>
         <button type="button" id="try-graphics-again" class="primary">Try again</button>
       </section>

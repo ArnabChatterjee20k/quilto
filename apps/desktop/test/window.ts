@@ -170,6 +170,8 @@ try {
   await open();
   await until(() => inPage(() => document.querySelector("#no-graphics")!.checkVisibility()), "without WebGL2 there is no message");
   expect(await inPage(() => document.createElement("canvas").getContext("webgl2") === null), "there still is WebGL2, so the message wasn't tested");
+  const words = await inPage(() => document.querySelector("#no-graphics")!.textContent!);
+  expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
