@@ -1,5 +1,5 @@
-import { hexagonCorners } from "@quilto/engine";
 import type { Outline } from "@quilto/engine";
+import { outlinePath } from "./outline-path.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 
 const MARK_SIZE = 22;
@@ -30,10 +30,7 @@ export function drawLockMarks(marks: HTMLCanvasElement, area: HTMLElement, photo
     const [cos, sin] = [Math.cos(radians) * devicePixelRatio, Math.sin(radians) * devicePixelRatio];
     context.setTransform(cos, sin, -sin, cos, (x + width / 2) * devicePixelRatio, (y + height / 2) * devicePixelRatio);
     context.globalCompositeOperation = "destination-out";
-    context.beginPath();
-    if (outline === "hexagon") for (const [cornerX, cornerY] of hexagonCorners) context.lineTo((cornerX * width) / 2, (cornerY * height) / 2);
-    else context.roundRect(-width / 2, -height / 2, width, height, outline === "circle" ? cornerRadius : 0);
-    context.fill();
+    context.fill(outlinePath(outline, width, height, outline === "circle" ? cornerRadius : 0));
     if (!isLocked) continue;
     context.globalCompositeOperation = "source-over";
     const side = Math.min(width, height);

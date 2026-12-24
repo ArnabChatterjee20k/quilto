@@ -127,6 +127,9 @@ const picking = createPhotoPicking(canvas, editing, freeform, {
     const { width, height } = collageNow().canvas;
     return { x: view.offsetX, y: view.offsetY, width: width * view.scale, height: height * view.scale, angle: 0 };
   },
+  get outline() {
+    return drawn.outline;
+  },
   get isZoomedIn() {
     return view.scale > fittedView().scale * 1.001;
   },
