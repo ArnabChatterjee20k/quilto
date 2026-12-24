@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { arrangementFrom, isSame, placeLayout } from "@quilto/engine";
+import { arrangementFrom, isSame, noAdjustments, placeLayout } from "@quilto/engine";
 import type { CollageText, Layout, Photo, TilePlacements } from "@quilto/engine";
-import { collageFrom, gapFor, photoMadeLarge, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
+import { collageFrom, gapFor, largeInFront, photoMadeLarge, photoMadeSmall, photoReplaced, photosInPlaces, photosSwapped, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
@@ -51,6 +51,7 @@ describe("layout places", () => {
     for (const change of [
       { corners: 40 }, { background: { kind: "solid", color: [0, 0, 0, 1], grain: 0 } }, { photoStyle: { frame: { kind: "border", width: 3, color: [1, 1, 1, 1] } } },
       { lockedPhotoIds: ["photo-1"] }, { crops: { "photo-1": { zoom: 2 } } }, { presetId: null }, { keepLayout: true },
+      { adjustments: { ...noAdjustments, fade: 20 } }, { ownAdjustments: { "photo-1": { ...noAdjustments, saturation: -100 } } },
     ] as Partial<CollageChoices>[]) expect(placed({ ...choices, ...change }).placements, JSON.stringify(change)).toEqual(older);
     for (const change of [
       { gap: 3 }, { margin: 57 }, { size: "Square" }, { layout: { kind: "mosaic", seed: 10 } }, { layout: { kind: "grid", columns: 2 } },
@@ -105,6 +106,21 @@ describe("layout places", () => {
       expect(placed().placements).toEqual(older);
     });
 
+    it("opens several large photos the same from older rules, until another one becomes large", async () => {
+      const photos = Array.from({ length: 12 }, (_, i): Photo => ({ id: `photo-${i}`, width: 900 + ((i * 7) % 5) * 250, height: 1200 }));
+      const ids = photos.map(({ id }) => id);
+      const large: CollageChoices = { ...titled, photoIds: ids, largePhotoIds: ids.slice(0, 3), layout: { kind: "feature", at: "corner" } };
+      const made = createLayoutPlaces().toKeep(photos, large)!;
+      expect(made.layout).toEqual({ kind: "feature", at: "corner", large: 3 });
+      const kept: KeptPlaces = { ...made, placements: made.placements.map((length, i) => (i % 4 ? length : length + 9)) };
+      const { opened, read } = await openAgain(large, kept);
+      expect(read.isRepaired).toBe(false);
+      expect([...opened.place(photos, read.choices).placements]).toEqual(kept.placements.map(Math.fround));
+      const fewer = { ...large, largePhotoIds: ids.slice(0, 2) };
+      expect(opened.place(photos, fewer)).toEqual(placeLayout(photos, collageFrom(fewer, 12)));
+      for (const large of [0, 1, 2.5, "3", null]) expect((await openAgain(fewer, { ...kept, layout: { kind: "feature", at: "corner", large } } as KeptPlaces)).read, String(large)).toMatchObject({ isRepaired: true, places: undefined });
+    });
+
     it("gets no places that were kept without its title", async () => {
       const { placed } = await openAgain(titled, olderPlaces);
       expect(placed()).toEqual(today(titled));
@@ -131,6 +147,17 @@ describe("layout places", () => {
     expect(placed().placements).toEqual(older);
   });
 
+  it("keeps the old places while photos are replaced, also when none of the first ones is left", async () => {
+    const { opened } = await openAgain(choices, olderPlaces);
+    const photos = [...library, ...library.map((_, i): Photo => ({ id: `photo-${i + 5}`, width: 700 + i * 400, height: 1200 }))];
+    let now = choices;
+    for (const [i, { id, width, height }] of library.entries()) {
+      now = photoReplaced(now, id, `photo-${i + 5}`, width / height);
+      expect(opened.place(inPlaces(now, photos), now).placements, `${i + 1} replaced`).toEqual(older);
+    }
+    expect((await openAgain(now, opened.toKeep(inPlaces(now, photos), now))).opened.place(inPlaces(now, photos), now).placements).toEqual(older);
+  });
+
   it("changes nothing about a collage while the rules are the same", async () => {
     const layouts: Layout[] = [
       { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: 2 }, { kind: "mosaic", seed: 9 }, { kind: "feature", at: "corner" },
@@ -153,7 +180,7 @@ describe("layout places", () => {
     let state = start;
     const random = (below: number) => (state = (state * 48271) % 2147483647) % below;
     const layouts: Layout[] = [{ kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "mosaic", seed: 3 }, { kind: "masonry", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "scatter" }];
-    let halfSwaps = 0, reopened = 0;
+    let halfSwaps = 0, reopened = 0, severalLarge = 0;
     for (let session = 0; session < 10; session++) {
       const photos = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 600 + random(2400), height: 1200 }));
       const shapeOf = (id: string) => photos.find((photo) => photo.id === id)!.width / 1200;
@@ -164,11 +191,12 @@ describe("layout places", () => {
       for (let step = 0; step < 15; step++) {
         const { photoIds, lockedPhotoIds } = now;
         const one = photoIds[random(photoIds.length)]!, other = photoIds[random(photoIds.length)]!;
-        const kind = (["swap", "swap", "large", "large", "lock", "replace", "remove", "layout"] as const)[random(8)]!;
+        const kind = (["swap", "swap", "large", "large", "small", "lock", "replace", "remove", "layout"] as const)[random(9)]!;
         steps.push(`${kind} ${one} ${other}`);
         switch (kind) {
           case "swap": if (one !== other) now = { ...now, ...photosSwapped(now, one, other) }; break;
-          case "large": if (one !== photoIds[0]) now = { ...now, layout: layouts[0]!, ...photoMadeLarge(now, one, photoIds[0]!) }; break;
+          case "large": if (!now.largePhotoIds.includes(one)) now = { ...now, layout: layouts[0]!, ...photoMadeLarge(now, one, largeInFront(photoIds, now.largePhotoIds).slice(0, random(3))) }; break;
+          case "small": if (now.largePhotoIds.includes(one)) now = { ...now, ...photoMadeSmall(now, one, largeInFront(photoIds, now.largePhotoIds)) }; break;
           case "lock": now = { ...now, lockedPhotoIds: lockedPhotoIds.includes(one) ? lockedPhotoIds.filter((id) => id !== one) : [...lockedPhotoIds, one] }; break;
           case "replace": now = photoReplaced(now, one, `photo-${added++}`, shapeOf(one)); break;
           case "remove": if (photoIds.length > 2) now = withoutPhotos(now, new Set([one])); break;
@@ -180,8 +208,10 @@ describe("layout places", () => {
         };
         const before = placeLayout(inPlaces(now, photos), collageFrom(now, now.photoIds.length));
         const { opened, read } = await openAgain(now, createLayoutPlaces().toKeep(inPlaces(now, photos), now));
-        const large = now.photoIds.find((id) => id === now.enlargedPhotoId) ?? null; // It can have been removed.
-        expect(read, steps.join(", ")).toMatchObject({ choices: { ...now, enlargedPhotoId: large }, isRepaired: false });
+        // Swaps in other layouts can put another photo in front.
+        const large = largeInFront(now.photoIds, now.largePhotoIds);
+        if (large.length > 1 && now.layout.kind === "feature" && now.photoIds.length >= 6) severalLarge++;
+        expect(read, steps.join(", ")).toMatchObject({ choices: { ...now, largePhotoIds: large }, isRepaired: false });
         expectSame(placeLayout(inPlaces(read.choices, photos), collageFrom(read.choices, now.photoIds.length)));
         expectSame(opened.place(inPlaces(read.choices, photos), read.choices));
         reopened++;
@@ -189,6 +219,7 @@ describe("layout places", () => {
     }
     expect(reopened).toBe(150);
     expect(halfSwaps).toBeGreaterThan(10);
+    expect(severalLarge).toBeGreaterThan(5);
   });
 
   it("finds every photo in its old place also where the automatic space was another one", async () => {
@@ -243,6 +274,7 @@ describe("layout places", () => {
     const readable = inPlaces(choices, library.slice(1));
     expect(opened.place(readable, choices)).toEqual(placeLayout(readable, collageFrom(choices, 4)));
     expect(opened.toKeep(readable, { ...choices, corners: 40 })).toEqual(olderPlaces);
+    expect(opened.toKeep(readable, { ...choices, ownAdjustments: { "photo-1": { ...noAdjustments, saturation: -100 } } })).toEqual(olderPlaces);
     expect(opened.toKeep(readable, { ...choices, margin: 0 })).toBeUndefined();
   });
 

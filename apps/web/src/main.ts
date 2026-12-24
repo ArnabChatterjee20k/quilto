@@ -21,6 +21,7 @@ import { createKeepingNotes } from "./keeping-notes.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
+import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
@@ -31,7 +32,7 @@ import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
-import { createSettings } from "./settings.ts";
+import { createSettings, layoutWithLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
@@ -167,6 +168,7 @@ function showChange(before: CollageChoices): void {
   if (choices === before) {
     // A drag began or ended, or a change was refused and its control has to go back.
     settings.show(choices, drawn);
+    photoColorsPanel.putBack();
     presetStrip.show(choices);
     showScreen();
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
@@ -247,13 +249,10 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-})), (photoIds) => {
-  for (const id of photoIds) {
-    const picture = library.pictureOf(id);
-    if (picture) return picture.sample;
-  }
-}, () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
+})));
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
+const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
+  () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf: photoWith,
@@ -298,7 +297,7 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
   onRemoved: () => void setAsideHidden("The other photos of this collage can’t be shown now."),
   onReplace: replacePhoto,
-}, announce, requestFrame);
+}, layoutWithLarge, announce, requestFrame);
 const textPicking = createTextPicking(canvas, editing, picking, {
   get canvas() {
     return collageNow().canvas;
@@ -330,7 +329,7 @@ const exporting = createExporting({
     if (layoutChanged) placeAll();
     const photos = library.photosOf(drawn.ids).map(({ id, width, height }) => ({ file: library.fileOf(id), width, height }));
     return {
-      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: [],
+      collage: collageNow(), photos, placements: drawn.placements, angles: drawn.angles, crops: drawn.ids.map((id) => cropOf(id)), adjustments: drawn.ids.map(ownAdjustmentsOf),
       backgroundPhoto: backgroundPictures.originalOf(editing.choices.background), texts: textsOf(editing.choices),
     };
   },
@@ -595,7 +594,7 @@ function startOver(): void {
   skipped.hidden = true;
   viewIsFitted = true;
   replacements.clear();
-  editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], crops: {}, placesTaken: {}, replacedShapes: {} }));
+  editing.change("Start over", clearedIfEmpty({ ...withSpacesFor(editing.choices, []), lockedPhotoIds: [], largePhotoIds: [], crops: {}, ownAdjustments: {}, placesTaken: {}, replacedShapes: {} }));
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
@@ -762,6 +761,8 @@ function onScreen(placement: ArrayLike<number>, angle: number): ScreenBox {
 function photoOf(photoId: string) {
   return library.photosOf(editing.choices.photoIds).find(({ id }) => id === photoId);
 }
+
+const ownAdjustmentsOf = (photoId: string) => editing.choices.ownAdjustments[photoId];
 
 /** What the person chose, and only without that where the faces are. So faces that are found later never move it. */
 function cropOf(photoId: string, chosen = editing.choices.crops): PhotoCrop | undefined {
@@ -955,6 +956,7 @@ function drawCollageFrame(): void {
   keepFocus(() => {
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
+    photoColorsPanel.show(picking.pickedId);
     textPicking.show(view);
     textPanel.show();
   });
@@ -1033,7 +1035,7 @@ function sendCollage(): void {
   cropsChanged = false;
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
-  renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole });
+  renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf));
 }
 
 /** How many columns (axis 0) or rows (axis 1) the photos start in. A grid's last rows can hold fewer, so only its first row counts. */

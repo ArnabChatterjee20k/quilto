@@ -1,7 +1,7 @@
-import { arrangementOf, collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
+import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
-import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
@@ -72,11 +72,12 @@ type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
 const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
   photoIds,
   lockedPhotoIds: photoIds,
-  // The entries of these three are checked below, against the photos.
+  // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
+  ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
-  enlargedPhotoId: (value) => (value === null ? null : photoId(value)),
+  largePhotoIds: photoIds,
   layout,
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
@@ -98,11 +99,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     if (!parsed.ok) throw new Unreadable();
     return parsed.photoStyle;
   },
-  adjustments: (value) => {
-    const adjustments = parsePhotoAdjustments(value);
-    if (!adjustments) throw new Unreadable();
-    return adjustments;
-  },
+  adjustments: photoAdjustments,
   background: (value): Background => {
     const parsed = parseBackground(value);
     if (!parsed.ok) throw new Unreadable();
@@ -158,19 +155,24 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   // Not always whole swaps: a photo that is made large gives up its place, and the one it was swapped with stays in the large one's shape.
   const placesTaken = usableEntries(inCollage, choices.placesTaken, (place) => photoIn(inCollage, place));
   const crops = usableEntries(inCollage, choices.crops, photoCrop);
+  const ownAdjustments = usableEntries(inCollage, choices.ownAdjustments, photoAdjustments);
   const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
-    || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length;
-  const { background, enlargedPhotoId } = choices;
+    || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length
+    || Object.keys(ownAdjustments).length < Object.keys(choices.ownAdjustments).length;
+  const { background } = choices;
+  // Before several photos could be large, there was only this one.
+  const madeLarge = fields && !Object.hasOwn(fields, "largePhotoIds") && typeof fields.enlargedPhotoId === "string" ? [fields.enlargedPhotoId] : choices.largePhotoIds;
   const pictureBehind = pictureIdOf(background);
   const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
   const opened: CollageChoices = {
     ...choices,
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
+    ownAdjustments,
     placesTaken,
     replacedShapes,
-    enlargedPhotoId: enlargedPhotoId !== null && inCollage.has(enlargedPhotoId) ? enlargedPhotoId : null,
+    largePhotoIds: largeInFront(choices.photoIds, madeLarge.slice(0, mostLarge(MOST_PHOTOS))),
     background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
   };
   const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
@@ -270,6 +272,12 @@ function fieldsOf(value: unknown): Readonly<Record<string, unknown>> | undefined
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+function photoAdjustments(value: unknown): PhotoAdjustments {
+  const adjustments = parsePhotoAdjustments(value);
+  if (!adjustments) throw new Unreadable();
+  return adjustments;
+}
+
 function entriesOf(value: unknown): Readonly<Record<string, unknown>> {
   const fields = fieldsOf(value);
   if (!fields) throw new Unreadable();
@@ -366,12 +374,18 @@ function keptPlaces(value: unknown): KeptPlaces {
   };
   return {
     canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
-    layout: layout(chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
+    layout: withLarge(layout(chosen), chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
     ...(titleRoom !== undefined && { titleRoom: keptTitleRoom(titleRoom) }),
     shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
     placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
     ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),
   };
+}
+
+/** In the choices themselves, the large photos are a list. */
+function withLarge(read: Layout, value: unknown): Layout {
+  const large = fieldsOf(value)?.large;
+  return read.kind === "feature" && large !== undefined ? { ...read, large: wholeNumber(large, 2, MOST_PHOTOS) } : read;
 }
 
 function keptTitleRoom(value: unknown): TitleRoom {

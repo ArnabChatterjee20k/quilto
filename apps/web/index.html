@@ -78,7 +78,7 @@
         <svg viewBox="0 0 4 4" preserveAspectRatio="none"><path d="M2 0 4 1V3L2 4 0 3V1zM-400-400H400V400H-400z" vector-effect="non-scaling-stroke"/></svg>
       </div>
       <div id="crop-note" aria-hidden="true" hidden></div>
-      <div id="locked-note" aria-hidden="true" hidden>This photo is locked</div>
+      <div id="photo-note" aria-hidden="true" hidden></div>
       <div id="nothing-new-note" aria-hidden="true" hidden></div>
 
       <p id="opening" hidden>Opening your collage…</p>
@@ -182,6 +182,7 @@
         <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
         <button type="button" class="quiet" data-photo="crop">Crop</button>
         <button type="button" class="quiet" data-photo="replace" aria-label="Replace with another photo">Replace</button>
+        <button type="button" class="quiet" data-photo="colors">Colors</button>
         <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
         <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
         <button type="button" class="quiet" data-photo="back" aria-label="Send to back" hidden><span class="more">Send to </span><span>back</span></button>
@@ -292,7 +293,7 @@
               <rect x="0" y="247" width="127" height="93" rx="15" />
               <rect x="157" y="247" width="127" height="93" rx="15" />
               <rect x="314" y="247" width="126" height="93" rx="15" />
-            </svg>One large</ui-segmented-control-item>
+            </svg>Large photos</ui-segmented-control-item>
             <ui-segmented-control-item value="scatter"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
               <rect x="20" y="20" width="170" height="190" rx="15" transform="rotate(-5 105 115)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
               <rect x="225" y="8" width="190" height="120" rx="15" transform="rotate(4 320 68)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
@@ -319,12 +320,12 @@
             </svg>Freeform</ui-segmented-control-item>
           </ui-segmented-control>
           <div id="large-photo" hidden>
-            <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photo" default-value="corner">
+            <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photos" default-value="corner">
               <ui-segmented-control-item value="corner">In the corner</ui-segmented-control-item>
               <ui-segmented-control-item value="center">In the middle</ui-segmented-control-item>
             </ui-segmented-control>
-            <p id="stays-in-corner" hidden>These photos fit better with the large one in the corner, so it stays there.</p>
-            <p>To make another photo the large one, pick it and choose Make large.</p>
+            <p id="stays-in-corner" hidden>These photos fit better around the corner, so that is where the large part stays.</p>
+            <p>Up to 6 photos can be large, but not more than a third of them. Pick one and choose Make large or Make small.</p>
           </div>
           <ui-slider id="count" min="0" max="2" default-value="0">
             <div class="row"><span id="count-label">Rows</span><ui-slider-value></ui-slider-value></div>
@@ -375,6 +376,10 @@
                   </ui-slider-control>
                 </ui-slider>
               </div>
+              <button type="button" id="keep-shape" class="quiet" aria-pressed="true">
+                <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="8" rx="2" /><path class="closed" d="M7 9V6.5a3 3 0 0 1 6 0V9" /><path class="open" d="M7 9V5.5a3 3 0 0 1 5.8-1" /></svg>
+                Keep shape
+              </button>
               <div class="typed-slider">
                 <div class="row">
                   <span>Photo height</span>
@@ -412,7 +417,7 @@
               <ui-checkbox checked><ui-checkbox-indicator aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></ui-checkbox-indicator></ui-checkbox>
               Snap to edges and other photos
             </label>
-            <button type="button"></button>
+            <button type="button" id="start-again"></button>
           </div>
         </div>
       </details>
@@ -626,7 +631,13 @@
       <details name="settings" id="photo-colors-section">
         <summary><span>Photo colors</span><span class="summary"><span id="photo-colors-summary"></span></span></summary>
         <div class="controls">
+          <ui-segmented-control id="colors-for" class="tabs" aria-label="Whose colors to change" default-value="all" hidden>
+            <ui-segmented-control-item value="all">All photos</ui-segmented-control-item>
+            <ui-segmented-control-item value="one">This photo</ui-segmented-control-item>
+          </ui-segmented-control>
+          <p id="own-colors-note" hidden></p>
           <ui-segmented-control id="photo-looks" class="tiles" aria-label="Photo colors" default-value="original"></ui-segmented-control>
+          <button type="button" id="same-colors" hidden>Same as the collage</button>
           <ui-slider id="brightness" min="-100" max="100" default-value="0">
             <div class="row"><span>Brightness</span><ui-slider-value></ui-slider-value></div>
             <ui-slider-control>

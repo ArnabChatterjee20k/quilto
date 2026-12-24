@@ -252,3 +252,16 @@ test("without graphics memory for all, photos in the collage come before those f
   expect(onGpu).toEqual(new Set(ids.slice(3)));
   expect(library.withoutRoomCount).toBe(0);
 });
+
+test("photos whose date was once stored as 0 are recognized by name and size, but never twice and never before one with its date", () => {
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
+  const photo = (name: string, size: number, lastModified: number) => new File([new Uint8Array(size)], name, { lastModified });
+  library.restore([
+    { id: "photo-0", name: "a.jpg", fileSize: 5, fileDate: 0, small: false, width: 3, height: 2 }, // Only a small copy is left.
+    { id: "photo-1", name: "a.jpg", fileSize: 5, fileDate: 70, small: false, width: 3, height: 2 },
+    { id: "photo-2", name: "b.jpg", file: photo("b.jpg", 5, 0), small: false, width: 3, height: 2 },
+  ]);
+  const ids = ["photo-0", "photo-1", "photo-2"];
+  const [b, larger, dated, a, again] = [photo("b.jpg", 5, 80), photo("a.jpg", 6, 90), photo("a.jpg", 5, 70), photo("a.jpg", 5, 90), photo("a.jpg", 5, 91)];
+  expect(library.complete([b, larger, dated, a, again], ids)).toEqual({ completedIds: ["photo-1", "photo-0"], others: [larger, again] });
+});

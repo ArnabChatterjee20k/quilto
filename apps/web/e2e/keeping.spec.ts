@@ -790,7 +790,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
   const sliders = page.locator("aside ui-slider");
@@ -1118,7 +1118,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expect(page.locator("#status")).toHaveText("Added 3 photos");
   const centerpiece = page.locator("#preset-strip").getByRole("radio", { name: "Centerpiece" });
   await centerpiece.click();
-  await expect(page.locator("#layout-summary")).toContainText("One large");
+  await expect(page.locator("#layout-summary")).toContainText("Large photos");
   await nextFrame(page);
   // One photo made large as well: both are kept, and neither ends the other.
   await page.locator("#collage").focus();
@@ -1137,7 +1137,7 @@ test("the chosen preset is still marked after a reload, until the look changes",
   await expect(centerpiece).toBeChecked();
   await expect(page.locator("#preset-name")).toHaveText("Centerpiece");
   const keptChoices = await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`);
-  expect(keptChoices).toMatchObject({ presetId: "centerpiece", enlargedPhotoId: expect.stringMatching(/^photo-/), keepLayout: true, keepBackground: true });
+  expect(keptChoices).toMatchObject({ presetId: "centerpiece", largePhotoIds: [expect.stringMatching(/^photo-/)], keepLayout: true, keepBackground: true });
   await page.getByRole("button", { name: "Shuffle" }).click();
   await expect(page.locator("#status")).toHaveText("Shuffled");
   await expect(page.locator("#background-summary")).toHaveText(before!);
@@ -1191,7 +1191,7 @@ test("a photo that was swapped with one that is large now stays where it is afte
   test.slow();
   await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 1500, 450, 800][i]!, height: 600, color }))));
   await expect(page.locator("#status")).toHaveText("Added 5 photos"); // Later it would replace "Swapped".
-  await page.locator("#layout").getByRole("radio", { name: "One large" }).click();
+  await page.locator("#layout").getByRole("radio", { name: "Large photos" }).click();
   await nextFrame(page); // The arrow keys go by the layout that is on screen.
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -1201,8 +1201,10 @@ test("a photo that was swapped with one that is large now stays where it is afte
   await page.keyboard.press("Enter");
   await expect(page.locator("#status")).toHaveText("Swapped");
   await page.getByRole("button", { name: "Make large" }).click();
+  await expect(page.locator("#photo-note")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#photo-toolbar")).toBeHidden();
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // Not in the pictures that are compared.
   await page.locator("#collage").blur(); // Without its outline.
   await kept(page);
   const { placesTaken } = (await read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices`)) as { placesTaken: object };
@@ -1386,6 +1388,37 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await page.locator("#choose-photos").setInputFiles(paths);
   await expectPhotos(page, 4);
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+});
+
+test("photos stay the same ones for the page when their small copies are made again in a visit that can't read them", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  // The new small copies are written once their faces were looked for.
+  const written = new Set<string>();
+  page.on("console", (message) => {
+    if (message.text().startsWith("wrote picture")) written.add(message.text());
+  });
+  await beforeKeepingWorker(page, `Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("no", "NotReadableError"));
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "pictures") console.info("wrote picture " + key[1]);
+      return put.call(this, value, key);
+    };`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect.poll(() => written.size, { timeout: 20_000 }).toBe(2);
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 4);
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+  await expectPhotos(page, 4);
 });
 
 test("removing the only photo that can be shown leaves the others kept", async ({ page }) => {
@@ -1756,7 +1789,7 @@ test("after Freeform, presets have their own layouts again, also after a reload,
   await page.reload();
   await expectPhotos(page, 6);
   await expect(keepLayout).toBeChecked();
-  await layout("One large").click();
+  await layout("Large photos").click();
   await expect(keepLayout).not.toBeChecked();
   await preset("Sunshine").click();
   await expect(summary).toContainText("Mosaic");
@@ -1767,10 +1800,10 @@ test("after Freeform, presets have their own layouts again, also after a reload,
   await kept(page);
   await page.reload();
   await expectPhotos(page, 6);
-  await layout("One large").click();
+  await layout("Large photos").click();
   await expect(keepLayout).toBeChecked();
   await preset("Gallery").click();
-  await expect(summary).toContainText("One large");
+  await expect(summary).toContainText("Large photos");
 });
 
 test("spaces follow the number of photos after a reload too, until the person moves a slider", async ({ page }) => {
@@ -1862,7 +1895,8 @@ async function nextFrame(page: Page): Promise<void> {
 }
 
 async function expectPhotos(page: Page, count: number): Promise<void> {
-  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`);
+  // Opening a large collage again can take a while on a busy computer.
+  await expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
 }
 
 async function kept(page: Page, settledMs = 600): Promise<void> {

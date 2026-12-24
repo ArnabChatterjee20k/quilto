@@ -14,6 +14,7 @@ use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(closing::Questions::default())
         .manage(picture_file::OpenPicture::default())
         .manage(small_copies::SmallCopies::default())
         .invoke_handler(tauri::generate_handler![

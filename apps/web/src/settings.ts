@@ -1,12 +1,11 @@
 import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
-import type { FeatureLayout, Layout, Outline, Placements, Thumbnail } from "@quilto/engine";
+import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
-import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { styleInWords } from "./photo-style-choices.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import { createSizeSettings } from "./size-settings.ts";
@@ -24,7 +23,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   justified: { name: "Rows", counts: "Rows", withCount: (rows) => ({ kind: "justified", rows }) },
   masonry: { name: "Columns", counts: "Columns", withCount: (columns) => ({ kind: "masonry", columns }) },
   mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
-  feature: { name: "One large", withCount: () => ({ kind: "feature", at: "corner" }) },
+  feature: { name: "Large photos", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
   honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
   circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
@@ -55,9 +54,6 @@ export interface DrawnLayout {
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
   editing: Editing, freeform: Freeform, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
-  /** A small copy of the first of these photos that has one. */
-  sampleOf: (photoIds: readonly string[]) => Thumbnail | undefined,
-  onColorsOpen: () => void,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -76,10 +72,10 @@ export function createSettings(
   layout.addEventListener("valuechange", (event) => {
     if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
-    const layout = event.detail.value === "feature" ? largeIn(largeAt.value) : withCount("auto"); // It is still where it was the last time.
+    const layout = event.detail.value === "feature" ? layoutWithLarge() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
-  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photo", { layout: largeIn(event.detail.value) }));
+  largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value) }));
   const sizeSettings = createSizeSettings(editing, joinDrags);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
@@ -88,7 +84,6 @@ export function createSettings(
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
-  const photoColorsPanel = createPhotoColorsPanel(editing, joinDrags, changesInDrags, onColorsOpen);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
@@ -174,7 +169,6 @@ export function createSettings(
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
       summarize("photo-style", styleInWords(shape ?? drawnCorners, choices.photoStyle));
       photoStylePanel.show(choices, placements);
-      photoColorsPanel.show(choices, sampleOf(choices.photoIds));
       backgroundPanel.show(choices);
     },
   };
@@ -182,8 +176,11 @@ export function createSettings(
 
 const largeIn = (place: unknown): FeatureLayout => ({ kind: "feature", at: place as FeatureLayout["at"] });
 
+/** With the large photos where they were the last time. */
+export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelector<SegmentedControl>("#large-at")!.value ?? "corner");
+
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
-function showFromTop(section: HTMLElement): void {
+export function showFromTop(section: HTMLElement): void {
   const panel = section.parentElement!;
   const [inside, around] = [section.getBoundingClientRect(), panel.getBoundingClientRect()];
   const isLow = inside.bottom > around.bottom && inside.top > around.top + around.height / 3;

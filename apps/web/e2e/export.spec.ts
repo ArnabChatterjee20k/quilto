@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { fitView, placePhotos } from "@quilto/engine";
+import { fitView, photoInTile, placePhotos } from "@quilto/engine";
 import type { Collage } from "@quilto/engine";
+import { solid } from "../src/background-choices.ts";
 import { collageFrom, startingChoices } from "../src/collage-choices.ts";
+import type { CollageChoices } from "../src/collage-choices.ts";
+import { withFrame } from "../src/photo-style-choices.ts";
 import { holdFaceFinder } from "./face-finder.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import type { PhotoFile, PhotoSpec } from "./generated-photos.ts";
@@ -66,7 +69,7 @@ test("a collage saved with a preset is what is on screen", async ({ page }) => {
     });
 });
 
-test("a collage saved with a frame, a shadow and other colors is what is on screen", async ({ page }) => {
+test("a collage saved with a frame, a shadow, other colors and a photo with its own is what is on screen", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, photos));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 }); // The page can stand still until then (#409).
@@ -75,6 +78,11 @@ test("a collage saved with a frame, a shadow and other colors is what is on scre
   await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
   await page.locator("aside > details > summary", { hasText: "Photo colors" }).click();
   await page.locator("#photo-looks").getByRole("radio", { name: "Faded" }).click({ timeout: 20_000 });
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Colors", exact: true }).click({ timeout: 20_000 });
+  await page.locator("#photo-looks").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
+  await page.locator("[data-photo=done]").click({ timeout: 20_000 });
   await expectSavedAsShown(page, 0.002);
 });
 
@@ -136,6 +144,26 @@ test("a saved picture shows the faces that the screen shows", async ({ page }) =
   const saved = await openSaved(page, await exportPicture(page, "PNG", "Full quality"));
   const margin = 0.056 * saved.width;
   expect(await saved.wrongColors([[margin + 20, margin + 20, color], [margin + 20, saved.height - margin - 20, color]])).toEqual([]);
+});
+
+test("a photo in a paper frame shows its face, on the screen and saved", async ({ page }) => {
+  test.slow();
+  const [topColor, color] = ["#d02020", "#2050d0"];
+  await choose(page, await generatePhotos(page, [{ name: "low face.jpg", width: 1200, height: 3000, topColor, color, face: [0.5, 0.8, 0.14] }]));
+  await expect(page.locator("#status")).toContainText("Added");
+  await page.getByRole("radio", { name: "Grid" }).click();
+  await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
+  await page.locator("#frame").getByRole("radio", { name: "Paper" }).click();
+  await expect.poll(() => redOnScreen(page), { timeout: 15_000 }).toBeLessThan(60); // The bottom color has little red.
+
+  const choices: CollageChoices = { ...startingChoices, layout: { kind: "grid", columns: "auto" }, photoStyle: withFrame({}, "paper", solid("#ffffff")) };
+  const collage = collageFrom(choices, 1);
+  const tile = placePhotos([{ id: "a", width: 1200, height: 3000 }], collage);
+  const [x, y, width, height] = photoInTile(tile, 0, collage.cornerRadius, collage.photoStyle!.frame, "rectangle");
+  const saved = await openSaved(page, await exportPicture(page, "PNG", "Full quality"));
+  expect(await saved.wrongColors([[x + 20, y + 20, color], [x + width - 20, y + 20, color], [x + 20, y + height - 20, color], [x + width - 20, y + height - 20, color]])).toEqual([]);
+  expect(y + height).toBeLessThan(tile[1]! + tile[3]! - 20); // Below it is paper.
+  await expectSavedAsShown(page);
 });
 
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
@@ -1143,6 +1171,16 @@ test.describe("on a phone that can share files", () => {
     await page.clock.runFor(2000);
     await expect.poll(() => storedPictures(page)).toBe(0);
   });
+});
+
+test("the print and the picture for messages are saved under different names", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "20 × 15 cm" }).click();
+  for (const [choice, name] of [["For printing", /^Quilto 20 x 15 cm [\d-]+\.jpg$/], ["Quick share", /^Quilto small [\d-]+\.jpg$/]] as const) {
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), startExport(page, "JPEG", choice)]);
+    expect(download.suggestedFilename()).toMatch(name);
+  }
 });
 
 test("a size in cm offers its print first, and each kind of size remembers what the person picked", async ({ page }) => {

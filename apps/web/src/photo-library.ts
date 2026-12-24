@@ -3,7 +3,7 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
-import { isStandIn, likenessOf, standInFor } from "./missing-originals.ts";
+import { isStandIn, likenessOf, standInFor, undated } from "./missing-originals.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
@@ -271,7 +271,7 @@ export function createPhotoLibrary(
       const completedIds: string[] = [];
       const others = files.filter((file) => {
         // The browser reads the size and date from the disk, which adds up with 1,000 files.
-        const id = names.has(file.name) ? waiting.get(likenessOf(file))?.shift() : undefined;
+        const id = names.has(file.name) ? (waiting.get(likenessOf(file)) ?? []).shift() ?? waiting.get(likenessOf(undated(file)))?.shift() : undefined;
         if (id === undefined) return true;
         const entry = library.get(id)!;
         if (isIncomplete(entry)) {
