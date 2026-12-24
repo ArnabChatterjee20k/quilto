@@ -36,7 +36,8 @@ export interface Stage {
   readonly renderer: Renderer;
   readonly gl: WebGL2RenderingContext;
   readonly restored: Promise<void>;
-  set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }): Promise<void>;
+  /** Also gives it again after a lost context, as the renderer asks. */
+  set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }): Promise<boolean>;
   /** Draws and returns every pixel, top row first, premultiplied. */
   pixels(): Uint8Array;
 }
@@ -57,9 +58,16 @@ export function openStage(
   if (openContext?.canvas !== element) openContext?.getExtension("WEBGL_lose_context")?.loseContext();
   element.style.cssText = `display: block; width: ${width}px; height: ${height}px`;
   document.body.replaceChildren(element);
-  let onRestored = () => {};
-  const restored = new Promise<void>((resolve) => { onRestored = resolve; });
-  const renderer = createRenderer(element, { onRestored, showsCheckerboard });
+  const thumbnails = new Map<string, Parameters<Renderer["setThumbnail"]>>();
+  let noteRestored = () => {};
+  const restored = new Promise<void>((resolve) => { noteRestored = resolve; });
+  const renderer = createRenderer(element, {
+    showsCheckerboard,
+    onRestored() {
+      for (const thumbnail of thumbnails.values()) renderer.setThumbnail(...thumbnail);
+      noteRestored();
+    },
+  });
   openRenderer = renderer;
   renderer.resize(width, height, pixelRatio);
   const gl = element.getContext("webgl2")!;
@@ -67,9 +75,8 @@ export function openStage(
   return {
     element, renderer, gl, restored,
     async set(photoId, bitmap, photoSize) {
-      const thumbnail = await bitmap;
-      renderer.setThumbnail(photoId, thumbnail, photoSize);
-      thumbnail.close();
+      thumbnails.set(photoId, [photoId, await bitmap, photoSize]);
+      return renderer.setThumbnail(photoId, await bitmap, photoSize);
     },
     pixels() {
       renderer.draw();

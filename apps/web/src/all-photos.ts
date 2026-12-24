@@ -263,6 +263,7 @@ export function createAllPhotos(
     const { key } = event;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && key.toLowerCase() === "a") {
       event.preventDefault();
+      if (isDue) placePhotos();
       ticked = new Set(photos.map(({ id }) => id));
       range = undefined;
       noteTicked(`All ${photoCountText(ticked.size)} ticked`);

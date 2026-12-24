@@ -257,6 +257,19 @@ test("when an undo takes the photo away, Delete does nothing before the nearest 
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
 });
 
+test("an arrow key right after an undo goes by the photos that are there again", async ({ page }) => {
+  await addPhotos(page, 5);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Delete");
+  await expect(status(page)).toHaveText(/^Photo removed\. Photo 4 of 4: photo-3\.jpg/);
+  // Both in one task, so that no frame comes between.
+  await list(page).evaluate((element) => {
+    for (const init of [{ key: "z", ctrlKey: true }, { key: "ArrowRight" }]) element.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
+  });
+  await expect(status(page)).toHaveText(/^Photo 5 of 5: photo-4\.jpg/);
+});
+
 test("the list says that a photo is locked", async ({ page }) => {
   await addPhotos(page, 5);
   await page.locator("#collage").focus();

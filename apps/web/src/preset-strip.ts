@@ -28,6 +28,8 @@ export interface PresetStrip {
   show(choices: CollageChoices): void;
   /** The picture of the current background has arrived or got sharper. */
   noteBackgroundPicture(): void;
+  /** The graphics stopped, and the browser can have emptied them. */
+  drawAllAgain(): void;
   /** Photos have moved in their frames, to show faces. */
   noteFaces(): void;
   /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
@@ -194,6 +196,11 @@ export function createPresetStrip(
     wait();
   }
 
+  function drawAllAgain(): void {
+    for (const preview of previews) preview.drawnFor = "";
+    show(editing.choices);
+  }
+
   function wait(): void {
     if (!isOutdated) return;
     clearTimeout(pause);
@@ -213,7 +220,7 @@ export function createPresetStrip(
       return;
     }
     // Nothing can be drawn now. The frame after that changes comes back here.
-    if (canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
+    if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return;
@@ -316,10 +323,9 @@ export function createPresetStrip(
   return {
     show,
     noteFaces: () => show(editing.choices),
+    drawAllAgain,
     noteBackgroundPicture() {
-      if (!editing.choices.keepBackground) return;
-      for (const preview of previews) preview.drawnFor = "";
-      show(editing.choices);
+      if (editing.choices.keepBackground) drawAllAgain();
     },
     drawNext,
     wait,

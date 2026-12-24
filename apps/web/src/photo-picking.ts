@@ -144,10 +144,12 @@ export function createPhotoPicking(
   function show(nextPicked: string | undefined): void {
     if (cropping.photoId && nextPicked !== cropping.photoId) endCrop();
     if (nextPicked && nextPicked !== picked) announce(shown.describe(nextPicked));
+    const isAnother = nextPicked !== picked;
     picked = nextPicked;
     if (!picked) isSwapping = false;
     if (!isSwapping && !isCarrying) swapTarget = undefined;
     toolbar.hidden = picked === undefined || isCarrying || cropping.photoId !== undefined;
+    if (isAnother) toolbar.scrollLeft = 0; // Its row can be wider than a small phone.
     if (!picked) canvas.style.cursor = "";
     toolbarChoices = undefined;
     requestFrame();
