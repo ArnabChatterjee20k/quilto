@@ -21,7 +21,7 @@
       <div id="collage-facts" hidden><span id="photo-count"><span></span><span></span></span><button type="button" id="show-size"></button></div>
       <span class="spacer"></span>
       <span id="keeping"></span>
-      <button type="button" id="start-over" class="quiet">Start over</button>
+      <button type="button" id="new-collage" class="quiet" aria-label="New collage">New</button>
       <button type="button" id="add-photos" data-choose="photos" aria-label="Add photos">Add<span class="wide"> photos</span></button>
       <ui-dialog id="export-dialog">
         <ui-dialog-trigger><button type="button" id="export" class="primary" disabled>Export</button></ui-dialog-trigger>
@@ -46,6 +46,17 @@
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
             <button type="button" id="share-picture" hidden>Share</button>
             <button type="button" id="save-picture" class="primary">Save image</button>
+          </div>
+        </ui-dialog-content>
+      </ui-dialog>
+      <ui-dialog id="leave-dialog">
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content aria-describedby="leave-text" hidden>
+          <ui-dialog-title id="leave-title"></ui-dialog-title>
+          <p id="leave-text"></p>
+          <div class="dialog-buttons">
+            <button type="button" id="leave-anyway" class="quiet">Leave anyway</button>
+            <button type="button" id="stay" class="primary"></button>
           </div>
         </ui-dialog-content>
       </ui-dialog>
@@ -105,12 +116,11 @@
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
         </div>
-        <div id="kept-others" hidden>
-          <span id="kept-others-text"></span>
-          <a id="open-kept-other" href="./" target="_blank" rel="noopener"></a>
-          <button type="button" id="remove-kept-others" class="quiet accent"></button>
-          <button type="button" id="keep-others" class="quiet" hidden>Keep</button>
-        </div>
+        <section id="kept-collages" aria-labelledby="kept-collages-title" hidden>
+          <h2 id="kept-collages-title">Your collages</h2>
+          <p id="kept-collages-hint" class="note" hidden>Your earlier collages stay here, on this device. “New” always leads back to this list.</p>
+          <ul></ul>
+        </section>
         <p class="small-copies" data-small-copies hidden><span></span> <button type="button" class="quiet accent">Remove them</button></p>
       </section>
 
@@ -138,18 +148,12 @@
         <button type="button" id="dismiss-added-twice" class="quiet accent">Dismiss</button>
       </div>
 
-      <div id="removed" class="message" hidden>
-        <span>All photos removed</span>
-        <button type="button" id="undo-removal" class="quiet accent">Undo</button>
-      </div>
-
       <div id="kept-note" class="message" hidden>
         <span id="kept-note-text"></span>
         <details id="kept-note-names" class="names">
           <summary>Show names</summary>
           <ul></ul>
         </details>
-        <button type="button" id="remove-others" class="quiet accent" hidden></button>
         <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 

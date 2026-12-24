@@ -45,7 +45,7 @@ body[data-empty] {
   grid-template-columns: minmax(0, 1fr) 0;
 }
 
-[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #start-over, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
+[data-empty] :is(#panel-choice, #presets, aside, #zoom, #keeping, #new-collage, #add-photos, #export, header:not(:has(.icon:enabled)) .icon) {
   display: none;
 }
 
@@ -245,7 +245,7 @@ header > strong {
   }
 }
 
-#start-over {
+#new-collage {
   color: var(--soft);
   font-weight: 400;
 }
@@ -360,6 +360,11 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 12px;
 }
 
+#leave-text {
+  margin: 0;
+  color: #b9b7b3;
+}
+
 .dialog-buttons {
   display: flex;
   justify-content: flex-end;
@@ -410,18 +415,104 @@ h1 {
   text-wrap: balance;
 }
 
-#kept-others:not([hidden]) {
-  display: flex;
-  gap: 0 8px;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  color: #b9b7b3;
+#kept-collages:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: min(560px, 100%);
+  text-align: start;
 }
 
-#kept-others a {
-  padding: 10px 14px;
-  color: var(--accent-text);
+#kept-collages h2 {
+  margin: 0;
+  padding: 0 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+#kept-collages #kept-collages-hint {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+#kept-collages ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#kept-collages li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kept-collage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  text-align: start;
+  white-space: normal;
+}
+
+button.kept-collage {
+  background: none;
+  font-weight: 400;
+}
+
+button.kept-collage:hover {
+  background: var(--tile);
+}
+
+.kept-collage > :last-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.kept-collage strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two by two. Fewer photos fill the square as well. */
+.first-photos {
+  display: grid;
+  flex: none;
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--tile);
+}
+
+.first-photos img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.first-photos img:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
+
+.first-photos img:only-child,
+.first-photos:not(:has(:nth-child(3))) img {
+  grid-row: span 2;
+}
+
+/* The pictures of the list take the place of the drawing. */
+#empty:has(#kept-collages:not([hidden])) #sample-photos {
+  display: none;
 }
 
 /* Messages never cover its buttons. */
@@ -431,18 +522,18 @@ h1 {
 
 /* On a small screen the drawing makes way, so the buttons can be seen as well. */
 @media (height < 760px) {
-  #stage:has(.message:not([hidden]), #empty > :is(#kept-others, .small-copies):not([hidden])) #empty {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #empty {
     gap: 14px;
     padding: 8px 20px;
   }
 
-  #stage:has(.message:not([hidden]), #empty > :is(#kept-others, .small-copies):not([hidden])) #sample-photos {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #sample-photos {
     display: none;
   }
 }
 
 @media (height < 420px) {
-  #stage:has(.message:not([hidden]), #empty > :is(#kept-others, .small-copies):not([hidden])) #empty :is(h1, p) {
+  #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #empty :is(h1, p) {
     display: none;
   }
 }
@@ -990,7 +1081,6 @@ ui-progress-indicator {
 
 #skipped,
 #added-twice,
-#removed,
 #kept-note {
   padding: 4px 4px 4px 16px;
 }
