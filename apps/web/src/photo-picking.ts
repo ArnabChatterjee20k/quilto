@@ -44,6 +44,8 @@ export interface ShownPhotos {
 export interface PhotoPicking extends PhotoCommands {
   readonly pickedId: string | undefined;
   unpick(): void;
+  /** Ends a drag or swap before undo or redo. The photo stays picked if it is still there afterwards. */
+  settle(): void;
   /** Goes one step back: out of swapping, then out of the picked photo. Returns false when nothing was picked. */
   stepBack(): boolean;
   /** Puts the rings and lock marks where the photos are now. Only right after drawing, because it can copy a photo from the canvas. */
@@ -69,8 +71,8 @@ export function createPhotoPicking(
   const swapButton = button("swap");
   const lockButton = button("lock");
   const arrangeButton = button("arrange");
-  const forwardButton = button("forward");
-  const backwardButton = button("backward");
+  const frontButton = button("front");
+  const backButton = button("back");
   const guideLines = [...document.querySelectorAll<HTMLElement>(".guide")];
   const pickedRing = document.querySelector<HTMLElement>("#picked-ring")!;
   const targetRing = document.querySelector<HTMLElement>("#swap-target-ring")!;
@@ -113,10 +115,10 @@ export function createPhotoPicking(
     swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
     lockButton.textContent = isLocked(id) ? "Unlock" : "Lock place";
     arrangeButton.hidden = freeform.isOn;
-    forwardButton.hidden = backwardButton.hidden = !freeform.isOn;
+    frontButton.hidden = backButton.hidden = !freeform.isOn;
     if (!freeform.isOn) return;
-    forwardButton.disabled = isLocked(id) || !freeform.canRestack(id, "forward");
-    backwardButton.disabled = isLocked(id) || !freeform.canRestack(id, "backward");
+    frontButton.disabled = isLocked(id) || !freeform.canRestack(id, "front");
+    backButton.disabled = isLocked(id) || !freeform.canRestack(id, "back");
   }
 
   /** The handle of the picked photo at a point. */
@@ -224,13 +226,13 @@ export function createPhotoPicking(
     show(picked);
     canvas.focus({ preventScroll: true });
   });
-  forwardButton.addEventListener("click", () => {
-    editing.change("Bring forward", { arrangement: freeform.restacked(picked!, "forward") });
-    announce("Brought forward");
+  frontButton.addEventListener("click", () => {
+    editing.change("Bring to front", { arrangement: freeform.restacked(picked!, "front") });
+    announce("Brought to front");
   });
-  backwardButton.addEventListener("click", () => {
-    editing.change("Send back", { arrangement: freeform.restacked(picked!, "backward") });
-    announce("Sent back");
+  backButton.addEventListener("click", () => {
+    editing.change("Send to back", { arrangement: freeform.restacked(picked!, "back") });
+    announce("Sent to back");
   });
   button("remove").addEventListener("click", remove);
   button("done").addEventListener("click", () => {
@@ -309,6 +311,13 @@ export function createPhotoPicking(
       freeform.drop();
       show(undefined);
     },
+    settle() {
+      endKeyDrag();
+      freeform.drop();
+      isCarrying = isSwapping = false;
+      lockedTarget = undefined;
+      show(picked);
+    },
     stepBack() {
       if (!picked) return false;
       const wasSwapping = isSwapping;
@@ -339,7 +348,7 @@ export function createPhotoPicking(
       return "carries photo";
     },
     carry(at) {
-      if (!picked) return; // Undo let go of it.
+      if (!isCarrying) return; // Undo ended it.
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
       const over = shown.idAt(at);
@@ -357,13 +366,14 @@ export function createPhotoPicking(
       else show(picked);
     },
     putBack() {
+      if (!isCarrying) return;
       freeform.putBack();
       isCarrying = false;
       lockedTarget = undefined;
       show(freeform.isOn ? picked : undefined);
     },
     showMarks(cornerRadius, view) {
-      if (picked && !shown.boxOf(picked)) show(undefined); // It turned out to be unreadable.
+      if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined;
