@@ -1,6 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 const port = 4183;
+/** "firefox" or "webkit" instead of Chromium. GitHub's workflow "Other browsers" sets it. */
+const { QUILTO_BROWSER } = process.env as { QUILTO_BROWSER?: "firefox" | "webkit" };
 
 export default defineConfig({
   testDir: "e2e",
@@ -14,7 +16,7 @@ export default defineConfig({
     actionTimeout: 5_000,
     baseURL: `http://localhost:${port}`,
     viewport: { width: 1200, height: 800 },
-    launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+    ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure" } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),
   },
   // The built app, so the worker is tested the way it ships.
   webServer: {
