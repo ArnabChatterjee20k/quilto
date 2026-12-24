@@ -5,6 +5,8 @@ const port = 4183;
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
+  // Still one at a time, but lets --shard split a file.
+  fullyParallel: true,
   timeout: 20_000,
   forbidOnly: Boolean(process.env.CI),
   use: {
