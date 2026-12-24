@@ -29,8 +29,10 @@ export interface BackgroundPictures {
   hasClearParts(imageId: string): boolean;
   /** Gives the renderer the picture its background needs. Set the background there first: a request belongs to the one it has. */
   show(background: Background): void;
-  /** Gives it again, after the renderer lost everything. */
+  /** Gives it again and draws all swatches again, after the graphics stopped. */
   showAgain(): void;
+  /** Gives what arrived while the renderer drew something else than the collage. */
+  showMissed(): void;
   findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
   /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
   drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
@@ -55,9 +57,10 @@ export function createBackgroundPictures(
   let shownKey = "";
   /** The renderer's number for the picture it needs now. */
   let request: number | undefined;
+  let isMissed = false;
   const waitingSwatches = new Map<HTMLCanvasElement, { background: Background; canvas: CanvasSize }>();
-  /** Counts the calls for each swatch, so a late drawing doesn't cover a newer one. */
-  const swatchCalls = new WeakMap<HTMLCanvasElement, number>();
+  /** The last call for each swatch, so a late drawing doesn't cover a newer one. */
+  const swatchCalls = new WeakMap<HTMLCanvasElement, { readonly background: Background; readonly canvas: CanvasSize }>();
   let isDrawingSwatches = false;
   /** Only where the worker has no WebGL2. */
   let pageSwatches: { readonly element: HTMLCanvasElement; readonly draw: (swatch: Swatch) => void } | undefined;
@@ -109,7 +112,8 @@ export function createBackgroundPictures(
     // Before reading anything, so a photo that is removed meanwhile can't come back.
     const asked = request = renderer.requestBackgroundPicture();
     const give = (bitmap: ImageBitmap, { width, height }: { width: number; height: number }) => {
-      renderer.setBackgroundPicture({ request: asked, kind, id, bitmap, width, height });
+      const isTaken = renderer.setBackgroundPicture({ request: asked, kind, id, bitmap, width, height });
+      if (asked === request) isMissed = !isTaken;
       bitmap.close();
       requestFrame();
     };
@@ -147,6 +151,7 @@ export function createBackgroundPictures(
       return copy.transferToImageBitmap();
     } catch (error) {
       console.warn("A small picture was not drawn:", error);
+      pageSwatches = undefined;
       return null;
     }
   }
@@ -167,6 +172,21 @@ export function createBackgroundPictures(
     } finally {
       isDrawingSwatches = false;
     }
+  }
+
+  function drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void {
+    swatchCalls.set(swatch, { background, canvas });
+    // A plain color doesn't need the worker, so the page starts without one.
+    if (background.kind === "solid") {
+      waitingSwatches.delete(swatch);
+      const context = swatch.getContext("2d")!;
+      const [red, green, blue] = background.color.map((channel) => channel * 255);
+      context.fillStyle = `rgb(${red} ${green} ${blue})`;
+      context.fillRect(0, 0, swatch.width, swatch.height);
+      return;
+    }
+    waitingSwatches.set(swatch, { background, canvas });
+    void drawWaitingSwatches();
   }
 
   return {
@@ -201,6 +221,7 @@ export function createBackgroundPictures(
       if (key === shownKey) return;
       shownKey = key;
       request = undefined;
+      isMissed = false;
       if (key !== `image ${justRead?.id}`) {
         justRead?.decoded.bitmap.close();
         justRead = undefined;
@@ -210,22 +231,17 @@ export function createBackgroundPictures(
     },
     showAgain() {
       void load(shown);
+      for (const swatch of document.querySelectorAll("canvas")) {
+        const last = swatchCalls.get(swatch);
+        if (last) drawSwatch(swatch, last.background, last.canvas);
+      }
+    },
+    showMissed() {
+      if (isMissed) void load(shown);
+      isMissed = false;
     },
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
     drawWhole: (background, canvas, size) => draw({ background, canvas, size, picture: pictureOf(background) }),
-    drawSwatch(swatch, background, canvas) {
-      swatchCalls.set(swatch, (swatchCalls.get(swatch) ?? 0) + 1);
-      // A plain color doesn't need the worker, so the page starts without one.
-      if (background.kind === "solid") {
-        waitingSwatches.delete(swatch);
-        const context = swatch.getContext("2d")!;
-        const [red, green, blue] = background.color.map((channel) => channel * 255);
-        context.fillStyle = `rgb(${red} ${green} ${blue})`;
-        context.fillRect(0, 0, swatch.width, swatch.height);
-        return;
-      }
-      waitingSwatches.set(swatch, { background, canvas });
-      void drawWaitingSwatches();
-    },
+    drawSwatch,
   };
 }

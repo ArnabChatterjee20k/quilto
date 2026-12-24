@@ -1573,6 +1573,9 @@ test("a photo that was swapped with one that is large now stays where it is afte
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 20_000 }).toBeLessThan(0.005);
 });
 
+/** The first picture of a page that is still opening took 10 seconds on a busy machine without a graphics card. */
+const OPENING_MS = 40_000;
+
 test("a collage from older layout rules looks the same in every visit, until its layout changes", async ({ page }) => {
   test.slow();
   await choose(page, await generatePhotos(page, colors.slice(0, 5).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800][i]!, height: 600, color }))));
@@ -1586,7 +1589,7 @@ test("a collage from older layout rules looks the same in every visit, until its
     await expectPhotos(page, 5);
     await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
   };
-  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  const expectSame = (before: Buffer) => expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: OPENING_MS }).toBeLessThan(0.005);
   await open();
   const mirrored = await page.evaluate(async (file) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
@@ -1597,7 +1600,7 @@ test("a collage from older layout rules looks the same in every visit, until its
     return btoa(String.fromCharCode(...bytes));
   }, today.toString("base64"));
   // One color in each photo, so only the edges between pixels can differ.
-  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.05);
+  await expect.poll(async () => differentPart(page, Buffer.from(mirrored, "base64"), await screenshotOf(page)), { timeout: OPENING_MS }).toBeLessThan(0.05);
   const old = await screenshotOf(page);
   expect(await differentPart(page, today, old)).toBeGreaterThan(0.2);
 
@@ -1644,30 +1647,60 @@ test("a collage with a title from older layout rules looks the same in every vis
     return differentPart(page, from, await screenshotOf(page));
   };
   await open();
-  await expect.poll(() => difference(today), { timeout: 10_000 }).toBeGreaterThan(0.2);
-  const mirrored = await screenshotOf(page);
+  await expect.poll(() => difference(today), { timeout: OPENING_MS }).toBeGreaterThan(0.2);
+  let mirrored = await screenshotOf(page);
+  await expect.poll(async () => { // Until everything is drawn.
+    const last = mirrored;
+    mirrored = await screenshotOf(page);
+    return mirrored.equals(last);
+  }, { timeout: OPENING_MS, intervals: [500] }).toBe(true);
   await open();
-  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 
   await page.locator("#text-section > summary").click();
   await page.locator("#text-list button").click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Delete");
-  await expect.poll(() => difference(untitled), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(untitled), { timeout: OPENING_MS }).toBeLessThan(0.005);
   await page.locator("#undo").click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Escape");
-  await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
+  await expect.poll(() => difference(mirrored), { timeout: OPENING_MS }).toBeLessThan(0.005);
 });
 
-/** As if older rules had put every photo on the other side. It shows after a reload. */
-function mirrorKeptPlaces(page: Page): Promise<unknown> {
+test("a kept title that was whole moves no photo, also with emoji and an outline", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, [...colors, ...colors].slice(0, 7).map((color, i) => ({ name: `${i}.jpg`, width: [900, 300, 600, 450, 800, 700, 500][i]!, height: 600, color }))));
+  await expect(page.locator("#status")).toHaveText("Added 7 photos");
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Darkroom" }).click();
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-title").click();
+  await page.keyboard.insertText("Party 🎉");
+  await page.getByRole("radio", { name: "Caveat" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.getByRole("radio", { name: "Outline", exact: true }).click();
+  await setSlider(page, "Text size", 12);
+  await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue("13");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Escape");
+  await kept(page);
+  const today = await screenshotOf(page);
+  await mirrorKeptPlaces(page, 489.1); // What the photos left free for it before letters could make it higher.
+  await page.reload();
+  await kept(page, 0);
+  await expectPhotos(page, 7);
+  await expect.poll(async () => differentPart(page, today, await screenshotOf(page)), { timeout: OPENING_MS }).toBeGreaterThan(0.15);
+});
+
+/** As if older rules had put every photo on the other side, and left `titleHeight` free. It shows after a reload. */
+function mirrorKeptPlaces(page: Page, titleHeight?: number): Promise<unknown> {
   return change(page, `
     const [collage] = await ask(stores("collages").getAll()), [key] = await ask(stores("collages").getAllKeys());
     const reading = collage.data.text();
     later = async () => {
       const data = JSON.parse(await reading), { placements, canvas } = data.places;
       for (let i = 0; i < placements.length; i += 4) placements[i] = canvas.width - placements[i] - placements[i + 2];
+      if (${titleHeight ?? 0}) data.places.titleRoom.height = ${titleHeight ?? 0};
       const writing = database.transaction("collages", "readwrite").objectStore("collages").put({ ...collage, data: new Blob([JSON.stringify(data)]) }, key);
       await ask(writing);
     };

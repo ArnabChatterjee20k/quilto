@@ -44,11 +44,15 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize, sof
 
 const MOST_QUOTED = 30;
 
-/** Says which texts reach over the collage's edge. */
-export function cutNote(words: readonly string[]): string {
-  if (words.length === 0) return "";
-  if (words.length > 1) return `${words.length} texts are cut off at the edge.`;
-  const line = words[0]!.replace(/\s+/g, " ").trim();
+/** Says which texts reach over the collage's edge, and which have nearly the background's color. */
+export function textNote(cut: readonly string[], lost: readonly string[]): string {
+  const about = (words: readonly string[], what: string) =>
+    words.length === 0 ? [] : [words.length === 1 ? `“${quoted(words[0]!)}” is ${what}.` : `${words.length} texts are ${what}.`];
+  return [...about(cut, "cut off at the edge"), ...about(lost, "hard to read on this background")].join(" ");
+}
+
+function quoted(words: string): string {
+  const line = words.replace(/\s+/g, " ").trim();
   const letters = [...line];
-  return `“${letters.length > MOST_QUOTED ? `${letters.slice(0, MOST_QUOTED).join("").trim()}…` : line}” is cut off at the edge.`;
+  return letters.length > MOST_QUOTED ? `${letters.slice(0, MOST_QUOTED).join("").trim()}…` : line;
 }
