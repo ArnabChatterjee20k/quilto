@@ -55,7 +55,28 @@ export interface MosaicLayout {
   readonly seed: number;
 }
 
-export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout;
+/**
+ * The first photo large, nearly in its own shape, with the others around it. A panorama gets no taller than its shape
+ * allows, so on a tall canvas it is as wide as the canvas, but others can be larger.
+ */
+export interface FeatureLayout {
+  readonly kind: "feature";
+  /**
+   * Where the large photo is: at the top left, or in the middle with others on opposite sides. The middle needs at least
+   * 5 photos, and up to 12 it is only used if it does not cut the others much more. With fewer it is the same as the corner.
+   */
+  readonly at: "corner" | "center";
+}
+
+/**
+ * Slightly turned, overlapping photos, like prints on a table. They cover the area inside the margin, and only
+ * corners hang over it. They have no gap. `placeLayout` also gives the angles.
+ */
+export interface ScatterLayout {
+  readonly kind: "scatter";
+}
+
+export type Layout = GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout;
 
 /** Every length is in canvas pixels. */
 export interface Collage {
@@ -107,7 +128,7 @@ export interface Arrangement {
   readonly tiles: readonly Tile[];
 }
 
-/** An arrangement on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
+/** An arrangement or a layout on a canvas, ready to draw: index i is the same tile in all three, the bottom tile first. */
 export interface TilePlacements {
   readonly photoIds: readonly string[];
   /** Each tile before it is turned around its center. */
