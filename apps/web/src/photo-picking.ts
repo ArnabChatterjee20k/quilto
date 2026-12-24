@@ -159,6 +159,13 @@ export function createPhotoPicking(
     show(first);
   }
 
+  function findTarget(at: Point): void {
+    const over = shown.idAt(at);
+    const isLockedPhoto = over !== undefined && isLocked(over);
+    lockedTarget = isLockedPhoto ? over : undefined;
+    swapTarget = over !== picked && !isLockedPhoto ? over : undefined;
+  }
+
   function showCarried(): void {
     const box = isCarrying && picked && carriedAt ? shown.boxOf(picked) : undefined;
     if (carriedPhoto.hidden && box) copyFromCanvas(box);
@@ -351,10 +358,7 @@ export function createPhotoPicking(
       if (!isCarrying) return; // Undo ended it.
       if (freeform.isOn) return freeform.dragTo(at);
       carriedAt = at;
-      const over = shown.idAt(at);
-      const isLockedPhoto = over !== undefined && isLocked(over);
-      lockedTarget = isLockedPhoto ? over : undefined;
-      swapTarget = over !== picked && !isLockedPhoto ? over : undefined;
+      findTarget(at);
       requestFrame();
     },
     drop() {
@@ -374,6 +378,7 @@ export function createPhotoPicking(
     },
     showMarks(cornerRadius, view) {
       if (picked && !shown.boxOf(picked)) show(undefined); // Undo took it away, or it turned out to be unreadable.
+      if (isCarrying && carriedAt) findTarget(carriedAt); // Photos that finish importing can move another one under it.
       for (const [ring, id] of [[pickedRing, picked], [targetRing, swapTarget]] as const) {
         const box = id === undefined ? undefined : shown.boxOf(id);
         ring.hidden = box === undefined;
