@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { photoLooks } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 test.use({ actionTimeout: 20_000 }); // The first change of colors can take seconds on software graphics (#409).
 
@@ -178,7 +179,7 @@ test("a photo keeps its own colors when it is made large, when another one is, a
 });
 
 test("on a small phone, the colors of one photo open under the collage", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
+  await resizeWindow(page, { width: 320, height: 640 });
   await page.locator("#panel-choice").getByRole("radio", { name: "Presets" }).click();
   await pickFirst(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();

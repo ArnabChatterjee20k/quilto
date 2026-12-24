@@ -192,25 +192,31 @@ export function createTextPanel(
   });
   element("stop-typing").addEventListener("click", () => words.blur());
 
-  /** By text, the font that was chosen while its file isn't there yet. */
-  const awaitedFonts = new Map<string, { readonly name: TextFont }>();
+  /** By text, the font that was chosen and isn't used yet. */
+  const awaitedFonts = new Map<string, { readonly name: TextFont; isLoaded: boolean }>();
   font.addEventListener("valuechange", async ({ detail }) => {
     const name = detail.value as TextFont;
     const { id, words } = texts.picked!;
-    const chosen = { name };
+    const chosen = { name, isLoaded: false };
     awaitedFonts.set(id, chosen);
     await loadTextFonts([{ font: name, words }], true).catch(() => undefined); // Its letters have to be measured. Without it, the device's font has to do.
-    if (awaitedFonts.get(id) !== chosen) return;
-    awaitedFonts.delete(id);
-    const textNow = () => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
-    const text = textNow();
-    if (!text) return;
-    const again = () => withFont(text, name, canvasSize());
-    if (text === texts.picked) texts.change("Font", changesOf(again()));
-    // The person let go of it. A drag that is open now goes on.
-    else editing.change(editing.history.gesture?.label ?? "Font", { texts: changeText(editing.choices.texts, id, changesOf(again())) });
-    noteEarlyFit(text, textNow()!, again);
+    chosen.isLoaded = true;
+    useLoadedFonts();
   });
+  /** A drag that is taken back would take the font with it, so that ends first. */
+  function useLoadedFonts(): void {
+    for (const [id, { name, isLoaded }] of awaitedFonts) {
+      if (!isLoaded) continue;
+      if (texts.isCarrying || !pauseTyping()) return;
+      awaitedFonts.delete(id);
+      const textNow = () => (texts.picked?.id === id ? texts.picked : editing.choices.texts.find((text) => text.id === id));
+      const text = textNow();
+      if (!text) continue;
+      const again = () => withFont(text, name, canvasSize());
+      texts.change("Font", changesOf(again()), id);
+      noteEarlyFit(text, textNow()!, again);
+    }
+  }
   align.addEventListener("valuechange", ({ detail }) => texts.change("Text alignment", { align: detail.value as TextAlign }));
   backing.addEventListener("valuechange", ({ detail }) => texts.change("Behind the text", { backing: backingOf(detail.value as TextBacking["kind"], texts.picked!) }));
   colorPart.addEventListener("valuechange", () => queueMicrotask(showColors));
@@ -282,6 +288,7 @@ export function createTextPanel(
     const { choices } = editing;
     // The file with the letters that were typed has arrived.
     if (start && isTyping(start.label) && start.label === editing.history.gesture?.label && start.made === texts.picked && fittedFiles !== loadedFileCount()) fitWords(start.label);
+    if (awaitedFonts.size > 0) useLoadedFonts();
     if (fittedEarly.length > 0) fitToArrivedFonts();
     const text = texts.picked;
     const hasNewColors = text !== undefined && section.open && shownPhotoColors !== photoColors();

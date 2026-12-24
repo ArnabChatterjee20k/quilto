@@ -24,6 +24,7 @@ const HANDOVER_BUDGET_MS = 8;
 const FILES_UNDERWAY = 64;
 
 export interface FinishedImport {
+  /** Without those of an earlier visit, which can have opened with them. */
   readonly openedIds: readonly string[];
   /** Photos whose file could not be opened, in collage order. */
   readonly unreadableIds: readonly string[];
@@ -425,7 +426,7 @@ export function createPhotoLibrary(
       if (importIds.length === 0 || loading.size > 0) return undefined;
       performance.mark("import-finished");
       const failedIds = importIds.filter((id) => library.get(id)!.unreadable);
-      const openedIds = importIds.filter((id) => !library.get(id)!.unreadable);
+      const openedIds = importIds.filter((id) => !library.get(id)!.unreadable && !library.get(id)!.isKept);
       importIds = [];
       const keptIds = failedIds.filter((id) => library.get(id)!.isKept);
       for (const id of keptIds) library.get(id)!.isNamed = true;

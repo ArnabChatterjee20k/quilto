@@ -342,11 +342,13 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #print-note:empty,
+#faces-note:empty,
 #text-note:empty {
   display: none;
 }
 
 #print-note,
+#faces-note,
 #text-note {
   margin: 0;
   color: #b9b7b3;
@@ -354,6 +356,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 }
 
 #show-soft-photo,
+#show-cut-faces,
 #show-text {
   align-self: start;
 }
@@ -389,6 +392,11 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 .dialog-buttons .primary {
   padding: 0 24px;
+}
+
+#go-to-note {
+  margin-right: auto;
+  white-space: nowrap;
 }
 
 /* Start screen */
@@ -505,6 +513,21 @@ button.kept-collage:hover {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The whole collage, however wide or tall it is. */
+.collage-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+
+.collage-picture img {
+  max-width: 64px;
+  max-height: 64px;
+  border-radius: 4px;
 }
 
 /* Two by two. Fewer photos fill the square as well. */
@@ -750,9 +773,26 @@ button.kept-collage:hover {
     font-size: 16px;
   }
 
-  & button {
+  & #all-photos-done {
     margin-left: auto;
   }
+
+  &:has(#ticked-photos:not([hidden])) > :is(h2, #photo-order, #photo-order-note) {
+    display: none;
+  }
+}
+
+#ticked-photos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#ticked-locks {
+  color: var(--quiet);
+  font-size: 14px;
+  line-height: 18px;
 }
 
 #photo-order-note {
@@ -800,6 +840,23 @@ button.kept-collage:hover {
   left: 0;
   box-shadow: 0 0 0 1px #58585c;
   pointer-events: none;
+}
+
+/* Seen on dark and light photos, and gone as soon as nothing is dragged. */
+#covered-by-apps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: solid rgb(128 128 128 / 0.3);
+  border-width: var(--covered) 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+#covered-by-apps[data-shown] {
+  opacity: 1;
 }
 
 .ring {
@@ -1121,18 +1178,24 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   padding: 6px 8px;
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#import-progress, #skipped:not([data-is-new]), #added-twice, #kept-note) {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped:not([data-is-new]), #added-twice, #kept-note, #everybody-note) {
   display: none;
 }
 
 /* One at a time. These last, so they wait. */
+#stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note),
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room):not([hidden])) #everybody-note,
+#stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
+#stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
-#stage:has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
+#stage:has(#import-progress:not([hidden])) #removed,
+#stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #photo-round),
+#stage:is([data-photos-coming-back], :has(:is(#import-progress, #added-twice):not([hidden]))) #kept-note {
   display: none;
 }
 
 /* The other messages are about something that just happened. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #added-twice, #kept-note):not([hidden])) #without-room {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room {
   display: none;
 }
 
@@ -1142,6 +1205,24 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   width: min(520px, calc(100% - 24px));
   padding: 12px 16px 14px;
   font-variant-numeric: tabular-nums;
+}
+
+/* Small above the buttons of what is picked, so the count stays in sight. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #import-progress {
+  bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
+  gap: 6px;
+  width: fit-content;
+  padding: 7px 14px 9px;
+  pointer-events: none;
+
+  .hint {
+    display: none;
+  }
+}
+
+/* A message about files comes there too. It only stays until the next pick. */
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])):has(#skipped[data-is-new]:not([hidden])) #import-progress {
+  display: none;
 }
 
 /* One line. A hint that doesn't fit wraps as a whole, out of sight. */
@@ -1182,7 +1263,7 @@ ui-progress-indicator {
 }
 
 /* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) :is(#skipped, #photo-round) {
   bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
 }
 
@@ -1219,7 +1300,9 @@ ui-progress-indicator {
 
 #skipped,
 #added-twice,
-#kept-note {
+#removed,
+#kept-note,
+#everybody-note {
   padding: 4px 4px 4px 16px;
 }
 
@@ -1611,9 +1694,28 @@ ui-checkbox svg {
   }
 }
 
+#size {
+  display: grid;
+  gap: 14px;
+}
+
+#size .tiles > span {
+  grid-column: 1 / -1;
+  color: var(--quiet);
+}
+
 #size ui-segmented-control-item {
-  min-height: 92px;
+  min-height: 80px;
   padding: 8px 4px;
+}
+
+#size #own-size ui-segmented-control-item {
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
 }
 
 #size-sides {
@@ -2129,7 +2231,7 @@ body[data-keyboard] {
   height: var(--visible-height);
 
   & > :is(header, #panel-choice, #presets),
-  & :is(#text-toolbar, #zoom, #collage-facts),
+  & :is(#text-toolbar, #photo-round, #zoom, #collage-facts),
   & aside > details:not(#text-section),
   & #text-section > summary,
   & #text-section .controls > :not(#text-controls, #caption-part),
@@ -2285,7 +2387,12 @@ body[data-keyboard] {
   }
 
   .dialog-buttons {
+    flex-wrap: wrap;
     gap: 6px;
+  }
+
+  #go-to-note {
+    flex: 1 0 100%;
   }
 
   .dialog-buttons :is(button, .primary) {
@@ -2396,13 +2503,26 @@ body[data-keyboard] {
   }
 }
 
-/* A message about saving takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
+/* A message about saving, or the way to the next small photo, takes the place of the presets there, so that the collage keeps its size. More of the choices in Export is in sight. */
 @media (width >= 480px) and (height <= 520px) {
+  ui-dialog-content {
+    gap: 10px;
+    padding-top: 12px;
+  }
+
+  ui-dialog-title {
+    font-size: 20px;
+  }
+
   .dialog-buttons {
     padding-bottom: 12px;
   }
 
-  body:has(:is(#saving, #saving-result):not([hidden])) #presets {
+  .dialog-buttons :is(button, .primary) {
+    padding: 0 12px;
+  }
+
+  body:has(:is(#saving, #saving-result, #photo-round):not([hidden])) #presets {
     display: none;
   }
 }
@@ -2411,6 +2531,16 @@ body[data-keyboard] {
 @media (480px <= width < 620px) and (height <= 520px) {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
+  }
+}
+
+/* There, the rest scrolls below Shuffle. */
+@media (480px <= width < 552px) and (height <= 520px) {
+  #shuffle {
+    position: sticky;
+    right: 4px;
+    background: var(--stage);
+    box-shadow: 0 0 4px 4px var(--stage);
   }
 }
 
@@ -2611,7 +2741,8 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2 {
+    & h2,
+    &:has(#ticked-photos:not([hidden])) #all-photos-done {
       display: none;
     }
   }
@@ -2658,21 +2789,27 @@ body[data-keyboard] {
     padding-block: 0;
   }
 
-  :is(#saving-result, #added-twice) button,
+  :is(#saving-result, #added-twice, #everybody-note, #photo-round) button,
   #added-twice summary {
     padding-inline: 9px;
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice):not([hidden]) {
+  :is(#kept-note, #added-twice, #everybody-note):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice) > span {
+  :is(#kept-note, #added-twice, #everybody-note) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
+  }
+
+  #photo-round {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0;
   }
 
   .hint,
@@ -2702,11 +2839,14 @@ body[data-keyboard] {
   #photo-toolbar {
     right: 6px;
     left: 6px;
-    max-width: calc(100% - 12px);
+    width: auto;
+    max-width: none;
     padding-inline: 4px;
   }
 
+  /* They share the room that is left. */
   #photo-toolbar button {
+    flex: 1 0 auto;
     min-width: 36px;
     padding: 0 2px;
   }
@@ -2716,11 +2856,19 @@ body[data-keyboard] {
   }
 }
 
-@container (345px <= width < 375px) {
+/* Up to where Unlock, which is longer than Lock, fits too. */
+@container (345px <= width < 384px) {
   #photo-toolbar button {
     min-width: 34px;
     padding: 0 1px;
     font-size: 12px;
+  }
+}
+
+@container (345px <= width < 352px) {
+  #photo-toolbar button {
+    min-width: 33px;
+    padding: 0;
   }
 }
 
@@ -2737,6 +2885,10 @@ body[data-keyboard] {
       min-width: 44px;
       border-radius: 0;
       background: var(--floating);
+    }
+
+    & :is(#back-to-all-photos, [data-photo="remove"], [data-photo="done"]) {
+      flex: none;
     }
 
     & #back-to-all-photos {
@@ -2757,6 +2909,11 @@ body[data-keyboard] {
 }
 
 @container (width < 400px) {
+  #ticked-locks {
+    font-size: 13px;
+    line-height: 15px;
+  }
+
   #crop-toolbar button {
     padding: 0 10px;
   }

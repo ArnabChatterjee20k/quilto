@@ -9,6 +9,11 @@ import { scatterPhotos } from "./scatter.ts";
 import { arrangeInPlaces, cellRatio, placeSlices } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 
+interface TurnedPlacements {
+  readonly placements: Float32Array;
+  readonly angles: Float32Array;
+}
+
 /** Computes every photo's rectangle and angle, in photo order. Only the scatter layout turns photos. */
 export function placeLayout(photos: readonly Photo[], collage: Collage): TilePlacements {
   const { placements, angles = new Float32Array(photos.length) } = place(photos, collage);
@@ -41,7 +46,10 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   }
   if (layout.kind !== "grid") {
     const shape = arrangementShape(canvasWidth / canvasHeight, width / height);
-    if (layout.kind === "scatter") return scatterPhotos(photos, shape, margin, top, width, height);
+    if (layout.kind === "scatter") {
+      const within = (inset: number) => scatterPhotos(photos, shape, margin, titleRoom?.side === "top" ? top + inset : top, width, height - inset);
+      return titleHeight > 0 && titleRoom!.keepsCornersOut ? withoutCornersIn(titleRoom!.side, titleRoom!.side === "top" ? top : top + height, within) : within(0);
+    }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape) : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
@@ -70,6 +78,33 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     }
   }
   return { placements };
+}
+
+/** Changing the height changes the turns a little, so what hangs over is measured again. After that, less is left than can be seen. */
+const MOST_MEASURED = 4;
+
+/** The photos in a lower area, so that none hangs over `edge`, where a title begins. */
+function withoutCornersIn(side: "top" | "bottom", edge: number, within: (inset: number) => TurnedPlacements): TurnedPlacements {
+  let turned = within(0);
+  for (let [i, inset] = [0, 0]; i < MOST_MEASURED; i++) {
+    const over = hangingOver(turned, side, edge);
+    if (over <= 0) break;
+    turned = within((inset += over));
+  }
+  return turned;
+}
+
+/** How far the corner that reaches farthest is beyond the edge. */
+function hangingOver({ placements, angles }: TurnedPlacements, side: "top" | "bottom", edge: number): number {
+  let most = -Infinity;
+  for (let i = 0; i < angles.length; i++) {
+    const [, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    const turn = (angles[i]! * Math.PI) / 180;
+    const half = (Math.abs(Math.sin(turn)) * width + Math.abs(Math.cos(turn)) * height) / 2;
+    const middle = y + height / 2;
+    most = Math.max(most, side === "top" ? edge - (middle - half) : middle + half - edge);
+  }
+  return most;
 }
 
 function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "scatter" | "honeycomb" | "circles" }>, shape: number): Slice {

@@ -398,9 +398,9 @@ function withLarge(read: Layout, value: unknown): Layout {
 }
 
 function keptTitleRoom(value: unknown): TitleRoom {
-  const { side, height } = fieldsOf(value) ?? {};
+  const { side, height, keepsCornersOut } = fieldsOf(value) ?? {};
   if (side !== "top" && side !== "bottom") throw new Unreadable();
-  return { side, height: number(height, 0, LARGEST_NUMBER) };
+  return { side, height: number(height, 0, LARGEST_NUMBER), ...(keepsCornersOut === true && { keepsCornersOut }) };
 }
 
 function outlineFrom(value: unknown): Outline | undefined {

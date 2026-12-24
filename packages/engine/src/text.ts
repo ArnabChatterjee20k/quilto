@@ -49,6 +49,8 @@ export interface CollageText {
   readonly titleAt?: TitleRoom["side"];
   /** Its color is chosen to be readable on the background, until the person chooses one. */
   readonly followsBackground?: true;
+  /** As a title in a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
+  readonly clearOfApps?: true;
 }
 
 /** What `parseTexts` accepts, and what `addText` and `changeText` keep a text within. */
@@ -114,9 +116,10 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, ...always } = text;
+  const { titleAt, followsBackground, clearOfApps, ...always } = text;
   const kept = {
     ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground }),
+    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);
   return isSame(text, changed) ? texts : texts.with(index, changed);

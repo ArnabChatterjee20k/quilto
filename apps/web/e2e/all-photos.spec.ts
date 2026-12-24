@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
@@ -89,6 +90,114 @@ test("photos are removed one after the other without leaving the list, and undo 
   await expect.poll(() => colorAt(page, 0)).toBe(colors[0]);
 });
 
+test("ticked photos are removed together, in one step that Undo takes back, also with a locked one", async ({ page }) => {
+  await addPhotos(page, 60);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Lock place" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "All photos" }).click();
+  const remove = page.locator("#remove-ticked");
+  await expect(remove).toBeHidden();
+  await clickPhoto(page, 0, "tick");
+  await expect(status(page)).toHaveText("Ticked: photo-0.jpg, locked. 1 photo ticked");
+  await expect(remove).toHaveText("Remove 1 photo");
+  await expect(remove).toHaveAccessibleDescription("It is locked");
+  await clickPhoto(page, 6, "middle", "Shift");
+  await expect(status(page)).toHaveText("7 photos ticked, up to photo-6.jpg, 1 of them locked");
+  await expect(remove).toHaveText("Remove 7 photos");
+  await expect(remove).toHaveAccessibleDescription("1 of them locked");
+  await clickPhoto(page, 2, "middle"); // Once one is ticked, all of a photo ticks.
+  await expect(remove).toHaveText("Remove 6 photos");
+  await clickPhoto(page, 7, "middle");
+  await expect(remove).toHaveText("Remove 7 photos");
+
+  await remove.click();
+  const message = page.locator("#removed");
+  await expect(message).toContainText("7 photos removed");
+  await expect(status(page)).toHaveText("7 photos removed");
+  await expect(page.locator("#photo-count")).toHaveText("53 photos");
+  await expect(remove).toBeHidden();
+  await expect(list(page)).toBeFocused();
+  await message.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("60 photos");
+  await expect(message).toBeHidden();
+  await expect(list(page)).toBeFocused();
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toHaveAttribute("title", "Redo: Remove 7 photos");
+  await page.keyboard.press("Home");
+  await expect(status(page)).toHaveText(/^Photo 1 of 60: photo-0\.jpg, .+, locked$/);
+  await page.keyboard.press("ArrowRight");
+  await expect(status(page)).toHaveText(/^Photo 2 of 60: photo-1\.jpg/);
+});
+
+test("photos are ticked with the keyboard, and stay ticked while one is looked at in the collage", async ({ page }) => {
+  await addPhotos(page, 30);
+  await page.getByRole("button", { name: "All photos" }).click();
+  const remove = page.locator("#remove-ticked");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expect(status(page)).toHaveText("Ticked: photo-1.jpg. 1 photo ticked");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+  await expect(status(page)).toHaveText("4 photos ticked, up to photo-4.jpg");
+  await page.keyboard.press("Shift+ArrowLeft"); // One less.
+  await expect(remove).toHaveText("Remove 3 photos");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Space");
+  await expect(remove).toHaveText("Remove 4 photos");
+  await page.keyboard.press("Enter");
+  await expect(list(page)).toBeHidden();
+  await page.getByRole("button", { name: "Back to all photos" }).click();
+  await expect(remove).toHaveText("Remove 4 photos");
+
+  await page.keyboard.press("Escape"); // None, and only then it closes.
+  await expect(remove).toBeHidden();
+  await expect(list(page)).toBeVisible();
+  await page.keyboard.press("Control+a");
+  await expect(remove).toHaveText("Remove 30 photos");
+  await page.getByRole("button", { name: "Tick none" }).click();
+  await expect(remove).toBeHidden();
+  await expect(list(page)).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect(list(page)).toBeHidden();
+  await expect(status(page)).toHaveText("30 photos removed");
+  await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
+  await expect(page.locator("#removed")).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("30 photos");
+});
+
+for (const width of [390, 320])
+  test.describe(`on a phone ${width} pixels wide`, () => {
+    test.use({ hasTouch: true, viewport: { width, height: 700 } });
+    test("a tap on the tick is enough, and the buttons fit", async ({ page }) => {
+      await addPhotos(page, 60);
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Lock place" }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "All photos" }).tap();
+      const { x, y } = (await list(page).boundingBox())!;
+      await page.touchscreen.tap(x + 30, y + 40);
+      await expect(status(page)).toHaveText(/^Ticked: photo-0\.jpg/);
+      await page.keyboard.press("Control+a");
+      const remove = page.getByRole("button", { name: "Remove 60 photos" });
+      await expect(remove).toBeInViewport({ ratio: 1 });
+      for (const place of [remove, page.getByRole("button", { name: "Tick none" }), page.locator("#ticked-locks")]) {
+        const box = (await place.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(box.height).toBeLessThanOrEqual(48);
+      }
+      await list(page).evaluate((element) => element.scrollTo(0, 0));
+      await page.touchscreen.tap(x + 30, y + 40); // The first stays.
+      await page.getByRole("button", { name: "Remove 59 photos" }).tap();
+      await expect(page.locator("#removed")).toContainText("59 photos removed");
+      await expect(page.locator("#undo-removal")).toBeInViewport({ ratio: 1 });
+    });
+  });
+
 test("Delete removes the photo that was named, also when the dates sort the list in between", async ({ page }) => {
   await holdDates(page);
   const photos = await photosOf(page, 5);
@@ -110,7 +219,6 @@ test("Delete removes the photo that was named, also when the dates sort the list
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
   await expect(page.locator("#photo-count")).toHaveText("5 photos");
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))); // The arrow keys go by the list that is on screen.
   await page.keyboard.press("ArrowRight");
   await expect(status(page)).toHaveText("Photo 4 of 5: photo-1.jpg, Jan 1, 2039");
 });
@@ -125,7 +233,7 @@ test("the last photo can go before the dates are there", async ({ page }) => {
   await page.keyboard.press("Delete");
   await expect(status(page)).toHaveText("Photo removed. Photo 4 of 4: photo-3.jpg");
   await page.evaluate(() => dispatchEvent(new Event("dates-come")));
-  await expect(status(page)).toHaveText(/^Photo \d of 4: photo-3\.jpg, File: /);
+  await expect(status(page)).toHaveText(/^Photo removed\. Photo \d of 4: photo-3\.jpg, File: /);
   await expect(page.locator("#photo-order-note")).toBeHidden();
 });
 
@@ -142,10 +250,24 @@ test("when an undo takes the photo away, Delete does nothing before the nearest 
   await list(page).evaluate((element) => {
     for (const init of [{ key: "z", ctrlKey: true }, { key: "Delete" }]) element.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
   });
-  await expect(status(page)).toHaveText(/Photo 3 of 3: photo-2\.jpg/); // Once more when its date is there.
+  await expect(status(page)).toHaveText(/^That photo is gone\. Photo 3 of 3: photo-2\.jpg/);
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled(); // Nothing else was done.
   await page.keyboard.press("Delete");
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
+});
+
+test("an arrow key right after an undo goes by the photos that are there again", async ({ page }) => {
+  await addPhotos(page, 5);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Delete");
+  await expect(status(page)).toHaveText(/^Photo removed\. Photo 4 of 4: photo-3\.jpg/);
+  // Both in one task, so that no frame comes between.
+  await list(page).evaluate((element) => {
+    for (const init of [{ key: "z", ctrlKey: true }, { key: "ArrowRight" }]) element.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
+  });
+  await expect(status(page)).toHaveText(/^Photo 5 of 5: photo-4\.jpg/);
 });
 
 test("the list says that a photo is locked", async ({ page }) => {
@@ -160,6 +282,31 @@ test("the list says that a photo is locked", async ({ page }) => {
   await expect(status(page)).toHaveText(/^Photo 1 of 5: photo-0\.jpg, File: \w+ \d+, \d+$/);
   await page.keyboard.press("ArrowRight");
   await expect(status(page)).toHaveText(/^Photo 2 of 5: photo-1\.jpg, File: .+, locked$/);
+});
+
+test("a button in a message below the list leaves the keyboard at the photo that is named", async ({ page }) => {
+  await mkdir(test.info().outputPath(), { recursive: true });
+  const photos = await Promise.all((await photosOf(page, 5)).map(async ({ name, buffer }) => {
+    const path = test.info().outputPath(name); // Only a file on the disk keeps its date, which tells that it is the same.
+    await writeFile(path, buffer);
+    return path;
+  }));
+  const add = async (files: string[], count: number) => {
+    await page.locator("#choose-photos").setInputFiles(files);
+    await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+    await expect(page.locator("#import-progress")).toBeHidden();
+  };
+  await add(photos, 5);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200))); // Imports that follow at once are told of as one.
+  await add(photos.slice(0, 2), 7);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("End");
+  await expect(status(page)).toHaveText(/^Photo 7 of 7/);
+  await page.getByRole("button", { name: "Take them out" }).press("Enter");
+  await expect(status(page)).toHaveText(/Photo 5 of 5: photo-4\.jpg/);
+  await expect(list(page)).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(status(page)).toHaveText(/Photo 4 of 4: photo-3\.jpg/);
 });
 
 test("removing the last photo in the list leads to the start screen", async ({ page }) => {
@@ -277,6 +424,16 @@ async function addPhotos(page: Page, count: number): Promise<void> {
   await expect(page.locator("#import-progress")).toBeHidden();
 }
 
+/** On its tick, or in its middle. For computers. */
+async function clickPhoto(page: Page, index: number, where: "tick" | "middle", ...modifiers: "Shift"[]): Promise<void> {
+  const { x, y, width, height, photoWidth, photoHeight } = await placeOf(page, index);
+  const [left, top] = [x + (width - photoWidth) / 2, y + (height - photoHeight) / 2];
+  const at = where === "tick" ? { x: left + 18, y: top + 18 } : { x: x + width / 2, y: y + height / 2 };
+  for (const key of modifiers) await page.keyboard.down(key);
+  await page.mouse.click(at.x, at.y);
+  for (const key of modifiers) await page.keyboard.up(key);
+}
+
 /** The dates of photos stay away until "dates-come", as on a slow device. */
 async function holdDates(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -317,15 +474,23 @@ function taken(photo: PhotoFile, date: string): PhotoFile {
   return { ...photo, buffer: Buffer.concat([photo.buffer.subarray(0, 2), head, exif, photo.buffer.subarray(2)]) };
 }
 
-/** The nearest of the photos' colors in the middle of a place in the list, which has 28 pixels at its sides and 20 between photos. */
-async function colorAt(page: Page, index: number): Promise<string | undefined> {
+/** In the window, while the list isn't scrolled. It has 28 pixels at its sides and 20 between photos of 300 by 260. */
+async function placeOf(page: Page, index: number) {
   const { x, y, width } = (await list(page).boundingBox())!;
   const inner = (await list(page).evaluate(({ clientWidth }) => clientWidth)) - 56;
   const columns = Math.floor((inner + 20) / 190);
   const step = (inner + 20) / columns;
   const row = Math.round((step - 20) * 0.85) + 44;
-  const clip = { x: Math.round(x + 28 + (index % columns) * step + step / 2 - 10), y: Math.round(y + 8 + Math.floor(index / columns) * row + (row - 44) / 2), width: 2, height: 2 };
-  expect(clip.x).toBeLessThan(x + width);
+  const place = { x: x + 28 + (index % columns) * step, y: y + 8 + Math.floor(index / columns) * row, width: step - 20, height: row - 44 };
+  const scale = Math.min(place.width / 300, place.height / 260);
+  expect(place.x + place.width).toBeLessThan(x + width);
+  return { ...place, photoWidth: 300 * scale, photoHeight: 260 * scale };
+}
+
+/** The nearest of the photos' colors in the middle of a place in the list. */
+async function colorAt(page: Page, index: number): Promise<string | undefined> {
+  const { x, y, width, height } = await placeOf(page, index);
+  const clip = { x: Math.round(x + width / 2), y: Math.round(y + height / 2), width: 2, height: 2 };
   const picture = (await page.screenshot({ clip })).toString("base64");
   const [red, green, blue] = await page.evaluate(async (picture) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
