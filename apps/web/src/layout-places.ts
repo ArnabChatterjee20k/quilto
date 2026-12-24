@@ -1,6 +1,6 @@
 import { isSame, placeLayout } from "@quilto/engine";
 import type { Photo, TilePlacements, TitleRoom } from "@quilto/engine";
-import { canvasOf, collageFrom, gapFor, titleIn } from "./collage-choices.ts";
+import { canvasOf, collageFrom, drawnLayout, gapFor, titleIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
@@ -18,11 +18,11 @@ export interface LayoutPlaces {
 }
 
 export function createLayoutPlaces(): LayoutPlaces {
-  let opened: { readonly choices: CollageChoices; readonly places: KeptPlaces; isOlder: boolean } | undefined;
+  let opened: { readonly choices: CollageChoices; readonly photoIds: ReadonlySet<string>; readonly places: KeptPlaces; isOlder: boolean } | undefined;
 
   function openedPlacesOf(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined {
     if (!opened || !isMadeFor(opened.places, photos, choices)) return undefined;
-    if (!photos.some(({ id }) => opened!.choices.photoIds.includes(id))) return undefined; // Another collage, after Start over.
+    if (!photos.every(({ id }) => opened!.photoIds.has(id) || Object.hasOwn(choices.replacedShapes, id))) return undefined; // Another collage, after these were removed.
     // If the rules are still the same, a swap can fit the cells to the photos again.
     if (!opened.isOlder && isSame(goneBy(choices), goneBy(opened.choices))) {
       if (isAsPlaced(opened.places, placeLayout(photos, collageFrom(choices, photos.length)))) opened = undefined;
@@ -41,7 +41,7 @@ export function createLayoutPlaces(): LayoutPlaces {
       };
     },
     open(choices, places) {
-      opened = places && { choices, places, isOlder: false };
+      opened = places && { choices, photoIds: new Set(choices.photoIds), places, isOlder: false };
     },
     toKeep(photos, choices) {
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
@@ -49,10 +49,10 @@ export function createLayoutPlaces(): LayoutPlaces {
       const kept = openedPlacesOf(photos, choices);
       if (kept) return kept;
       const { placements, angles } = placeLayout(photos, collageFrom(choices, photos.length));
-      const { layout, gap, margin } = choices;
+      const { gap, margin } = choices;
       const titleRoom = titleIn(choices)?.room;
       return {
-        canvas: canvasOf(choices.size), layout, gap, margin, ...(titleRoom && { titleRoom }), shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
+        canvas: canvasOf(choices.size), layout: drawnLayout(choices), gap, margin, ...(titleRoom && { titleRoom }), shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
         ...(angles.some((angle) => angle !== 0) && { angles: Array.from(angles, shortest) }),
       };
     },
@@ -63,15 +63,15 @@ export function createLayoutPlaces(): LayoutPlaces {
 const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / height;
 
 const goneBy = (choices: CollageChoices) => {
-  const { photoIds, placesTaken, replacedShapes, layout, size, gap, margin } = choices;
-  return [photoIds, placesTaken, replacedShapes, layout, size, gap, margin, titleIn(choices)?.room];
+  const { photoIds, placesTaken, replacedShapes, size, gap, margin } = choices;
+  return [photoIds, placesTaken, replacedShapes, drawnLayout(choices), size, gap, margin, titleIn(choices)?.room];
 };
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
   const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
   return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
     && isSameRoom(places.titleRoom, titleIn(choices)?.room)
-    && isSame([places.canvas, places.layout], [canvasOf(choices.size), choices.layout])
+    && isSame([places.canvas, places.layout], [canvasOf(choices.size), drawnLayout(choices)])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }
 

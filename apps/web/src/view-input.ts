@@ -80,7 +80,7 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
   /** When the browser noticed the press, which can be long before a busy page hears of it. */
   let pressedTime = 0;
   let isCarrying = false;
-  /** Where a finger rested that carries something and hasn't moved on yet, as far as the page knows. */
+  /** Where a finger rested on something and hasn't moved on yet, as far as the page knows. */
   let restedAt: Point | undefined;
   let isPanning = false;
   let isPinchingPhoto = false;
@@ -105,9 +105,10 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     clearTimeout(holding);
     holding = undefined;
     if (isLeftOver()) return;
-    isCarrying = photos.pickUp(at, "rested finger") === "carries photo";
-    if (!isCarrying) return;
-    stopPressing();
+    const use = photos.pickUp(at, "rested finger");
+    if (use === "moves view") return;
+    isCarrying = use === "carries photo";
+    if (isCarrying) stopPressing();
     restedAt = at;
   };
   /** How long the finger rested before this move, if the browser tells. Each part of a move has its own time, however late the page hears of it. */
