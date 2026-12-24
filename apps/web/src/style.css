@@ -893,6 +893,11 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   display: none;
 }
 
+/* It lasts, so it waits until the import is done. */
+#stage:has(#import-progress:not([hidden])) #kept-note {
+  display: none;
+}
+
 #import-progress {
   display: grid;
   gap: 10px;
