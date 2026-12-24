@@ -413,6 +413,163 @@ test("after Replace, the way back to the list stays", async ({ page }) => {
   await expect(status(page)).toHaveText("Photo 12 of 12: better.jpg");
 });
 
+test("a photo is looked at large from the list, sharp, and the way back leads to the same place", async ({ page }) => {
+  const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2000, color: "#2050d0" }]);
+  await page.locator("#choose-photos").setInputFiles(Array.from({ length: 60 }, (_, i) => ({ ...large!, name: `photo-${i}.jpg` })));
+  await expect(page.locator("#photo-count")).toHaveText("60 photos");
+  await page.getByRole("button", { name: "All photos" }).click();
+  await list(page).evaluate((element) => element.scrollTo(0, 700));
+  await expect.poll(() => scrolled(page)).toBe(700);
+  const { x, y, width, height } = (await list(page).boundingBox())!;
+  await page.mouse.move(x + width * 0.4, y + height / 2);
+  await page.getByRole("button", { name: /^Look at photo-\d+\.jpg large$/ }).click();
+
+  const look = page.getByRole("dialog");
+  await expect(look).toBeFocused();
+  await expect(status(page)).toHaveText(/^Photo \d+ of 60: photo-\d+\.jpg/);
+  const first = Number(/\d+/.exec((await status(page).textContent())!)![0]);
+  const seen = page.locator("#look-photos canvas[data-photo=large]");
+  await expect(seen).toHaveCount(3);
+  const area = (await page.locator("#look-photos").boundingBox())!;
+  const fits = Math.min(area.width, area.height * 1.5);
+  for (const [w, h] of await seen.evaluateAll((all) => (all as HTMLCanvasElement[]).map(({ width, height }) => [width, height] as const))) {
+    expect(Math.abs(w - fits)).toBeLessThanOrEqual(2);
+    expect(Math.abs(h - fits / 1.5)).toBeLessThanOrEqual(2);
+  }
+  await page.keyboard.press("ArrowRight");
+  await expect(status(page)).toHaveText(new RegExp(`^Photo ${first + 1} of 60`));
+  await expect(page.locator("#look-title")).toContainText(`${first + 1} of 60`);
+  await page.keyboard.press("Space");
+  await expect(status(page)).toHaveText(/^Ticked: .* 1 photo ticked$/);
+  await expect(look.getByRole("button", { name: "Ticked" })).toHaveAttribute("aria-pressed", "true");
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+  await expect(status(page)).toHaveText(new RegExp(`^Photo ${first - 11} of 60`));
+  await expect(seen).toHaveCount(3);
+  expect(await page.locator("#look-photos canvas").count()).toBe(3);
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(look).toBeHidden();
+  await expect(list(page)).toBeFocused();
+  expect(await scrolled(page)).toBe(700);
+  await expect(page.getByRole("button", { name: "Remove 1 photo" })).toBeVisible();
+  await expect(page.locator("#look-photos canvas[data-photo]")).toHaveCount(0); // Nothing large stays in memory.
+});
+
+test("the keyboard leads to a photo shown large, where it is removed, and Undo shows it again", async ({ page }) => {
+  await addPhotos(page, 3);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space"); // The second stays ticked.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Look at photo-2.jpg large" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  const look = page.getByRole("dialog");
+  await expect(look).toBeFocused();
+  await expect(look.getByRole("button", { name: "Next photo" })).toBeDisabled();
+  await page.keyboard.press("Delete");
+  await expect(status(page)).toHaveText(/^Photo removed\. Photo 2 of 2: photo-1\.jpg.*ticked$/);
+  await expect(page.locator("#look-title")).toContainText("2 of 2 · photo-1.jpg");
+  const [message, buttons] = [(await page.locator("#removed").boundingBox())!, (await page.locator("#look-buttons").boundingBox())!];
+  expect(message.y + message.height).toBeLessThanOrEqual(buttons.y);
+  await page.locator("#undo-removal").click();
+  await expect(page.locator("#look-title")).toContainText("3 of 3 · photo-2.jpg");
+  await expect(look).toBeFocused();
+  await look.getByRole("button", { name: "Photo before" }).click();
+  await look.getByRole("button", { name: "Photo before" }).click();
+  await expect(page.locator("#look-title")).toContainText("1 of 3");
+  for (let i = 3; i > 0; i--) await look.getByRole("button", { name: "Remove" }).click();
+  await expect(look).toBeHidden();
+  await expect(page.locator("#empty")).toBeVisible();
+});
+
+test("only the ticked photos are listed, and then all again at the same place", async ({ page }) => {
+  await addPhotos(page, 120);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await clickPhoto(page, 1, "tick");
+  await clickPhoto(page, 7, "tick");
+  await list(page).evaluate((element) => element.scrollTo(0, 900));
+  await expect.poll(() => scrolled(page)).toBe(900);
+  const only = page.getByRole("button", { name: "Show only the ticked photos" });
+  await only.click();
+  await expect(status(page)).toHaveText("Only 2 photos, the ticked ones");
+  await expect(only).toHaveAttribute("aria-pressed", "true");
+  expect(await scrolled(page)).toBe(0);
+  await expect.poll(() => colorAt(page, 0)).toBe(undefined); // Dark, because it is ticked.
+  await clickPhoto(page, 0, "middle");
+  await expect(status(page)).toHaveText(/^Not ticked: photo-1\.jpg/);
+  await expect.poll(() => colorAt(page, 0)).toBe(colors[1]); // It stays, so that a slip can be put right.
+  await clickPhoto(page, 0, "middle");
+  await only.click();
+  await expect(status(page)).toHaveText("All 120 photos");
+  expect(await scrolled(page)).toBe(900);
+
+  await only.click();
+  await page.keyboard.press("Escape");
+  await expect(status(page)).toHaveText("All 120 photos");
+  expect(await scrolled(page)).toBe(900);
+  await only.click();
+  await page.getByRole("button", { name: "Remove 2 photos" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("118 photos");
+  await expect(page.locator("#ticked-photos")).toBeHidden();
+  await expect.poll(() => scrolled(page)).toBe(900);
+  await expect(list(page)).toHaveAccessibleName(/^All 118 photos/);
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
+  test("a finger that rests shows a photo large, swipes go on, and nothing is ticked by it", async ({ page }) => {
+    await addPhotos(page, 60);
+    await page.getByRole("button", { name: "All photos" }).tap();
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    const look = page.getByRole("dialog");
+
+    // A swipe scrolls, also when the finger goes slowly.
+    await touch("touchStart", 60, 500);
+    for (let i = 1; i <= 10; i++) {
+      await touch("touchMove", 60, 500 - i * 20);
+      await page.waitForTimeout(60);
+    }
+    await touch("touchEnd");
+    await expect(look).toBeHidden();
+    expect(await scrolled(page)).toBeGreaterThan(100);
+    await expect(page.locator("#ticked-photos")).toBeHidden();
+
+    await page.waitForTimeout(500);
+    const before = await scrolled(page);
+    await touch("touchStart", 190, 400);
+    await expect(look).toBeVisible();
+    await touch("touchEnd");
+    const title = page.locator("#look-title");
+    const first = Number(/\d+/.exec((await title.textContent())!)![0]);
+    await expect(page.locator("#look-photos canvas[data-photo=large]")).toHaveCount(3);
+    const swipe = async (from: number, to: number) => {
+      await touch("touchStart", from, 400);
+      for (let i = 1; i <= 5; i++) await touch("touchMove", from + ((to - from) * i) / 5, 400);
+      await touch("touchEnd");
+    };
+    await swipe(300, 100);
+    await expect(title).toContainText(`${first + 1} of 60`);
+    await swipe(100, 300);
+    await expect(title).toContainText(`${first} of 60`);
+    for (const button of await look.getByRole("button").all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    await look.getByRole("button", { name: "Tick", exact: true }).tap();
+    await look.getByRole("button", { name: "Back to all photos" }).tap();
+    await expect(look).toBeHidden();
+    expect(await scrolled(page)).toBe(before);
+    await expect(page.getByRole("button", { name: "Remove 1 photo" })).toBeVisible();
+    await page.touchscreen.tap(190, 400); // A tap still ticks.
+    await expect(page.locator("#ticked-photos")).toBeHidden();
+  });
+});
+
 async function photosOf(page: Page, count: number): Promise<PhotoFile[]> {
   const drawn = await generatePhotos(page, colors.slice(0, count).map((color, i) => ({ name: `photo-${i}.jpg`, width: 300, height: 260, color })));
   return Array.from({ length: count }, (_, i) => ({ ...drawn[i % colors.length]!, name: `photo-${i}.jpg` }));
