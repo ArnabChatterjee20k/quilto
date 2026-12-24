@@ -155,7 +155,6 @@ void main() {
 }
 
 export function fragmentShader(isStyled: boolean, isAdjusted: boolean): string {
-  const shownColor = isAdjusted ? "adjusted(photoColor())" : "photoColor()";
   return `#version 300 es
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
@@ -199,6 +198,8 @@ float outsideHexagon(vec2 point, vec2 halfSize) {
   return max(point.x - halfSize.x, (dot(point, slanted) - halfSize.x * halfSize.y) / max(length(slanted), 1e-6));
 }
 
+// A call puts the whole function into the shader once more. Graphics drivers take long to compile the many textures, so
+// this one and photoColor are only called in one place.
 vec4 thumbnailColor() {
   // Stay half a texel inside the slot at the coarser mipmap, so filtering never reaches a neighbour.
   float inset = 0.5 * exp2(ceil(mipLevel));
@@ -211,16 +212,18 @@ ${Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: return textureLod
 }
 
 vec4 photoColor() {
-  if (sharperArea.z == 0.0) return thumbnailColor();
-  vec4 toEdge = vec4(sharperPoint, sharperArea.zw - sharperPoint);
-  // Without a fade this is 1, also just outside the copy: that is the smoothed edge of the cell.
-  vec4 strength = mix(vec4(1), clamp(toEdge / max(sharperFade, 1e-6), 0.0, 1.0), vec4(greaterThan(sharperFade, vec4(0))));
-  float copyStrength = min(strength.x, strength.z) * min(strength.y, strength.w);
-  if (copyStrength == 0.0) return thumbnailColor();
-  // As in the thumbnail: stay half a texel inside.
-  float edge = 0.5 * exp2(ceil(sharperMipLevel));
-  vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
-  vec4 copyColor = textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
+  float copyStrength = 0.0;
+  vec4 copyColor = vec4(0);
+  if (sharperArea.z > 0.0) {
+    vec4 toEdge = vec4(sharperPoint, sharperArea.zw - sharperPoint);
+    // Without a fade this is 1, also just outside the copy: that is the smoothed edge of the cell.
+    vec4 strength = mix(vec4(1), clamp(toEdge / max(sharperFade, 1e-6), 0.0, 1.0), vec4(greaterThan(sharperFade, vec4(0))));
+    copyStrength = min(strength.x, strength.z) * min(strength.y, strength.w);
+    // As in the thumbnail: stay half a texel inside.
+    float edge = 0.5 * exp2(ceil(sharperMipLevel));
+    vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
+    if (copyStrength > 0.0) copyColor = textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
+  }
   return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
 }
 ${isAdjusted ? ADJUSTING : ""}
@@ -288,9 +291,8 @@ float shadowAt(vec2 point, vec2 halfSize, float radius, float deviation) {
   return shade;
 }
 
-/** The photo in its frame. The edge of the frame is outsidePx away. */
-vec4 framedColor(vec2 tilePointPx, float outsidePx) {
-  float outsidePhotoPx = outsideOf(tilePointPx - photoAreaPx.xy, photoAreaPx.zw, photoRadiusPx);
+/** The photo in its frame. The point is outsidePx outside the frame's edge and outsidePhotoPx outside the photo's. */
+vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
   float inPhoto = clamp(0.5 - outsidePhotoPx, 0.0, 1.0);
   vec4 frame = frameColor;
   if (isPaper) {
@@ -301,8 +303,6 @@ vec4 framedColor(vec2 tilePointPx, float outsidePx) {
   }
   // The photo drawn on top later has the same smooth edge. A pixel more of the border keeps a line from showing there.
   if (leavesOutPhotos) return isPaper ? frame : frame * clamp(1.5 + outsidePhotoPx, 0.0, 1.0);
-  if (inPhoto == 0.0) return frame;
-  vec4 photo = ${shownColor};
   return photo * inPhoto + frame * (1.0 - inPhoto * (isPaper ? photo.a : 1.0));
 }
 #endif
@@ -329,12 +329,17 @@ void main() {
     color = vec4(0, 0, 0, shadowStrength * shadowAt(shadowPointPx, halfSizePx, radiusPx, shadowPx.x));
     return;
   }
-  if (hasFrame) {
-    color = framedColor(tilePointPx, outsidePx) * coverage;
-    return;
-  }
-#endif
+  float outsidePhotoPx = hasFrame ? outsideOf(tilePointPx - photoAreaPx.xy, photoAreaPx.zw, photoRadiusPx) : 0.0;
+  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : hexagonReach == 0.0 || coverage > 0.0;
+#else
   // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.
-  color = hexagonReach > 0.0 && coverage == 0.0 ? vec4(0) : ${shownColor} * coverage;
+  bool showsPhoto = hexagonReach == 0.0 || coverage > 0.0;
+#endif
+  vec4 photo = vec4(0);
+  if (showsPhoto) photo = ${isAdjusted ? "adjusted(photoColor())" : "photoColor()"};
+#ifdef STYLED
+  if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);
+#endif
+  color = photo * coverage;
 }`;
 }
