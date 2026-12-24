@@ -1033,6 +1033,7 @@ test("a photo that can't be shown in one visit keeps its place in Freeform", asy
     const all: string[][] = [];
     for (let i = 0; i < 3; i++) {
       await page.keyboard.press("Enter");
+      await nextFrame(page); // The marks and sliders follow in the next frame.
       all.push(await page.locator("#tile-width, #tile-height, #tile-angle").evaluateAll((sliders) => sliders.map((slider) => String((slider as HTMLElement & { value: unknown }).value))));
       all.at(-1)!.push(JSON.stringify(await page.locator("#picked-ring").boundingBox()));
     }
