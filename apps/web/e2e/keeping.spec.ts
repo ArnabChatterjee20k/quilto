@@ -1290,7 +1290,12 @@ test("a collage with a title from older layout rules looks the same in every vis
   };
   await open();
   await expect.poll(() => difference(today), { timeout: 10_000 }).toBeGreaterThan(0.2);
-  const mirrored = await screenshotOf(page);
+  let mirrored = await screenshotOf(page);
+  await expect.poll(async () => { // Until everything is drawn.
+    const last = mirrored;
+    mirrored = await screenshotOf(page);
+    return mirrored.equals(last);
+  }, { intervals: [500] }).toBe(true);
   await open();
   await expect.poll(() => difference(mirrored), { timeout: 10_000 }).toBeLessThan(0.005);
 

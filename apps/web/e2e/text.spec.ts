@@ -289,6 +289,38 @@ test("the angle stays at the end that it is dragged to", async ({ page }) => {
   }
 });
 
+for (const [what, comeBack] of [
+  ["typing starts", (page: Page) => page.locator("#text-words").focus()],
+  ["the Text section is opened", async (page: Page) => {
+    const heading = page.locator("#text-section > summary");
+    await heading.click();
+    await expect(page.locator("#text-section")).not.toHaveAttribute("open");
+    await heading.click();
+  }],
+  ["another text is added", (page: Page) => addText(page, "")],
+] as const)
+  test(`a font that failed is asked for once more when ${what}`, async ({ page }) => {
+    let [asked, isBroken] = [0, true];
+    await page.route(/pacifico-cyrillic-(?!ext)/, (route) => {
+      asked++;
+      return isBroken ? route.abort() : route.continue();
+    });
+    await addText(page, "ЛЕТО");
+    await page.getByRole("radio", { name: "Pacifico" }).click();
+    await expect.poll(() => asked).toBe(1);
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+    if (what === "another text is added") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Escape");
+    }
+    const isThere = () => page.evaluate(() => [...document.fonts].some(({ family, status, unicodeRange }) => family.includes("pacifico") && status === "loaded" && /U\+0?4[0-9A-F]{2}/i.test(unicodeRange)));
+    expect(await isThere()).toBe(false);
+    isBroken = false;
+    await comeBack(page);
+    await expect.poll(isThere).toBe(true);
+    expect(asked).toBe(2);
+  });
+
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
   await addText(page, "");
   const framesIn = (ms: number) => page.evaluate(async (ms) => {
@@ -636,6 +668,10 @@ test("a title that is dragged out is a text on the photos, which get the room ba
   await page.getByRole("radio", { name: "Top", exact: true }).click();
   expect(await photosOf(page)).toEqual(withTitle);
   expect(await ring(page)).toEqual(title);
+  await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+  const [atBottom, collage] = [await ring(page), await edge(page)];
+  expect(atBottom.y - atBottom.height / 2).toBeGreaterThan((await photosOf(page)).bottom - 1);
+  expect(atBottom.y + atBottom.height / 2).toBeLessThan(collage.y + collage.height);
 });
 
 test("in Freeform, no title moves a photo", async ({ page }) => {
@@ -697,7 +733,7 @@ test("a text goes onto one line as soon as it fits, and keeps a width that it wa
 });
 
 test("a dragged text catches at the edge, and Export names one that was pulled over it", async ({ page }) => {
-  const note = page.locator("#cut-note");
+  const note = page.locator("#text-note");
   const openExport = async () => {
     await page.locator("#export").click();
     await expect(page.locator("#save-picture")).toBeVisible();
@@ -723,6 +759,87 @@ test("a dragged text catches at the edge, and Export names one that was pulled o
   await page.getByRole("button", { name: "Show the text" }).click();
   await expect(page.locator("#text-ring")).toBeVisible();
   await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("a text at the edge isn't called cut off when only its empty corner is, after a turn", async ({ page }) => {
+  await addText(page, "Seaside");
+  await page.locator("#collage").focus();
+  const [start, collage] = [await ring(page), await edge(page)];
+  await drag(page, start, { x: collage.x + start.width / 2 + 6, y: start.y });
+  expect((await ring(page)).x - start.width / 2).toBeCloseTo(collage.x, 0);
+  await page.getByRole("slider", { name: "Text angle" }).focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+  await page.locator("#export").click();
+  await expect(page.locator("#save-picture")).toBeVisible();
+  await expect(page.locator("#text-note")).toBeHidden();
+});
+
+for (const [what, meanwhile] of [
+  ["something else about the text changes", (page: Page) => page.getByRole("radio", { name: "Shadow", exact: true }).click()],
+  ["the text is let go", async (page: Page) => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-controls")).toBeHidden();
+  }],
+] as const) test(`a chosen font arrives also when ${what} while its file is loading`, async ({ page }) => {
+  let letIn = () => {};
+  const isHeld = new Promise<void>((resolve) => (letIn = resolve));
+  await page.route(/pacifico.*woff2/, async (route) => {
+    await isHeld;
+    await route.continue();
+  });
+  const asked = page.waitForRequest(/pacifico.*woff2/);
+  await addText(page, "Seaside");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await asked;
+  const isShadow = what !== "the text is let go";
+  await meanwhile(page);
+  if (isShadow) await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  letIn();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  if (!isShadow) await page.locator("#text-list button").click();
+  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: isShadow ? "Shadow" : "Box", exact: true })).toBeChecked();
+});
+
+test("a text after a title gets a box on the photos, in the title's font and color", async ({ page }) => {
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
+  await startTitle(page);
+  await page.keyboard.type("Lake days");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await page.keyboard.press("Escape");
+  await addText(page, "Mira & Jonas");
+  await expect(page.getByRole("radio", { name: "Box", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "White", exact: true })).toBeChecked();
+  // What someone chooses stays, wherever the text goes.
+  await page.getByRole("radio", { name: "Nothing", exact: true }).click();
+  await page.locator("#collage").focus();
+  const text = await ring(page);
+  await drag(page, text, { x: text.x, y: text.y - 100 });
+  await expect(page.getByRole("radio", { name: "Nothing", exact: true })).toBeChecked();
+});
+
+test("Export names a text that has nearly the background's color", async ({ page }) => {
+  await addText(page, "Mira & Jonas");
+  await page.getByRole("radio", { name: "Nothing" }).click();
+  await page.locator("#collage").focus();
+  const [text, collage] = [await ring(page), await edge(page)];
+  await drag(page, text, { x: text.x, y: collage.y + collage.height - text.height / 2 });
+  await page.keyboard.press("Escape");
+  const note = page.locator("#text-note");
+  const openExport = async () => {
+    await page.locator("#export").click();
+    await expect(page.locator("#save-picture")).toBeVisible();
+  };
+  await openExport();
+  await expect(note).toBeHidden(); // Dark on white.
+  await page.keyboard.press("Escape");
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Exhibition" }).click(); // Dark red.
+  await openExport();
+  await expect(note).toHaveText("“Mira & Jonas” is hard to read on this background.");
+  await page.getByRole("button", { name: "Show the text" }).click();
+  await expect(page.locator("#text-ring")).toBeVisible();
 });
 
 test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {
