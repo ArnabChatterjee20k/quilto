@@ -507,6 +507,21 @@ button.kept-collage:hover {
   white-space: nowrap;
 }
 
+/* The whole collage, however wide or tall it is. */
+.collage-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+
+.collage-picture img {
+  max-width: 64px;
+  max-height: 64px;
+  border-radius: 4px;
+}
+
 /* Two by two. Fewer photos fill the square as well. */
 .first-photos {
   display: grid;

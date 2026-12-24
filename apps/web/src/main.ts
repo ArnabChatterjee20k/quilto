@@ -12,6 +12,7 @@ import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
+import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -517,7 +518,16 @@ if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { r
 
 const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce);
 const keepingNotes = createKeepingNotes(keepFocus);
-const leave = createLeaving({ whenKept: () => keeping.whenKept(isMoreComing), whatIsLost }, announce);
+const leave = createLeaving({
+  async whenKept() {
+    await keeping.whenKept(isMoreComing);
+    await keepPictureOfCollage();
+    await keeping.whenKept(isMoreComing);
+  },
+  whatIsLost,
+}, announce);
+// Its tab may be closed next. While somebody edits, no time goes into this picture.
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && !isLeaving && void keepPictureOfCollage());
 const showCollages = createCollageList({
   open: (id) => void leave(() => goTo(id)),
   delete: (collage) => keeping.deleteOther(collage),
@@ -722,6 +732,17 @@ function whatIsLost(): string {
   const picture = exporting.isSaving ? "Your picture is still being saved, and leaving stops that." : "";
   const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
   return [picture, photos].filter(Boolean).join(" ");
+}
+
+/** For the list of kept collages. Not while something isn't on screen yet: the list shows the first photos then. */
+function keepPictureOfCollage(): Promise<void> {
+  return keeping.keepPicture(async () => {
+    if (library.isImporting || isBringingBack || editing.history.gesture || layoutChanged || cropsChanged) return undefined;
+    const { ids, placements, angles } = drawn;
+    const collage = collageNow();
+    return collagePicture(collage, textsOf(editing.choices), (width, height) =>
+      renderer.drawApart(width, height, collage, ids, placements, angles, ids.map((id) => cropOf(id)), ids.map(ownAdjustmentsOf)));
+  });
 }
 
 /** To a kept collage, or to a new one. The page starts again, so nothing of this one can get into the other. */
