@@ -17,8 +17,8 @@ const SLIDER_STEPS = 100;
 /** The photo being cropped, as it is on screen. */
 export interface CroppedPhoto {
   photoOf(photoId: string): Photo | undefined;
-  /** The frame. */
-  boxOf(photoId: string): ScreenBox | undefined;
+  /** The part of the photo that shows. */
+  boxOf(photoId: string): (ScreenBox & { readonly cornerRadius: number }) | undefined;
   /** All of the photo, also what its frame cuts off. */
   wholeBoxOf(photoId: string): ScreenBox | undefined;
   /** Shows a small photo larger and one outside the window in it, until `goBack`. */
@@ -49,7 +49,7 @@ export interface PhotoCropping {
   /** Returns whether the key does something here. The caller makes a held key one undo step. */
   press(key: string): boolean;
   /** Only right after drawing. */
-  showMarks(cornerRadius: number): void;
+  showMarks(): void;
 }
 
 const DIRECTIONS: Record<string, Point> = {
@@ -187,7 +187,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
       } else return false;
       return true;
     },
-    showMarks(cornerRadius) {
+    showMarks() {
       const [box, wholeBox] = photoId === undefined ? [] : [shown.boxOf(photoId), shown.wholeBoxOf(photoId)];
       toolbar.hidden = frame.hidden = whole.hidden = note.hidden = !box || !wholeBox;
       if (!box || !wholeBox) return;
@@ -196,7 +196,7 @@ export function createPhotoCropping(editing: Editing, shown: CroppedPhoto, chang
         mark.style.width = `${width}px`;
         mark.style.height = `${height}px`;
       }
-      frame.style.borderRadius = `${Math.min(cornerRadius, box.width / 2, box.height / 2)}px`;
+      frame.style.borderRadius = `${Math.min(box.cornerRadius, box.width / 2, box.height / 2)}px`;
       const isWholeShown = wholeBox.width < box.width + 1 && wholeBox.height < box.height + 1;
       const text = isWholeShown ? "Zoom in to move the photo" : "Drag the photo to move it";
       if (note.textContent !== text) note.textContent = text;
