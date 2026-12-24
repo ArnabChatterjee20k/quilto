@@ -3,6 +3,7 @@ import { cornerRadiusOf, coverCrop, fitView, keepCanvasInView, outlineOf, panVie
 import type { Outline, Photo, PhotoCrop, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { createAllPhotos } from "./all-photos.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
@@ -92,6 +93,8 @@ let savingRowHeight = 0;
 let keptNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
+/** Its buttons have one more, which goes back there. */
+let cameFromAllPhotos: string | undefined;
 /** What the photos were last told to leave free. */
 let titleRoom: TitleRoom | undefined;
 /** Since the last frame, all photos got other places, so that they can show other parts too. */
@@ -166,6 +169,7 @@ function showChange(before: CollageChoices): void {
     if (replacements.size > 0) requestFrame(); // One can have waited for the end of a drag.
     return;
   }
+  if (choices.photoIds === before.photoIds) allPhotos.close(); // So that the change can be seen.
   if (differsOnlyInBackground(choices, before) || differsOnlyInTexts(choices, before)) {
     if (choices.background !== before.background) showBackground();
     settings.show(choices, drawn);
@@ -286,7 +290,10 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.ids.length)}: ${library.fileOf(id).name}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved: sayIfOthersAreHidden,
+  onRemoved(photoId) {
+    if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
+    if (photoId === cameFromAllPhotos && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
+  },
   onReplace: replacePhoto,
 }, layoutWithLarge, announce, requestFrame);
 const textPicking = createTextPicking(canvas, editing, picking, {
@@ -311,6 +318,38 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
 }, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel);
+
+const allPhotos = createAllPhotos(renderer, {
+  get photos() {
+    return library.photosOf(editing.choices.photoIds);
+  },
+  get lockedIds() {
+    return editing.choices.lockedPhotoIds;
+  },
+  fileOf: library.fileOf,
+  pageColor,
+  get roomBelow() {
+    return roomForMessages();
+  },
+  remove: (photoId) => picking.remove(photoId),
+}, () => {
+  textPanel.stopTyping();
+  textPicking.pick(undefined);
+  picking.stopCropping();
+  picking.unpick();
+  canvas.inert = true;
+  showPicked();
+}, (pickedId) => {
+  canvas.inert = false;
+  cropsChanged = true; // Sends the collage again.
+  backgroundPictures.showMissed();
+  cameFromAllPhotos = pickedId;
+  if (pickedId) picking.pick(pickedId);
+  if (pickedId) canvas.focus({ preventScroll: true });
+  else if (editing.choices.photoIds.length > 0) element("show-all-photos").focus({ preventScroll: true }); // Else the frame that shows the start screen moves it.
+  requestFrame();
+}, announce, requestFrame);
+for (const id of ["show-all-photos", "back-to-all-photos"]) element(id).addEventListener("click", () => allPhotos.open(picking.pickedId));
 
 const exporting = createExporting({
   picture() {
@@ -376,7 +415,8 @@ addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
+    if (allPhotos.isOpen) allPhotos.close();
+    else if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
     if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
@@ -546,6 +586,8 @@ function finishReplacing(): void {
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
+    if (cameFromAllPhotos === goneId) cameFromAllPhotos = newId; // The way back stays.
+    allPhotos.noteReplaced(goneId, newId);
     picking.noteReplaced(goneId, newId);
     announce("Photo replaced");
   }
@@ -620,7 +662,7 @@ function keepFocus(change: () => void): void {
 }
 
 function pan(dx: number, dy: number): void {
-  if (canvas.hidden || (dx === 0 && dy === 0)) return;
+  if (canvas.hidden || allPhotos.isOpen || (dx === 0 && dy === 0)) return;
   view = panView(view, dx, dy);
   viewIsFitted = false;
   viewMoved = true;
@@ -628,7 +670,7 @@ function pan(dx: number, dy: number): void {
 }
 
 function zoom(factor: number, at: Point = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }): void {
-  if (canvas.hidden) return;
+  if (canvas.hidden || allPhotos.isOpen) return;
   view = zoomViewAt(view, at, factor, { min: fittedView().scale / 4, max: CLOSEST_SCALE });
   viewIsFitted = false;
   viewMoved = true;
@@ -889,6 +931,7 @@ function drawCollageFrame(): void {
   const finished = library.takeArrivals(isComingBack);
   if (finished) finishImport(finished);
   finishReplacing();
+  if (picking.pickedId || textPicking.picked || editing.choices.photoIds.length === 0) allPhotos.close(); // The panels and the export can pick, too.
   showProgress();
   letSkippedGiveWay();
   makeRoomForTitle();
@@ -914,6 +957,10 @@ function drawCollageFrame(): void {
     goBack();
     comeCloser(cropping.photoId);
   }
+  if (allPhotos.isOpen) {
+    drawAllPhotos(hasMoved);
+    return;
+  }
   view = viewIsFitted
     ? fittedView()
     : keepCanvasInView(view, collageNow().canvas, { width: stage.clientWidth, height: stage.clientHeight }, SMALLEST_VISIBLE_PART);
@@ -925,8 +972,17 @@ function drawCollageFrame(): void {
   const hasMoreCopies = sharperPhotos.uploadNext();
   renderer.draw();
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
-  // The photo toolbar can have gone since the last frame.
+  showPicked();
+  showEdge();
+  element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
+  if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
+}
+
+/** The photo toolbar can have gone since the last frame. */
+function showPicked(): void {
+  if (picking.pickedId !== cameFromAllPhotos) cameFromAllPhotos = undefined;
   keepFocus(() => {
+    element("back-to-all-photos").hidden = cameFromAllPhotos === undefined;
     picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
@@ -934,8 +990,17 @@ function drawCollageFrame(): void {
     textPanel.show();
   });
   backgroundPanel.showPicked(picking.pickedId);
-  showEdge();
-  element("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
+}
+
+function drawAllPhotos(isPlacedAnew: boolean): void {
+  if (isPlacedAnew) allPhotos.place();
+  if (allPhotos.prepare()) {
+    viewMoved = true;
+    sharperPhotos.postpone();
+  }
+  const hasMoreCopies = sharperPhotos.uploadNext();
+  renderer.draw();
+  allPhotos.drawNames();
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
 }
 
@@ -992,6 +1057,7 @@ function placeAll(): void {
 /** Without placing photos again, so it can follow a drag. A photo that is being cropped is drawn whole, over all others. */
 function sendCollage(): void {
   cropsChanged = false;
+  if (allPhotos.isOpen) return; // It is sent when that closes.
   const { ids, placements, angles } = drawn;
   const whole = cropping.photoId === undefined ? undefined : wholePlacementOf(cropping.photoId);
   renderer.setCollage(collageNow(), ids, placements, angles, ids.map((id) => cropOf(id)), whole && { index: drawn.indexes.get(cropping.photoId!)!, placement: whole }, ids.map(ownAdjustmentsOf));
