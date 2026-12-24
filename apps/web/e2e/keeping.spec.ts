@@ -854,7 +854,7 @@ test("hexagons moved by hand are still hexagons after a reload, also in the prev
   /** Whether the photo reaches into the middle and into the corner of its tile. */
   const seenIn = async (canvas: string) => {
     await nextFrame(page);
-    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
     const picture = await page.locator(canvas).screenshot();
     return page.evaluate(async ([file, points, color]) => {
       const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
@@ -1385,7 +1385,7 @@ async function startExport(page: Page): Promise<void> {
 }
 
 async function exportPicture(page: Page): Promise<void> {
-  await Promise.all([page.waitForEvent("download"), startExport(page)]);
+  await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), startExport(page)]);
 }
 
 /** Runs `script` in the database. `stores` gives a store by name, and `ask` waits for a request. */

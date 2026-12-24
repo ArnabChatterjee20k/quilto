@@ -6,7 +6,8 @@ import { drawnScale } from "../../src/picture-background.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
-import { savePicture } from "../../src/save-picture.ts";
+import type { PictureProblem } from "../../src/picture-worker.ts";
+import { download, savePicture } from "../../src/save-picture.ts";
 import { textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -365,7 +366,7 @@ const checks: Record<string, () => Promise<void>> = {
     const canceled = savePicture({ ...long, photos: Array(200).fill(long.photos[5]!), placements: Float32Array.from({ length: 800 }, (_, i) => [0, 0, 1200, 800][i % 4]!) }, { format: "png", scale: 1 }, 300, () => {});
     while ((await names()).length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
     const [first] = await names();
-    expect((await savePicture(long, { format: "jpeg", scale: 0.5 }, 300, () => {}).result) === "saved", "the other picture was not saved");
+    expect((await savePicture(long, { format: "jpeg", scale: 0.5 }, 300, () => {}).result).kind === "finished", "the other picture was not saved");
     expect((await names()).length === 2, `there are ${await names()} before Cancel`);
     canceled.cancel();
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -678,8 +679,16 @@ window.runChecks = async (only) => {
 /** On a plain color, which needs no graphics card by itself. */
 const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoLooks[4]!.adjustments })), crops: chosenCrops });
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });
-window.save = async (choices, isStyled) => savePicture(await (isStyled ? styledPicture() : savedPicture()), choices, 300, () => {}).result;
-window.saveOnClear = async (format) => savePicture(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 }, 300, () => {}).result;
+async function saveAndDownload(picture: Picture, choices: PictureChoices): Promise<"saved" | PictureProblem> {
+  const outcome = await savePicture(picture, choices, 300, () => {}).result;
+  if (outcome.kind !== "finished") return outcome;
+  download(outcome.file);
+  outcome.release();
+  return "saved";
+}
+
+window.save = async (choices, isStyled) => saveAndDownload(await (isStyled ? styledPicture() : savedPicture()), choices);
+window.saveOnClear = async (format) => saveAndDownload(await pictureOf({ background: { kind: "transparent" } }), { format, scale: 0.5 });
 window.cornerOf = async (base64) => `${(await openSaved(base64)).data.slice(0, 4)}`;
 window.compareSaved = async (base64, choices, isStyled) => {
   const { data: saved } = await openSaved(base64);

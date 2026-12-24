@@ -137,6 +137,12 @@ export function reachablePhotoIds({ current, undoSteps, redoSteps, gesture }: Ed
   return new Set([...[...lists].flat(), ...behind]);
 }
 
+/** Everything in the choices counts unless it's known not to show, so a new choice is never forgotten. */
+export function looksTheSame(one: CollageChoices, other: CollageChoices): boolean {
+  const unseen: CollageChoices = { ...other, lockedPhotoIds: one.lockedPhotoIds, keepLayout: one.keepLayout, enlargedPhotoId: one.enlargedPhotoId };
+  return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
+}
+
 /** Such a change needs no new layout, so it can follow a slider with any number of photos. */
 export function differsOnlyInBackground(one: CollageChoices, other: CollageChoices): boolean {
   return one.background !== other.background && isSameChoices({ ...one, background: other.background }, other);
