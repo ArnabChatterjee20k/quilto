@@ -2596,11 +2596,11 @@ test("a photo is moved and zoomed inside its frame, each time as one undo step",
   // The hidden rest is seen too, but dimmed.
   expect(whole.height).toBeGreaterThan(frame.height * 3);
 
-  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y + 5 });
+  await drag(page, { x: frame.x + 200, y: frame.y + frame.height - 5 }, { x: frame.x + 200, y: frame.y - 250 });
   await nextFrame(page);
   await expectColors(page, [[middleOf(frame), BOTTOM]]);
   const moved = await boxOf(page, "#crop-whole");
-  expect(moved.y).toBeCloseTo(whole.y - frame.height + 10, 0);
+  expect(moved.y).toBeCloseTo(whole.y - frame.height - 245, 0);
   await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
 
   // The wheel keeps what is under the pointer in place.
