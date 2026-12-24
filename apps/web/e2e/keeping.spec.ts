@@ -876,12 +876,24 @@ test("a text is back after a reload, is kept while it is still being typed, and 
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Escape");
   };
-  await add("Mia is 7!");
-  await add("שלום 🎉");
-  await kept(page);
   const picture = () => page.locator("#texts").evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
-  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Mia is 7!"))).toBe(true);
-  const before = await picture();
+  /** The same twice in a row, with our font, and not `earlier`: a frame can come late on a busy machine. */
+  const drawn = async (earlier = "") => {
+    await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Mia is 7!"))).toBe(true);
+    let last = earlier;
+    await expect.poll(async () => {
+      const previous = last;
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      last = await picture();
+      return last !== earlier && last === previous;
+    }).toBe(true);
+    return last;
+  };
+  await add("Mia is 7!");
+  const withOne = await drawn();
+  await add("שלום 🎉");
+  const before = await drawn(withOne);
+  await kept(page);
   await page.reload();
   await expectPhotos(page, 2);
   await expect(page.locator("#text-summary")).toHaveText("2 texts");
@@ -1726,6 +1738,41 @@ async function removeFirstPhoto(page: Page): Promise<void> {
 }
 
 /** Enlarges it twice and moves it down and to the right. */
+test("after Freeform, presets have their own layouts again, also after a reload, unless the person turned Keep layout on", async ({ page }) => {
+  await choose(page, await photos(page, 6));
+  const keepLayout = page.getByRole("checkbox", { name: "Keep layout" });
+  const layout = (name: string) => page.locator("#layout").getByRole("radio", { name, exact: true });
+  const summary = page.locator("#layout-summary");
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true });
+  const moveOne = async () => {
+    await page.locator("#collage").focus();
+    if (await page.locator("#photo-toolbar").isHidden()) await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowLeft");
+  };
+  await layout("Freeform").click();
+  await expect(keepLayout).toBeChecked();
+  await moveOne();
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 6);
+  await expect(keepLayout).toBeChecked();
+  await layout("One large").click();
+  await expect(keepLayout).not.toBeChecked();
+  await preset("Sunshine").click();
+  await expect(summary).toContainText("Mosaic");
+
+  await keepLayout.click();
+  await layout("Freeform").click();
+  await moveOne();
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 6);
+  await layout("One large").click();
+  await expect(keepLayout).toBeChecked();
+  await preset("Gallery").click();
+  await expect(summary).toContainText("One large");
+});
+
 test("spaces follow the number of photos after a reload too, until the person moves a slider", async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 12));
