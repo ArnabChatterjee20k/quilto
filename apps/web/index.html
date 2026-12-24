@@ -37,12 +37,16 @@
             <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
-          <p id="print-note" aria-live="polite"></p>
+          <p id="print-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-soft-photo" hidden></button>
-          <p id="text-note" aria-live="polite"></p>
+          <button type="button" id="blur-background" hidden>Blur the background</button>
+          <p id="faces-note" tabindex="-1" aria-live="polite"></p>
+          <button type="button" id="show-cut-faces" hidden>See who is missing</button>
+          <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
           <div class="dialog-buttons">
+            <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
             <button type="button" id="share-picture" hidden>Share</button>
             <button type="button" id="save-picture" class="primary">Save image</button>
@@ -65,6 +69,10 @@
     <main id="stage" aria-label="Canvas">
       <canvas id="collage" tabindex="0" role="application" aria-label="Collage" hidden></canvas>
       <div id="collage-edge" hidden></div>
+      <canvas id="captions" aria-hidden="true" hidden></canvas>
+      <canvas id="dragged-caption" aria-hidden="true" hidden></canvas>
+      <canvas id="upper-captions" aria-hidden="true" hidden></canvas>
+      <div id="covered-by-apps" aria-hidden="true"></div>
       <canvas id="texts" aria-hidden="true" hidden></canvas>
       <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
       <canvas id="photo-names" aria-hidden="true" hidden></canvas>
@@ -79,11 +87,32 @@
           <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
             <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"></button>
             <button type="button" id="untick-photos" class="quiet" aria-label="Tick none">None</button>
+            <button type="button" id="show-ticked" class="quiet" aria-label="Show only the ticked photos" aria-pressed="false"><span class="more">Show </span><span>ticked</span></button>
             <span id="ticked-locks"></span>
           </div>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
-        <div id="photo-list" tabindex="0" role="application"><div></div></div>
+        <div id="photo-list" tabindex="0" role="application"><div><button type="button" id="look-closer" class="icon" hidden>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5" /></svg>
+        </button></div></div>
+      </section>
+      <section id="photo-look" role="dialog" aria-labelledby="look-title" tabindex="-1" hidden>
+        <div id="look-head">
+          <button type="button" id="look-back" class="quiet" aria-label="Back to all photos" title="Back to all photos">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z" /></svg>
+          </button>
+          <span id="look-title"></span>
+        </div>
+        <div id="look-photos">
+          <canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas>
+          <span id="look-note" hidden>The original can’t be read now. This is its small copy.</span>
+        </div>
+        <div id="look-buttons">
+          <button type="button" id="look-before" class="icon" aria-label="Photo before" title="Photo before"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5" /></svg></button>
+          <button type="button" id="look-tick" aria-pressed="false">Tick</button>
+          <button type="button" id="look-remove">Remove</button>
+          <button type="button" id="look-after" class="icon" aria-label="Next photo" title="Next photo"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m8 4.5 5.5 5.5L8 15.5" /></svg></button>
+        </div>
       </section>
       <i class="guide" hidden></i>
       <i class="guide" hidden></i>
@@ -194,8 +223,16 @@
         <button type="button" id="dismiss-kept-note" class="quiet accent">Dismiss</button>
       </div>
 
+      <div id="everybody-note" class="message" hidden>
+        <span id="everybody-note-text"></span>
+        <button type="button" id="look-at-cut" class="quiet"></button>
+        <button type="button" id="show-everybody" class="quiet accent">Show everybody</button>
+        <button type="button" id="dismiss-everybody-note" class="quiet">Dismiss</button>
+      </div>
+
       <div id="photo-round" class="message" role="group" hidden>
         <button type="button" id="next-in-round" class="quiet"></button>
+        <button type="button" id="solve-round" class="quiet" hidden></button>
         <button type="button" id="dismiss-round" class="quiet accent">Dismiss</button>
       </div>
 
@@ -227,6 +264,7 @@
         <button type="button" class="quiet" data-photo="lock" aria-label="Lock place"><span>Lock</span><span class="more"> place</span></button>
         <button type="button" class="quiet" data-photo="crop">Crop</button>
         <button type="button" class="quiet" data-photo="replace" aria-label="Replace with another photo">Replace</button>
+        <button type="button" class="quiet" data-photo="caption">Caption</button>
         <button type="button" class="quiet" data-photo="colors">Colors</button>
         <button type="button" class="quiet" data-photo="arrange" aria-label="Move and resize">Move<span class="more"> and resize</span></button>
         <button type="button" class="quiet" data-photo="front" aria-label="Bring to front" hidden><span class="more">Bring to </span><span>front</span></button>
@@ -474,25 +512,31 @@
       <details name="settings" id="size-section">
         <summary><span>Size</span><span class="summary"><span id="size-summary"></span></span></summary>
         <div class="controls">
-          <ui-segmented-control id="size" class="tiles" aria-label="Size" default-value="Photo 3:2">
-            <ui-segmented-control-item value="Square"><i style="width: 40px; height: 40px"></i>Square</ui-segmented-control-item>
-            <ui-segmented-control-item value="Post 4:5"><i style="width: 32px; height: 40px"></i>Post 4:5</ui-segmented-control-item>
-            <ui-segmented-control-item value="Story 9:16"><i style="width: 22.5px; height: 40px"></i>Story 9:16</ui-segmented-control-item>
-            <ui-segmented-control-item value="Wide 16:9"><i style="width: 40px; height: 22.5px"></i>Wide 16:9</ui-segmented-control-item>
-            <ui-segmented-control-item value="Photo 3:2"><i style="width: 40px; height: 26.7px"></i>Photo 3:2</ui-segmented-control-item>
-            <ui-segmented-control-item value="Banner 2:1"><i style="width: 40px; height: 20px"></i>Banner 2:1</ui-segmented-control-item>
-            <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i>A4 print</ui-segmented-control-item>
-            <ui-segmented-control-item value="A3 print"><i style="width: 40px; height: 28.3px"></i>A3 print</ui-segmented-control-item>
-            <ui-segmented-control-item value="Desktop 16:10"><i style="width: 40px; height: 25px"></i>Desktop 16:10</ui-segmented-control-item>
-            <ui-segmented-control-item value="20 × 15 cm"><i style="width: 40px; height: 30px"></i>20 × 15 cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="40 × 30 cm"><i style="width: 40px; height: 30px"></i>40 × 30 cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="80 × 60 cm"><i style="width: 40px; height: 30px"></i>80 × 60 cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="own"><i id="own-shape"></i>Your own</ui-segmented-control-item>
+          <ui-segmented-control id="size" aria-label="Size" default-value="Photo 3:2">
+            <div class="tiles" role="group" aria-labelledby="sizes-to-share">
+              <span id="sizes-to-share">To share</span>
+              <ui-segmented-control-item value="Square"><i style="width: 40px; height: 40px"></i><span>Square</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Post 4:5"><i style="width: 32px; height: 40px"></i><span>Post 4:5</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Story 9:16"><i style="width: 22.5px; height: 40px"></i><span>Story 9:16</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Wide 16:9"><i style="width: 40px; height: 22.5px"></i><span>Wide 16:9</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Photo 3:2"><i style="width: 40px; height: 26.7px"></i><span>Photo 3:2</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="Banner 2:1"><i style="width: 40px; height: 20px"></i><span>Banner 2:1</span></ui-segmented-control-item>
+            </div>
+            <div class="tiles" role="group" aria-labelledby="sizes-to-print">
+              <span id="sizes-to-print">To print</span>
+              <ui-segmented-control-item value="A4 print"><i style="width: 28.3px; height: 40px"></i><span>A4</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="A3 portrait"><i style="width: 28.3px; height: 40px"></i><span>A3</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="30 × 40 cm"><i style="width: 30px; height: 40px"></i><span>30 × 40 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="50 × 70 cm"><i style="width: 28.6px; height: 40px"></i><span>50 × 70 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="60 × 80 cm"><i style="width: 30px; height: 40px"></i><span>60 × 80 cm</span></ui-segmented-control-item>
+              <ui-segmented-control-item value="70 × 100 cm"><i style="width: 28px; height: 40px"></i><span>70 × 100 cm</span></ui-segmented-control-item>
+            </div>
+            <div class="tiles" id="own-size"><ui-segmented-control-item value="own"><i id="own-shape"></i><span>Your own</span></ui-segmented-control-item></div>
           </ui-segmented-control>
           <div id="size-sides">
             <span aria-hidden="true">Width</span>
             <span aria-hidden="true">Height</span>
-            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
+            <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="next" /></ui-number-input-control></ui-number-input>
             <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
             <button type="button" id="turn-size">Turn</button>
           </div>
@@ -739,6 +783,20 @@
       <details name="settings" id="text-section">
         <summary><span>Text</span><span class="summary"><span id="text-summary" dir="auto"></span></span></summary>
         <div class="controls">
+          <p id="caption-hint" class="note">Pick a photo to give it a caption.</p>
+          <div id="caption-part" hidden>
+            <label for="caption-words">Caption of this photo</label>
+            <div id="caption-typing">
+              <input type="text" id="caption-words" dir="auto" autocomplete="off" enterkeyhint="next" placeholder="One line" aria-describedby="caption-hidden">
+              <button type="button" id="next-caption">Next photo</button>
+            </div>
+            <ui-segmented-control id="caption-side" class="tabs" aria-label="Place of the caption" default-value="auto">
+              <ui-segmented-control-item value="auto">Off faces</ui-segmented-control-item>
+              <ui-segmented-control-item value="bottom">Bottom</ui-segmented-control-item>
+              <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="caption-hidden" class="note" hidden>This caption is hidden, because there is no place on its photo where all of it can be seen.</p>
+          </div>
           <div id="text-list" role="group" aria-label="Texts on the collage" hidden></div>
           <div id="text-controls" hidden>
             <div id="text-typing">

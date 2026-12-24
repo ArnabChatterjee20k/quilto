@@ -1,8 +1,8 @@
-import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
+import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
-import type { CollageChoices } from "./collage-choices.ts";
+import type { CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 
@@ -75,6 +75,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   // The entries of these four are checked below, against the photos.
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
+  captions: (value) => entriesOf(value) as CollageChoices["captions"],
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   largePhotoIds: photoIds,
@@ -156,10 +157,11 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const placesTaken = usableEntries(inCollage, choices.placesTaken, (place) => photoIn(inCollage, place));
   const crops = usableEntries(inCollage, choices.crops, photoCrop);
   const ownAdjustments = usableEntries(inCollage, choices.ownAdjustments, photoAdjustments);
+  const captions = usableEntries(inCollage, choices.captions, caption);
   const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
     || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length
-    || Object.keys(ownAdjustments).length < Object.keys(choices.ownAdjustments).length;
+    || Object.keys(ownAdjustments).length < Object.keys(choices.ownAdjustments).length || Object.keys(captions).length < Object.keys(choices.captions).length;
   const { background } = choices;
   // Before several photos could be large, there was only this one.
   const madeLarge = fields && !Object.hasOwn(fields, "largePhotoIds") && typeof fields.enlargedPhotoId === "string" ? [fields.enlargedPhotoId] : choices.largePhotoIds;
@@ -170,6 +172,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
     crops,
     ownAdjustments,
+    captions,
     placesTaken,
     replacedShapes,
     largePhotoIds: largeInFront(choices.photoIds, madeLarge.slice(0, mostLarge(MOST_PHOTOS))),
@@ -203,6 +206,14 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     nameOf,
     isRepaired: isRepaired || isBehindGone,
   };
+}
+
+/** A side that is broken costs only itself. */
+function caption(value: unknown): PhotoCaption {
+  const { words, side } = fieldsOf(value) ?? {};
+  const usable = typeof words === "string" ? usableCaption(words) : "";
+  if (usable === "") throw new Unreadable();
+  return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
 }
 
 /** A broken one costs only itself. */
@@ -389,9 +400,9 @@ function withLarge(read: Layout, value: unknown): Layout {
 }
 
 function keptTitleRoom(value: unknown): TitleRoom {
-  const { side, height } = fieldsOf(value) ?? {};
+  const { side, height, keepsCornersOut } = fieldsOf(value) ?? {};
   if (side !== "top" && side !== "bottom") throw new Unreadable();
-  return { side, height: number(height, 0, LARGEST_NUMBER) };
+  return { side, height: number(height, 0, LARGEST_NUMBER), ...(keepsCornersOut === true && { keepsCornersOut }) };
 }
 
 function outlineFrom(value: unknown): Outline | undefined {

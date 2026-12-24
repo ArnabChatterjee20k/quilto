@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 test("without WebGL2 the page says what is missing, and the last collage is there once it is back", async ({ page }) => {
   test.slow();
@@ -68,7 +69,7 @@ test("graphics that stop during work and don't come back are told, and a new try
   await bringGraphicsBack();
   await expect(message).toBeHidden();
 
-  await page.setViewportSize({ width: 320, height: 568 });
+  await resizeWindow(page, { width: 320, height: 568 });
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter"); // The buttons of a photo don't cover it either.
   await expect(page.locator("#photo-toolbar")).toBeVisible();
@@ -131,6 +132,41 @@ test("photos come back with the background, texts and sharper copies when the gr
   await expect(page.locator("#photo-count")).toHaveText("4 photos");
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await expect.poll(async () => (await picture()) === before, { timeout: 15_000 }).toBe(true);
+});
+
+test("when the browser's graphics process stops, no canvas shows the browser's sad face", async ({ playwright, baseURL }) => {
+  test.slow();
+  // Its own browser, because one whose graphics stopped a few times gives pages none any more.
+  const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+  const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 780 } });
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#d02020", "#2050d0"].map((color, i) => ({ name: `${i}.jpg`, width: 640, height: 480, color }))));
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  await page.evaluate(() => {
+    const seen = { lost: 0, longestShowing: 0 };
+    const lostSince = new Map<HTMLCanvasElement, number>();
+    Object.assign(window, { seen });
+    setInterval(() => {
+      for (const canvas of document.querySelectorAll<HTMLCanvasElement>("#preset-strip canvas, #collage")) {
+        const context = canvas.id === "collage" ? canvas.getContext("webgl2")! : canvas.getContext("2d")!;
+        if (!context.isContextLost()) {
+          lostSince.delete(canvas);
+          continue;
+        }
+        seen.lost++;
+        if (!lostSince.has(canvas)) lostSince.set(canvas, performance.now());
+        if (getComputedStyle(canvas).objectPosition === "50% 50%") seen.longestShowing = Math.max(seen.longestShowing, performance.now() - lostSince.get(canvas)!);
+      }
+    }, 5);
+  });
+  const session = await browser.newBrowserCDPSession();
+  await session.send("Browser.crashGpuProcess" as "Browser.close"); // Not in its list of types.
+  const seen = () => page.evaluate(() => (window as unknown as { seen: { lost: number; longestShowing: number } }).seen);
+  await expect.poll(async () => (await seen()).lost).toBeGreaterThan(20);
+  await expect(page.locator("canvas[data-is-lost]")).toHaveCount(0, { timeout: 15_000 });
+  expect((await seen()).longestShowing).toBeLessThan(100); // The canvas says it a moment before the event does.
+  await expect.poll(() => colorInMiddle(page), { timeout: 15_000 }).not.toEqual([32, 32, 32]);
+  await browser.close();
 });
 
 test("a large photo and the own colors of one photo are there again after the graphics stopped", async ({ page }) => {

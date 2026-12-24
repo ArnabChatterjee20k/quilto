@@ -9,7 +9,7 @@ const numbers = new Intl.NumberFormat("en");
 /** For the first look at a file's size and date the page waits for the disk, up to some seconds for 1,000 files. */
 const COMPARE_BUDGET_MS = 4;
 /** The choices that say which copies can go. */
-const DECIDING = ["photoIds", "lockedPhotoIds", "largePhotoIds", "crops", "ownAdjustments", "arrangement", "background"] as const;
+const DECIDING = ["photoIds", "lockedPhotoIds", "largePhotoIds", "crops", "ownAdjustments", "captions", "arrangement", "background"] as const;
 
 /** Tells after an import which photos were in the collage already, and can take the new ones out again. */
 export interface PhotosAddedTwice {
@@ -34,7 +34,7 @@ const tileOf = ({ arrangement }: CollageChoices, photoId: string) => arrangement
  */
 export function copiesToTakeOut(choices: CollageChoices, olderIds: ReadonlyMap<string, readonly string[]>, places: ReadonlyMap<string, PlaceBefore> = new Map()): readonly string[] {
   const staying = new Set(choices.photoIds);
-  const { background, crops, ownAdjustments } = choices;
+  const { background, crops, ownAdjustments, captions } = choices;
   const chosen = new Set([...choices.lockedPhotoIds, ...choices.largePhotoIds, ...(background.kind === "photo" ? [background.photoId] : [])]);
   const wasMoved = (id: string) => {
     const place = places.get(id);
@@ -42,7 +42,7 @@ export function copiesToTakeOut(choices: CollageChoices, olderIds: ReadonlyMap<s
   };
   const going: string[] = [];
   for (const [id, older] of olderIds) {
-    if (!staying.has(id) || chosen.has(id) || crops[id] || ownAdjustments[id] || wasMoved(id) || !older.some((other) => staying.has(other))) continue;
+    if (!staying.has(id) || chosen.has(id) || crops[id] || ownAdjustments[id] || captions[id] || wasMoved(id) || !older.some((other) => staying.has(other))) continue;
     staying.delete(id);
     going.push(id);
   }

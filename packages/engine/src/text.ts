@@ -49,6 +49,8 @@ export interface CollageText {
   readonly titleAt?: TitleRoom["side"];
   /** Its color is chosen to be readable on the background, until the person chooses one. */
   readonly followsBackground?: true;
+  /** As a title in a story it stays off the parts that apps cover with their buttons. Titles from before this was possible keep their place. */
+  readonly clearOfApps?: true;
 }
 
 /** What `parseTexts` accepts, and what `addText` and `changeText` keep a text within. */
@@ -64,18 +66,33 @@ export const textLimits = {
   maxWidth: 1.5,
 } as const;
 
+/** A photo's caption is one line. */
+export const captionLimits = { length: 80 } as const;
+
 /** Words as they can be drawn and kept: without control characters or halves of characters, and not too long. */
 export function usableWords(words: string): string {
+  return wordsWithin(words, textLimits.length);
+}
+
+/** Not only spaces and characters that nobody sees, like a zero-width space. */
+const SOMETHING_TO_READ = /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+
+/** The same for a caption, in one line. Empty when there is nothing to read. */
+export function usableCaption(words: string): string {
+  const usable = wordsWithin(words.trim().replace(/\s+/g, " "), captionLimits.length).trim();
+  return SOMETHING_TO_READ.test(usable) ? usable : "";
+}
+
+function wordsWithin(words: string, length: number): string {
   const clean = words
     .replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
     .replace(/\t/g, " ")
     .replace(/[^\P{Cc}\n]/gu, "");
-  return withinLength(clean).replace(/\p{Surrogate}/gu, "\ufffd");
+  return withinLength(clean, length).replace(/\p{Surrogate}/gu, "\ufffd");
 }
 
 /** Ends before the character that no longer fits, so no emoji is cut in two. */
-function withinLength(words: string): string {
-  const { length } = textLimits;
+function withinLength(words: string, length: number): string {
   if (words.length <= length) return words;
   // Reads a little further, to see where a character that crosses the limit starts.
   const characters = [...new Intl.Segmenter("und", { granularity: "grapheme" }).segment(words.slice(0, length + 64))];
@@ -103,9 +120,10 @@ export function changeText(
   const text = texts[index];
   if (!text) return texts;
   const asked = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-  const { titleAt, followsBackground, ...always } = text;
+  const { titleAt, followsBackground, clearOfApps, ...always } = text;
   const kept = {
     ...always, ...(titleAt && !("titleAt" in changes) && { titleAt }), ...(followsBackground && !("followsBackground" in changes) && { followsBackground }),
+    ...(clearOfApps && !("clearOfApps" in changes) && { clearOfApps }),
   };
   const changed = withinLimits({ ...kept, ...asked, id: textId }, text);
   return isSame(text, changed) ? texts : texts.with(index, changed);

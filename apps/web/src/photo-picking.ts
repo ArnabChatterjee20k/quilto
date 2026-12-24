@@ -312,6 +312,13 @@ export function createPhotoPicking(
     shown.onRemoved(photoIds);
   }
 
+  // Undo can take the photo away, and the buttons are only hidden in the next frame.
+  toolbar.addEventListener("click", (event) => {
+    if (picked !== undefined && editing.choices.photoIds.includes(picked)) return;
+    event.stopPropagation();
+    show(undefined);
+    canvas.focus({ preventScroll: true });
+  }, { capture: true });
   swapButton.addEventListener("click", () => {
     isSwapping = !isSwapping;
     show(picked);

@@ -135,7 +135,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
 }
 
 function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>): string {
-  if (state.kind === "not kept") return "Quilto can’t keep the collage here, so it won’t be here next time. Export it before you close Quilto.";
+  if (state.kind === "not kept") return "This window doesn’t keep your collage. Save the picture before you close it.";
   if (state.partlyKept === 0) return "";
   return state.hasNoRoom
     ? `There isn’t enough room on this device to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close Quilto.`

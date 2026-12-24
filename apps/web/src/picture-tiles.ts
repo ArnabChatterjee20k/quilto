@@ -1,5 +1,6 @@
 import type { Collage, Placements } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
+import { GraphicsStopped } from "./picture-problem.ts";
 
 /** What the graphics card draws of a saved picture: everything but the photos. */
 export interface TilesRequest {
@@ -59,6 +60,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
         renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id, bitmap, width: originalWidth, height: originalHeight });
       }
       bitmap.close();
+      if (gl.isContextLost()) throw new GraphicsStopped("The graphics card stopped before it had the background's picture");
       if (gl.getError() !== gl.NO_ERROR) throw new RangeError("No graphics memory for the background's picture");
     },
     async draw(context, { x, y, level }, toX, toY) {
@@ -68,7 +70,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async checkDrawn() {
       await new Promise((resolve) => setTimeout(resolve)); // The browser says it one task later.
-      if (hasStopped || gl.isContextLost()) throw new Error("The graphics card stopped while the picture was drawn");
+      if (hasStopped || gl.isContextLost()) throw new GraphicsStopped("The graphics card stopped while the picture was drawn");
     },
     dispose() {
       renderer.dispose();
