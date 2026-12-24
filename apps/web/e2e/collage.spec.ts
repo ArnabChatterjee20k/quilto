@@ -2642,6 +2642,24 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
   }
 });
 
+test("on the smallest phones held sideways, the number of photos and the size lie over no button", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await showSettings(page);
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "A3" }).click();
+  for (const [width, height] of [[480, 320], [500, 320], [533, 320], [551, 320], [552, 320], [568, 320], [599, 340], [600, 340]] as const) {
+    await page.setViewportSize({ width, height });
+    const hidden = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#show-size, #show-all-photos, #zoom button, header button")].filter((button) => {
+      const { left, right, top, height, width } = button.getBoundingClientRect();
+      return width > 0 && ![left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
+    }).map(({ id, ariaLabel }) => id || ariaLabel));
+    await expect.poll(hidden, `${width} x ${height}`).toEqual([]);
+    await expect(page.locator("#photo-count")).toBeInViewport({ ratio: 1 });
+    expect((await boxOf(page, "#show-size")).height).toBeGreaterThanOrEqual(44);
+  }
+});
+
 test("on a phone held sideways, a save leaves the collage as large as it was", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
@@ -4423,6 +4441,78 @@ test("a photo's width and height count in cm or inches when the collage does, an
   await expect(inPercent).toHaveValue("20%");
   await typeIn(inPercent, "30 %");
   await expect(inPercent).toHaveValue("30%");
+});
+
+test("a tap on the unit beside a photo's size changes it, so the number keyboard is enough", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "50 × 70 cm" }).click();
+  await openSection(page, "Layout");
+  await page.mouse.click(first.x, first.y);
+  await page.getByRole("button", { name: "Keep shape" }).click();
+  const [width, height] = ["width", "height"].map((side) => page.locator(`#tile-shape div:has(> .row):has(#tile-${side}) input`).first()) as [Locator, Locator];
+  const units = page.locator("#tile-shape .unit");
+  await expect(units).toHaveText(["cm", "cm"]);
+  await expect(width).toHaveAttribute("inputmode", "decimal");
+  const before = [await width.inputValue(), await height.inputValue()];
+  const undo = await undoTitle(page);
+  await units.first().click();
+  await expect(units).toHaveText(["in", "in"]);
+  await expect(page.getByRole("textbox", { name: "Photo width in inches" })).toBeVisible();
+  expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) / 2.54, 1);
+  await units.last().click();
+  await expect(units).toHaveText(["%", "%"]);
+  expect(parseFloat(await width.inputValue())).toBeCloseTo(parseFloat(before[0]!) * 2, 0);
+  await units.first().click();
+  await expect(units).toHaveText(["cm", "cm"]);
+  expect([await width.inputValue(), await height.inputValue()]).toEqual(before);
+  expect(await undoTitle(page)).toBe(undo); // The photo stays as it is.
+
+  // The unit stays for the next photo, and other units can still be typed.
+  await units.first().click();
+  await width.fill("4");
+  await width.press("Enter");
+  await expect(width).toHaveValue("4");
+  await expect(page.locator("#tile-width")).toHaveJSProperty("value", 4);
+  await width.fill("12.7 cm");
+  await width.press("Enter");
+  await expect(width).toHaveValue("5");
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "Square", exact: true }).click();
+  await openSection(page, "Layout");
+  await expect(units).toHaveCount(2);
+  await expect(units.first()).toBeHidden(); // Without a real size there is only percent.
+  await expect(width).toHaveValue(/%$/);
+});
+
+test("a photo is exactly as large as it was typed, also when fewer digits are shown", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  await openSection(page, "Size");
+  await page.locator("#size").getByRole("radio", { name: "50 × 70 cm" }).click();
+  await openSection(page, "Layout");
+  await page.mouse.click(first.x, first.y);
+  await page.getByRole("button", { name: "Keep shape" }).click();
+  const [width, height] = ["Photo width", "Photo height"].map((name) => page.getByRole("textbox", { name })) as [Locator, Locator];
+  await width.fill("4 in");
+  await width.press("Enter");
+  await height.fill("6 in");
+  await height.press("Tab");
+  await expect(width).toHaveValue(/^10\.2/);
+  await expect(height).toHaveValue(/^15\.2/);
+  await page.locator("#tile-shape .unit").first().click();
+  await expect(width).toHaveValue("4");
+  await expect(height).toHaveValue("6");
+  // Going through a field changes nothing, and an arrow key goes on from what is shown.
+  const undo = await undoTitle(page);
+  await page.locator("#tile-shape .unit").first().click();
+  await page.locator("#tile-shape .unit").first().click();
+  await expect(width).toHaveValue(/^10\.2/);
+  await width.focus();
+  await page.keyboard.press("Tab");
+  expect(await undoTitle(page)).toBe(undo);
+  await width.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(width).toHaveValue(/^10\.3/);
 });
 
 test("arrow keys in a photo's number field change the number, not where the photo is", async ({ page }) => {

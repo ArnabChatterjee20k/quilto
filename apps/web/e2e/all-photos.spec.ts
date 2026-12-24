@@ -294,6 +294,37 @@ test("a photo that undo just took away can't be locked, and the next removal wor
   await expect(page.locator("#photo-count")).toHaveText("4 photos");
 });
 
+test("keys on a photo that undo just took away do nothing to it, and nothing is said", async ({ page }) => {
+  await addPhotos(page, 5);
+  const add = async (name: string) => page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name, width: 300, height: 200, color: "#123456" }]));
+  for (const key of ["Delete", "ArrowLeft", "ArrowLeft in Freeform"]) {
+    if (key.endsWith("Freeform")) {
+      await page.locator("summary", { has: page.getByText("Layout", { exact: true }) }).click();
+      await page.getByRole("radio", { name: "Freeform" }).click();
+    }
+    await add(`${key}.jpg`);
+    await expect(page.locator("#photo-count")).toHaveText("6 photos");
+    await page.getByRole("button", { name: "All photos" }).click();
+    await clickPhoto(page, 5, "middle");
+    await expect(page.locator("#photo-toolbar")).toBeVisible();
+    const said = await page.evaluate(async (key) => {
+      const said: string[] = [];
+      const seen = new MutationObserver(() => said.push(document.querySelector("#status")!.textContent!));
+      seen.observe(document.querySelector("#status")!, { childList: true, characterData: true, subtree: true });
+      document.querySelector<HTMLElement>("#undo")!.click(); // Before the next frame, which lets go of the photo.
+      document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      seen.disconnect();
+      return said;
+    }, key.split(" ")[0]!);
+    expect(said.filter((text) => /removed|moved to|^photo/i.test(text)), key).toEqual([]);
+    await expect(page.locator("#photo-count")).toHaveText("5 photos");
+    await expect(page.locator("#photo-toolbar")).toBeHidden();
+    await expect(page.locator("#photo-list")).toBeHidden();
+    await expect(page.locator("#redo")).toBeEnabled(); // Nothing else changed.
+  }
+});
+
 test("the list says that a photo is locked", async ({ page }) => {
   await addPhotos(page, 5);
   await page.locator("#collage").focus();
