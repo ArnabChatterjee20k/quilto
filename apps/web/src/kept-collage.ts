@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits } from "@quilto/engine";
-import type { Arrangement, Background, FaceBox, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoCrop, Thumbnail, Tile } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -16,6 +16,19 @@ export interface KeptCollage {
   readonly choices: CollageChoices;
   /** File names in the order of `choices.photoIds`, to name the photos that were not kept in time. */
   readonly photoNames: readonly string[];
+  /** Missing in Freeform once a photo was moved by hand, and in collages that were kept before there was this. */
+  readonly places?: KeptPlaces | undefined;
+}
+
+/** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
+export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "margin"> {
+  readonly canvas: CanvasSize;
+  /** Width over height of each photo, or of the one whose place it took. */
+  readonly shapes: readonly number[];
+  /** Four for each photo, like the engine's. */
+  readonly placements: readonly number[];
+  /** Missing when no photo is turned. */
+  readonly angles?: readonly number[];
 }
 
 /** What is stored of a photo or background image, besides its original. */
@@ -35,6 +48,7 @@ export type ReadCollage =
   | {
     readonly kind: "collage";
     readonly choices: CollageChoices;
+    readonly places?: KeptPlaces | undefined;
     readonly changedAt: number;
     readonly nameOf: ReadonlyMap<string, string>;
     /** Something could not be read and has its usual value. */
@@ -138,7 +152,8 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     choices.photoIds.forEach((id, i) => typeof names[i] === "string" && nameOf.set(id, names[i].slice(0, LONGEST_NAME)));
 
   const inCollage = new Set(choices.photoIds);
-  const placesTaken = swapsAmong(inCollage, choices.placesTaken);
+  // Not always whole swaps: a photo that is made large gives up its place, and the one it was swapped with stays in the large one's shape.
+  const placesTaken = usableEntries(inCollage, choices.placesTaken, (place) => photoIn(inCollage, place));
   const crops = usableEntries(inCollage, choices.crops, photoCrop);
   const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
   isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
@@ -160,14 +175,24 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   const cameWith = (name: "spacesFrom" | "cornersFrom", ...spaces: ("gap" | "margin" | "corners")[]) =>
     (!fields || (typeof fields[name] === "string" && spaces.every((space) => fields[space] === opened[space])) ? opened[name] : null);
   const isOlder = fields && !Object.hasOwn(fields, "spacesFrom");
+  const photoCount = opened.photoIds.length;
+  const asItWas = (gap: CollageChoices["gap"]) => (isOlder && gap === "auto" && formerAutoGap(photoCount) !== gapFor(opened, photoCount) ? formerAutoGap(photoCount) : gap);
+  let places: KeptPlaces | undefined;
+  try {
+    const read = from?.places === undefined ? undefined : keptPlaces(from.places);
+    places = read && { ...read, gap: asItWas(read.gap) };
+  } catch {
+    isRepaired = true;
+  }
   return {
     kind: "collage",
+    places,
     choices: {
       ...opened,
       presetId: isPresetAsStored ? opened.presetId : null,
       spacesFrom: cameWith("spacesFrom", "gap", "margin"),
       cornersFrom: cameWith("cornersFrom", "corners"),
-      gap: isOlder && opened.gap === "auto" && formerAutoGap(opened.photoIds.length) !== gapFor(opened, opened.photoIds.length) ? formerAutoGap(opened.photoIds.length) : opened.gap,
+      gap: asItWas(opened.gap),
     },
     changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
     nameOf,
@@ -184,20 +209,6 @@ function usableEntries<Value>(photoIds: ReadonlySet<string>, entries: Readonly<R
       return [];
     }
   }));
-}
-
-/**
- * The swaps in which every photo is in the collage and has another one's place, and nobody else has that place. When two
- * claim a place, the one whose own place nobody took is wrong.
- */
-function swapsAmong(photoIds: ReadonlySet<string>, placesTaken: Readonly<Record<string, unknown>>): Record<string, string> {
-  let swaps = Object.entries(placesTaken).filter((swap): swap is [string, string] => photoIds.has(swap[0]) && swap[0] !== swap[1]);
-  for (let count = -1; count !== swaps.length; ) {
-    count = swaps.length;
-    const [moved, taken] = [new Set(swaps.map(([id]) => id)), new Set(swaps.map(([, place]) => place))];
-    swaps = swaps.filter(([id, place]) => moved.has(place) && taken.has(id)); // In the end there are as many places as photos.
-  }
-  return Object.fromEntries(swaps);
 }
 
 /** Undefined when a part of it is broken. */
@@ -282,6 +293,12 @@ function photoId(value: unknown): string {
   return value;
 }
 
+function photoIn(inCollage: ReadonlySet<string>, value: unknown): string {
+  const id = photoId(value);
+  if (!inCollage.has(id)) throw new Unreadable();
+  return id;
+}
+
 function photoIds(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > MOST_PHOTOS) throw new Unreadable();
   const read = Array.from(value, photoId);
@@ -334,6 +351,23 @@ function arrangement(value: unknown): Arrangement {
   };
   const { outline: cut, ...rest } = all;
   return { ...rest, ...(cut && { outline: cut }) } as Arrangement;
+}
+
+function keptPlaces(value: unknown): KeptPlaces {
+  const { canvas, layout: chosen, gap, margin, shapes, placements, angles } = fieldsOf(value) ?? {};
+  const { width, height } = fieldsOf(canvas) ?? {};
+  if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
+  const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
+    if (!Array.isArray(from) || from.length !== count) throw new Unreadable();
+    return Array.from(from, (each, i) => number(each, min(i), max));
+  };
+  return {
+    canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
+    layout: layout(chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
+    shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
+    placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
+    ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),
+  };
 }
 
 function outlineFrom(value: unknown): Outline | undefined {
