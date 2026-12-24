@@ -686,7 +686,7 @@ test("a text goes onto one line as soon as it fits, and keeps a width that it wa
 });
 
 test("a dragged text catches at the edge, and Export names one that was pulled over it", async ({ page }) => {
-  const note = page.locator("#cut-note");
+  const note = page.locator("#text-note");
   const openExport = async () => {
     await page.locator("#export").click();
     await expect(page.locator("#save-picture")).toBeVisible();
@@ -712,6 +712,46 @@ test("a dragged text catches at the edge, and Export names one that was pulled o
   await page.getByRole("button", { name: "Show the text" }).click();
   await expect(page.locator("#text-ring")).toBeVisible();
   await expect(page.locator("#collage")).toBeFocused();
+});
+
+test("a text after a title gets a box on the photos, in the title's font and color", async ({ page }) => {
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
+  await startTitle(page);
+  await page.keyboard.type("Lake days");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await page.keyboard.press("Escape");
+  await addText(page, "Mira & Jonas");
+  await expect(page.getByRole("radio", { name: "Box", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "White", exact: true })).toBeChecked();
+  // What someone chooses stays, wherever the text goes.
+  await page.getByRole("radio", { name: "Nothing", exact: true }).click();
+  await page.locator("#collage").focus();
+  const text = await ring(page);
+  await drag(page, text, { x: text.x, y: text.y - 100 });
+  await expect(page.getByRole("radio", { name: "Nothing", exact: true })).toBeChecked();
+});
+
+test("Export names a text that has nearly the background's color", async ({ page }) => {
+  await addText(page, "Mira & Jonas");
+  await page.getByRole("radio", { name: "Nothing" }).click();
+  await page.locator("#collage").focus();
+  const [text, collage] = [await ring(page), await edge(page)];
+  await drag(page, text, { x: text.x, y: collage.y + collage.height - text.height / 2 });
+  await page.keyboard.press("Escape");
+  const note = page.locator("#text-note");
+  const openExport = async () => {
+    await page.locator("#export").click();
+    await expect(page.locator("#save-picture")).toBeVisible();
+  };
+  await openExport();
+  await expect(note).toBeHidden(); // Dark on white.
+  await page.keyboard.press("Escape");
+  await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Exhibition" }).click(); // Dark red.
+  await openExport();
+  await expect(note).toHaveText("“Mira & Jonas” is hard to read on this background.");
+  await page.getByRole("button", { name: "Show the text" }).click();
+  await expect(page.locator("#text-ring")).toBeVisible();
 });
 
 test("an open text offers the colors of new photos as soon as they are found", async ({ page }) => {
