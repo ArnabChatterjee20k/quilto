@@ -369,6 +369,9 @@ test.describe("on a touch screen", () => {
     await expect(message).toBeVisible();
     await press("Redo");
     await expect(message).toBeHidden();
+    await press("Undo"); // A message that is gone stays gone.
+    await expect(page.getByRole("button", { name: "Export", exact: true })).toBeEnabled();
+    await expect(message).toBeHidden();
   });
 
   test("a failed save's message about an earlier collage goes by itself", async ({ page }) => {
