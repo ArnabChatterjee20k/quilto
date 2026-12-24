@@ -1,19 +1,21 @@
 /**
- * Opens the built app on Linux and checks what only its window can get wrong. Needs WebKitWebDriver and a screen, or
+ * Opens the built app on Linux and checks what only its window can get wrong. Needs WebKitWebDriver, Python and a screen, or
  * xvfb-run: xvfb-run npm run check:window -w @quilto/desktop
  * With `debug` it opens the debug app, which must have been built with test/reach-network.js in apps/web/dist.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const PROFILE = process.argv[2] ?? "release";
 const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
 const PORT = await freePort();
+const MARK_BYTES = 100;
 /** Easy to tell apart, also after JPEG changed them a little. */
 const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
 
@@ -147,6 +149,7 @@ try {
 
   // The next day it has to be complete, so that it can be saved without the files.
   await until(isKeptWhole, "the photos were not kept whole");
+  const marks = await Promise.all(paths.map(async (path) => (await readFile(path)).subarray(-MARK_BYTES)));
   await ask("DELETE", session);
   for (const path of [...paths, behind]) await rm(path);
   await open();
@@ -157,6 +160,14 @@ try {
   console.log(`after a restart: saved ${width} pixels wide`);
   await inPage(() => [...document.querySelectorAll<HTMLElement>("[data-small-copies] button")].at(-1)!.click());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 0), "the small copies are still there");
+
+  // Undo ends when the window closes, so nothing of the photos stays on the disk, and there is nothing to ask.
+  expect((await filesWith(marks)).length >= paths.length, "the photos are not found on the disk while they are kept");
+  await inPage(() => document.querySelector<HTMLElement>("#start-over")!.click());
+  execFileSync("python3", [join(import.meta.dirname, "close-window.py")]);
+  await until(() => inPage(() => false).catch(() => true), "the window asks after Start over, or doesn't close");
+  const left = await filesWith(marks);
+  expect(left.length === 0, `after Start over and closing, photos are still in ${left}`);
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
@@ -205,12 +216,18 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
   });
 }
 
+async function filesWith(marks: readonly Buffer[]): Promise<string[]> {
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+  const contents = await Promise.all(files.map((file) => readFile(file).catch(() => Buffer.alloc(0))));
+  return files.filter((_, i) => marks.some((mark) => contents[i]!.includes(mark)));
+}
+
 async function giveFiles(input: string, paths: readonly string[]): Promise<void> {
   const element = Object.values(await ask("POST", `${session}/element`, { using: "css selector", value: input }))[0];
   await ask("POST", `${session}/element/${element}/value`, { text: paths.join("\n") });
 }
 
-/** The path of a new photo in one color, or with a simple face in its middle. */
+/** The path of a new photo in one color, or with a simple face in its middle. After it come bytes that no other file has. */
 async function photoOf(color: readonly number[], name: string, hasFace = false): Promise<string> {
   const jpeg = await inPage(({ fill, hasFace }) => {
     const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
@@ -239,7 +256,7 @@ async function photoOf(color: readonly number[], name: string, hasFace = false):
     return canvas.toDataURL("image/jpeg").split(",")[1]!;
   }, { fill: `rgb(${color})`, hasFace });
   const path = join(folder, name);
-  await writeFile(path, Buffer.from(jpeg, "base64"));
+  await writeFile(path, Buffer.concat([Buffer.from(jpeg, "base64"), randomBytes(MARK_BYTES)]));
   return path;
 }
 

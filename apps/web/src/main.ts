@@ -12,7 +12,7 @@ import type { DropTargets } from "./chosen-files.ts";
 import { clearedIfEmpty, collageFrom, photoReplaced, photosInPlaces, placesAllAnew, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, hasPhotosToLose, looksTheSame, reachablePhotoIds } from "./editing.ts";
+import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { createExporting } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
@@ -28,6 +28,7 @@ import type { FinishedImport } from "./photo-library.ts";
 import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { listenForPress } from "./pointer-press.ts";
+import { removeOwnPictures } from "./picture-file.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
 import { createSettings } from "./settings.ts";
@@ -44,12 +45,20 @@ import { listenForViewInput } from "./view-input.ts";
 const CLOSEST_SCALE = 8;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
+const SAY_CLOSING_AFTER_MS = 1000;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
 const SMALLEST_VISIBLE_PART = 1 / 4;
 /** Part of the free canvas area that a photo should fill while it is cropped. Smaller ones than half of that are shown larger. */
 const CROPPED_PART = 0.6;
+
+declare global {
+  interface Window {
+    /** For a program that shows the page and can wait before it closes, as the desktop app can. */
+    prepareToClose(): Promise<void>;
+  }
+}
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const stage = element("stage");
@@ -179,10 +188,10 @@ function showChange(before: CollageChoices): void {
   requestFrame();
 }
 
-/** Makes sure that all photos of the collage have thumbnails, and those that will come into it. */
+/** Makes sure that all photos of the collage have thumbnails, and those that will come into it. Those are first, because someone waits for that one photo. */
 function loadPhotos(): void {
   const { photoIds, background } = editing.choices;
-  library.show([...photoIds, ...replacements.keys()], background.kind === "photo" ? background.photoId : undefined);
+  library.show([...replacements.keys(), ...photoIds], background.kind === "photo" ? background.photoId : undefined);
 }
 
 const layoutPlaces = createLayoutPlaces();
@@ -231,7 +240,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
     const picture = library.pictureOf(id);
     if (picture) return picture.sample;
   }
-});
+}, () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
@@ -342,6 +351,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const timesBefore = timesStartedOver;
   const chosen = await files;
   await comeBack;
+  if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0 || timesStartedOver !== timesBefore) return;
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
@@ -410,6 +420,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   askBeforeLosing();
 });
 const comeBack = bringBack();
+window.prepareToClose = prepareToClose;
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -507,13 +518,14 @@ function replacePhoto(photoId: string, file: File): void {
 
 /** Puts new photos that can be shown now in their places. */
 function finishReplacing(): void {
-  if (isPressed || editing.history.gesture) return; // The next frame after it tries again.
+  if (isPressed) return; // The next frame after it tries again.
   for (const [newId, goneId] of replacements) {
     if (!library.hasThumbnail(newId)) continue;
+    if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
     if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
-    const picture = library.pictureOf(goneId);
-    editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, picture && picture.width / picture.height));
+    const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
+    editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
     replaced.add(newId);
     picking.noteReplaced(goneId, newId);
     announce("Photo replaced");
@@ -998,10 +1010,23 @@ function showScreen(): void {
   askBeforeLosing();
 }
 
+/** Nothing can be changed or undone after this, so the removed photos go at once. */
+async function prepareToClose(): Promise<void> {
+  document.body.inert = true;
+  addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true }); // The page listens for some everywhere.
+  if (exporting.isSaving) element("cancel-saving").click();
+  const timer = setTimeout(() => {
+    removed.hidden = true;
+    announce(keepingNotes.showClosing(editing.choices.photoIds.length > 0));
+  }, SAY_CLOSING_AFTER_MS);
+  await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);
+  clearTimeout(timer);
+}
+
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
-  // Photos that only undo can bring back are not kept.
-  const wouldLose = exporting.isSaving || (hasPhotosToLose(editing.history) && (keeping.isUnkept || editing.choices.photoIds.length === 0));
+  // After Start over there is nothing to lose: the person wanted it gone.
+  const wouldLose = exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept);
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }

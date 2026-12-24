@@ -81,6 +81,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   isFreeform: yesOrNo,
   arrangement: (value) => (value === null ? null : arrangement(value)),
   keepLayout: yesOrNo,
+  keepsLayoutForFreeform: yesOrNo,
   keepBackground: yesOrNo,
   size: (value) => {
     if (typeof value !== "string") return ownSize(value);

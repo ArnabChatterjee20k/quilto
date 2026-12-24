@@ -57,6 +57,7 @@ export function createSettings(
   editing: Editing, freeform: Freeform, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
   /** A small copy of the first of these photos that has one. */
   sampleOf: (photoIds: readonly string[]) => Thumbnail | undefined,
+  onColorsOpen: () => void,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -87,7 +88,7 @@ export function createSettings(
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
-  const photoColorsPanel = createPhotoColorsPanel(editing, joinDrags, changesInDrags);
+  const photoColorsPanel = createPhotoColorsPanel(editing, joinDrags, changesInDrags, onColorsOpen);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
