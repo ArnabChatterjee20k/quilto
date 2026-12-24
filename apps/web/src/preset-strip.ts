@@ -44,6 +44,8 @@ export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
   requestFrame: () => void, onBackground: () => void,
+  /** The colors of other photos were found. */
+  onColors: () => void,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -288,6 +290,7 @@ export function createPresetStrip(
       if (colorsOf !== from) return;
       colors = found;
     }
+    onColors();
     // A frame may have drawn the previews with the old colors meanwhile.
     isOutdated = true;
     showBusy();

@@ -197,7 +197,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
     if (picture) return picture.sample;
   }
 });
-const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestPreviewFrame, () => backgroundPanel.stopOpening());
+const presetStrip = createPresetStrip(canvas, renderer, editing, freeform, settings.joinDrags, library, backgroundPictures, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
   photoOf,
@@ -269,6 +269,10 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   loadFonts: () => textPicking.loadFonts(),
+  pickPhoto(index) {
+    textPicking.pick(undefined);
+    picking.pick(drawn.ids[index]!);
+  },
 }, announce, () => askBeforeLosing());
 
 listenForFiles(async (files) => {
