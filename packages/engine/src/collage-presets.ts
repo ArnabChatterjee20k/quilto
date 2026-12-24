@@ -12,6 +12,10 @@ export interface CollageLook {
   readonly gap: number;
   readonly margin: number;
   readonly corners: number;
+  /** The arrangement whose own gap and margin these are, by id. Null when the person chose them. `arrangementOf` finds it. */
+  readonly spacesFrom: string | null;
+  /** The same for the corners. */
+  readonly cornersFrom: string | null;
   readonly photoStyle: PhotoStyle;
   readonly background: Background;
 }
@@ -19,8 +23,8 @@ export interface CollageLook {
 /** Backgrounds that Shuffle treats alike. */
 export type Backdrop = BackgroundGroup | "Pattern" | "Wood" | "From photos";
 
-/** `gap` and `corners` are for up to 24 photos. `lookOf` makes the gap smaller along with the photos. */
-export interface CollagePreset extends Omit<CollageLook, "background"> {
+/** `gap`, `margin` and `corners` are for up to 24 photos. `spacesOf` has them for more. */
+export interface CollagePreset extends Omit<CollageLook, "background" | "spacesFrom" | "cornersFrom"> {
   readonly id: string;
   readonly name: string;
   /** Some are made from the photos. */
@@ -36,6 +40,8 @@ export type PhotoBackdrop = "photo-mesh" | "photo-blur";
 export interface PhotosToSuit {
   /** In collage order. */
   readonly ids: readonly string[];
+  /** How many there will be, when some are still being read. */
+  readonly count?: number;
   readonly colors: readonly PhotoColor[];
 }
 
@@ -128,15 +134,47 @@ function colorFromHex(hex: string): Color {
   return [channel(1), channel(3), channel(5), 1];
 }
 
+export function lookOf(preset: Omit<CollagePreset, "name">, photos: PhotosToSuit): CollageLook {
+  const { id, layout, photoStyle, background } = preset;
+  return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos) };
+}
+
+/** With up to this many photos, a preset has its own spaces. */
+const FEW = 24;
+/** From this many on, it leaves no more of the canvas empty than `MOST_EMPTY`. */
+const MANY = 40;
+const MOST_EMPTY = 0.24;
+
 /**
- * Photos get smaller as there are more of them, so from 24 on, gaps shrink along with their sides. Corners don't here:
- * they shrink when they are drawn, however they were chosen.
+ * Wide spaces give a few large photos calm, but around many small ones they look unfinished. Gaps also shrink along with
+ * the photos' sides. Corners don't here: that happens when they are drawn, however they were chosen.
  */
-export function lookOf(preset: Omit<CollagePreset, "id" | "name">, photos: PhotosToSuit): CollageLook {
-  const { layout, margin, corners, photoStyle } = preset;
-  const smaller = Math.min(1, Math.sqrt(24 / Math.max(1, photos.ids.length)));
-  const gap = preset.gap === 0 ? 0 : Math.max(1, Math.round(preset.gap * smaller));
-  return { layout, margin, gap, corners, photoStyle, background: backgroundOf(preset.background, photos) };
+export function spacesOf(preset: Pick<CollagePreset, "layout" | "gap" | "margin" | "corners">, photoCount: number): Pick<CollageLook, "gap" | "margin" | "corners"> {
+  if (photoCount <= FEW) return { gap: preset.gap, margin: preset.margin, corners: preset.corners };
+  let tightest = 1;
+  if (emptyShare(preset, 1) > MOST_EMPTY) {
+    let [fits, step] = [0, 0.5];
+    for (; step > 0.001; step /= 2) if (emptyShare(preset, fits + step) <= MOST_EMPTY) fits += step;
+    tightest = fits;
+  }
+  const tighter = tightest ** Math.min(1, Math.log(photoCount / FEW) / Math.log(MANY / FEW));
+  return {
+    gap: preset.gap === 0 ? 0 : Math.max(1, Math.round(preset.gap * tighter * Math.sqrt(FEW / photoCount))),
+    margin: Math.round(preset.margin * tighter),
+    corners: Math.round(preset.corners * tighter),
+  };
+}
+
+/** About how much of a 3:2 canvas shows no photo when all spaces are `times` as wide. The same for every number of photos from 24 on. */
+function emptyShare({ layout, gap, margin, corners }: Pick<CollagePreset, "layout" | "gap" | "margin" | "corners">, times: number): number {
+  const inside = (1000 - margin * times * 2) * (1000 / 1.5 - margin * times * 2);
+  const cell = Math.sqrt(inside / FEW);
+  // Photos in Scatter overlap, so there is no space between them.
+  const photo = cell - (layout.kind === "scatter" ? 0 : gap * times);
+  const cutOff = (4 - Math.PI) * Math.min(corners * times, photo / 2) ** 2;
+  // Hexagons and circles leave hollows along the edge.
+  const hollows = layout.kind === "honeycomb" || layout.kind === "circles" ? 0.08 : 0;
+  return 1 - (FEW * (photo ** 2 - cutOff)) / (1_000_000 / 1.5) + hollows;
 }
 
 function backgroundOf(background: CollagePreset["background"], { ids, colors }: PhotosToSuit): Background {

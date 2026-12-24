@@ -1,6 +1,6 @@
 import { isSame, placeLayout } from "@quilto/engine";
 import type { Photo, TilePlacements } from "@quilto/engine";
-import { canvasOf, collageFrom } from "./collage-choices.ts";
+import { canvasOf, collageFrom, gapFor } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
@@ -64,7 +64,8 @@ const shapeOf = ({ width, height, placeShape }: Photo) => placeShape ?? width / 
 const goneBy = ({ photoIds, placesTaken, replacedShapes, layout, size, gap, margin }: CollageChoices) => [photoIds, placesTaken, replacedShapes, layout, size, gap, margin];
 
 function isMadeFor(places: KeptPlaces, photos: readonly Photo[], choices: CollageChoices): boolean {
-  return places.shapes.length === photos.length && places.gap === choices.gap && places.margin === choices.margin
+  const drawnGap = (gap: CollageChoices["gap"]) => gapFor({ ...choices, gap }, photos.length); // The presets' previews have a number for "auto".
+  return places.shapes.length === photos.length && drawnGap(places.gap) === drawnGap(choices.gap) && places.margin === choices.margin
     && isSame([places.canvas, places.layout], [canvasOf(choices.size), choices.layout])
     && photos.every((photo, i) => shapeOf(photo) === places.shapes[i]);
 }

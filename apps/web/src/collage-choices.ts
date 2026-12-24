@@ -1,4 +1,4 @@
-import { isSame, noAdjustments } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, noAdjustments, spacesOf } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
@@ -39,6 +39,10 @@ export interface CollageChoices {
   readonly margin: number;
   /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
   readonly corners: number;
+  /** The look that gap and margin came with, a preset or one of Shuffle's, so they can follow the number of photos. Null once the person chose one of the two. */
+  readonly spacesFrom: string | null;
+  /** The same for the corners. */
+  readonly cornersFrom: string | null;
   /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
   readonly photoStyle: PhotoStyle;
   /** The colors of all photos. Presets and Shuffle leave them alone. */
@@ -110,6 +114,8 @@ export const startingChoices: CollageChoices = {
   gap: "auto",
   margin: 56,
   corners: 0,
+  spacesFrom: "gallery",
+  cornersFrom: "gallery",
   photoStyle: {},
   adjustments: noAdjustments,
   background: solid("#ffffff"),
@@ -126,6 +132,13 @@ const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, backgrou
 /** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text on it. */
 export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts"> {
   return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts };
+}
+
+/** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
+export function clearedIfEmpty(left: CollageChoices): CollageChoices {
+  if (left.photoIds.length > 0) return left;
+  const cleared = { ...left, ...withoutPersonalThings(left) };
+  return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
 }
 
 export const widestGap = 50;
@@ -166,8 +179,26 @@ function shrinkFor(photoCount: number): number {
 
 /** The space between photos that is drawn. */
 export function gapFor(choices: CollageChoices, photoCount: number): number {
-  const chosen = choices.gap === "auto" ? Math.max(1, Math.round(14 * shrinkFor(photoCount))) : choices.gap;
+  const chosen = choices.gap === "auto" ? spacesOf(collagePresets[0]!, photoCount).gap : choices.gap;
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
+}
+
+/** What changes with the number of photos: spaces that came with a look become the ones it has for `photoIds`. Those that the person chose stay. */
+export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[]): CollageChoices {
+  const [spaces, corners] = [choices.spacesFrom, choices.cornersFrom].map((id) => {
+    const arrangement = arrangementOf(id);
+    return arrangement && spacesOf(arrangement, photoIds.length);
+  });
+  return {
+    ...choices, photoIds,
+    ...(spaces ? { margin: spaces.margin, gap: choices.gap === "auto" ? "auto" : spaces.gap } : {}),
+    ...(corners ? { corners: corners.corners } : {}),
+  };
+}
+
+/** What "auto" was before looks had spaces for many photos. */
+export function formerAutoGap(photoCount: number): number {
+  return Math.max(1, Math.round(14 * shrinkFor(photoCount)));
 }
 
 /** How round the corners are drawn. */
@@ -220,7 +251,7 @@ export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<stri
   });
   for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
   return {
-    ...choices, photoIds: left, lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    ...withSpacesFor(choices, left), lockedPhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
     crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
   };
 }
