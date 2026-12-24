@@ -15,6 +15,7 @@ import { createCollageKeeping } from "./collage-keeping.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
+import { createShowEverybody } from "./everybody.ts";
 import { createExporting } from "./exporting.ts";
 import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
@@ -249,7 +250,8 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
 })));
-const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
+const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, showEverybody, announce, requestPreviewFrame, () => backgroundPanel.stopOpening(), requestFrame);
 const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);

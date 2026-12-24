@@ -1,6 +1,7 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, spacesOf } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
+import type { Swap } from "./cut-faces.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import { coloredTitle, placeTitle } from "./title-strip.ts";
@@ -395,6 +396,19 @@ export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhot
     // Without the only one, any photo can be the large one after a Shuffle again.
     largePhotoIds: largePhotoIds.length > 1 ? traded(largePhotoIds) : largePhotoIds.filter((id) => id !== first && id !== second),
   };
+}
+
+/** The choices after these swaps, one after the other. `arrangement` is where the photos are now, in Freeform. */
+export function withSwaps(choices: CollageChoices, swaps: readonly Swap[], arrangement: Arrangement | undefined): CollageChoices {
+  if (!arrangement) return swaps.reduce((swapped, [first, second]) => ({ ...swapped, ...photosSwapped(swapped, first, second) }), choices);
+  const ids = new Map(arrangement.tiles.map(({ photoId }) => [photoId, photoId])); // By the tile, whose photo it was at first.
+  const tileOf = new Map(ids);
+  for (const [first, second] of swaps) {
+    const [firstTile, secondTile] = [tileOf.get(first)!, tileOf.get(second)!];
+    ids.set(firstTile, second).set(secondTile, first);
+    tileOf.set(first, secondTile).set(second, firstTile);
+  }
+  return { ...choices, arrangement: { ...arrangement, tiles: arrangement.tiles.map((tile) => (ids.get(tile.photoId) === tile.photoId ? tile : { ...tile, photoId: ids.get(tile.photoId)! })) } };
 }
 
 /**
