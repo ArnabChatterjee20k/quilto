@@ -2,7 +2,8 @@ import { photoColors } from "@quilto/engine";
 import type { Background, CanvasSize, PhotoColor, Thumbnail } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
-import { sampleOf } from "./photo-sample.ts";
+import { bitmapOf, sampleOf } from "./photo-sample.ts";
+import { copyForGraphicsCard } from "./picture-copy.ts";
 
 /** A decoded picture for the background, upright. `width` and `height` are the original's. */
 export interface DecodedPicture {
@@ -61,9 +62,8 @@ async function decode(file: File): Promise<DecodedPicture> {
   try {
     const { width, height } = original;
     const scale = Math.min(1, BACKGROUND_PICTURE_SIZE / Math.max(width, height));
-    const bitmap = await createImageBitmap(original, {
-      resizeWidth: Math.max(1, Math.round(width * scale)), resizeHeight: Math.max(1, Math.round(height * scale)), resizeQuality: "high",
-    });
+    const sideOf = (side: number) => Math.max(1, Math.round(side * scale));
+    const bitmap = copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
     return { bitmap, width, height, sample: sampleOf(bitmap) };
   } finally {
     original.close();
@@ -71,9 +71,8 @@ async function decode(file: File): Promise<DecodedPicture> {
 }
 
 /** Drawn by the collage's own renderer, so a swatch can't look different from what it stands for. */
-async function drawSwatch({ background, canvas, picture }: Extract<BackgroundRequest, { task: "draw swatch" }>): Promise<ImageBitmap> {
-  const bitmap = picture ? await createImageBitmap(new ImageData(new Uint8ClampedArray(picture.sample.pixels), picture.sample.width, picture.sample.height)) : undefined;
-  // From here on nothing waits, so two swatches can't mix.
+function drawSwatch({ background, canvas, picture }: Extract<BackgroundRequest, { task: "draw swatch" }>): ImageBitmap {
+  const bitmap = picture && bitmapOf(picture.sample);
   swatchCanvas ??= new OffscreenCanvas(SWATCH_SIZE, SWATCH_SIZE);
   // It only uses what both kinds of canvas have.
   swatchRenderer ??= createRenderer(swatchCanvas as unknown as HTMLCanvasElement, { showsCheckerboard: true, onRestored() {} });

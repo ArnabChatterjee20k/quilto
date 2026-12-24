@@ -1,6 +1,7 @@
 import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, SwatchPicture } from "./background-worker.ts";
+import { bitmapOf } from "./photo-sample.ts";
 
 /** What it needs to know about the photos in the collage. */
 export interface BackgroundPhotos {
@@ -108,7 +109,7 @@ export function createBackgroundPictures(
     }
     const small = pictureOf(background);
     // The small copy is there at once and, blurred, looks nearly the same.
-    if (small) give(await createImageBitmap(new ImageData(new Uint8ClampedArray(small.sample.pixels), small.sample.width, small.sample.height)), small);
+    if (small) give(bitmapOf(small.sample), small);
     if (asked !== request) return;
     const decoded = await read(kind === "image" ? images.get(id)!.file : photos.fileOf(id), () => asked === request);
     if (decoded) give(decoded.bitmap, decoded);

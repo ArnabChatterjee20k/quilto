@@ -1,5 +1,6 @@
 import type { Background } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
+import { copyForGraphicsCard } from "./picture-copy.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 
 /** Longest side of what the graphics card draws at once. Every device can draw this. */
@@ -89,14 +90,13 @@ export async function createPictureBackground(
   };
 }
 
-/** Closes the original when it makes a smaller copy. */
+/** At most the original's size. Closes the original. */
 function shrink(original: ImageBitmap, scale: number): ImageBitmap {
-  if (scale >= 1) return original;
-  const canvas = new OffscreenCanvas(Math.max(1, Math.floor(original.width * scale)), Math.max(1, Math.floor(original.height * scale)));
-  const context = canvas.getContext("2d");
-  if (!context) throw new RangeError("No memory for the background's picture");
-  context.imageSmoothingQuality = "high";
-  context.drawImage(original, 0, 0, canvas.width, canvas.height);
-  original.close();
-  return canvas.transferToImageBitmap();
+  const { width, height } = original;
+  const sideOf = (side: number) => Math.max(1, Math.floor(side * Math.min(1, scale)));
+  try {
+    return copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
+  } finally {
+    original.close();
+  }
 }
