@@ -1,6 +1,6 @@
 import { beginGesture, endGesture, isSame, recordEdit, redo, startHistory, undo } from "@quilto/engine";
 import type { CollageText, EditHistory, EditStep, Tile } from "@quilto/engine";
-import { hasSameLook, withoutPersonalThings, withoutPhotos } from "./collage-choices.ts";
+import { clearedIfEmpty, hasSameLook, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 
 /** The person's choices, and every change to them with undo and redo. */
@@ -46,7 +46,13 @@ export function createEditing(start: CollageChoices, onChange: (before: CollageC
     change(label, changed) {
       if (isCancelled) onChange(history.current); // So the control goes back to the value in use.
       else {
-        const next = { ...history.current, ...changed };
+        // A length without the look it came with is the person's own.
+        const next: CollageChoices = {
+          ...history.current,
+          ...("gap" in changed || "margin" in changed ? { spacesFrom: null } : {}),
+          ...("corners" in changed ? { cornersFrom: null } : {}),
+          ...changed,
+        };
         const isFromPreset = changed.presetId !== undefined || hasSameLook(history.current, next);
         moveTo(recordEdit(history, isFromPreset ? next : { ...next, presetId: null }, label));
       }
@@ -93,9 +99,7 @@ function historyWithoutPhotos({ current, undoSteps, redoSteps, gesture }: EditHi
   const without = (choices: CollageChoices) => {
     if (!choices.photoIds.some((id) => goneIds.has(id))) return choices;
     if (!known.has(choices)) {
-      const left = withoutPhotos(choices, goneIds);
-      const emptied = { ...left, ...withoutPersonalThings(left) };
-      known.set(choices, left.photoIds.length > 0 ? left : hasSameLook(left, emptied) ? emptied : { ...emptied, presetId: null });
+      known.set(choices, clearedIfEmpty(withoutPhotos(choices, goneIds)));
     }
     return known.get(choices)!;
   };
@@ -167,6 +171,7 @@ export function looksTheSame(one: CollageChoices, other: CollageChoices): boolea
   const unseen: CollageChoices = {
     ...other,
     lockedPhotoIds: one.lockedPhotoIds, enlargedPhotoId: one.enlargedPhotoId, keepLayout: one.keepLayout, keepBackground: one.keepBackground, presetId: one.presetId,
+    spacesFrom: one.spacesFrom, cornersFrom: one.cornersFrom,
   };
   return (Object.keys(unseen) as (keyof CollageChoices)[]).every((key) => one[key] === unseen[key]);
 }
