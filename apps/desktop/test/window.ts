@@ -1,22 +1,35 @@
 /**
  * Opens the built app on Linux and checks what only its window can get wrong. Needs WebKitWebDriver and a screen, or
  * xvfb-run: xvfb-run npm run check:window -w @quilto/desktop
+ * With `debug` it opens the debug app, which must have been built with test/reach-network.js in apps/web/dist.
  */
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const APP = resolve(import.meta.dirname, "../src-tauri/target", process.argv[2] ?? "release", "quilto-desktop");
+const PROFILE = process.argv[2] ?? "release";
+const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
 const PORT = 4478;
 /** Easy to tell apart, also after JPEG changed them a little. */
 const COLORS = [[208, 32, 32], [32, 80, 208], [32, 160, 64], [208, 160, 32], [128, 32, 192], [32, 176, 176]] as const;
+
+declare global {
+  interface Window {
+    savedFile?: Blob;
+  }
+}
 
 const folder = await mkdtemp(join(tmpdir(), "quilto-window-"));
 const driver = spawn("WebKitWebDriver", [`--port=${PORT}`], {
   stdio: "ignore",
   env: { ...process.env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder },
 });
+/** Counts who reaches it. A real site could also be out of reach because this computer is offline. */
+let visits = 0;
+const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
 let session = "";
 const problems: string[] = [];
 const expect = (isRight: boolean, problem: string) => void (isRight || problems.push(problem));
@@ -29,19 +42,8 @@ try {
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
   const paths = [];
-  for (const [i, color] of COLORS.entries()) {
-    const jpeg = await inPage((fill) => {
-      const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
-      const context = canvas.getContext("2d")!;
-      context.fillStyle = fill;
-      context.fillRect(0, 0, 1600, 1200);
-      return canvas.toDataURL("image/jpeg").split(",")[1]!;
-    }, `rgb(${color})`);
-    paths.push(join(folder, `${i}.jpg`));
-    await writeFile(paths[i]!, Buffer.from(jpeg, "base64"));
-  }
-  const input = Object.values(await ask("POST", `${session}/element`, { using: "css selector", value: "#choose-photos" }))[0];
-  await ask("POST", `${session}/element/${input}/value`, { text: paths.join("\n") });
+  for (const [i, color] of COLORS.entries()) paths.push(await photoOf(color, `${i}.jpg`));
+  await giveFiles("#choose-photos", paths);
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
   const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
@@ -50,9 +52,64 @@ try {
   const stored = await inPage(async () => (await navigator.storage.getDirectory()).kind);
   expect(stored === "directory", "there is no private storage");
 
+  // WebKitGTK has WebGL2 only on the page, so the page has to draw all that isn't a plain color.
+  await inPage(() => {
+    document.querySelector<HTMLElement>("aside details:has(#background-tab) > summary")!.click();
+    window.saveFile = async (file) => void Object.assign(window, { savedFile: file });
+  });
+  const behind = await photoOf([240, 200, 40], "behind.jpg");
+  for (const [tab, colors] of [["gradient", undefined], ["pattern", undefined], ["photo", COLORS], ["image", [[240, 200, 40]]]] as const) {
+    await inPage((name) => document.querySelector<HTMLElement>(`#background-tab [value=${name}]`)!.click(), tab);
+    if (tab === "image") await giveFiles("#background-file", [behind]);
+    await until(() => inPage(() => {
+      const swatches = [...document.querySelectorAll<HTMLCanvasElement>("#background-choices canvas")];
+      return swatches.length > 0 && swatches.every((canvas) => canvas.getContext("2d")!.getImageData(48, 48, 1, 1).data[3]! > 0);
+    }), `a swatch in the tab ${tab} stays empty`);
+    const { shown, saved, width, took } = await inPage(async () => {
+      const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+      const input = document.querySelector<HTMLInputElement>("#background-choices input")!;
+      input.click();
+      await wait(500);
+      const swatch = input.closest("label")!.querySelector("canvas")!;
+      const shown = [...swatch.getContext("2d")!.getImageData(0, 0, swatch.width, swatch.height).data];
+      document.querySelector<HTMLElement>("#export")!.click();
+      await wait(500);
+      const start = performance.now();
+      document.querySelector<HTMLElement>("#save-picture")!.click();
+      while (!("savedFile" in window)) {
+        if (performance.now() - start > 50_000) throw new Error(`Nothing was saved: ${document.querySelector("#saving-result-text")!.textContent}`);
+        await wait(100);
+      }
+      const took = performance.now() - start;
+      const picture = await createImageBitmap(window.savedFile as Blob);
+      delete window.savedFile;
+      const context = Object.assign(document.createElement("canvas"), { width: picture.width, height: 100 }).getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(picture, 0, 0);
+      const inMargin = [1, 20, 40, 60, 80].flatMap((row) => [...context.getImageData(0, row, picture.width, 1).data]);
+      return { shown, saved: inMargin, width: picture.width, took: Math.round(took) };
+    });
+    console.log(`${tab}: saved ${width} pixels wide in ${took} ms`);
+    const seenInSwatch: readonly (readonly number[])[] = colors ?? pixelsOf(shown);
+    const wrong = pixelsOf(saved).filter((pixel) => !seenInSwatch.some((color) => isNear(pixel, color)));
+    expect(wrong.length === 0, `the saved ${tab} has ${wrong.length} pixels in other colors, such as rgb(${wrong[0]})`);
+    if (!colors) expect(new Set(pixelsOf(saved).map(String)).size > 1, `the saved ${tab} has only one color`);
+  }
+
   // What the page must not be able to do.
-  const reached = await inPage(() => fetch("https://example.com/", { mode: "no-cors" }).then(() => true, () => false));
-  expect(!reached, "the page reached the network");
+  const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+  await inPage((url) => fetch(url, { mode: "no-cors" }).then(() => {}, () => {}), address);
+  expect(visits === 0, "the page reached the network");
+  const worker = await inPage((url) => new Promise<string>((tell) => {
+    const started = new Worker("/reach-network.js");
+    started.onmessage = ({ data }) => tell(data);
+    started.onerror = () => tell("not started");
+    started.postMessage(url);
+  }), address);
+  if (PROFILE === "debug") expect(worker === "refused", `the worker that tries the network: ${worker}`);
+  expect(visits === 0, "a worker reached the network");
+  const rulesOf = (path: string) => inPage(async (at) => (await fetch(at)).headers.get("content-security-policy") ?? "", path);
+  const scripts = await inPage(() => performance.getEntriesByType("resource").map(({ name }) => name).filter((name) => name.endsWith(".js")));
+  for (const path of ["/", ...scripts]) expect((await rulesOf(path)).includes("connect-src 'self'"), `${path} comes without the rules`);
   for (const command of ["plugin:dialog|open", "plugin:dialog|save", "plugin:event|listen", "plugin:window|close"]) {
     const answer = await inPage((name) => (window as any).__TAURI_INTERNALS__.invoke(name, {}).then(() => "allowed", String), command);
     expect(answer.includes("not allowed"), `${command} is not refused: ${answer}`);
@@ -63,6 +120,7 @@ try {
 } finally {
   if (session) await ask("DELETE", session).catch(() => {});
   driver.kill();
+  site.close();
   await rm(folder, { recursive: true, force: true });
 }
 for (const problem of problems) console.error(`FAIL ${problem}`);
@@ -74,6 +132,25 @@ async function ask(method: string, path: string, body?: object): Promise<any> {
   const { value } = (await response.json()) as { value: any };
   if (value?.error) throw new Error(`${value.error}: ${value.message}`);
   return value;
+}
+
+async function giveFiles(input: string, paths: readonly string[]): Promise<void> {
+  const element = Object.values(await ask("POST", `${session}/element`, { using: "css selector", value: input }))[0];
+  await ask("POST", `${session}/element/${element}/value`, { text: paths.join("\n") });
+}
+
+/** The path of a new photo in one color. */
+async function photoOf(color: readonly number[], name: string): Promise<string> {
+  const jpeg = await inPage((fill) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = fill;
+    context.fillRect(0, 0, 1600, 1200);
+    return canvas.toDataURL("image/jpeg").split(",")[1]!;
+  }, `rgb(${color})`);
+  const path = join(folder, name);
+  await writeFile(path, Buffer.from(jpeg, "base64"));
+  return path;
 }
 
 /** Runs the function in the page, so it can use nothing from here but its input. */
@@ -90,8 +167,15 @@ async function until(isTrue: () => Promise<boolean>, problem: string): Promise<v
 }
 
 function nearest(color: readonly number[]): number {
-  const distance = (other: readonly number[]) => Math.max(...other.map((part, i) => Math.abs(part - color[i]!)));
-  return COLORS.findIndex((other) => distance(other) <= 12);
+  return COLORS.findIndex((other) => isNear(color, other));
+}
+
+function isNear(color: readonly number[], other: readonly number[]): boolean {
+  return other.every((part, i) => Math.abs(part - color[i]!) <= 12);
+}
+
+function pixelsOf(rgba: readonly number[]): number[][] {
+  return Array.from({ length: rgba.length / 4 }, (_, i) => rgba.slice(i * 4, i * 4 + 3));
 }
 
 /** The numbers in COLORS that cover at least 1% of a screenshot. */

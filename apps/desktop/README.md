@@ -2,7 +2,9 @@
 
 A window made with [Tauri](https://tauri.app) that shows the built web app. The web app has no code for it: `src-tauri/src/page.js` gives the page a `saveFile`, which `apps/web/src/save-file.ts` uses when it is there.
 
-The page can do one thing more than in a browser: write one picture to the file that the person picked in the system's dialog. It can't open another site or reach the network. The rules are in `src-tauri/capabilities/main.json` and in `csp` in `src-tauri/tauri.conf.json`.
+So far the app was only started on Linux. The installers for Mac and Windows were built, but nobody has opened the app on either yet.
+
+The page can do one thing more than in a browser: write one picture to the file that the person picked in the system's dialog. Its rules don't let it or its workers open another site or reach the network, which `test/window.ts` checks on Linux. The rules are in `src-tauri/capabilities/main.json` and in `csp` in `src-tauri/tauri.conf.json`.
 
 ## Build it
 

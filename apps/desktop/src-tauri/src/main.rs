@@ -4,6 +4,7 @@
 mod linux;
 mod picture_file;
 
+use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
@@ -18,12 +19,22 @@ fn main() {
             picture_file::discard_picture
         ])
         .setup(|app| {
+            let security = &app.config().app.security;
+            let rules = HeaderValue::from_str(&security.csp.as_ref().ok_or("no rules for the page")?.to_string())?;
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Quilto")
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(360.0, 480.0)
                 .initialization_script(include_str!("page.js"))
                 .on_navigation(is_own_page)
+                // A worker follows the rules of its own file, not the page's. The page's are more exact already.
+                .on_web_resource_request(move |_, response| {
+                    response
+                        .headers_mut()
+                        .entry(CONTENT_SECURITY_POLICY)
+                        .or_insert(rules.clone());
+                })
+                .on_download(|_, _| false)
                 .on_new_window(|_, _| NewWindowResponse::Deny);
             #[cfg(target_os = "linux")]
             linux::prepare(&builder.build()?)?;
@@ -43,5 +54,24 @@ fn is_own_page(url: &Url) -> bool {
     } else {
         ("tauri", "localhost")
     };
-    (url.scheme(), url.host_str()) == (own.0, Some(own.1))
+    (url.scheme(), url.host_str(), url.port()) == (own.0, Some(own.1), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stays_on_its_own_page() {
+        let own = if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let is_own = |address: String| is_own_page(&Url::parse(&address).unwrap());
+        assert!(is_own(format!("{own}/index.html")));
+        assert!(!is_own(format!("{own}:8080/")));
+        assert!(!is_own("https://example.com/".into()));
+        assert!(!is_own("file:///".into()));
+    }
 }
