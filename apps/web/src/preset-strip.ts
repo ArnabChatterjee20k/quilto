@@ -135,7 +135,7 @@ export function createPresetStrip(
 
   function drawNext(): boolean {
     // With Keep layout on, previews follow the sliders, but only once they are let go.
-    if (!isOutdated || pause !== undefined || editing.history.gesture) return false;
+    if (!isOutdated || editing.history.gesture) return false;
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
     if (!strip.checkVisibility()) {
       findColorsForTexts();
@@ -158,6 +158,8 @@ export function createPresetStrip(
       void findColors(samples);
       return false;
     }
+    // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
+    if (pause !== undefined) return false;
     const places = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => shown.crops[id])]);
     for (const preview of previews) {
       const choices = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
