@@ -234,9 +234,10 @@ test("during an import, the new photo is read before the ones that still wait", 
   await expect(page.locator("#photo-count")).toHaveText("86 photos");
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
-  await replaceWith(page, await photo(page, white, 300, 200));
-  await expect(page.locator("#status")).toHaveText("Replacing the photo");
+  for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowRight"); // To one that is still on its way itself.
   const ring = await ringBox(page);
+  await replaceWith(page, await photo(page, white, 200, 500));
+  await expect(page.locator("#status")).toHaveText("Replacing the photo");
   // First come those that were being read already. No more than six are at once.
   for (let come = 0; come < 2; come++) {
     await expect.poll(() => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length)).toBeGreaterThan(0);
