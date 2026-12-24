@@ -186,6 +186,7 @@ const savingMessages = [element("saving"), element("saving-result")];
 const makeRoomForSaving = () => {
   if (isPressed) return; // The collage must not move under a drag.
   savingRowHeight = Math.max(...savingMessages.map((message) => message.offsetHeight)); // 0 while hidden.
+  stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
 const roomForSaving = new ResizeObserver(makeRoomForSaving);
@@ -231,7 +232,7 @@ function startOver(): void {
   skipped.hidden = true;
   viewIsFitted = true;
   editing.change("Start over", { photoIds: [], lockedPhotoIds: [], background: backgroundWithoutPhotos(editing.choices) });
-  exporting.dismissResult();
+  exporting.startOver();
   removed.hidden = false;
   announce("All photos removed");
   showScreen();
