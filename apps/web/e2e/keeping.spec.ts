@@ -478,6 +478,7 @@ test("a collage is called by its first text, or by its title", async ({ page }) 
   await expect(page.locator("#kept-collages strong")).toHaveText("Our year 2026");
   await page.locator(".kept-collage").click();
   await expectPhotos(page, 1);
+  await section(page, "Text");
   await page.locator("#add-title").click();
   await page.keyboard.type("Lisbon");
   await page.locator("#new-collage").click();
@@ -1463,6 +1464,7 @@ test("a collage with a title from older layout rules looks the same in every vis
   await kept(page);
   const untitled = await screenshotOf(page);
   await page.locator("#text-section > summary").click();
+  await section(page, "Text");
   await page.locator("#add-title").click();
   await page.keyboard.type("Mira & Jonas");
   await page.keyboard.press("Escape");
