@@ -14,7 +14,7 @@ function setUp() {
   let missing: SharperCopy[] = [];
   const listeners = new Map<string, (event: { buttons: number; isTrusted: boolean }) => void>();
   vi.stubGlobal("addEventListener", (type: string, listener: (event: { buttons: number; isTrusted: boolean }) => void) => listeners.set(type, listener));
-  const state = { isImporting: false, asked: 0, uploaded: [] as number[], closed: [] as number[] };
+  const state = { isImporting: false, isBringingBack: false, asked: 0, uploaded: [] as number[], closed: [] as number[] };
   const waiting: { request: CopyRequest; done(bitmap: ImageBitmap | null): void }[] = [];
   const renderer = {
     updateSharperCopies: () => (state.asked++, missing),
@@ -32,7 +32,7 @@ function setUp() {
       return waiting.length;
     },
   };
-  const photos = { get isImporting() { return state.isImporting; }, fileOf: (id: string) => new File([], id) };
+  const photos = { get isImporting() { return state.isImporting; }, get isBringingBack() { return state.isBringingBack; }, fileOf: (id: string) => new File([], id) };
   const sharper = createSharperPhotos(renderer, photos, decoder, () => {});
   return {
     sharper, state,
@@ -61,6 +61,20 @@ test("asks once everything has been still for a moment, not while something move
   expect(waiting()).toEqual([]);
 });
 
+test("is done when nothing is missing any more, until something moves", () => {
+  const { sharper, miss, finish } = setUp();
+  miss(copyOf("a", 1));
+  sharper.postpone();
+  vi.advanceTimersByTime(STILL);
+  expect(sharper.isDone).toBe(false);
+  finish();
+  expect(sharper.isDone).toBe(false);
+  sharper.uploadNext();
+  expect(sharper.isDone).toBe(true);
+  sharper.postpone();
+  expect(sharper.isDone).toBe(false);
+});
+
 test("waits for a drag to end, and for an import", () => {
   const { sharper, state, point } = setUp();
   point("pointerdown", 1);
@@ -74,6 +88,19 @@ test("waits for a drag to end, and for an import", () => {
   sharper.postpone();
   vi.advanceTimersByTime(STILL);
   expect(state.asked).toBe(1);
+});
+
+test("waits for thumbnails that are brought back, and goes on by itself", () => {
+  const { sharper, state } = setUp();
+  state.isBringingBack = true;
+  sharper.postpone();
+  vi.advanceTimersByTime(STILL * 5);
+  expect(state.asked).toBe(0);
+  expect(sharper.isDone).toBe(false);
+  state.isBringingBack = false;
+  vi.advanceTimersByTime(STILL);
+  expect(state.asked).toBe(1);
+  expect(sharper.isDone).toBe(true);
 });
 
 test("a touch that the browser takes over counts as let go", () => {

@@ -8,6 +8,8 @@ const STILL_MS = 150;
 /** What it needs to know about the photos in the collage. */
 export interface SharpenedPhotos {
   readonly isImporting: boolean;
+  /** Thumbnails are on their way again. Without them, no photo seems to need a sharper copy. */
+  readonly isBringingBack: boolean;
   fileOf(photoId: string): File;
 }
 
@@ -22,6 +24,8 @@ export interface SharperPhotos {
   tryAgain(): void;
   /** Copies one finished bitmap to the GPU. Returns whether there are more for the next frames. */
   uploadNext(): boolean;
+  /** Whether nothing gets sharper any more, unless something changes. */
+  readonly isDone: boolean;
 }
 
 export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos, decoder: PhotoDecoder, requestFrame: () => void): SharperPhotos {
@@ -31,11 +35,13 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isStill = false;
   let isPressed = false;
+  let isDone = false;
 
   function askWhenStill(): void {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (isPressed || photos.isImporting) return; // Letting go and the end of the import start this again.
+      if (photos.isBringingBack) return askWhenStill();
       isStill = true;
       ask();
     }, STILL_MS);
@@ -48,7 +54,8 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
       missing.filter(({ request }) => !isFinished.has(request)).map((copy) => ({ photoId: copy.photoId, file: photos.fileOf(copy.photoId), copy })),
       receive,
     );
-    if (missing.length === 0) performance.mark("photos-sharp"); // For the benchmark and the tests.
+    isDone = missing.length === 0;
+    if (isDone) performance.mark("photos-sharp"); // For the benchmark and the tests.
     requestFrame(); // Asking also lets go of copies.
   }
 
@@ -69,7 +76,7 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
 
   function postpone(): void {
     if (isStill) decoder.makeSharperCopies([], receive);
-    isStill = false;
+    isStill = isDone = false;
     askWhenStill();
   }
 
@@ -79,6 +86,9 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
   });
 
   return {
+    get isDone() {
+      return isDone;
+    },
     postpone,
     tryAgain() {
       unreadableIds.clear();

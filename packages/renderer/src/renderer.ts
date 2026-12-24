@@ -94,6 +94,8 @@ export interface Renderer {
    * first used, which can take a second. Call it when the controls for the colors come in sight. Again does nothing.
    */
   prepareAdjustments(): Promise<void>;
+  /** The same for shadows and frames. */
+  prepareStyles(): Promise<void>;
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
   /**
@@ -219,8 +221,8 @@ export function createRenderer(
   warmUp(gl, plainResources);
   /** Each is built when it is first drawn. Plain photos are always first. */
   let resources = new Map<PhotoProgram, Resources>([["plain", plainResources]]);
-  /** Linked ahead of time by `prepareAdjustments`, until something is drawn with it. */
-  let startedAdjusted: StartedProgram | undefined;
+  /** Linked ahead of time by `prepare`, until something is drawn with them. */
+  const startedPrograms = new Map<PhotoProgram, StartedProgram>();
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
@@ -528,19 +530,20 @@ export function createRenderer(
   function resourcesFor(kind: PhotoProgram): Resources {
     let found = resources.get(kind);
     if (found) return found;
-    found = createResources(gl!, kind, kind === "adjusted" ? startedAdjusted : undefined);
-    if (kind === "adjusted") startedAdjusted = undefined;
+    found = createResources(gl!, kind, startedPrograms.get(kind));
+    startedPrograms.delete(kind);
     resources.set(kind, found);
     return found;
   }
 
   /** Outside the element: the browser then has nothing to put on the screen, and doesn't wait for the graphics. */
-  async function prepareAdjustments(): Promise<void> {
-    if (disposed || gl!.isContextLost() || resources.has("adjusted") || startedAdjusted) return;
-    const started = (startedAdjusted = startPhotoProgram(gl!, "adjusted"));
+  async function prepare(kind: PhotoProgram): Promise<void> {
+    if (disposed || gl!.isContextLost() || resources.has(kind) || startedPrograms.has(kind)) return;
+    const started = startPhotoProgram(gl!, kind);
+    startedPrograms.set(kind, started);
     const parallel = gl!.getExtension("KHR_parallel_shader_compile");
     // A change that comes first takes it over, and a lost context ends it.
-    const isStillNeeded = () => startedAdjusted === started && !disposed && !gl!.isContextLost();
+    const isStillNeeded = () => startedPrograms.get(kind) === started && !disposed && !gl!.isContextLost();
     while (parallel && isStillNeeded() && !gl!.getProgramParameter(started.program, parallel.COMPLETION_STATUS_KHR)) await pause();
     if (!isStillNeeded()) return;
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
@@ -550,7 +553,7 @@ export function createRenderer(
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     gl!.viewport(0, 0, WARM_UP_SIZE, WARM_UP_SIZE);
     gl!.disable(gl!.SCISSOR_TEST);
-    warmUp(gl!, resourcesFor("adjusted"));
+    warmUp(gl!, resourcesFor(kind));
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.deleteFramebuffer(framebuffer);
     gl!.deleteRenderbuffer(pixels);
@@ -664,7 +667,7 @@ export function createRenderer(
 
   function onContextRestored(): void {
     resources = new Map([["plain", createResources(gl!, "plain")]]);
-    startedAdjusted = undefined;
+    startedPrograms.clear();
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunks = [];
     isFull = false;
@@ -813,7 +816,8 @@ export function createRenderer(
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    prepareAdjustments,
+    prepareAdjustments: () => prepare("adjusted"),
+    prepareStyles: () => prepare("styled"),
 
     draw,
 

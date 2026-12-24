@@ -464,4 +464,29 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     await loseAndRestore(stage);
     expectSame(stage.pixels(), before);
   },
+
+  async "preparing shadows and frames changes nothing on screen, the first style then builds nothing, and a lost context meanwhile does no harm"() {
+    const placements = grid(4, 2, 30, 26, 4);
+    const greenPhotos = async () => {
+      const stage = openStage(70, 60);
+      for (const id of ids(4)) await stage.set(id, photo(16, 16, () => GREEN));
+      return stage;
+    };
+    const style = { shadow: SHADOW, frame: PAPER };
+    const styled = show(await greenPhotos(), style, placements);
+    const stage = await greenPhotos();
+    const plain = show(stage, {}, placements);
+    const calls = countCalls(stage.gl, ["linkProgram"]);
+    await stage.renderer.prepareStyles();
+    await stage.renderer.prepareStyles();
+    expectSame(show(stage, {}, placements), plain);
+    expectSame(show(stage, style, placements), styled);
+    expectEqual(calls.linkProgram, 1, "programs");
+    const other = await greenPhotos();
+    const lost = other.renderer.prepareStyles();
+    await loseAndRestore(other, () => other.renderer.prepareStyles());
+    await lost;
+    await other.renderer.prepareStyles();
+    expectSame(show(other, style, placements), styled);
+  },
 };

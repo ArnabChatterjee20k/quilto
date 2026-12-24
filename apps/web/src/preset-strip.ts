@@ -56,6 +56,8 @@ export function createPresetStrip(
   requestFrame: () => void, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
+  /** While this is true, a preview could hold up the collage. Afterwards a frame is needed. */
+  mustWait: () => boolean,
 ): PresetStrip {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
@@ -225,6 +227,7 @@ export function createPresetStrip(
       findColorsForTexts();
       return;
     }
+    if (mustWait()) return;
     // Nothing can be drawn now. The frame after that changes comes back here.
     if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
