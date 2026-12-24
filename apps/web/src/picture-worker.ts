@@ -1,7 +1,12 @@
 import { PictureEncoder } from "../../../crates/imaging/web/picture-encoder.ts";
 import imagingUrl from "../../../crates/imaging/web/quilto_imaging.wasm?url";
-import { drawPicture, UnreadablePhotos } from "./picture-drawing.ts";
+import { drawPicture } from "./picture-drawing.ts";
 import { openPictureFile } from "./picture-file.ts";
+import { MissingFont, problemOf } from "./picture-problem.ts";
+import type { PictureProblem } from "./picture-problem.ts";
+import { openTilesOnPage } from "./page-tiles.ts";
+import { hasWebGL } from "./picture-tiles.ts";
+import type { OpenTiles } from "./picture-tiles.ts";
 import { pictureSize } from "./picture.ts";
 import { readFontFiles } from "./text-fonts.ts";
 import type { Picture, PictureChoices } from "./picture.ts";
@@ -20,17 +25,17 @@ export type PictureNews =
   | { readonly progress: number }
   /** Complete. Without a `file`, it is on disk. */
   | { readonly file: Blob | undefined }
-  | { readonly problem: PictureProblem };
+  | { readonly problem: PictureProblem }
+  /** This worker has no WebGL2. The page draws the tiles that are asked for here. */
+  | { readonly tilesPort: MessagePort };
 
-export type PictureProblem =
-  | { readonly kind: "unreadable photos"; readonly names: readonly string[] }
-  | { readonly kind: "no room" }
-  | { readonly kind: "no font" }
-  | { readonly kind: "unknown" };
+const tell = (news: PictureNews, transfer: Transferable[] = []) => postMessage(news, { transfer });
 
-class MissingFont extends Error {}
-
-const tell = (news: PictureNews) => postMessage(news);
+const openTilesElsewhere: OpenTiles = (request) => {
+  const { port1, port2 } = new MessageChannel();
+  tell({ tilesPort: port2 }, [port2]);
+  return openTilesOnPage(port1, request);
+};
 
 /** Each worker saves one picture, so all its memory goes away with it. */
 addEventListener("message", async ({ data }: MessageEvent<PictureRequest>) => {
@@ -52,18 +57,11 @@ async function writePicture({ picture, format, scale, dpi, fileName, fontFiles }
   const encoder = await PictureEncoder.create(module, format === "png" ? { ...size, dpi, format } : { ...size, dpi, format, quality: 92, background: 0xffffff });
   const file = await openPictureFile(fileName);
   try {
-    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }));
+    await drawPicture(picture, size, (rgba) => file.write(encoder.writeStrip(rgba)), (progress) => tell({ progress }), undefined, hasWebGL() ? undefined : openTilesElsewhere);
     file.write(encoder.finish());
     return await file.finish(`image/${format}`);
   } catch (error) {
     await file.discard();
     throw error;
   }
-}
-
-function problemOf(error: unknown): PictureProblem {
-  if (error instanceof UnreadablePhotos) return { kind: "unreadable photos", names: error.names };
-  if (error instanceof MissingFont) return { kind: "no font" };
-  if (error instanceof DOMException && error.name === "QuotaExceededError") return { kind: "no room" };
-  return { kind: "unknown" };
 }
