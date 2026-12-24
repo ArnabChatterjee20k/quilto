@@ -240,4 +240,6 @@ const ask = <Answer>(page: Page, name: "getAll" | "getAllKeys", store: string) =
 }, { name, store }) as Promise<Answer[]>;
 
 const storedOriginals = (page: Page) => ask<string>(page, "getAll", "originals");
-const storedKeys = async (page: Page) => (await Promise.all(["collages", "pictures", "originals"].map((store) => ask(page, "getAllKeys", store)))).flat();
+/** Without the small picture that the list of kept collages shows, which is drawn whenever a collage is left. */
+const storedKeys = async (page: Page) => (await Promise.all(["collages", "pictures", "originals"].map((store) => ask<string | string[]>(page, "getAllKeys", store))))
+  .flat().filter((key) => key[0] !== "collage picture");
