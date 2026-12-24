@@ -506,6 +506,8 @@ test.describe("on a phone", () => {
       expect(toolbar.height).toBeLessThan(64);
       expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(width);
       await expect(page.getByRole("button", { name: "Done" })).toBeInViewport({ ratio: 1 });
+      const hiddenPart = await page.locator("#photo-toolbar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
+      if (width === 390) expect(hiddenPart).toBe(0);
     }
     const large = page.getByRole("button", { name: "Make large" });
     await large.click();

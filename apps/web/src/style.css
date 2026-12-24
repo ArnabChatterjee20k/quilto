@@ -1415,9 +1415,9 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item[data-selected] button {
   }
 }
 
-/* With Make large in it, the toolbar fits in one row from 520px on. */
+/* With Make large in it, the toolbar needs more room. */
 @container (width < 1180px) {
-  #photo-toolbar:has([data-photo="enlarge"]:not([hidden])) {
+  #photo-toolbar:where(:has([data-photo="enlarge"]:not([hidden]))) {
     column-gap: 0;
 
     & button {
