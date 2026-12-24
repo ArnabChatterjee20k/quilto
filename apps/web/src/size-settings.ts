@@ -2,7 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import { canvasOf, sheetOf } from "./collage-choices.ts";
 import type { ChosenSize, CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { inUnit, NARROWEST_SHAPE, sideLimits, turned, withSide } from "./own-size.ts";
+import { inUnit, NARROWEST_SHAPE, sideLimits, turned, unitsFor, withSide } from "./own-size.ts";
 import type { OwnSize, SizeUnit } from "./own-size.ts";
 import type { JoinDrags } from "./settings.ts";
 import { onOtherCanvas } from "./text-fitting.ts";
@@ -76,7 +76,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     // Typed numbers keep their decimals, but a key press moves by a whole one.
     for (const [type, isPressed] of [["keydown", true], ["keyup", false], ["focusout", false]] as const)
       fields[side].addEventListener(type, ({ key }: Partial<KeyboardEvent>) => setStep(fields[side], isPressed && /^(Arrow|Page)/.test(key ?? "")), { capture: true });
-    createTypedNumber(fields[side], { maximumFractionDigits: 2, useGrouping: false }, (value) => {
+    createTypedNumber(fields[side], { maximumFractionDigits: 2, useGrouping: false }, () => unitsFor(asSeen(editing.choices.size).unit), (value) => {
       const before = asSeen(editing.choices.size);
       const after = value === before[side] ? before : withSide(before, side, value);
       const isSame = after.width === before.width && after.height === before.height;

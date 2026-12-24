@@ -2,11 +2,27 @@ import "@ui-sdk/web/number-input";
 
 export type NumberField = HTMLElementTagNameMap["ui-number-input"];
 
+/** Part of a unit, as people write it. */
+const UNIT = /[\p{L}%°"″”]/u;
+
+/** By how people write a unit, how many of the field's own one of it is. */
+export type Units = Readonly<Record<string, number>>;
+
+/** "10 cm" as a number for a field that counts in something else. Undefined without a unit, and "unknown" for one that isn't among `units`. */
+export function withoutUnit(text: string, units: Units): number | "unknown" | undefined {
+  const [, number, unit] = /^([-+−\d.\s]*)([^-+−\d.\s].*)$/u.exec(text.trim()) ?? [];
+  if (unit === undefined) return undefined;
+  const typed = Number(number!.replace("−", "-").replace(/\s/g, "") || NaN);
+  const factor = units[unit.trim().toLowerCase().replace(/\.$/, "")];
+  return factor === undefined || Number.isNaN(typed) ? "unknown" : typed * factor;
+}
+
 /**
  * A number that can be typed. `apply` runs on Enter, on leaving the field and at each step of an arrow key, and has to
  * put the number in the field. Text that is no number, and Escape, bring the old one back. `data-typed` is on the field while the text isn't applied.
+ * With a unit that isn't among `units`, the text is no number, so it is never read as the field's own.
  */
-export function createTypedNumber(field: NumberField, format: Intl.NumberFormatOptions, apply: (value: number) => void): void {
+export function createTypedNumber(field: NumberField, format: Intl.NumberFormatOptions, units: () => Units, apply: (value: number) => void): void {
   const input = field.querySelector("input")!;
   let wasJustEntered = false;
   /** An arrow key is down, and Escape is for what it did. */
@@ -26,6 +42,20 @@ export function createTypedNumber(field: NumberField, format: Intl.NumberFormatO
     markTyped(false);
     if (detail.value !== null) apply(detail.value);
   });
+  // The field refuses letters, and "10 cm" would be 10 of something else.
+  field.addEventListener("beforeinput", (event) => {
+    if (event.data && /^[\p{L}%°"″”\d.,\s]+$/u.test(event.data) && UNIT.test(input.value + event.data)) event.stopPropagation();
+  }, { capture: true });
+  const takeUnit = () => {
+    const value = field.hasAttribute("data-typed") ? withoutUnit(input.value, units()) : undefined;
+    if (value === undefined) return;
+    input.value = value === "unknown" ? "?" : `${Number(value.toFixed(6))}`; // "?" is no number, so the old one comes back.
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  };
+  field.addEventListener("keydown", ({ key }) => {
+    if (/^(Enter|Arrow(Up|Down)|Page(Up|Down))$/.test(key)) takeUnit();
+  }, { capture: true });
+  field.addEventListener("focusout", takeUnit, { capture: true });
   field.addEventListener("input", () => {
     markTyped(true);
     // Many phones only have a comma on the number keyboard, and the field would skip it: 21,5 became 215.
