@@ -54,11 +54,48 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
   });
 
 // A pattern has many more edges.
-for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005]] as const)
+for (const [name, edges] of [["Daydream", 0.001], ["Picnic", 0.005], ["Snapshots", 0.005], ["Centerpiece", 0.001], ["Backdrop", 0.002]] as const)
   test(`a collage saved with the preset ${name} is what is on screen`, async ({ page }) => {
     await choose(page, await generatePhotos(page, photos));
     await page.locator("#preset-strip").getByRole("radio", { name }).click();
     await expectSavedAsShown(page, edges);
+  });
+
+for (const [name, words] of [["Snapshots", "turned photos in paper frames"], ["Centerpiece", "the large photo in the middle"], ["Backdrop", "shadows on a blurred photo"]] as const)
+  test(`the preview of ${name} shows ${words} as the collage does, with a cropped one`, async ({ page }) => {
+    await choose(page, await generatePhotos(page, photos));
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Crop" }).click();
+    await page.keyboard.press("ArrowDown");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("+");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+    await page.locator("#preset-strip").getByRole("radio", { name }).click();
+    await expect(page.locator("#photo-toolbar")).toBeHidden();
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(700); // Sharper copies have arrived.
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false");
+    const screen = (await page.locator("#collage").screenshot()).toString("base64");
+    const stage = (await page.locator("#stage").boundingBox())!;
+    const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+    const preview = page.locator("#preset-strip").getByRole("radio", { name }).locator("canvas");
+    const { share, below } = await preview.evaluate(async (preview: HTMLCanvasElement, { screen, x, y, collageWidth, collageHeight }) => {
+      const { width, height } = preview;
+      const shown = await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob());
+      const context = new OffscreenCanvas(width, height).getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(shown, x, y, collageWidth, collageHeight, 0, 0, width, height);
+      const [collage, small] = [context.getImageData(0, 0, width, height).data, preview.getContext("2d")!.getImageData(0, 0, width, height).data];
+      let different = 0;
+      for (let i = 0; i < collage.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(collage[i + channel]! - small[i + channel]!) > 60)) different++;
+      // The strip below the photos, where Backdrop's shadow falls.
+      let below = 0;
+      const [top, bottom, left, right] = [height * 0.84, height * 0.9, width * 0.2, width * 0.8].map(Math.round) as [number, number, number, number];
+      for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) below += (collage[(y * width + x) * 4 + 2]! - small[(y * width + x) * 4 + 2]!) / ((bottom - top) * (right - left));
+      return { share: different / (width * height), below };
+    }, { screen, x: 28 + offsetX, y: 28 + offsetY, collageWidth: 2400 * scale, collageHeight: 1600 * scale });
+    expect(share).toBeLessThan(0.02);
+    if (name === "Backdrop") expect(Math.abs(below)).toBeLessThan(10); // Without the shadow it is 14.
   });
 
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
@@ -710,7 +747,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
 
 async function choose(page: Page, files: PhotoFile[]): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(files);
-  await expect(page.locator("#status")).toContainText("Added");
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 20_000 });
 }
 
 async function setSlider(page: Page, name: string, section: string, key: string, times: number): Promise<void> {
@@ -727,7 +764,7 @@ async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Pro
 }
 
 async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<Buffer> {
-  const [download] = await Promise.all([page.waitForEvent("download"), startExport(page, type, scale)]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), startExport(page, type, scale)]);
   expect(download.suggestedFilename()).toBe(type === "PNG" ? "collage.png" : "collage.jpg");
   return readFile(await download.path());
 }

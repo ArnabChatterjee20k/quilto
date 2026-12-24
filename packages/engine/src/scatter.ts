@@ -14,6 +14,11 @@ const MOST_GROWTH = 0.2;
 /** How far a photo may be from the middle of its cell to either side, as a part of the smallest room around it. */
 const LOOSENESS = 0.03;
 
+/** A single print has nothing around it that could cover holes. It stays this much smaller than the space, with its frame and corners in the picture. */
+const ALONE = 0.92;
+/** And comes this much closer to the shape of the space than its own, so that it isn't a strip on a tall canvas. */
+const MOST_CROP_ALONE = 1.25;
+
 /** How much the cells of one column differ in height, and the columns in width: at most this part more or less. */
 const UNEVEN_HEIGHTS = 0.12;
 const UNEVEN_WIDTHS = 0.08;
@@ -37,6 +42,7 @@ const LEAST_ROOM = 0.3;
 export function scatterPhotos(
   photos: readonly Photo[], shape: number, x: number, y: number, width: number, height: number,
 ): { placements: Float32Array; angles: Float32Array } {
+  if (photos.length === 1) return singlePrint(photos[0]!, x, y, width, height);
   const { cells, roomAround } = unevenCells(photos, shape, x, y, width, height);
   const placements = new Float32Array(cells.length);
   const angles = new Float32Array(photos.length);
@@ -64,6 +70,18 @@ export function scatterPhotos(
     angles[i] = ((isClockwise ? turn : -turn) * 180) / Math.PI;
   }
   return { placements, angles };
+}
+
+function singlePrint(photo: Photo, x: number, y: number, width: number, height: number): { placements: Float32Array; angles: Float32Array } {
+  if (!(width > 0 && height > 0)) return { placements: new Float32Array(4), angles: new Float32Array(1) };
+  const own = cellRatio(photo, 1 / 3, 3);
+  const ratio = clamp(width / height, own / MOST_CROP_ALONE, own * MOST_CROP_ALONE);
+  const degrees = -(LEAST_TURN + MOST_TURN) / 2;
+  const cos = Math.cos((degrees * Math.PI) / 180), sin = Math.abs(Math.sin((degrees * Math.PI) / 180));
+  // For a height of 1, how much room it takes when it is turned.
+  const tall = ALONE * Math.min(width / (ratio * cos + sin), height / (ratio * sin + cos));
+  const wide = tall * ratio;
+  return { placements: Float32Array.of(x + (width - wide) / 2, y + (height - tall) / 2, wide, tall), angles: Float32Array.of(degrees) };
 }
 
 /**
