@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { resizeWindow } from "./window-size.ts";
 
 test("without WebGL2 the page says what is missing, and the last collage is there once it is back", async ({ page }) => {
   test.slow();
@@ -68,7 +69,7 @@ test("graphics that stop during work and don't come back are told, and a new try
   await bringGraphicsBack();
   await expect(message).toBeHidden();
 
-  await page.setViewportSize({ width: 320, height: 568 });
+  await resizeWindow(page, { width: 320, height: 568 });
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter"); // The buttons of a photo don't cover it either.
   await expect(page.locator("#photo-toolbar")).toBeVisible();
