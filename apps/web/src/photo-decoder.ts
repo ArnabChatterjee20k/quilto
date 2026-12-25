@@ -6,6 +6,7 @@ import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
 /** Each worker decodes one photo at a time and a 12 MP photo takes about 48 MB, so this caps memory too. */
 const MOST_WORKERS = 6;
+const MOST_WITH_LITTLE_MEMORY = 2;
 
 export interface CopyRequest extends PhotoRequest {
   readonly copy: SharperCopy;
@@ -31,9 +32,12 @@ interface Waiting<Request> {
   onDecoded(decoded: DecodedPhoto): void;
 }
 
-/** `readKept` finds the small copy from an earlier import. Without it, all are made from the photos. */
-export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}, readKept?: (file: File) => Promise<KeptCopy | undefined>): PhotoDecoder {
-  const workerCount = Math.min(MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
+/**
+ * `readKept` finds the small copy from an earlier import. Without it, all are made from the photos. With `isLean`, few photos are decoded at once, and
+ * no larger than needed where the browser can.
+ */
+export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}, readKept?: (file: File) => Promise<KeptCopy | undefined>, isLean = false): PhotoDecoder {
+  const workerCount = Math.min(isLean ? MOST_WITH_LITTLE_MEMORY : MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
   /** One worker stays free, so photos that are added now don't wait for a copy. */
   const mostCopiesAtOnce = Math.max(1, workerCount - 1);
   let waitingThumbnails: Waiting<PhotoRequest>[] = [];
@@ -143,8 +147,8 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       worker.terminate();
       void finish({ photoId: request.photoId, bitmap: null });
     };
-    if (request.copy || !readKept) worker.postMessage(request);
-    else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept } satisfies PhotoRequest));
+    if (request.copy || !readKept) worker.postMessage({ ...request, isLean } satisfies PhotoRequest);
+    else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept, isLean } satisfies PhotoRequest));
   }
 
   return {

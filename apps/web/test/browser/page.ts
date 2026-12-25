@@ -12,6 +12,8 @@ import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
 import type { PictureProblem } from "../../src/picture-problem.ts";
+import { savingMemory } from "../../src/saving-memory.ts";
+import type { SavingMemory } from "../../src/saving-memory.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 import { captionChecks } from "./captions.ts";
@@ -57,6 +59,27 @@ async function photo(name: string, width: number, height: number, opacity = 1): 
       pixels.data.set([(x / width) * 255, (y / height) * 255, 255 - (x / width) * 200, (x + y) / (width + height) < 0.5 ? 255 : opacity * 255], i);
   context.putImageData(pixels, 0, 0);
   return { file: new File([await canvas.convertToBlob()], name), width, height };
+}
+
+/** A JPEG with soft shapes, as a camera makes it. `isTurned`: stored on its side, with a note to show it upright. */
+async function cameraPhoto(name: string, width: number, height: number, isTurned: boolean): Promise<PhotoToDraw> {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d")!;
+  const gradient = context.createLinearGradient(0, 0, width, height);
+  ["#20406a", "#e0b070", "#407040", "#f0e8e0"].forEach((color, i) => gradient.addColorStop(i / 3, color));
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, width, height);
+  for (let i = 0; i < 40; i++) {
+    context.fillStyle = `hsl(${i * 47} 60% 50% / 0.6)`;
+    context.beginPath();
+    context.arc(((i * 0.377) % 1) * width, ((i * 0.619) % 1) * height, (0.02 + (i % 5) * 0.02) * width, 0, 7);
+    context.fill();
+  }
+  const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+  // Exif with one entry: orientation 6.
+  const exif = Uint8Array.of(0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0);
+  const file = new File(isTurned ? [jpeg.slice(0, 2), exif, jpeg.slice(2)] : [jpeg], name, { type: "image/jpeg" });
+  return isTurned ? { file, width: height, height: width } : { file, width, height };
 }
 
 /** Every original that is decoded and not closed yet. */
@@ -157,7 +180,7 @@ async function onlyBackground(background: Background): Promise<Picture> {
 /** Most checks have photos that are not turned, on a color. */
 type SimplePicture = Omit<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
 
-async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
+async function drawn(picture: SimplePicture, scale: number, memory?: Partial<SavingMemory>, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
@@ -168,7 +191,7 @@ async function drawn(picture: SimplePicture, scale: number, bandPixels?: number,
   }, (part) => {
     if (part < progress || part > 1) throw new Error(`progress went from ${progress} to ${part}`);
     progress = part;
-  }, bandPixels, openTiles, adjustingWorkers);
+  }, { ...savingMemory.usual, ...memory }, openTiles, adjustingWorkers);
   if (at !== pixels.length || progress !== 1) throw new Error(`${at} of ${pixels.length} bytes drawn, progress ${progress}`);
   return pixels;
 }
@@ -274,7 +297,7 @@ const checks: Record<string, () => Promise<void>> = {
       const whole = await drawn(picture, 1);
       const before = open.size;
       opened = 0;
-      const inBands = await drawn(picture, 1, 64 * CANVAS.width);
+      const inBands = await drawn(picture, 1, { bandPixels: 64 * CANVAS.width });
       const files = new Set(picture.photos.map(({ file }) => file)).size;
       const mayOpenAgain = name === "whole pixels" ? 5 : 0; // The see-through one, in each of its bands.
       expect(opened >= files && opened <= files + mayOpenAgain, `${name}: ${opened} originals were opened for ${files} photos`);
@@ -309,7 +332,7 @@ const checks: Record<string, () => Promise<void>> = {
           .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), copies);
         mostHeld = Math.max(mostHeld, held);
         if (held > needed) problems.push(`${held} pixels are held at row ${bottom}, and at most ${Math.round(needed)} are needed`);
-      }, () => {}, 64 * size.width);
+      }, () => {}, { ...savingMemory.usual, bandPixels: 64 * size.width });
     } finally {
       window.OffscreenCanvas = Canvas;
     }
@@ -324,7 +347,7 @@ const checks: Record<string, () => Promise<void>> = {
     canvas.width = canvas.height = 0;
     const collage: Collage = { canvas: { width: 320, height: 192 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: [1, 1, 1, 1] };
     opened = 0;
-    await drawn({ collage, photos: [huge], placements: Float32Array.of(60, 0, 192, 192) }, 1, 64 * 320);
+    await drawn({ collage, photos: [huge], placements: Float32Array.of(60, 0, 192, 192) }, 1, { bandPixels: 64 * 320 });
     expect(opened === 3, `it was opened ${opened} times for three bands`);
   },
   "holds few photos decoded, and closes them all": async () => {
@@ -340,6 +363,35 @@ const checks: Record<string, () => Promise<void>> = {
       expect(open.size === 0, `${open.size} photos were not closed`);
       expect(mostOpen.photos <= mostPhotos && mostOpen.pixels <= 50_000_000, `${mostOpen.photos} photos and ${mostOpen.pixels} pixels were open at once`);
     }
+  },
+  "with little memory it reads photos no larger than their places need, and draws the same": async () => {
+    for (const memory of [savingMemory.little, savingMemory.least]) {
+      for (const [name, width, height, isTurned] of [["even", 4000, 3000, false], ["turned", 4000, 3000, true], ["odd", 4001, 2999, false]] as const) {
+        const large = await cameraPhoto(`${name}.jpg`, width, height, isTurned);
+        const collage: Collage = { canvas: CANVAS, layout: { kind: "grid", columns: 3 }, margin: 20, gap: 10, cornerRadius: 12, background: [1, 1, 1, 1] };
+        const all = Array.from({ length: 6 }, (_, i) => ({ ...large, file: new File([large.file], `${i}.jpg`, { type: "image/jpeg" }) }));
+        const picture = { collage, photos: all, placements: placePhotos(all.map((photo, i) => ({ id: `${i}`, ...photo })), collage), crops: chosenCrops.slice(0, 2) };
+        const usual = await drawn(picture, 1);
+        mostOpen.photos = mostOpen.pixels = 0;
+        const before = open.size;
+        const lean = await drawn(picture, 1, memory);
+        expect(open.size === before, `${name}: ${open.size - before} photos were not closed`);
+        // 6 photos in 3 columns are drawn over 3 times smaller, and the one with zoom only a little.
+        const inFull = open.size === 0 ? mostOpen.pixels : 0;
+        const canReadSmaller = "ImageDecoder" in window && name !== "odd";
+        expect(inFull <= (canReadSmaller ? width * height / 2 : Math.max(memory.mostDecodedPixels, width * height)), `${name}: ${inFull} pixels were open at once`);
+        const { count, most, at } = compare(usual, lean, 12);
+        expect(count <= (usual.length / 4) * 0.005, `${name}: ${count} pixels are off, most ${most} at ${at % CANVAS.width},${Math.floor(at / CANVAS.width)}`);
+      }
+    }
+  },
+  "tells a photo that the browser can't decode now from one that was changed": async () => {
+    const picture = await pictureOf();
+    const { createImageBitmap: create } = window;
+    window.createImageBitmap = (() => Promise.reject(new DOMException("The source image could not be decoded.", "InvalidStateError"))) as typeof create;
+    const error = await drawn(picture, 1).catch((reason: unknown) => reason);
+    window.createImageBitmap = create;
+    expect(error instanceof Error && !(error instanceof UnreadablePhotos), `it ended with ${error}`);
   },
   "saves the tiles of a photomosaic in the colors that the screen shows, and decodes each photo once in a band": async () => {
     const all = await photos;
@@ -487,7 +539,7 @@ const checks: Record<string, () => Promise<void>> = {
       const whole = await drawn(picture, 1);
       for (const rows of [64, 101, 400]) {
         // Chromium rounds some colors one step differently at another height, and smooths a few pixels of a curved or turned edge differently.
-        const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
+        const { count, most, at } = compare(await drawn(picture, 1, { bandPixels: 1200 * rows }), whole, 1);
         const problem = `bands of ${rows} rows, ${angles.length} turned: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`;
         const isSame = isChromium ? ("gap" in changes ? count === 0 : count <= (angles.length > 0 ? 1000 : 60) && most <= 24) : "gap" in changes ? most <= 5 : count <= 1000 && most <= EDGE;
         expect(isSame, problem);
@@ -554,7 +606,7 @@ for (const [name, background] of Object.entries(backgrounds))
     const picture = await onlyBackground(background);
     // At 2 the picture is wider than what the graphics card draws at once.
     for (const [scale, rows] of [[0.5, 400], [1, 101], [2, 700]] as const) {
-      const saved = await drawn(picture, scale, CANVAS.width * scale * rows);
+      const saved = await drawn(picture, scale, { bandPixels: CANVAS.width * scale * rows });
       const { most, at } = compare(premultiplied(saved), premultiplied(await preview(picture, scale)), 0);
       const width = CANVAS.width * scale;
       const colorAt = (pixels: Uint8ClampedArray) => [...pixels.slice(at * 4, at * 4 + 4)];
@@ -704,7 +756,7 @@ for (const [name, photoStyle] of Object.entries(styles))
           : await pictureOf({ ...changes, layout: layout === "Grid" ? { kind: "grid", columns: 3 } : { kind: layout === "Circles" ? "circles" : "honeycomb" } });
         const picture = { ...uncropped, crops: scale === 1 ? [] : chosenCrops };
         const { width } = pictureSize(picture.collage, scale);
-        const [saved, shown] = [premultiplied(await drawn(picture, scale, width * rows)), premultiplied(await preview(picture, scale))];
+        const [saved, shown] = [premultiplied(await drawn(picture, scale, { bandPixels: width * rows })), premultiplied(await preview(picture, scale))];
         const where = ({ count, most, at }: ReturnType<typeof compare>) =>
           `corners ${cornerRadius}, gap ${gap}, at ${scale}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
         const colors = compare(saved, shown, 6);
@@ -727,7 +779,7 @@ for (const layout of ["Grid", "Freeform"])
       const changes: Partial<Collage> = { cornerRadius, gap, ...(adjustments ? { adjustments } : {}), ...(photoStyle ? { photoStyle } : {}) };
       const picture = { ...(layout === "Grid" ? await pictureOf({ ...changes, layout: { kind: "grid", columns: 3 } }) : await freeformPicture(changes)), adjustments: ownAdjustments, crops: scale === 1 ? [] : chosenCrops };
       const { width } = pictureSize(picture.collage, scale);
-      const [saved, shown] = [premultiplied(await drawn(picture, scale, width * rows)), premultiplied(await preview(picture, scale))];
+      const [saved, shown] = [premultiplied(await drawn(picture, scale, { bandPixels: width * rows })), premultiplied(await preview(picture, scale))];
       const where = ({ count, most, at }: ReturnType<typeof compare>) => `at ${scale}, corners ${cornerRadius}: ${count} pixels are off, most ${most} at ${at % width},${Math.floor(at / width)}`;
       const colors = compare(saved, shown, 8);
       // At half size, a right picture in a grid has 0.78%.
@@ -742,7 +794,7 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
   const whole = await drawn(picture, 1);
   for (const rows of [64, 101, 400]) {
     // Rounded by place, so a wrong place shows as many pixels that are one step off.
-    const { count, most } = compare(await drawn(picture, 1, 1200 * rows), whole, 0);
+    const { count, most } = compare(await drawn(picture, 1, { bandPixels: 1200 * rows }), whole, 0);
     expect(count <= (whole.length / 4) * 0.01 && most <= 2, `bands of ${rows} rows: ${count} of ${whole.length / 4} pixels differ, most ${most}`);
   }
 };
@@ -779,7 +831,7 @@ for (const [name, background] of Object.entries(backgrounds))
   checks[`has shadows and frames on the background of the preview: ${name}`] = async () => {
     const { shadow, frame } = { shadow: SHADOW, frame: styles["a print"]!.frame! };
     const picture = { ...(await freeformPicture({ background, photoStyle: { shadow, frame }, cornerRadius: 20 })), backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
-    const [saved, shown] = [premultiplied(await drawn(picture, 1, 1200 * 333)), premultiplied(await preview(picture, 1))];
+    const [saved, shown] = [premultiplied(await drawn(picture, 1, { bandPixels: 1200 * 333 })), premultiplied(await preview(picture, 1))];
     const { count, most, at } = compareAround(saved, shown, 1200, 4);
     expect(count <= 100 && most <= 40, `${count} pixels are off, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
   };
@@ -787,7 +839,7 @@ checks["shadows and frames are the same whatever the height of the bands"] = asy
   const picture = await freeformPicture({ photoStyle: styles["a shadow and paper"]!, cornerRadius: 30 });
   const whole = await drawn(picture, 1);
   for (const rows of [64, 101, 400]) {
-    const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
+    const { count, most, at } = compare(await drawn(picture, 1, { bandPixels: 1200 * rows }), whole, 1);
     expect(count <= 2000 && most <= (isChromium ? 24 : EDGE), `bands of ${rows} rows: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
   }
 };
@@ -805,7 +857,7 @@ checks["a shadow goes on in a band that its photo doesn't reach"] = async () => 
   const [opaque] = await photos;
   const collage: Collage = { canvas: { width: 200, height: 256 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 1, cornerRadius: 0, background: [1, 1, 1, 1], photoStyle: { shadow: { strength: 0.8, softness: 40, distance: 8 } } };
   const picture = { collage, photos: [opaque!, opaque!], placements: Float32Array.of(10, 10, 180, 230, 40, 20, 120, 106) };
-  const [banded, whole] = [await drawn(picture, 1, 200 * 64), await drawn(picture, 1)];
+  const [banded, whole] = [await drawn(picture, 1, { bandPixels: 200 * 64 }), await drawn(picture, 1)];
   const { count, most } = compare(banded, whole, 1);
   expect(count === 0, `${count} pixels differ, most ${most}`);
   const greenAt = (y: number) => whole[(y * 200 + 100) * 4 + 1]!;
@@ -837,7 +889,7 @@ checks["saves a photo with its strip, then the caption, the stickers and the tex
   const heart = { id: "s", drawing: "heart", x: 145 / 600, y: 350 / 400, size: 0.2, angle: 0, color: [1, 0, 0, 1] } as const;
   const text = { ...mixedTexts[0]!, words: "I", x: heart.x, y: heart.y, width: 0.05, size: 0.05, angle: 0, color: [0, 0, 1, 1], backing: { kind: "box", color: [0, 0, 1, 1] } } as const;
   await loadTextFonts([text, { words: "W", font: "montserrat" }]);
-  const [plain, all, inBands] = [await drawn(captioned, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1, 600 * 90)];
+  const [plain, all, inBands] = [await drawn(captioned, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1, { bandPixels: 600 * 90 })];
   const colorAt = (data: Uint8ClampedArray, x: number, y: number) => data.slice((y * 600 + x) * 4, (y * 600 + x) * 4 + 3).join();
   const lettersIn = (data: Uint8ClampedArray, from: number, to: number) => {
     let count = 0;
