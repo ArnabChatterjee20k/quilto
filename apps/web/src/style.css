@@ -3237,6 +3237,14 @@ body[data-keyboard] {
   }
 }
 
+/* On a short phone, the collage needs every line that there is. */
+@media (width < 600px) and (520px < height < 700px) {
+  #presets {
+    gap: 0;
+    padding: 2px 0 0;
+  }
+}
+
 /* On a phone held sideways, everything about presets is on one line that scrolls. */
 @media (height <= 520px) {
   #presets {
