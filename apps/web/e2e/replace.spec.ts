@@ -72,6 +72,28 @@ test("a file dropped on a photo replaces it, and that photo lights up before", a
   await expect(page.locator("#photo-count")).toHaveText("9 photos");
 });
 
+test("a dragged file that can be a collage marks no photo, and the hint is right for it", async ({ page }) => {
+  await addPhotos(page, 4);
+  const [first] = await middles(page, 4);
+  const hint = page.locator("#drop-hint");
+  const lake = join(test.info().outputPath("collage"), "Lake.quilto");
+  await mkdir(join(lake, ".."), { recursive: true });
+  await writeFile(lake, "none");
+  await dragFiles(page, [lake], first!, ["dragEnter", "dragOver"]);
+  await expect(hint).toHaveText("Drop to add photos or to open a collage. A photo replaces the one you drop it on", { useInnerText: true });
+  await expect(page.locator("#swap-target-ring")).toBeHidden();
+  await dragFiles(page, [lake], first!, ["drop"]);
+  await expect(page.locator("#open-file-title")).toHaveText("This file can’t be opened");
+
+  // Some systems know the type.
+  await page.evaluate(({ x, y }) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["none"], "Lake.quilto", { type: "application/x-quilto" }));
+    document.elementFromPoint(x, y)!.dispatchEvent(new DragEvent("dragover", { dataTransfer, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  }, first!);
+  await expect(hint).toHaveText("Drop to open this collage", { useInnerText: true });
+});
+
 test("a folder dropped on a photo is added", async ({ page }) => {
   await addPhotos(page, 4);
   const [file] = await onDisk([await photo(page, white, 300, 200)]);

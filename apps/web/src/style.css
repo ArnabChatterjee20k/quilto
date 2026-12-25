@@ -1715,17 +1715,29 @@ details.names ul {
   opacity: 1;
 }
 
-#drop-hint .on-photos {
+#drop-hint > span {
+  display: none;
+  padding: 20px;
+  text-align: center;
+}
+
+[data-dragging-files="more"] #drop-hint .add,
+[data-dragging-files="one photo"] #drop-hint .add,
+[data-dragging-files="collage"] #drop-hint .collage,
+[data-dragging-files="unknown"] #drop-hint .unknown {
+  display: block;
+}
+
+[data-empty] #drop-hint .unknown span {
   display: none;
 }
 
 /* One file can replace a photo, so the photos stay in sight. */
-[data-dragging-files="one"]:not([data-empty]) #drop-hint {
+:is([data-dragging-files="one photo"], [data-dragging-files="unknown"]):not([data-empty]) #drop-hint {
   align-content: start;
   background: none;
 
-  & .on-photos {
-    display: block;
+  & > span {
     margin: 12px;
     padding: 10px 16px;
     border-radius: 10px;
@@ -1733,9 +1745,13 @@ details.names ul {
     font-size: 16px;
   }
 
-  & :not(.on-photos) {
+  & .add {
     display: none;
   }
+}
+
+[data-dragging-files="one photo"]:not([data-empty]) #drop-hint .on-photos {
+  display: block;
 }
 
 /* Presets */
