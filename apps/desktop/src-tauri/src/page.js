@@ -1,5 +1,6 @@
 // Runs before the page. It is all that the page knows of this app: how to save a file,
-// which collage file was opened, how much room there is for its photos, where small copies of them can stay, and what it does without.
+// which collage file was opened, how much room there is for its photos, where small copies of them can stay, what it does without,
+// and when it is on the screen.
 {
   const PART_BYTES = 4 * 1024 * 1024;
   const { invoke } = window.__TAURI_INTERNALS__;
@@ -54,4 +55,7 @@
     }
     return folder;
   };
+
+  // On Linux the window says that Quilto is starting until then. The second frame begins once the first one is drawn.
+  addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => window.webkit?.messageHandlers?.shown?.postMessage(null))));
 }
