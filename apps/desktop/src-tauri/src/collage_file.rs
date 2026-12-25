@@ -88,13 +88,15 @@ impl GivenFile {
     }
 }
 
+pub fn is_collage(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING))
+}
+
 /// The first collage among the arguments that the app was started with.
 pub fn among(arguments: impl IntoIterator<Item = impl Into<PathBuf>>, folder: &Path) -> Option<PathBuf> {
     let mut paths = arguments.into_iter().skip(1).map(Into::into);
-    let named = paths.find(|path: &PathBuf| {
-        path.extension()
-            .is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING))
-    })?;
+    let named = paths.find(|path: &PathBuf| is_collage(path))?;
     Some(folder.join(named))
 }
 

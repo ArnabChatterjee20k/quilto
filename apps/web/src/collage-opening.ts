@@ -35,7 +35,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
   let isReading: Promise<unknown> = Promise.resolve();
 
   const cancel = () => void attempt++;
-  dialog.addEventListener("openchange", ({ detail }) => !detail.value && cancel()); // With Escape or a press beside it.
+  dialog.addEventListener("openchange", ({ detail }) => !detail.value && cancel()); // With Escape, or also a press beside it once nothing is being opened.
   stop.addEventListener("click", () => {
     cancel();
     dialog.open = false;
@@ -46,6 +46,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     element("open-file-text").textContent = text;
     progress.hidden = isDone;
     stop.textContent = isDone ? "OK" : "Cancel";
+    dialog.closeOnOutsidePress = isDone; // Opening can take a minute, and somebody who comes back from another program presses anywhere.
     dialog.open = true;
   }
 
@@ -130,7 +131,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     void openGiven();
   }
 
-  const openFile = (file: File) => open({ name: file.name, size: file.size, read: async (start, end) => file.slice(start, end) });
+  const openFile = (file: File) => open({ name: file.name, size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() });
   return openFile;
 }
 

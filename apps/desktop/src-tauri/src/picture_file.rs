@@ -152,18 +152,20 @@ fn with_ending(chosen: PathBuf, ending: &str) -> PathBuf {
 }
 
 /// The system's dialog only asks about the name that was typed. So `replaces` asks about a file that has the final one, and
-/// after a no the dialog comes again.
+/// after a no the dialog comes again, with that name in the same folder.
 fn choose_place(
     ending: &str,
-    ask_for_file: impl Fn() -> Option<PathBuf>,
+    ask_for_file: impl Fn(Option<&Path>) -> Option<PathBuf>,
     replaces: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
+    let mut before = None;
     loop {
-        let chosen = ask_for_file()?;
+        let chosen = ask_for_file(before.as_deref())?;
         let place = with_ending(chosen.clone(), ending);
         if place == chosen || !place.exists() || replaces(&place) {
             return Some(place);
         }
+        before = Some(place);
     }
 }
 
@@ -185,7 +187,10 @@ pub fn choose_picture_file(
     let Some(chosen) = questions.ask_for_file(|| {
         choose_place(
             ending,
-            || ask_for_file(&window, name, ending),
+            |before| {
+                let name = before.and_then(|place| place.file_name()?.to_str()).unwrap_or(name);
+                ask_for_file(&window, before.and_then(Path::parent), name, ending)
+            },
             |file| wants_to_replace(&window, file),
         )
     })?
@@ -203,10 +208,13 @@ pub fn choose_picture_file(
 }
 
 #[cfg(not(target_os = "linux"))]
-fn ask_for_file(window: &WebviewWindow, name: &str, ending: &str) -> Option<PathBuf> {
+fn ask_for_file(window: &WebviewWindow, folder: Option<&Path>, name: &str, ending: &str) -> Option<PathBuf> {
     use tauri_plugin_dialog::DialogExt;
 
-    let dialog = window.dialog().file().set_parent(window).set_file_name(name);
+    let mut dialog = window.dialog().file().set_parent(window).set_file_name(name);
+    if let Some(folder) = folder {
+        dialog = dialog.set_directory(folder);
+    }
     let chosen = dialog
         .add_filter(ending.to_uppercase(), &[ending])
         .blocking_save_file()?;
@@ -354,7 +362,14 @@ mod tests {
             let asked = std::cell::Cell::new(0);
             let chosen = choose_place(
                 "quilto",
-                || names.borrow_mut().next().map(|name| folder.0.join(name)),
+                |before| {
+                    // Starts with the name that was not to be replaced.
+                    assert_eq!(
+                        before.map(Path::to_owned),
+                        (asked.get() > 0).then(|| folder.0.join("Lake.quilto"))
+                    );
+                    names.borrow_mut().next().map(|name| folder.0.join(name))
+                },
                 |file| {
                     assert_eq!(file, folder.0.join("Lake.quilto"));
                     asked.set(asked.get() + 1);
