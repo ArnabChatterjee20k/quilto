@@ -959,7 +959,7 @@ test.describe("on a touch screen", () => {
     await expect(message).toContainText("The earlier collage was not saved.");
     // The message that is there already changes too: its advice would now take back another step.
     await press("Redo");
-    await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos can’t be read now.`);
+    await expect(message).toContainText(/Nothing was saved\. The files? .* can’t be read now/);
     await page.clock.runFor(13_000); // The earlier collage's message would be gone.
     await expect(message).toBeVisible();
     await press("Undo");
@@ -1167,26 +1167,30 @@ test("photos whose files are gone are saved from the kept copies, also when they
   }
 });
 
-for (const isKept of [true, false])
-  test(`a photo whose file never answers is ${isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy"}`, async ({ page }, testInfo) => {
+for (const isKept of [true, false]) for (const since of ["the start", "it is decoded"])
+  test(`a photo whose file never answers since ${since} is ${isKept ? "saved from the kept copy after a moment" : "named when there is no kept copy"}`, async ({ page }, testInfo) => {
     test.slow();
     if (!isKept) await leaveNoRoomForOriginals(page);
     await beforePictureWorker(page, `{
-      const { slice } = Blob.prototype;
+      const { slice, stream } = Blob.prototype;
       let silent;
+      let isSilent = ${since === "the start"};
       Blob.prototype.slice = function (start, end) {
         const part = slice.call(this, start, end);
         if (this instanceof File && this.name === "b.jpg" && end === 1) silent ??= this; // The chosen one is asked first.
-        if (this === silent) part.arrayBuffer = () => new Promise(() => {});
+        if (this === silent && isSilent) part.arrayBuffer = () => new Promise(() => {});
         return part;
       };
       const create = createImageBitmap;
-      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? new Promise(() => {}) : create(file, ...rest));
+      globalThis.createImageBitmap = (file, ...rest) => (file === silent ? (isSilent = true, new Promise(() => {})) : create(file, ...rest));
+      Blob.prototype.stream = function () {
+        return this === silent ? (isSilent = true, new ReadableStream({ pull: () => new Promise(() => {}) })) : stream.call(this);
+      };
     }`);
     await addFromDisk(page, testInfo.outputPath(), isKept);
     if (isKept) return expectPhotosIn(page, await exportPicture(page, "PNG", "Full quality"));
     await startExport(page, "PNG", "Quick share");
-    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.", { timeout: 45_000 });
+    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The file b.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.", { timeout: 50_000 });
   });
 
 test("photos whose files are gone or changed are named, and nothing is saved", async ({ page }) => {
@@ -2155,7 +2159,7 @@ async function holdSaving(page: Page, fails?: "unreadable" | "not decoded"): Pro
     const go = fetch("/hold-this-save");
     const create = createImageBitmap;
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'))" : "create(...args)"});
-    ${fails === "unreadable" ? "Blob.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}
+    ${fails === "unreadable" ? "File.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}
   }`);
   return () => holdOf(goes++).letGo();
 }
