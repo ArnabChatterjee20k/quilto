@@ -164,6 +164,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let hasChanged = false;
   /** What the device was asked to share, until it says how that went. Some never do. Presses before `ignoredUntil` don't count. */
   let unanswered: { readonly file: File; ignoredUntil: number } | undefined;
+  /** On their way to a place that the person picks, after their message offered it. Their files stay until then, also without the message. */
+  const beingSaved = new Set<FinishedPicture>();
   /** Of the last save, while its message is there. */
   let shownOutcome: Outcome | undefined;
   /** The person picks where the collage file goes. */
@@ -479,11 +481,22 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     else showResult({ ...shownOutcome, sharing: "none" });
   }
 
+  /** What happened to the message meanwhile doesn't matter: the person is told where the picture is. */
   async function saveInstead(outcome: PictureReady): Promise<void> {
-    const place = await saveToFolder(outcome.picture.file, new AbortController().signal);
-    if (shownOutcome !== outcome || place === "canceled") return;
-    if (unanswered) unanswered.ignoredUntil = 0; // The next press on Share is no second one.
-    showResult(place.kind === "saved" ? { ...outcome, folder: place.folder, sharing: "none" } : place);
+    const { picture } = outcome;
+    if (beingSaved.has(picture)) return;
+    beingSaved.add(picture);
+    const place = await saveToFolder(picture.file, new AbortController().signal);
+    beingSaved.delete(picture);
+    const isInMessage = shareableOf(shownOutcome) === picture;
+    if (place !== "canceled") {
+      if (isInMessage && unanswered) unanswered.ignoredUntil = 0; // The next press on Share is no second one.
+      const saved = { ...outcome, folder: place.kind === "saved" ? place.folder : undefined, sharing: "none" } as const;
+      if (current || (shownOutcome && !isInMessage && shownOutcome.kind !== "outdated")) announce(place.kind === "saved" ? newsOf(saved) : failureOf(place)); // Another message is there.
+      else if (place.kind !== "saved") showResult(place);
+      else showResult(hasChanged ? { kind: "outdated", folder: place.folder } : saved);
+    }
+    if (shareableOf(shownOutcome) !== picture) picture.release();
   }
 
   const verb = () => (choices.forSharing ? "Preparing" : "Saving");
@@ -574,7 +587,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   /** The file of a picture stays for as long as its message can share it. */
   function setShown(outcome: Outcome | undefined): void {
     const before = shareableOf(shownOutcome);
-    if (before !== shareableOf(outcome)) before?.release();
+    if (before !== shareableOf(outcome) && !(shownOutcome?.kind === "ready" && beingSaved.has(shownOutcome.picture))) before?.release();
     shownOutcome = outcome;
     onPicture();
   }
