@@ -142,3 +142,18 @@ test("photos are never blamed for a part of the page that can't be loaded", asyn
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
   await expect(page.locator("#new-version")).toBeHidden();
 });
+
+test("a missing file of the worker is told at once, without trying other sizes", async ({ page }) => {
+  await addPhotos(page);
+  await page.context().route(/quilto_imaging/, (route) => route.fulfill({ status: 404, body: "" }));
+  let started = 0;
+  page.on("worker", (worker) => void (started += Number(worker.url().includes("picture-worker"))));
+  await save(page);
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
+  expect(started).toBe(1);
+  await publishAnother(page);
+  await save(page);
+  await expect(page.locator("#new-version span")).toHaveText(failed);
+  await expect(page.locator("#saving-result")).toBeHidden();
+  expect(started).toBe(2);
+});
