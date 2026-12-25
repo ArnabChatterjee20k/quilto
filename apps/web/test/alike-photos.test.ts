@@ -94,3 +94,12 @@ test("the ends of a series count as alike, but not whole chains", () => {
   expect([...page.alike.to("1")!]).toEqual(["2", "3"]);
   expect([...page.alike.to("2")!].sort()).toEqual(["1", "3", "4"]);
 });
+
+test("photos that look like very many others don't bring theirs", () => {
+  const page = pageWith(...Array.from({ length: 200 }, (_, i) => i + 1));
+  page.alike.goOn();
+  answer(page.ids.map((_, i) => Array.from({ length: Math.min(i, 10) }, (_, k) => i - k - 1)), true);
+  expect(page.alike.to("100")!.size).toBe(20);
+  // Two photos always agree on it. Otherwise pairs would be counted by half.
+  for (const id of page.ids) for (const other of page.alike.to(id)!) expect(page.alike.to(other)!.has(id), `${id} ${other}`).toBe(true);
+});
