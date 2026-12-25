@@ -198,6 +198,9 @@ describe("changing the canvas size", () => {
     const order = restackTile(low, canvas, "a", "forward").tiles.map((tile) => tile.photoId);
     expect(order).toEqual(["b", "c", "a"]);
     expect(restackTile(low, { width: 1500, height: 3000 }, "a", "forward")).toBe(low);
+    // The other way around: c is in sight, and passes a, which is shown at the edge.
+    expect(restackTile(low, canvas, "c", "backward").tiles.map((tile) => tile.photoId)).toEqual(["c", "a", "b"]);
+    expect(restackTile(low, { width: 1500, height: 3000 }, "c", "backward")).toBe(low);
   });
 });
 
