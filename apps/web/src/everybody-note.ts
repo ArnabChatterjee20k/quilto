@@ -113,8 +113,12 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     dismissedIds = new Set();
     if (looking.isLooking) void photos.betterLayout().then((layout) => {
       if (tried !== looking) return;
-      // Undo can bring these choices back, and nobody has looked to the end for them.
-      tried = photos.choices === choices ? { ...looking, layout, isLooking: false } : undefined;
+      if (photos.choices !== choices) {
+        // Undo can bring these choices back, and nobody has looked to the end for them.
+        tried = undefined;
+        return lookLater(); // Not now: it would be about the photos from before the change.
+      }
+      tried = { ...looking, layout, isLooking: false };
       show();
     });
     look();
