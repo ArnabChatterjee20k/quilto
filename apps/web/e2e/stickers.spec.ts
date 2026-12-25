@@ -384,6 +384,33 @@ test("a sticker covers a caption under its photo or stands beside it, and both c
   expect(await colorInPicture(page, await savePicture(page), { x: (caption.x - collage.x) / collage.width, y: (caption.y - collage.y) / collage.height })).toEqual(RED);
 });
 
+test("a new sticker keeps off all captions, on the photos and under them", async ({ page }) => {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#text-section > summary").click();
+  await page.locator("#caption-words").click();
+  for (let i = 1; i <= 6; i++) {
+    await page.keyboard.type(`Photo number ${i}`);
+    await page.keyboard.press("Enter");
+  }
+  await page.getByText("Look of all captions").click();
+  for (const place of ["On the photo", "Under the photo"]) {
+    await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    await page.getByRole("radio", { name: place, exact: true }).click();
+    await add(page, "Heart");
+    const { x, y, width, height } = await ring(page);
+    const covered = await page.locator("#captions").evaluate((canvas: HTMLCanvasElement, sticker) => {
+      const { left, top, width } = canvas.getBoundingClientRect();
+      const scale = canvas.width / width;
+      const pixels = (from: number, to: number, [across, down]: [number, number]) => canvas.getContext("2d")!.getImageData((from - left) * scale, (to - top) * scale, across * scale, down * scale).data.filter((_, i) => i % 4 === 3).filter((alpha) => alpha > 0).length;
+      return { bySticker: pixels(sticker.x - sticker.width / 2, sticker.y - sticker.height / 2, [sticker.width, sticker.height]), all: pixels(left, top, [width, canvas.height / scale]) };
+    }, { x, y, width, height });
+    expect(covered.all, place).toBeGreaterThan(100);
+    expect(covered.bySticker, place).toBe(0);
+    await page.locator("#undo").click();
+  }
+});
+
 test("of the panels for texts and stickers one is open, and each keeps its own choices", async ({ page }) => {
   await captionUnderPhoto(page);
   const [texts, stickers] = [page.locator("#text-section"), page.locator("#sticker-section")];

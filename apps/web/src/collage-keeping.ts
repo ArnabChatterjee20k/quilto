@@ -186,7 +186,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   addEventListener("pagehide", ({ persisted }) => {
     write();
     if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
-    ask({ task: "finish", mayComeBack: persisted });
+    ask({ task: "finish", mayComeBack: persisted && !IS_WEBKIT }); // WebKit's Back loads the page again, without Undo.
     // When WebKit ends it itself in the middle of writing, the database may not answer until the browser is started anew (#739).
     if (IS_WEBKIT) worker.terminate();
   });

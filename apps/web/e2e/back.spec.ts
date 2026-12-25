@@ -49,6 +49,45 @@ test("a photo removed before the page was left has its original when Back and Un
   expect(await originals()).toBe(3);
 });
 
+test("a removed photo is gone at the next start in another tab, and Back loads its page again", async ({ page, context }) => {
+  test.slow();
+  await page.route("**/other", (route) => route.fulfill({ contentType: "text/html", body: "<p>Another page</p>" }));
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color }))));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.reload(); // From now on, the only files are the stored ones.
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await page.waitForTimeout(1500);
+  const other = new URL("/other", page.url()).href;
+  await page.evaluate((other) => void setTimeout(() => (location.href = other)), other);
+  await page.waitForURL(other);
+  await page.waitForTimeout(1000);
+
+  const second = await context.newPage();
+  await second.addInitScript(() => sessionStorage.setItem("collage", "a new one"));
+  await second.goto("/");
+  await expect(second.locator("#kept-collages li")).toHaveCount(1);
+  const originals = () => second.evaluate(() => new Promise<number>((resolve) => {
+    const opening = indexedDB.open("quilto");
+    opening.onsuccess = () => {
+      const asked = opening.result.transaction("originals").objectStore("originals").count();
+      asked.onsuccess = () => {
+        opening.result.close();
+        resolve(asked.result);
+      };
+    };
+  }));
+  await expect.poll(originals).toBe(2);
+  await page.evaluate(() => void setTimeout(() => history.back()));
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#undo")).toBeDisabled();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+});
+
 for (const isDeleted of [false, true])
   test(`after Back, a collage that another tab ${isDeleted ? "deleted" : "opened"} meanwhile isn't written over`, async ({ page, context }) => {
     test.slow();
