@@ -150,7 +150,7 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   // From before the page can be used. The folder that is dropped isn't read until "finish-reading".
   await page.addInitScript(() => {
     const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File(["photo"], "photo.jpg"));
+    dataTransfer.items.add(new File(["photo"], "photo.jpg", { type: "image/jpeg" }));
     const send = (type: string) => document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
     const drag = setInterval(() => document.body && send("dragover"), 10);
     addEventListener("drop-folder", () => {
@@ -164,7 +164,7 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   });
   await page.reload();
   const html = page.locator("html");
-  await expect(page.locator("body")).toHaveAttribute("data-dragging-files", "one");
+  await expect(page.locator("body")).toHaveAttribute("data-dragging-files", "one photo");
   await page.waitForTimeout(1500);
   await expect(html).not.toHaveAttribute("data-styles");
   await page.evaluate(() => dispatchEvent(new Event("drop-folder")));
