@@ -2087,7 +2087,10 @@ test.describe("storage that doesn't answer at all", () => {
     await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click();
     await expectPhotos(page, 2);
     await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
-    await exportPicture(page);
+    await exportPicture(page).catch(async (error) => {
+      console.log("EXPORT", JSON.stringify(await page.evaluate(() => ({ dialog: (document.querySelector("#export-dialog") as HTMLElement).innerText, saving: document.querySelector("#saving-text")?.textContent, percent: document.querySelector("#saving-percent")?.textContent, result: document.querySelector("#saving-result-text")?.textContent, status: document.querySelector("#status")?.textContent }))));
+      throw error;
+    });
     await page.reload();
     await expectPhotos(page, 2);
     await expect(note(page)).not.toContainText("answers again"); // Nothing is there any more.

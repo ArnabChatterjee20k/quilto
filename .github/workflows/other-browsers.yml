@@ -3,27 +3,13 @@ name: Other browsers
 on:
   workflow_dispatch:
   push:
-    branches: ["browsers/second-storage-7"]
+    branches: ["browsers/second-storage-9"]
 permissions:
   contents: read
 concurrency:
   group: other-browsers-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1/5, 2/5, 3/5, 4/5, 5/5]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts e2e/leaving.spec.ts e2e/small-copies.spec.ts e2e/added-twice.spec.ts e2e/replace.spec.ts e2e/collage-file.spec.ts --shard=${{ matrix.part }}
   mac:
     runs-on: macos-latest
     timeout-minutes: 45
@@ -35,4 +21,4 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "answer at all"
+      - run: npm run e2e -w @quilto/web -- e2e/keeping.spec.ts -g "new work is kept in a second one" --repeat-each 12
