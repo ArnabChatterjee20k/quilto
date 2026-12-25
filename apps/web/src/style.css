@@ -1144,8 +1144,8 @@ button.kept-collage:hover {
   overflow: hidden;
   color: var(--quiet);
   text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 14px;
+  line-height: 1.3;
 }
 
 #photo-list {
