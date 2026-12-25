@@ -120,6 +120,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   /** Of this tab. */
   let collageId = "";
   let state: KeepingState = { kind: "empty" };
+  /** Whether `state` is from before the last choices were sent. */
+  let isStateOld = false;
   let unwritten: CollageChoices | undefined;
   let written: CollageChoices | undefined;
   let opened: CollageChoices | undefined;
@@ -149,6 +151,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   function show(news: KeepingState): void {
     state = news;
+    isStateOld = false;
     if (state.kind === "kept" && document.visibilityState === "visible") noteOpen(); // Not while it only finishes in the background.
     if (state.kind === "empty") forgetPhotosOf(collageId);
     onState(news);
@@ -172,6 +175,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     ask({ task: "keep choices", choices: withHiddenTiles(unwritten, opened?.arrangement), photoNames: unwritten.photoIds.map(nameOf), places: placesOf(unwritten) });
     written = unwritten;
     unwritten = undefined;
+    // From these two, the worker always tells a new one.
+    isStateOld = !hasGivenUp && (state.kind === "empty" || state.kind === "kept");
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
@@ -423,7 +428,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       return hasGivenUp ? Promise.resolve() : new Promise((resolve) => (onReadyToClose = resolve));
     },
     get isUnkept() {
-      return unwritten !== undefined || state.kind === "keeping" || state.kind === "not kept" || (state.kind === "kept" && state.partlyKept > 0);
+      return unwritten !== undefined || isStateOld || state.kind === "keeping" || state.kind === "not kept" || (state.kind === "kept" && state.partlyKept > 0);
     },
   };
 }

@@ -108,8 +108,41 @@ test("the best order counts, not the last one", () => {
 });
 
 test("it stops when there is no time left", () => {
-  const { ids, place, alikeTo } = photosInSeries(60, 5);
+  const { ids, place, alikeTo } = photosInSeries(120, 5);
   expect(photosKeptApart(ids, place(grid), alikeTo, new Set(), () => false).photoIds).toBe(ids);
+});
+
+/** 60 photos of which the first 16 look alike. */
+function withLongSeries() {
+  const { ids, place } = photosInSeries(60, 60);
+  const series = ids.slice(0, 16);
+  return { ids, series, place, alikeTo: (id: string) => (+id < 16 ? new Set(series.filter((other) => other !== id)) : undefined) };
+}
+test("without time, few photos still get one round, and it nearly gets a quarter of the photos apart", () => {
+  const { ids, place, alikeTo } = withLongSeries();
+  for (const [layout, most] of [[{ kind: "honeycomb" }, 2.5], [{ kind: "circles" }, 0], [{ kind: "grid", columns: "auto" }, 0]] as const) {
+    const pairs = Array.from({ length: 10 }, (_, seed) => photosKeptApart(shuffledPhotos(ids, [], randomFrom(seed + 1)), place(layout), alikeTo, new Set(), () => false).pairsBeside);
+    expect(pairs.reduce((sum, count) => sum + count, 0) / pairs.length, layout.kind).toBeLessThanOrEqual(most);
+  }
+});
+
+test("a long series gets other places, and other photos in them, with each Shuffle", () => {
+  const { ids, series, place, alikeTo } = withLongSeries();
+  const orders = Array.from({ length: 10 }, (_, seed) => photosKeptApart(shuffledPhotos(ids, [], randomFrom(seed + 1)), place({ kind: "honeycomb" }), alikeTo, new Set()).photoIds);
+  for (const order of orders) expect([...order].sort()).toEqual([...ids].sort());
+  const placesOfSeries = orders.map((order) => order.flatMap((id, i) => (series.includes(id) ? [i] : [])).join());
+  expect(new Set(placesOfSeries).size).toBeGreaterThan(5);
+  for (const [i, order] of orders.entries()) {
+    for (const other of orders.slice(0, i)) expect(order.filter((id, at) => other[at] === id).length).toBeLessThan(12);
+  }
+});
+
+test("photos of a long series that must stay do, and the others keep away from them", () => {
+  const { ids, place, alikeTo } = withLongSeries();
+  const staying = new Set(["0", "9", "59"]);
+  const { photoIds, pairsBeside } = photosKeptApart(ids, place({ kind: "grid", columns: "auto" }), alikeTo, staying);
+  for (const id of staying) expect(photoIds.indexOf(id)).toBe(+id);
+  expect(pairsBeside).toBe(0);
 });
 
 test("1,000 photos take less time than one Shuffle may take", { timeout: 60_000 }, () => {
