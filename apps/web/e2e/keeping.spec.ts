@@ -2115,6 +2115,7 @@ test("while the files of several photos don't answer, the others and new changes
     }`;
     await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replaceAll(/3e4|30000|30_000/g, "15000")}` });
   });
+  await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
   await page.reload();
   await choose(page, await photos(page, 5));
   await expect.poll(() => storedIds(page), { timeout: 10_000 }).toEqual({ collages: 1, pictures: 5, originals: 2 });
@@ -3932,7 +3933,7 @@ async function setSlider(page: Page, name: string, presses: number): Promise<voi
 
 /** Without the messages that lie over the collage. */
 async function screenshotOf(page: Page): Promise<Buffer> {
-  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } #collage { visibility: visible !important; }" });
+  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } :is(#collage, #texts, #captions, #upper-captions) { visibility: visible !important; }" });
 }
 
 /** Part of the pixels that differ by more than 40 of 255. */

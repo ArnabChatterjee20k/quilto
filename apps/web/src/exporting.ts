@@ -6,6 +6,7 @@ import type { ChosenSize } from "./collage-choices.ts";
 import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
 import { missingText } from "./everybody-note.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { hasNewVersion } from "./new-version.ts";
 import { removeOldPictures } from "./picture-file.ts";
 import { paperScaleOf, pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
@@ -384,8 +385,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     });
     const drawn = await thisSaving.result; // Never settles when it is canceled.
     if (drawn.kind !== "finished") {
+      const isOutdated = await needsNewVersion(drawn);
+      if (writing.signal.aborted) return;
       stop();
-      showResult(drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
+      showResult(isOutdated ? { kind: "new version" } : drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
       return;
     }
     const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
@@ -443,6 +446,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const saved = await saveCollageFile(name, make, writing.signal, (part) => !writing.signal.aborted && showPart(part));
     isChoosingPlace = false;
     const isSaved = saved !== "canceled" && saved.kind === "saved";
+    const isOutdated = saved !== "canceled" && await needsNewVersion(saved);
     if (writing.signal.aborted) {
       if (isSaved) saved.copy?.release();
       else if (saved !== "canceled" && saved.kind === "emptied chosen file" && !current) showResult(saved);
@@ -452,7 +456,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     else if (saved === "canceled") return; // The dialog is as it was.
     else dialog.open = false;
     if (saved === "canceled") announce("Export canceled");
-    else if (!isSaved) showResult(saved);
+    else if (!isSaved) showResult(isOutdated ? { kind: "new version" } : saved);
     else {
       packed!.noteSaved();
       const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
@@ -623,6 +627,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
+/** Asks the website, so only after a problem that can come from a missing file. */
+const needsNewVersion = async ({ kind }: { readonly kind: string }) => (kind === "unknown" || kind === "no font") && await hasNewVersion();
+
 function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
   const isCollageFile = fileSize !== undefined;
   switch (problem.kind) {
@@ -637,6 +644,7 @@ function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated 
     case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
     case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
     case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
+    case "new version": return "There is a new version of Quilto. Load the page again, then export.";
     case "unknown": return `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
   }
 }
