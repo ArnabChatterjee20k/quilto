@@ -9,7 +9,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -443,11 +443,16 @@ try {
   };
   for (const delay of [0, 0, 20, 100, 300]) await closeAndStart(delay, []);
   await closeAndStart(0, [basename(collageFile)]);
-  const sizeOf = async () => (await Promise.all((await readdir(folder, { recursive: true })).map((name) => stat(join(folder, name)).then(({ size }) => size, () => 0)))).reduce((sum, size) => sum + size, 0);
-  const { size: collageSize } = await stat(collageFile);
-  await until(async () => (await sizeOf()) > collageSize, "a start with a file right after closing keeps nothing of it");
-  await new Promise((done) => setTimeout(done, 5000));
-  closeTopmost("Quilto");
+  // The first picture of a new profile can take long, and only then the file opens.
+  await until(async () => {
+    for (const mark of marks) if ((await filesWith([mark])).length === 0) return false;
+    return true;
+  }, "a start with a file right after closing keeps nothing of it");
+  await until(async () => {
+    if (titles().includes("Quilto")) closeTopmost("Quilto"); // The app, or its question while it is still busy.
+    await new Promise((done) => setTimeout(done, 4000));
+    return running().length === 0;
+  }, "the app with the file doesn't close");
   await hasEnded();
   await open();
   await until(hasSix, "a file that was opened right after closing got lost");
