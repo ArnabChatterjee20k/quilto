@@ -57,10 +57,10 @@ jobs:
       # Two at a time: a test keeps less than two of the machine's four processor cores busy, and often only waits.
       - run: npm run e2e -w @quilto/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=2 --grep-invert=@alone
         env:
-          # How many of every 861 tests each machine gets, so that all take about as long. The tests of keeping collages are the slowest ones.
+          # How many of every 862 tests each machine gets, so that all take about as long. The tests of keeping collages are the slowest ones.
           # The log of each machine says how long its tests take. Playwright doesn't document this setting. A version that
           # ignores it gives all machines as many tests, and still runs every test once.
-          PWTEST_SHARD_WEIGHTS: "226:213:131:82:209"
+          PWTEST_SHARD_WEIGHTS: "226:214:131:82:209"
   imaging:
     runs-on: ubuntu-latest
     timeout-minutes: 15
