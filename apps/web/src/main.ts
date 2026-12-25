@@ -44,6 +44,7 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createPhotoRounds } from "./photo-rounds.ts";
 import { createPhotosAddedTwice } from "./photos-added-twice.ts";
+import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales } from "./picture.ts";
@@ -77,6 +78,10 @@ const SAY_OPENING_AFTER_MS = 500;
 /** The same for its photos, once the collage is there. */
 const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
+/** So long after the page can be used. */
+const PREPARE_AFTER_MS = 100;
+/** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
+const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -209,6 +214,21 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+/**
+ * Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. So it is built before, while
+ * the page is empty, or once nothing happens any more.
+ */
+const preparation = createGraphicsPreparation([
+  () => {
+    void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
+    return renderer.prepareStyles();
+  },
+  () => renderer.prepareSharperCopies(),
+  () => backgroundPictures.prepare("backgrounds"),
+  () => backgroundPictures.prepare("blur"),
+], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
+() => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
+() => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -679,7 +699,7 @@ if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { r
 
 const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce);
 const keepingNotes = createKeepingNotes(keepFocus);
-const leave = createLeaving({
+const { leave, noteChange: noteWhatIsLost } = createLeaving({
   async whenKept() {
     await keeping.whenKept(isMoreComing);
     await keepPictureOfCollage();
@@ -701,10 +721,15 @@ const collageList = createCollageList({
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state);
+  if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
+    saysWhenKept = false;
+    announce(keepingNotes.showKept());
+  }
   showKeptWithoutGraphics();
   askBeforeLosing();
 });
 const comeBack = bringBack();
+void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 
 /** Opens the collage of the last visit. */
@@ -728,6 +753,8 @@ async function bringBack(): Promise<void> {
 
 /** Since the page started without waiting any longer for the storage, the person pressed something. */
 let hasBegun = false;
+/** Photos were only in this window for a while, and a message said so. */
+let saysWhenKept = false;
 
 /** The storage answered after all. What the person has begun meanwhile stays, and is kept from now on, beside the last collage. */
 function openLate(opened: OpenedWithPictures): (() => void) | undefined {
@@ -735,13 +762,14 @@ function openLate(opened: OpenedWithPictures): (() => void) | undefined {
   return () => {
     keepingNotes.hideWaiting();
     const hasPhotos = choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0;
+    saysWhenKept = editing.choices.photoIds.length > 0;
     if (!hasPhotos && !(hasBegun && opened.choices)) return bringBackOpened(opened, true);
     if (opened.choices) {
       void keeping.startAnew().then(() => keeping.listOthers());
       announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
     } else {
-      const isKeeping = opened.collageId !== ""; // Otherwise the storage failed, which the next state tells.
-      if (isKeeping) announce(keepingNotes.showOpened(opened) || "Your photos are kept from now on");
+      const news = opened.collageId && keepingNotes.showOpened(opened); // Without an id the storage failed, which the next state tells.
+      if (news) announce(news);
       keeping.listOthers();
     }
     noteChange();
@@ -845,6 +873,7 @@ function startRenderer(): Renderer {
         library.bringBackThumbnails();
         isBringingBack = true;
         backgroundPictures.showAgain();
+        preparation.startAgain();
         textPicking.drawAgain();
         presetStrip.drawAllAgain();
         sharperPhotos.postpone();
@@ -957,15 +986,15 @@ async function copyCollage(id: string, name: string): Promise<void> {
   opensCopy = true;
   const copy = await keeping.copyOther(id);
   if (!copy.id) announce(keepingNotes.showNotCopied(name, copy.hasNoRoom));
-  else if (opensCopy && document.body.hasAttribute("data-empty") && !isMoreComing()) void leave(() => goTo(copy.id));
+  else if (opensCopy && document.body.hasAttribute("data-empty") && !isMoreComing()) void leave(() => goTo(copy.id, true));
   else announce(`The copy of ${name} is in “Your collages”`);
 }
 
 /** To a kept collage, or to a new one. The page starts again, so nothing of this one can get into the other. */
-function goTo(collageId?: string): void {
+function goTo(collageId?: string, isNewCopy = false): void {
   isLeaving = true; // The person was asked already.
   askBeforeLosing();
-  keeping.leaveFor(collageId);
+  keeping.leaveFor(collageId, isNewCopy);
 }
 
 function stepBack(): void {
@@ -1347,6 +1376,7 @@ function drawCollageFrame(): void {
     isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
     sharperPhotos.postpone();
+    preparation.goOn();
   }
   showWithoutRoom();
   finishReplacing();
@@ -1471,6 +1501,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   }
   if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
+  preparation.goOn();
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
@@ -1607,6 +1638,7 @@ async function prepareToClose(): Promise<void> {
 
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
+  noteWhatIsLost();
   // Without photos there is nothing to lose: the person wanted them gone.
   const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
