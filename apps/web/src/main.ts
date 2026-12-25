@@ -693,7 +693,10 @@ async function bringBack(): Promise<void> {
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
   });
   // Drawn sooner, the page would stand still until the graphics are ready.
-  if (opened.choices && !(await canDraw && await prepareDrawing(opened.choices))) return;
+  if (opened.choices && !(await canDraw && await prepareDrawing(opened.choices))) {
+    clearTimeout(timer);
+    throw new Error("Nothing can be drawn."); // Photos can't be added either then, so the last collage stays as it is.
+  }
   clearTimeout(timer);
   element("opening").hidden = true;
   document.body.removeAttribute("data-opening");
@@ -793,7 +796,7 @@ function showKeptWithoutGraphics(): void {
     : "Your collage is kept, and trying again usually helps.";
 }
 
-/** False when nothing can be drawn at all. Then the last collage stays as it is. */
+/** False when nothing can be drawn at all. */
 async function prepareDrawing(choices = startingChoices): Promise<boolean> {
   try {
     await renderer.prepareDrawing(collageFrom(choices, choices.photoIds.length), Object.values(choices.ownAdjustments));

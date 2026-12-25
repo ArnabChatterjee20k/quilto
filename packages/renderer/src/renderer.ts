@@ -245,6 +245,7 @@ export function createRenderer(
   let sharper: SharperTexture | undefined;
   let hasRoomForSharper = true;
   let areCopiesPrepared = false;
+  let preparingCopies: Promise<void> | undefined;
 
   /** The photo is gone or looks different now. */
   function dropBackgroundPhoto(photoId: string): void {
@@ -830,7 +831,7 @@ export function createRenderer(
         .sort((a, b) => b.copyWidth * b.copyHeight - a.copyWidth * a.copyHeight);
     },
 
-    prepareSharperCopies: () => (areCopiesPrepared || disposed || gl.isContextLost() ? undefined : prepareCopies()),
+    prepareSharperCopies: () => (areCopiesPrepared || disposed || gl.isContextLost() ? undefined : (preparingCopies ??= prepareCopies().finally(() => (preparingCopies = undefined)))),
 
     setSharperCopy(copy, bitmap) {
       const { photoId, copyWidth, copyHeight } = copy;

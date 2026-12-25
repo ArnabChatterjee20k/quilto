@@ -185,6 +185,7 @@ test("a large photo and the own colors of one photo are there again after the gr
   const picture = () => page.locator("#collage").screenshot().then((taken) => taken.toString("base64"));
   const sharp = () => page.evaluate(() => window.rendererStats().sharperCopyCount);
   await expect.poll(sharp).toBe(4); // The small tiles need none.
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 }); // It is over the collage.
   const before = await picture();
   await page.evaluate(async () => {
     const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
