@@ -206,7 +206,7 @@ fn jpeg_reaches_its_longest_side() {
 }
 
 #[test]
-fn files_say_300_dpi_and_srgb() {
+fn files_say_300_dpi() {
     let has = |file: &[u8], part: &[u8]| file.windows(part.len()).any(|bytes| bytes == part);
     let rgba = noise(20, 20);
 
@@ -217,10 +217,38 @@ fn files_say_300_dpi_and_srgb() {
     density.extend(11_811_u32.to_be_bytes());
     density.push(1);
     assert!(has(&png, &density));
-    assert!(has(&png, b"sRGB\0"));
 
     let jpeg = encode(settings(20, 20, jpeg(80)), &rgba, 20);
     assert!(has(&jpeg, b"JFIF\0\x01\x02\x01\x01\x2C\x01\x2C"));
+}
+
+#[test]
+fn files_carry_the_srgb_profile_once() {
+    let profile = include_bytes!("../src/sRGB-v2-magic.icc");
+    let times = |file: &[u8], part: &[u8]| {
+        file.windows(part.len())
+            .filter(|bytes| *bytes == part)
+            .count()
+    };
+    // Enough rows for several rows of blocks and compressed chunks.
+    let rgba = noise(200, 301);
+
+    let png = encode(settings(200, 301, Format::Png), &rgba, 7);
+    let mut decoder = PngDecoder::new(ZCursor::new(&png));
+    decoder.decode_headers().unwrap();
+    let info = decoder.info().unwrap();
+    assert_eq!(info.icc_profile.as_deref(), Some(&profile[..]));
+    assert_eq!(times(&png, b"iCCP"), 1);
+    // The PNG standard advises against having both.
+    assert_eq!(times(&png, b"sRGB"), 0);
+
+    for quality in [80, 92] {
+        let jpeg = encode(settings(200, 301, jpeg(quality)), &rgba, 7);
+        let mut decoder = JpegDecoder::new(ZCursor::new(&jpeg));
+        decoder.decode_headers().unwrap();
+        assert_eq!(decoder.icc_profile().as_deref(), Some(&profile[..]));
+        assert_eq!(times(&jpeg, b"ICC_PROFILE\0"), 1);
+    }
 }
 
 /// The tags of the directory at `at`, with their type, count and the four value bytes.

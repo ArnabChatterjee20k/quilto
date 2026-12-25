@@ -2,6 +2,7 @@ import type { Tile } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { clearedIfEmpty, withoutPhotos } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import { likenessOf, pairedBySecond } from "./missing-originals.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -50,7 +51,7 @@ export function copiesToTakeOut(choices: CollageChoices, olderIds: ReadonlyMap<s
 }
 
 export function createPhotosAddedTwice(
-  editing: Editing, library: Pick<PhotoLibrary, "has" | "fileOf" | "likenessOf">, arrangementKept: () => CollageChoices["arrangement"],
+  editing: Editing, library: Pick<PhotoLibrary, "has" | "fileOf" | "traitsOf">, arrangementKept: () => CollageChoices["arrangement"],
   onTakenOut: () => void, keepFocus: (change: () => void) => void, announce: (text: string) => void,
 ): PhotosAddedTwice {
   const note = element("added-twice");
@@ -79,6 +80,8 @@ export function createPhotosAddedTwice(
       else byName.set(name, [id]);
     }
     const found = new Map<string, readonly string[]>();
+    /** Added ones without an exact match, older ones with the name of an added one, and older ones that match exactly. */
+    const [unmatched, earlier, matched] = [new Set<string>(), new Set<string>(), new Set<string>()];
     let started = performance.now();
     for (const [id, idsBefore] of lookedAt) {
       const sameName = library.has(id) ? byName.get(library.fileOf(id).name)! : [];
@@ -87,15 +90,23 @@ export function createPhotosAddedTwice(
       const older: string[] = [];
       for (const other of sameName) {
         if (!wereThere.has(other) || !library.has(other) || !library.has(id)) continue;
-        if (library.likenessOf(id) === library.likenessOf(other)) older.push(other);
+        earlier.add(other);
+        if (likenessOf(library.traitsOf(id)) === likenessOf(library.traitsOf(other))) older.push(other);
         if (performance.now() - started <= COMPARE_BUDGET_MS) continue;
         await goOn();
         if (added !== lookedAt) return undefined;
         started = performance.now();
       }
-      if (older.length > 0) found.set(id, older);
+      if (older.length === 0) {
+        unmatched.add(id);
+        continue;
+      }
+      found.set(id, older);
+      for (const other of older) matched.add(other);
     }
-    return found;
+    const traitsOf = (ids: ReadonlySet<string>) => [...ids].filter((id) => library.has(id) && !matched.has(id)).map((id) => [id, library.traitsOf(id)] as const);
+    for (const [id, other] of pairedBySecond(traitsOf(unmatched), traitsOf(earlier))) if (lookedAt.get(id)!.includes(other)) found.set(id, [other]);
+    return new Map([...lookedAt.keys()].flatMap((id) => (found.has(id) ? [[id, found.get(id)!] as const] : [])));
   }
 
   /** The message follows the collage, also through undo. Returns what it says. */
