@@ -637,16 +637,19 @@ listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
-undoButton.addEventListener("click", stepBack);
-redoButton.addEventListener("click", stepForward);
+for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]] as const) button.addEventListener("click", ({ detail }) => {
+  step();
+  // After the mouse, the keys go on in the list or the large photo.
+  if (detail > 0 && allPhotos.isOpen) element(allPhotos.isLooking ? "photo-look" : "photo-list").focus({ preventScroll: true });
+});
 element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
-// A key that is held removes one thing, and presses a button once. The focus can have moved on to something else by the next repeat.
+// A key that is held removes one thing, presses a button once and goes back one step. The focus can have moved on to something else by the next repeat.
 addEventListener("keydown", (event) => {
-  if (!event.repeat || !["Delete", "Backspace", "Enter"].includes(event.key)) return;
+  if (!event.repeat || !["Delete", "Backspace", "Enter", "Escape"].includes(event.key)) return;
   if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], [type=checkbox])")) return; // It is for the words there.
   event.preventDefault();
   event.stopImmediatePropagation();
