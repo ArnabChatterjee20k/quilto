@@ -17,7 +17,6 @@ import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
-import { pictureIdsOf } from "./kept-collage.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -498,7 +497,9 @@ const exporting = createExporting({
   },
   asFile: () => keeping.packed(),
   get fileSize() {
-    return [...pictureIdsOf(editing.choices)].reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, 0);
+    const { background, photoIds } = editing.choices;
+    const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
+    return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
   },
   get graphicsStops() {
     return graphicsStops;
