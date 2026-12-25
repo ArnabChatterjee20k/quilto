@@ -198,8 +198,20 @@ test("a background from the photos stays the same when photos come, and new ones
   await expect.poll(() => marginPixels(page, MARGIN_POINTS)).toEqual(before);
 
   // A plain color from the photos keeps this tab open.
-  await page.getByRole("radio", { name: /^#.* from your photos$/ }).first().check();
+  await page.getByRole("radio", { name: "Color 1 from your photos" }).first().check();
   await expect(page.getByRole("radio", { name: "From your photos", exact: true })).toBeChecked();
+});
+
+test("the heading names a color with a word, also after a reload", async ({ page }) => {
+  await addPhotos(page, Array(3).fill("#d02020"), "3 photos");
+  await expect(summary(page)).toHaveText("White");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Sunshine" }).click();
+  await expect(summary(page)).toHaveText("Yellow");
+  await page.reload();
+  await expect(summary(page)).toHaveText("Yellow");
+  await openBackground(page);
+  await page.getByRole("option", { name: "Navy" }).click();
+  await expect(summary(page)).toHaveText("Navy");
 });
 
 test("photos without visible pixels offer no colors", async ({ page }) => {

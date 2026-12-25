@@ -94,7 +94,7 @@ export function moveTile(
   const snapY = snapCenter(linesY, y, reachY, x - reachX, x + reachX, distance);
   const moved = { ...tile, x: snapX?.center ?? x, y: snapY?.center ?? y };
   const guides = snapGuides(area, moved, snapX?.line ?? null, snapY?.line ?? null);
-  return { arrangement: withTile(arrangement, index, moved), guides };
+  return { arrangement: withTile(arrangement, index, keptBeyond(drag, moved)), guides };
 }
 
 /**
@@ -147,7 +147,7 @@ export function resizeTile(
     height: handleY ? tile.height * factor : tile.height,
   });
   const isCorner = handleX !== 0 && handleY !== 0;
-  if (!isCorner && tile.angle % 90 !== 0) return { arrangement: withTile(arrangement, index, resized()), guides: [] };
+  if (!isCorner && tile.angle % 90 !== 0) return { arrangement: withTile(arrangement, index, keptBeyond(drag, resized())), guides: [] };
 
   const unsnapped = resized();
   /** The line for the dragged end on one axis, and the size at which it gets there. */
@@ -169,7 +169,7 @@ export function resizeTile(
   const isReached = (snap: typeof snapX) => snap !== null && Math.abs(snap.factor - factor) < 1e-9;
   const snapped = resized();
   const guides = snapGuides(area, snapped, isReached(snapX) ? snapX!.line : null, isReached(snapY) ? snapY!.line : null);
-  return { arrangement: withTile(arrangement, index, snapped), guides };
+  return { arrangement: withTile(arrangement, index, keptBeyond(drag, snapped)), guides };
 }
 
 /**
@@ -191,6 +191,13 @@ export function turnTile(drag: TileDrag, arrangement: Arrangement, degrees: numb
 /** Where the dragged tile is by now, or -1 when it is gone or locked. */
 function draggedIndex(drag: TileDrag, arrangement: Arrangement): number {
   return arrangement.tiles.findIndex((tile) => tile.photoId === drag.tile.photoId && !tile.locked);
+}
+
+/** A tile from beyond this canvas keeps its place there on the axes on which it was not seen to move. */
+function keptBeyond({ tile: { x, y }, area }: TileDrag, tile: Tile): Tile {
+  const shown = shownTile({ ...tile, x, y }, area);
+  const isAt = (place: number, before: number) => Math.abs(place - before) < 1e-9 * (area.halfWidth + area.halfHeight);
+  return { ...tile, x: isAt(tile.x, shown.x) ? x : tile.x, y: isAt(tile.y, shown.y) ? y : tile.y };
 }
 
 function withTile(arrangement: Arrangement, index: number, tile: Tile): Arrangement {

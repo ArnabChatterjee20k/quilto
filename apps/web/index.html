@@ -34,6 +34,7 @@
           </ui-segmented-control>
           <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
             <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
+            <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="full-quality"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="large-print"><span></span><span class="note"></span></ui-segmented-control-item>
           </ui-segmented-control>
@@ -462,6 +463,7 @@
           <div id="photomosaic" hidden>
             <h2 id="formed-photo-label">Which photo do the others form?</h2>
             <div id="formed-photos" class="swatches" role="radiogroup" aria-labelledby="formed-photo-label"></div>
+            <p id="cut-by-shape" hidden><span id="cut-off"></span> <button type="button" class="quiet accent" aria-describedby="cut-off">Turn the collage</button></p>
             <p id="more-to-form" hidden>To use another photo, pick it in the collage or in All photos. It then comes first here.</p>
             <ui-slider id="likeness" min="0" max="100" default-value="25">
               <div class="row"><span>Strength of the picture</span><ui-slider-value></ui-slider-value></div>
@@ -625,7 +627,7 @@
             <span aria-hidden="true">Height</span>
             <ui-number-input id="size-width"><ui-number-input-control><input aria-label="Width" enterkeyhint="next" /></ui-number-input-control></ui-number-input>
             <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
-            <button type="button" id="turn-size">Turn</button>
+            <button type="button" id="turn-size">Turn upright</button>
           </div>
           <p id="size-hint" role="status"></p>
         </div>
@@ -884,14 +886,14 @@
               <button type="button" id="next-caption">Next photo</button>
             </div>
             <ui-segmented-control id="caption-side" class="tabs" aria-label="Place of the caption" default-value="auto">
-              <ui-segmented-control-item value="auto">Off faces</ui-segmented-control-item>
+              <ui-segmented-control-item value="auto">Away from faces</ui-segmented-control-item>
               <ui-segmented-control-item value="bottom">Bottom</ui-segmented-control-item>
               <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="caption-hidden" class="note" hidden></p>
           </div>
           <details id="caption-look" hidden>
-            <summary>Look of all captions</summary>
+            <summary>Font and place of all captions</summary>
             <ui-segmented-control id="caption-place" class="tabs" aria-label="Place of all captions" default-value="photo">
               <ui-segmented-control-item value="photo">On the photo</ui-segmented-control-item>
               <ui-segmented-control-item value="under">Under the photo</ui-segmented-control-item>
@@ -1019,7 +1021,7 @@
       </details>
       <p id="keeping-where"></p>
       <p class="small-copies" data-small-copies hidden><span></span> <button type="button" class="quiet accent">Remove them</button></p>
-      <p id="credits">Faces are found with <a href="./licenses/yunet.txt" target="_blank" rel="noopener">YuNet</a>, on this device only.</p>
+      <p id="credits">Faces are found on this device only. <a href="./licenses/yunet.txt" target="_blank" rel="noopener">License of the face finder</a></p>
     </aside>
 
     <div id="drop-hint" aria-hidden="true"><span class="add">Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span><span class="collage">Drop to open this collage</span><span class="unknown">Drop to add photos or to open a collage<span>. A photo replaces the one you drop it on</span></span></div>
