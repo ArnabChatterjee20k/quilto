@@ -1,0 +1,493 @@
+import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
+import type { SwatchPicture } from "./swatch-drawing.ts";
+import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
+import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
+import { sideLimits, withSide } from "./own-size.ts";
+import type { OwnSize } from "./own-size.ts";
+import type { KeptCells } from "./photomosaics.ts";
+
+/** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
+export const KEPT_FORMAT = 1;
+/** The same, stored as bytes. Older versions can't read those, and would start over with the usual settings. */
+export const KEPT_AS_BYTES_FORMAT = 2;
+export const NEWEST_FORMAT = KEPT_AS_BYTES_FORMAT;
+
+/** The collage as it is stored. */
+export interface KeptCollage {
+  readonly format: typeof KEPT_FORMAT;
+  readonly changedAt: number;
+  readonly choices: CollageChoices;
+  /** File names in the order of `choices.photoIds`, to name the photos that were not kept in time. */
+  readonly photoNames: readonly string[];
+  /** Missing in Freeform once a photo was moved by hand, and in collages that were kept before there was this. */
+  readonly places?: KeptPlaces | undefined;
+  /** Only in a copy: the words both were called by, or "" without any. While it has the same, the list says that it is a copy. */
+  readonly copiedWords?: string | undefined;
+  /** Which `changedAt` the last collage file has. Missing when there is none. */
+  readonly inFileAt?: number | undefined;
+}
+
+/** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
+export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "margin"> {
+  readonly canvas: CanvasSize;
+  /** Missing without a title. */
+  readonly titleRoom?: TitleRoom;
+  /** Width over height of each photo, or of the one whose place it took. */
+  readonly shapes: readonly number[];
+  /** Four for each photo, like the engine's. */
+  readonly placements: readonly number[];
+  /** Missing when no photo is turned. */
+  readonly angles?: readonly number[];
+  /** A photomosaic has this in place of shapes and placements, which are empty then. */
+  readonly mosaic?: KeptCells;
+}
+
+/** What is stored of a photo or background image, besides its original. */
+export interface KeptPicture extends SwatchPicture {
+  readonly name: string;
+  /** Bytes, and when it was last changed. To know the original again when it is added once more. */
+  readonly fileSize: number;
+  readonly fileDate: number;
+  /** The thumbnail as a JPEG or PNG file. A background image has none. */
+  readonly small?: Uint8Array<ArrayBuffer>;
+  /** Where the faces are, the largest first. Undefined until they were looked for. */
+  readonly faces?: readonly FaceBox[];
+}
+
+export type ReadCollage =
+  | { readonly kind: "newer" }
+  | {
+    readonly kind: "collage";
+    readonly choices: CollageChoices;
+    readonly places?: KeptPlaces | undefined;
+    readonly copiedWords?: string | undefined;
+    readonly inFileAt?: number | undefined;
+    readonly changedAt: number;
+    readonly nameOf: ReadonlyMap<string, string>;
+    /** Something could not be read and has its usual value. */
+    readonly isRepaired: boolean;
+  };
+
+const MOST_PHOTOS = 100_000;
+/** More than can be found in a picture of 256 pixels. */
+const MOST_FACES = 2000;
+const LONGEST_NAME = 1000;
+const LARGEST_NUMBER = 1e7;
+/** In milliseconds from 1970. A later one is none for the browser. */
+const LAST_DATE = 8.64e15;
+/** Pixels. Quilto makes them smaller. */
+const LARGEST_SAMPLE = 128;
+
+class Unreadable extends Error {}
+
+/** Throws when nothing of the value can be used, and notes a repair when only a part can’t. */
+type Reader<Value> = (value: unknown, noteRepair: () => void) => Value;
+
+/** One for every choice. A choice that is missing or broken gets its usual value, and the others stay. */
+const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoices[Name]> } = {
+  photoIds,
+  lockedPhotoIds: photoIds,
+  // The entries of these four are checked below, against the photos.
+  crops: (value) => entriesOf(value) as CollageChoices["crops"],
+  ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
+  captions: (value) => entriesOf(value) as CollageChoices["captions"],
+  captionLook: (value) => (value === null ? null : captionLook(value)),
+  placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
+  replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
+  largePhotoIds: photoIds,
+  layout,
+  isFreeform: yesOrNo,
+  arrangement: (value) => (value === null ? null : arrangement(value)),
+  keepLayout: yesOrNo,
+  keepsLayoutForFreeform: yesOrNo,
+  keepBackground: yesOrNo,
+  size: (value) => {
+    if (typeof value !== "string") return ownSize(value);
+    if (!Object.hasOwn(canvasSizes, value)) throw new Unreadable();
+    return value;
+  },
+  gap: (value) => (value === "auto" ? value : number(value, 0, widestGap)),
+  margin: (value) => number(value, 0, widestMargin),
+  corners: (value) => number(value, 0, cornersChoice(roundestCorners, MOST_PHOTOS)),
+  spacesFrom: knownLook,
+  cornersFrom: knownLook,
+  photoStyle: (value) => {
+    const parsed = parsePhotoStyle(value);
+    if (!parsed.ok) throw new Unreadable();
+    return parsed.photoStyle;
+  },
+  adjustments: photoAdjustments,
+  background: (value): Background => {
+    const parsed = parseBackground(value);
+    if (!parsed.ok) throw new Unreadable();
+    if (parsed.background.kind === "photo") photoId(parsed.background.photoId);
+    if (parsed.background.kind === "image" && !/^image-\d{1,15}$/.test(parsed.background.imageId)) throw new Unreadable();
+    return parsed.background;
+  },
+  texts: (value, noteRepair) => {
+    const { texts, problems } = parseTexts(value);
+    if (problems.length > 0) noteRepair();
+    return texts.filter(({ words }) => words.trim() !== ""); // Stored while its words were being typed again.
+  },
+  stickers: (value, noteRepair) => {
+    const { stickers, problems } = parseStickers(value);
+    if (problems.length > 0) noteRepair();
+    return stickers;
+  },
+  presetId: (value) => {
+    if (value !== null && typeof value !== "string") throw new Unreadable();
+    return collagePresets.some(({ id }) => id === value) ? value : null; // Another version can have other presets.
+  },
+};
+
+/** Another version can have other looks. */
+function knownLook(value: unknown): string | null {
+  if (value !== null && typeof value !== "string") throw new Unreadable();
+  return arrangementOf(value)?.id ?? null;
+}
+
+/**
+ * Checks a stored collage as strictly as if a stranger wrote it. Never throws. `pictureIds` are the pictures that are
+ * stored: only those stay, and if the list of photos is broken, it is all of them.
+ */
+export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
+  const from = fieldsOf(value);
+  const { format, choices: stored } = from ?? {};
+  if (typeof format === "number" && format > NEWEST_FORMAT) return { kind: "newer" };
+  const fields = fieldsOf(stored);
+  let isRepaired = !fields;
+  const read = { ...startingChoices } as Record<string, unknown>;
+  for (const [name, reader] of Object.entries(readers) as [keyof CollageChoices, Reader<unknown>][]) {
+    if (fields && !Object.hasOwn(fields, name)) continue; // Stored before there was such a choice.
+    try {
+      read[name] = reader(fields?.[name], () => (isRepaired = true));
+    } catch {
+      isRepaired = true;
+      if (name === "photoIds") read[name] = [...pictureIds].filter((id) => id.startsWith("photo-"));
+    }
+  }
+  const choices = read as unknown as CollageChoices;
+
+  const nameOf = new Map<string, string>();
+  const names = from?.photoNames;
+  if (Array.isArray(names) && names.length === choices.photoIds.length)
+    choices.photoIds.forEach((id, i) => typeof names[i] === "string" && nameOf.set(id, names[i].slice(0, LONGEST_NAME)));
+
+  const inCollage = new Set(choices.photoIds);
+  // Not always whole swaps: a photo that is made large gives up its place, and the one it was swapped with stays in the large one's shape.
+  const placesTaken = usableEntries(inCollage, choices.placesTaken, (place) => photoIn(inCollage, place));
+  const crops = usableEntries(inCollage, choices.crops, photoCrop);
+  const ownAdjustments = usableEntries(inCollage, choices.ownAdjustments, photoAdjustments);
+  const captions = usableEntries(inCollage, choices.captions, caption);
+  const replacedShapes = usableEntries(inCollage, choices.replacedShapes, (shape) => number(shape, 1 / LARGEST_NUMBER, LARGEST_NUMBER));
+  isRepaired ||= Object.keys(placesTaken).length < Object.keys(choices.placesTaken).length || Object.keys(crops).length < Object.keys(choices.crops).length
+    || Object.keys(replacedShapes).length < Object.keys(choices.replacedShapes).length
+    || Object.keys(ownAdjustments).length < Object.keys(choices.ownAdjustments).length || Object.keys(captions).length < Object.keys(choices.captions).length;
+  const { background } = choices;
+  // Before several photos could be large, there was only this one.
+  const madeLarge = fields && !Object.hasOwn(fields, "largePhotoIds") && typeof fields.enlargedPhotoId === "string" ? [fields.enlargedPhotoId] : choices.largePhotoIds;
+  const pictureBehind = pictureIdOf(background);
+  const isBehindGone = pictureBehind !== undefined && !pictureIds.has(pictureBehind);
+  const opened: CollageChoices = {
+    ...choices,
+    lockedPhotoIds: choices.lockedPhotoIds.filter((id) => inCollage.has(id)),
+    crops,
+    ownAdjustments,
+    captions,
+    captionLook: fields && !Object.hasOwn(fields, "captionLook") && Object.keys(captions).length > 0 ? null : choices.captionLook,
+    placesTaken,
+    replacedShapes,
+    largePhotoIds: largeInFront(choices.photoIds, madeLarge.slice(0, mostLarge(MOST_PHOTOS))),
+    background: isBehindGone && "color" in background ? { kind: "solid", color: background.color, grain: background.grain } : background,
+  };
+  const isPresetAsStored = !fields || (fields.presetId === opened.presetId && hasSameLook(opened, fields as unknown as CollageChoices));
+  // Spaces that were stored without their look, or weren't readable, count as the person's own. So nothing changes by itself.
+  const cameWith = (name: "spacesFrom" | "cornersFrom", ...spaces: ("gap" | "margin" | "corners")[]) =>
+    (!fields || (typeof fields[name] === "string" && spaces.every((space) => fields[space] === opened[space])) ? opened[name] : null);
+  const isOlder = fields && !Object.hasOwn(fields, "spacesFrom");
+  const photoCount = opened.photoIds.length;
+  const asItWas = (gap: CollageChoices["gap"]) => (isOlder && gap === "auto" && formerAutoGap(photoCount) !== gapFor(opened, photoCount) ? formerAutoGap(photoCount) : gap);
+  let places: KeptPlaces | undefined;
+  try {
+    const read = from?.places === undefined ? undefined : keptPlaces(from.places);
+    places = read && { ...read, gap: asItWas(read.gap) };
+  } catch {
+    isRepaired = true;
+  }
+  return {
+    kind: "collage",
+    places,
+    copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
+    inFileAt: typeof from?.inFileAt === "number" ? from.inFileAt : undefined,
+    choices: {
+      ...opened,
+      presetId: isPresetAsStored ? opened.presetId : null,
+      spacesFrom: cameWith("spacesFrom", "gap", "margin"),
+      cornersFrom: cameWith("cornersFrom", "corners"),
+      gap: asItWas(opened.gap),
+    },
+    changedAt: typeof from?.changedAt === "number" ? from.changedAt : 0,
+    nameOf,
+    isRepaired: isRepaired || isBehindGone,
+  };
+}
+
+/** A side that is broken costs only itself. */
+function caption(value: unknown): PhotoCaption {
+  const { words, side } = fieldsOf(value) ?? {};
+  const usable = typeof words === "string" ? usableCaption(words) : "";
+  if (usable === "") throw new Unreadable();
+  return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
+}
+
+/** Another version can have other fonts and places. */
+function captionLook(value: unknown): CaptionLook {
+  const fields = fieldsOf(value);
+  if (!fields) throw new Unreadable();
+  const place = (["photo", "under"] as const).find((one) => one === fields.place);
+  const font = textFonts.find((one) => one === fields.font);
+  return { ...(place && { place }), ...(font && { font }) };
+}
+
+/** A broken one costs only itself. */
+function usableEntries<Value>(photoIds: ReadonlySet<string>, entries: Readonly<Record<string, unknown>>, read: (value: unknown) => Value): Record<string, Value> {
+  return Object.fromEntries(Object.entries(entries).flatMap(([id, value]) => {
+    try {
+      return photoIds.has(id) ? [[id, read(value)] as const] : [];
+    } catch {
+      return [];
+    }
+  }));
+}
+
+/** Undefined when a part of it is broken. */
+export function readPicture(value: unknown): KeptPicture | undefined {
+  try {
+    const { name, width, height, fileSize, fileDate, sample, small, faces } = fieldsOf(value) ?? {};
+    if (typeof name !== "string" || (small !== undefined && !(small instanceof Uint8Array && small.buffer instanceof ArrayBuffer))) return undefined;
+    const boxes = faceBoxes(faces);
+    return {
+      name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
+      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -LAST_DATE, LAST_DATE),
+      sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Undefined when one is broken, so they are looked for again. */
+function faceBoxes(value: unknown): FaceBox[] | undefined {
+  if (!Array.isArray(value) || value.length > MOST_FACES) return undefined;
+  try {
+    return Array.from(value, (face) => {
+      const { x, y, width, height } = fieldsOf(face) ?? {};
+      return { x: number(x, -10, 10), y: number(y, -10, 10), width: number(width, 0, 10), height: number(height, 0, 10) };
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Photos that can't be shown in this visit aren't in the arrangement that it makes. They keep the place they had in `opened`. */
+export function withHiddenTiles(choices: CollageChoices, opened: Arrangement | null | undefined): CollageChoices {
+  const { arrangement, photoIds } = choices;
+  if (!arrangement || !opened || arrangement.width !== opened.width || arrangement.height !== opened.height) return choices;
+  const inCollage = new Set(photoIds);
+  const placed = new Set(arrangement.tiles.map(({ photoId }) => photoId));
+  const tiles = [...arrangement.tiles];
+  opened.tiles.forEach((tile, i) => inCollage.has(tile.photoId) && !placed.has(tile.photoId) && tiles.splice(i, 0, tile));
+  return tiles.length === arrangement.tiles.length ? choices : { ...choices, arrangement: { ...arrangement, tiles } };
+}
+
+/** The photo or image behind the collage. */
+export function pictureIdOf(background: Background): string | undefined {
+  return background.kind === "photo" ? background.photoId : background.kind === "image" ? background.imageId : undefined;
+}
+
+/** Every picture that the collage needs. One without photos isn't kept, so nothing stays for it. */
+export function pictureIdsOf({ photoIds, background }: CollageChoices): Set<string> {
+  if (photoIds.length === 0) return new Set();
+  const behind = pictureIdOf(background);
+  return new Set(behind === undefined ? photoIds : [...photoIds, behind]);
+}
+
+export const isDate = (value: unknown): value is number => Number.isInteger(value) && Math.abs(value as number) <= LAST_DATE;
+
+function fieldsOf(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function photoAdjustments(value: unknown): PhotoAdjustments {
+  const adjustments = parsePhotoAdjustments(value);
+  if (!adjustments) throw new Unreadable();
+  return adjustments;
+}
+
+function entriesOf(value: unknown): Readonly<Record<string, unknown>> {
+  const fields = fieldsOf(value);
+  if (!fields) throw new Unreadable();
+  return fields;
+}
+
+function number(value: unknown, min: number, max: number): number {
+  if (typeof value !== "number" || !(value >= min && value <= max)) throw new Unreadable();
+  return value;
+}
+
+function wholeNumber(value: unknown, min: number, max: number): number {
+  if (!Number.isInteger(value)) throw new Unreadable();
+  return number(value, min, max);
+}
+
+function yesOrNo(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new Unreadable();
+  return value;
+}
+
+function photoId(value: unknown): string {
+  if (typeof value !== "string" || !/^photo-\d{1,15}$/.test(value)) throw new Unreadable();
+  return value;
+}
+
+function photoIn(inCollage: ReadonlySet<string>, value: unknown): string {
+  const id = photoId(value);
+  if (!inCollage.has(id)) throw new Unreadable();
+  return id;
+}
+
+function photoIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > MOST_PHOTOS) throw new Unreadable();
+  const read = Array.from(value, photoId);
+  if (new Set(read).size < read.length) throw new Unreadable();
+  return read;
+}
+
+function photoCrop(value: unknown): PhotoCrop {
+  const { zoom, x, y } = fieldsOf(value) ?? {};
+  return {
+    zoom: number(zoom, photoZoomLimits.min, photoZoomLimits.max),
+    ...(x !== undefined && { x: number(x, 0, 1) }), ...(y !== undefined && { y: number(y, 0, 1) }),
+  };
+}
+
+function ownSize(value: unknown): OwnSize {
+  const { width, height, unit } = fieldsOf(value) ?? {};
+  if (unit !== "px" && unit !== "cm" && unit !== "in") throw new Unreadable();
+  const { min, max } = sideLimits[unit];
+  const size: OwnSize = { width: number(width, min, max), height: number(height, min, max), unit };
+  const allowed = withSide(size, "width", size.width);
+  if (allowed.width !== size.width || allowed.height !== size.height) throw new Unreadable();
+  return size;
+}
+
+function layout(value: unknown): Layout {
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
+  const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
+  switch (kind) {
+    case "grid":
+    case "masonry": return { kind, columns: count(columns) };
+    case "justified": return { kind, rows: count(rows) };
+    case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
+    case "feature":
+      if (at !== "corner" && at !== "center" && at !== "spread") throw new Unreadable();
+      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }) };
+    case "photomosaic": {
+      const part = (from: unknown) => number(from, 0, 1);
+      return {
+        kind, photoId: photoId(formed), seed: wholeNumber(seed, 0, Number.MAX_SAFE_INTEGER), ...(known !== undefined && { known: wholeNumber(known, 0, Number.MAX_SAFE_INTEGER) }), likeness: part(likeness), gap: number(gap, 0, widestGap), corners: number(corners, 0, roundestCorners),
+        lockedAt: Object.fromEntries(Object.entries(fieldsOf(lockedAt) ?? {}).map(([id, place]) => {
+          const { x, y } = fieldsOf(place) ?? {};
+          return [photoId(id), { x: part(x), y: part(y) }];
+        })),
+      };
+    }
+    case "scatter": case "honeycomb": case "circles": return { kind };
+    default: throw new Unreadable();
+  }
+}
+
+function arrangement(value: unknown): Arrangement {
+  const { width, height, tiles, outline } = fieldsOf(value) ?? {};
+  if (!Array.isArray(tiles) || tiles.length > MOST_PHOTOS) throw new Unreadable();
+  const read = Array.from(tiles, tile);
+  if (new Set(read.map(({ photoId }) => photoId)).size < read.length) throw new Unreadable();
+  // Names every field, so that the type check notices the next optional one without a reader.
+  const all: { [Name in keyof Required<Arrangement>]: Arrangement[Name] | undefined } = {
+    width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER), tiles: read, outline: outlineFrom(outline),
+  };
+  const { outline: cut, ...rest } = all;
+  return { ...rest, ...(cut && { outline: cut }) } as Arrangement;
+}
+
+function keptPlaces(value: unknown): KeptPlaces {
+  const { canvas, layout: chosen, gap, margin, titleRoom, shapes, placements, angles, mosaic } = fieldsOf(value) ?? {};
+  const { width, height } = fieldsOf(canvas) ?? {};
+  if (!Array.isArray(shapes) || shapes.length > MOST_PHOTOS) throw new Unreadable();
+  const numbers = (from: unknown, count: number, min: (index: number) => number, max: number) => {
+    if (!Array.isArray(from) || from.length !== count) throw new Unreadable();
+    return Array.from(from, (each, i) => number(each, min(i), max));
+  };
+  return {
+    canvas: { width: number(width, 1, LARGEST_NUMBER), height: number(height, 1, LARGEST_NUMBER) },
+    layout: withLarge(layout(chosen), chosen), gap: readers.gap(gap, () => {}), margin: readers.margin(margin, () => {}),
+    ...(titleRoom !== undefined && { titleRoom: keptTitleRoom(titleRoom) }),
+    shapes: numbers(shapes, shapes.length, () => 0, LARGEST_NUMBER),
+    placements: numbers(placements, shapes.length * 4, (i) => (i % 4 < 2 ? -LARGEST_NUMBER : 0), LARGEST_NUMBER),
+    ...(angles !== undefined && { angles: numbers(angles, shapes.length, () => -180, 180) }),
+    ...(mosaic !== undefined && { mosaic: keptCells(mosaic) }),
+  };
+}
+
+function keptCells(value: unknown): KeptCells {
+  const { columns: across, rows: down, cells, shown } = fieldsOf(value) ?? {};
+  const [columns, rows] = [across, down].map((count) => wholeNumber(count, 1, MOST_PHOTOS * 2)) as [number, number];
+  if (!Array.isArray(cells) || cells.length !== columns * rows) throw new Unreadable();
+  return {
+    columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)), // -1 for a photo that is gone.
+    ...(shown !== undefined && { shown: [0, 1, 2, 3].map((i) => number((shown as readonly unknown[] | null)?.[i], 0, LARGEST_NUMBER)) as [number, number, number, number] }),
+  };
+}
+
+/** What stays of the places when photos can't be brought back, and `left` are the choices without them. Other layouts close up, but a photomosaic only has cells to fill, unless the photo that it shows is gone. */
+export function placesWithout(places: KeptPlaces | undefined, { photoIds, layout }: CollageChoices, left: CollageChoices): KeptPlaces | undefined {
+  if (photoIds.length === left.photoIds.length) return places;
+  const now = new Map(left.photoIds.map((id, i) => [id, i])); // A locked photo stays at its place in the order, so others can move in front of it.
+  if (!places?.mosaic || layout.kind !== "photomosaic" || !now.has(layout.photoId)) return undefined;
+  return { ...places, mosaic: { ...places.mosaic, cells: places.mosaic.cells.map((photo) => now.get(photoIds[photo]!) ?? -1) } };
+}
+
+/** In the choices themselves, the large photos are a list. */
+function withLarge(read: Layout, value: unknown): Layout {
+  const large = fieldsOf(value)?.large;
+  return read.kind === "feature" && large !== undefined ? { ...read, large: wholeNumber(large, 2, MOST_PHOTOS) } : read;
+}
+
+function keptTitleRoom(value: unknown): TitleRoom {
+  const { side, height, keepsCornersOut } = fieldsOf(value) ?? {};
+  if (side !== "top" && side !== "bottom") throw new Unreadable();
+  return { side, height: number(height, 0, LARGEST_NUMBER), ...(keepsCornersOut === true && { keepsCornersOut }) };
+}
+
+function outlineFrom(value: unknown): Outline | undefined {
+  if (value !== undefined && value !== "rectangle" && value !== "hexagon" && value !== "circle") throw new Unreadable();
+  return value;
+}
+
+function tile(value: unknown): Tile {
+  const from = fieldsOf(value) ?? {};
+  const place = (part: unknown) => number(part, -LARGEST_NUMBER, LARGEST_NUMBER);
+  const side = (part: unknown) => number(part, Number.MIN_VALUE, LARGEST_NUMBER);
+  return {
+    photoId: photoId(from.photoId), x: place(from.x), y: place(from.y), width: side(from.width), height: side(from.height),
+    angle: number(from.angle, -180, 180), locked: yesOrNo(from.locked),
+  };
+}
+
+function thumbnail(value: unknown): Thumbnail {
+  const { width: across, height: down, pixels } = fieldsOf(value) ?? {};
+  const width = wholeNumber(across, 1, LARGEST_SAMPLE), height = wholeNumber(down, 1, LARGEST_SAMPLE);
+  if (!(pixels instanceof Uint8ClampedArray) || pixels.length !== width * height * 4) throw new Unreadable();
+  return { width, height, pixels };
+}

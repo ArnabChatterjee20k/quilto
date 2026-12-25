@@ -1,0 +1,120 @@
+import { COLLAGE_TYPE } from "./collage-file.ts";
+
+/** Asking whether a dropped item is a folder takes about 0.1 ms, so 1,000 photos would hold up the page. */
+const MOST_ITEMS_ASKED = 100;
+
+/** A photo that a single file can be dropped on. */
+export interface DropTargets {
+  photoAt(event: DragEvent): string | undefined;
+  /** What letting go now would replace. */
+  show(photoId: string | undefined): void;
+}
+
+/** What the hint says while files are dragged. A single one that the browser gives no type is a collage, a folder or an unusual photo. */
+type Dragged = "one photo" | "more" | "collage" | "unknown";
+
+/**
+ * Calls `onFiles` with files the person picks, drops anywhere on the page or pastes, in the order they gave them.
+ * One file that is dropped on a photo comes with that photo's id.
+ */
+export function listenForFiles(targets: DropTargets, onFiles: (files: Promise<File[]>, droppedOn?: string) => void): void {
+  for (const source of ["photos", "folder"]) {
+    const input = document.querySelector<HTMLInputElement>(`#choose-${source}`)!;
+    for (const button of document.querySelectorAll(`[data-choose=${source}]`))
+      button.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => {
+      const files = [...(input.files ?? [])].filter((file) => !pathInPickedFolder(file).some(isHidden));
+      if (source === "folder") files.sort((a, b) => byName(a.webkitRelativePath, b.webkitRelativePath));
+      input.value = ""; // So choosing the same files again counts as a change.
+      onFiles(Promise.resolve(files));
+    });
+  }
+
+  addEventListener("paste", (event) => {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length === 0) return;
+    event.preventDefault();
+    onFiles(Promise.resolve(files));
+  });
+
+  const stopDragging = () => {
+    delete document.body.dataset.draggingFiles;
+    targets.show(undefined);
+  };
+  const filesOf = ({ dataTransfer }: DragEvent) => [...dataTransfer!.items].filter(({ kind }) => kind === "file");
+  const isOneFile = (event: DragEvent) => filesOf(event).length === 1;
+  const draggedIn = (event: DragEvent): Dragged => {
+    const [{ type } = { type: "" }, ...others] = filesOf(event);
+    if (others.length > 0) return "more";
+    return type === "" ? "unknown" : type === COLLAGE_TYPE ? "collage" : "one photo";
+  };
+  addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    const dragged = draggedIn(event);
+    document.body.dataset.draggingFiles = dragged;
+    targets.show(dragged === "one photo" ? targets.photoAt(event) : undefined);
+  });
+  addEventListener("dragleave", (event) => {
+    if (event.relatedTarget === null) stopDragging();
+  });
+  addEventListener("drop", (event) => {
+    stopDragging();
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    const isPhoto = isOneFile(event) && ![...event.dataTransfer.items].find(({ kind }) => kind === "file")!.webkitGetAsEntry()?.isDirectory;
+    onFiles(droppedFiles(event.dataTransfer), isPhoto ? targets.photoAt(event) : undefined);
+  });
+}
+
+async function droppedFiles(dropped: DataTransfer): Promise<File[]> {
+  const items = [...dropped.items].filter((item) => item.kind === "file");
+  // Only a folder named like a photo has a type, so in a big drop an item with a type is taken for a file.
+  const isTakenForFile = (item: DataTransferItem) => items.length > MOST_ITEMS_ASKED && item.type !== "";
+  // Items are only readable before the first await.
+  const sources = items.map((item) => (isTakenForFile(item) ? null : item.webkitGetAsEntry()) ?? item.getAsFile());
+  const files = sources
+    .filter((source) => source !== null)
+    .filter((source) => isFolder(source) || !isHidden(source.name))
+    .map((source) => (source instanceof File ? source : filesIn(source)));
+  return (await Promise.all(files)).flat();
+}
+
+function isFolder(source: File | FileSystemEntry): boolean {
+  return !(source instanceof File) && source.isDirectory;
+}
+
+/** The folders and name that lead to a chosen file, without the folder the person picked: they want that one even if it is hidden. */
+function pathInPickedFolder(file: File): string[] {
+  return file.webkitRelativePath === "" ? [file.name] : file.webkitRelativePath.split("/").slice(1);
+}
+
+/** Every file in a dropped file or folder, except hidden ones inside a folder. Folders are read in name order. */
+async function filesIn(entry: FileSystemEntry): Promise<File[]> {
+  if (entry.isFile)
+    return new Promise((resolve) => (entry as FileSystemFileEntry).file((file) => resolve([file]), () => resolve([unreadable(entry)])));
+  const reader = (entry as FileSystemDirectoryEntry).createReader();
+  const entries: FileSystemEntry[] = [];
+  for (;;) {
+    // A folder is read in batches; an empty one means the end.
+    const batch = await new Promise<FileSystemEntry[] | null>((resolve) => reader.readEntries(resolve, () => resolve(null)));
+    if (batch === null) return [unreadable(entry)];
+    if (batch.length === 0) break;
+    entries.push(...batch);
+  }
+  const shown = entries.filter(({ name }) => !isHidden(name)).sort((a, b) => byName(a.name, b.name));
+  return (await Promise.all(shown.map(filesIn))).flat();
+}
+
+/** An empty file, so the import lists it by name with the others it couldn't open. */
+function unreadable(entry: FileSystemEntry): File {
+  return new File([], entry.name);
+}
+
+const byName = new Intl.Collator(undefined, { numeric: true }).compare;
+
+/** Such as .DS_Store, which people don't know is in their folder. */
+function isHidden(name: string): boolean {
+  return name.startsWith(".");
+}

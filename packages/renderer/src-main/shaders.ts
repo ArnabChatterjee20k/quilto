@@ -1,0 +1,381 @@
+import { ADJUSTING } from "./photo-adjusting.ts";
+import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
+import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
+
+// Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
+// STYLED adds shadows and frames, ADJUSTED changes the colors of photos, and TINTED brings them closer to a photomosaic's.
+// Without them nothing of that is in the shader, so plain photos cost what they always did.
+
+/** Vertices of one photo or shadow. A shadow is a ring, because nothing of it shows under its own photo. */
+export const VERTICES = { plain: 4, styled: 10 };
+
+export interface ShaderParts {
+  readonly isStyled: boolean;
+  readonly isAdjusted: boolean;
+  readonly isTinted: boolean;
+}
+
+export function vertexShader({ isStyled, isAdjusted, isTinted }: ShaderParts): string {
+  return `#version 300 es
+${isStyled ? "#define STYLED" : ""}
+${isAdjusted ? "#define ADJUSTED" : ""}
+${isTinted ? "#define TINTED" : ""}
+layout(location = 0) in vec4 cell;
+layout(location = 1) in vec4 crop;
+layout(location = 2) in vec2 chunkAndLayer;
+layout(location = 3) in vec4 sharperPart;
+layout(location = 4) in vec4 sharperPixels;
+layout(location = 5) in vec2 turn; // cosine and sine, clockwise
+uniform vec2 elementPx;
+uniform vec3 viewPx;
+uniform vec2 canvasSize;
+uniform float cornerRadius;
+uniform bool softEdges;
+uniform bool showsOutside;
+#ifdef STYLED
+uniform highp float hexagonReach;
+#endif
+#ifdef STYLED
+layout(location = 6) in vec4 photoPart; // x, y, width and height in the tile, in canvas pixels
+layout(location = 7) in vec3 styling; // the shadow's deviation and distance, and the photo's corner radius
+flat out vec4 photoAreaPx; // center from the tile's center, and half its size
+flat out float photoRadiusPx;
+uniform float shadowReach; // in deviations
+flat out vec2 shadowPx; // deviation and distance; a deviation below 0 draws the photo
+#endif
+#ifdef ADJUSTED
+layout(location = 8) in vec4 adjustmentOfPhoto;
+layout(location = 9) in float fadeOfPhoto;
+flat out vec4 adjustment;
+flat out float fade;
+#endif
+#ifdef TINTED
+layout(location = 10) in vec3 multiplyOfTile;
+layout(location = 11) in vec3 screenOfTile;
+flat out vec3 multiplyBy;
+flat out vec3 screenWith;
+#endif
+out vec2 fromCenterPx;
+out vec2 atlasPoint;
+out vec2 sharperPoint;
+flat out vec4 sharperArea;
+flat out vec4 sharperFade;
+flat out float sharperMipLevel;
+flat out vec2 halfSizePx;
+flat out float radiusPx;
+flat out vec2 slotOrigin;
+flat out float mipLevel;
+flat out int chunk;
+flat out float layer;
+flat out vec2 canvasStartPx;
+flat out vec2 canvasEndPx;
+flat out vec2 tileTurn;
+flat out int hasSoftEdges;
+
+void main() {
+  int vertex = min(gl_VertexID, 3);
+  vec2 corner = vec2(vertex & 1, vertex >> 1);
+  vec2 sizePx = cell.zw * viewPx.x;
+  // The sides of these tiles run along the pixel rows and columns.
+  bool isStraight = turn.x * turn.y == 0.0;
+  bool isSoft = softEdges || !isStraight;
+  // Room for the half pixel of antialiasing outside the edge. Slanted tiles also need room for the last pixel of the
+  // canvas, which shows what is just inside it.
+  float marginPx = !isStraight ? 2.0 : isSoft ? 0.5 : 0.0;
+  vec2 cellStartPx = cell.xy * viewPx.x + viewPx.yz;
+  // What may show past the canvas's edge has no edge to keep to.
+  vec2 startPx = showsOutside ? vec2(-1e6) : viewPx.yz;
+  vec2 endPx = showsOutside ? vec2(1e6) : canvasSize * viewPx.x + viewPx.yz;
+  vec2 centerPx = cellStartPx + sizePx * 0.5;
+  vec2 marginsPx = (corner * 2.0 - 1.0) * marginPx;
+  bool isTurned = turn != vec2(1, 0);
+  vec2 screenPx = isTurned
+    ? centerPx + mat2(turn.x, turn.y, -turn.y, turn.x) * ((corner - 0.5) * sizePx + marginsPx)
+    : (cell.xy + corner * cell.zw) * viewPx.x + viewPx.yz + marginsPx;
+  if (isStraight) {
+    // Photos at the side of the canvas reach over all of its last pixel, also when the canvas covers only part of it.
+    screenPx = min(screenPx, screenPx * 2.0 - startPx - 1.0);
+    screenPx = max(screenPx, screenPx * 2.0 - endPx + 1.0);
+  }
+  vec2 cellPoint = isTurned
+    ? (screenPx - centerPx) * mat2(turn.x, turn.y, -turn.y, turn.x) / max(sizePx, 1e-6) + 0.5
+    : (screenPx - cellStartPx) / max(sizePx, 1e-6);
+  gl_Position = min(cell.z, cell.w) > 0.0
+    ? vec4((screenPx / elementPx * 2.0 - 1.0) * vec2(1, -1), 0, 1)
+    : vec4(2, 2, 2, 1);
+
+  // Lengths from the center are along the screen. Only the crop and the corners are worked out along the tile.
+  fromCenterPx = isTurned ? screenPx - centerPx : (cellPoint - 0.5) * sizePx;
+  tileTurn = turn;
+  hasSoftEdges = isSoft ? 1 : 0;
+  halfSizePx = sizePx * 0.5;
+  canvasStartPx = startPx - cellStartPx - halfSizePx;
+  canvasEndPx = endPx - cellStartPx - halfSizePx;
+  radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
+#ifdef STYLED
+  // From here on the cell is the part of the tile that the photo fills.
+  photoAreaPx = vec4((photoPart.xy + photoPart.zw * 0.5 - cell.zw * 0.5) * viewPx.x, photoPart.zw * viewPx.x * 0.5);
+  photoRadiusPx = styling.z * viewPx.x;
+  cellPoint = (cellPoint * cell.zw - photoPart.xy) / max(photoPart.zw, 1e-6);
+  sizePx = photoPart.zw * viewPx.x;
+  shadowPx = styling.xy * viewPx.x;
+#endif
+  atlasPoint = crop.xy + cellPoint * crop.zw;
+  slotOrigin = floor((crop.xy + crop.zw * 0.5) / ${SLOT_SIZE}.0) * ${SLOT_SIZE}.0;
+  float thumbnailMipLevel = log2(crop.z / sizePx.x);
+  mipLevel = clamp(thumbnailMipLevel, 0.0, ${MIP_LEVELS - 1}.0);
+  // The sharper copy covers sharperPart of the cell (x, y, width, height; the cell is 0 to 1).
+  // Width 0 turns it off: also when the thumbnail itself has enough pixels.
+  sharperArea = thumbnailMipLevel < 0.0 ? sharperPixels : vec4(0);
+  if (sharperArea.z > 0.0) {
+    // The spare pixels are not blurred away: this little shrinking needs no mipmap.
+    vec2 perPx = sharperPixels.zw / (sharperPart.zw * sizePx);
+    sharperPoint = (cellPoint - sharperPart.xy) / sharperPart.zw * sharperPixels.zw;
+    // Where the cell shows more than the copy holds, the copy fades into the thumbnail. The fade is twice as wide as what
+    // is missing, up to a quarter of the copy, so it comes in gradually while a photo is dragged.
+    // Each side on its own (left, top, right, bottom), because a moved photo can run past the copy on one side only.
+    vec4 missing = vec4(sharperPart.xy, 1.0 - sharperPart.xy - sharperPart.zw) / sharperPart.zwzw;
+    sharperFade = min(vec4(0.25), 2.0 * missing) * sharperPixels.zwzw * vec4(greaterThan(missing, vec4(0.001)));
+    sharperMipLevel = clamp(log2(max(perPx.x, perPx.y) / ${SPARE}), 0.0, ${SHARPER_MIP_LEVELS - 1}.0);
+  } else {
+    sharperPoint = vec2(0);
+    sharperFade = vec4(0);
+    sharperMipLevel = 0.0;
+  }
+  chunk = int(chunkAndLayer.x);
+#ifdef ADJUSTED
+  adjustment = vec4(adjustmentOfPhoto.x, pow(1.7, adjustmentOfPhoto.y), adjustmentOfPhoto.zw);
+  fade = adjustmentOfPhoto == vec4(0) && fadeOfPhoto == 0.0 ? -1.0 : fadeOfPhoto;
+#endif
+  layer = chunkAndLayer.y;
+#ifdef TINTED
+  multiplyBy = multiplyOfTile;
+  screenWith = screenOfTile;
+#endif
+
+#ifdef STYLED
+  if (shadowPx.x < 0.0 || min(cell.z, cell.w) <= 0.0) return;
+  // A pixel averages over its square, which blurs by this little. It smooths sharp shadows and thin ones far away.
+  shadowPx.x = length(vec2(shadowPx.x, 0.29));
+  // A ring from the shadow's last trace to inside the photo's edge. Both follow the turned tile.
+  vec2 down = shadowPx.y * vec2(turn.y, turn.x);
+  float reachPx = shadowPx.x * shadowReach + 1.0;
+  int aroundIndex = (gl_VertexID >> 1) & 3;
+  vec2 around = vec2(aroundIndex == 1 || aroundIndex == 2, aroundIndex >= 2) * 2.0 - 1.0;
+  vec2 outer = around * (halfSizePx + reachPx) + max(around * down, 0.0) * around;
+  vec2 insidePx = hexagonReach > 0.0 ? halfSizePx * vec2(0.75, 0.625) : halfSizePx - radiusPx * 0.2929;
+  vec2 inner = around * max(insidePx - 2.0, 0.0);
+  fromCenterPx = mat2(turn.x, turn.y, -turn.y, turn.x) * ((gl_VertexID & 1) == 0 ? outer : inner);
+  gl_Position = vec4(((centerPx + fromCenterPx) / elementPx * 2.0 - 1.0) * vec2(1, -1), 0, 1);
+#endif
+}`;
+}
+
+export function fragmentShader({ isStyled, isAdjusted, isTinted }: ShaderParts): string {
+  return `#version 300 es
+${isStyled ? "#define STYLED" : ""}
+${isAdjusted ? "#define ADJUSTED" : ""}
+${isTinted ? "#define TINTED" : ""}
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray chunks[${MAX_CHUNKS}];
+uniform sampler2D sharperCopies;
+in vec2 fromCenterPx;
+in vec2 atlasPoint;
+in vec2 sharperPoint;
+flat in vec4 sharperArea;
+flat in vec4 sharperFade;
+flat in float sharperMipLevel;
+flat in vec2 halfSizePx;
+flat in float radiusPx;
+flat in vec2 slotOrigin;
+flat in float mipLevel;
+flat in int chunk;
+flat in float layer;
+flat in vec2 canvasStartPx;
+flat in vec2 canvasEndPx;
+flat in vec2 tileTurn;
+flat in int hasSoftEdges;
+#ifdef STYLED
+flat in vec4 photoAreaPx;
+flat in float photoRadiusPx;
+flat in vec2 shadowPx;
+uniform float shadowStrength;
+uniform bool hasFrame;
+uniform vec4 frameColor; // premultiplied
+uniform bool isPaper; // it also lies under the photo
+uniform bool leavesOutPhotos;
+#endif
+uniform highp float hexagonReach; // above 0 the outline is a hexagon, and its smoothing ends this far outside, in pixels
+out vec4 color;
+
+/** How far outside a hexagon around 0 a point is. It stands on a corner and touches all sides of its box. Negative inside. */
+float outsideHexagon(vec2 point, vec2 halfSize) {
+  point = abs(point);
+  vec2 slanted = vec2(halfSize.y * 0.5, halfSize.x);
+  return max(point.x - halfSize.x, (dot(point, slanted) - halfSize.x * halfSize.y) / max(length(slanted), 1e-6));
+}
+
+// A call puts the whole function into the shader once more. Graphics drivers take long to compile the many textures, so
+// this one and photoColor are only called in one place.
+vec4 thumbnailColor() {
+  // Stay half a texel inside the slot at the coarser mipmap, so filtering never reaches a neighbour.
+  float inset = 0.5 * exp2(ceil(mipLevel));
+  vec2 inSlot = clamp(atlasPoint, slotOrigin + inset, slotOrigin + ${SLOT_SIZE}.0 - inset);
+  vec3 point = vec3(inSlot / ${LAYER_SIZE}.0, layer);
+  switch (chunk) {
+${Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: return textureLod(chunks[${i}], point, mipLevel);`).join("\n")}
+  }
+  return vec4(0.14, 0.14, 0.15, 0.28); // placeholder: premultiplied see-through grey
+}
+
+vec4 photoColor() {
+  float copyStrength = 0.0;
+  vec4 copyColor = vec4(0);
+  if (sharperArea.z > 0.0) {
+    vec4 toEdge = vec4(sharperPoint, sharperArea.zw - sharperPoint);
+    // Without a fade this is 1, also just outside the copy: that is the smoothed edge of the cell.
+    vec4 strength = mix(vec4(1), clamp(toEdge / max(sharperFade, 1e-6), 0.0, 1.0), vec4(greaterThan(sharperFade, vec4(0))));
+    copyStrength = min(strength.x, strength.z) * min(strength.y, strength.w);
+    // As in the thumbnail: stay half a texel inside.
+    float edge = 0.5 * exp2(ceil(sharperMipLevel));
+    vec2 inCopy = sharperArea.xy + clamp(sharperPoint, vec2(edge), sharperArea.zw - edge);
+    if (copyStrength > 0.0) copyColor = textureLod(sharperCopies, inCopy / vec2(textureSize(sharperCopies, 0)), sharperMipLevel);
+  }
+  return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
+}
+${isAdjusted ? ADJUSTING : ""}
+#ifdef TINTED
+flat in vec3 multiplyBy;
+flat in vec3 screenWith;
+/** As in \`cellTint\`, with premultiplied colors. */
+vec4 tinted(vec4 photo) {
+  vec3 darker = photo.rgb * multiplyBy;
+  return vec4(darker + screenWith * (photo.a - darker), photo.a);
+}
+#endif
+#ifdef STYLED
+/** How far outside a rounded rectangle or a hexagon around 0 a point is. Negative inside. */
+float outsideOf(vec2 point, vec2 halfSize, float radius) {
+  if (hexagonReach > 0.0) return outsideHexagon(point, halfSize);
+  vec2 past = abs(point) - halfSize + radius;
+  return length(max(past, 0.0)) + min(max(past.x, past.y), 0.0) - radius;
+}
+
+/** The part of a Gaussian of deviation 1 around 0 that lies before x, to within 0.0003 (Abramowitz and Stegun, 7.1.27). */
+float before(float x) {
+  float a = abs(x) * 0.70710678;
+  float d = 1.0 + a * (0.278393 + a * (0.230389 + a * (0.000972 + a * 0.078108)));
+  d *= d;
+  return x < 0.0 ? 0.5 / (d * d) : 1.0 - 0.5 / (d * d);
+}
+
+float between(float x, float halfLength, float deviation) {
+  return before((x + halfLength) / deviation) - before((x - halfLength) / deviation);
+}
+
+/**
+ * A rounded rectangle or a hexagon blurred by a Gaussian, at a point from its center. The rows between the corners have one width, so
+ * their part has a formula. The rows through the corners are added up at 5 places near the point (Gauss-Legendre).
+ * Corners that are small for the blur need no sum: what they cut off a sharp rectangle is a spot too small to see its shape.
+ */
+float shadowAt(vec2 point, vec2 halfSize, float radius, float deviation) {
+  bool isHexagon = hexagonReach > 0.0;
+  if (!isHexagon && radius < deviation * 1.2) {
+    // The spot's area, its middle from the corner and its own deviation, for a radius of 1: 1 - pi / 4 and its moments.
+    vec2 corner = halfSize - radius * 0.2234;
+    float spread = 1.0 / (deviation * deviation + 0.0352 * radius * radius);
+    vec2 near = exp(-0.5 * spread * (point - corner) * (point - corner)) + exp(-0.5 * spread * (point + corner) * (point + corner));
+    return between(point.x, halfSize.x, deviation) * between(point.y, halfSize.y, deviation)
+      - 0.2146 * radius * radius * spread * 0.15915494 * near.x * near.y;
+  }
+  float straight = isHexagon ? halfSize.y * 0.5 : halfSize.y - radius;
+  float shade = between(point.x, halfSize.x, deviation) * between(point.y, straight, deviation);
+  for (int side = -1; side <= 1; side += 2) {
+    float y = point.y * float(side);
+    float from = max(straight, y - deviation * 3.5);
+    float to = min(halfSize.y, y + deviation * 3.5);
+    if (from >= to) continue;
+    // The slanted sides of a hexagon are long. Those many times as long as the blur take twice as many places.
+    float end = to;
+    bool isLong = isHexagon && deviation * 7.0 < halfSize.y;
+    if (isLong) to = (from + to) * 0.5;
+    for (int part = isLong ? 0 : 1; part < 2; part++) {
+      float middle = (from + to) * 0.5, reach = (to - from) * 0.5;
+      for (int i = -2; i <= 2; i++) {
+        float place = i == 0 ? 0.0 : abs(i) == 1 ? 0.53846931 : 0.90617985;
+        float weight = i == 0 ? 0.56888889 : abs(i) == 1 ? 0.47862867 : 0.23692689;
+        float row = middle + reach * place * float(sign(i));
+        float halfWidth = isHexagon ? halfSize.x * 2.0 * (1.0 - row / halfSize.y)
+          : halfSize.x - radius + sqrt(max(0.0, radius * radius - (row - straight) * (row - straight)));
+        float fromPoint = (row - y) / deviation;
+        shade += weight * reach / deviation * 0.39894228 * exp(-0.5 * fromPoint * fromPoint) * between(point.x, halfWidth, deviation);
+      }
+      from = to;
+      to = end;
+    }
+  }
+  return shade;
+}
+
+/** The photo in its frame. The point is outsidePx outside the frame's edge and outsidePhotoPx outside the photo's. */
+vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
+  float inPhoto = clamp(0.5 - outsidePhotoPx, 0.0, 1.0);
+  vec4 frame = frameColor;
+  if (isPaper) {
+    // A thin, slightly darker rim, so white paper can be told from a white background.
+    float rimPx = (halfSizePx.x - photoAreaPx.z) * 0.06;
+    float inRim = clamp(outsidePx + rimPx + 0.5, 0.0, 1.0) - clamp(outsidePx + 0.5, 0.0, 1.0);
+    frame.rgb *= 1.0 - 0.16 * inRim;
+  }
+  // The photo drawn on top later has the same smooth edge. A pixel more of the border keeps a line from showing there.
+  if (leavesOutPhotos) return isPaper ? frame : frame * clamp(1.5 + outsidePhotoPx, 0.0, 1.0);
+  return photo * inPhoto + frame * (1.0 - inPhoto * (isPaper ? photo.a : 1.0));
+}
+#endif
+
+void main() {
+  // The canvas's last pixel shows what is just inside it.
+  vec2 pointPx = min(max(fromCenterPx, canvasStartPx + 0.5), canvasEndPx - 0.5);
+  vec2 tilePointPx = pointPx * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x);
+  vec2 pastCornerCenter = abs(tilePointPx) - halfSizePx + radiusPx;
+  float outsidePx = length(max(pastCornerCenter, 0.0)) + min(max(pastCornerCenter.x, pastCornerCenter.y), 0.0) - radiusPx;
+  bool inCorner = radiusPx > 0.0 && min(pastCornerCenter.x, pastCornerCenter.y) > 0.0;
+  float coverage = hasSoftEdges == 1 || inCorner ? clamp(0.5 - outsidePx, 0.0, 1.0) : 1.0;
+  if (hexagonReach > 0.0) {
+    outsidePx = outsideHexagon(tilePointPx, halfSizePx);
+    coverage = clamp(hexagonReach - outsidePx, 0.0, 1.0);
+  }
+#ifdef STYLED
+  if (shadowPx.x >= 0.0) {
+    // The ring also covers what lies outside a photo with a sharp edge.
+    if (hasSoftEdges == 0 && !inCorner && outsidePx >= 0.0) coverage = 0.0;
+    // Whole under the smoothed edge: the photo covers its share of that pixel, and less would leave a light line.
+    if (coverage == 1.0) discard;
+    vec2 shadowPointPx = (pointPx - vec2(0, shadowPx.y)) * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x);
+    color = vec4(0, 0, 0, shadowStrength * shadowAt(shadowPointPx, halfSizePx, radiusPx, shadowPx.x));
+    return;
+  }
+  float outsidePhotoPx = hasFrame ? outsideOf(tilePointPx - photoAreaPx.xy, photoAreaPx.zw, photoRadiusPx) : 0.0;
+  // Without a frame only the strip under a photo is paper. Everywhere else the photo ends where the tile does, and smoothing that edge twice would show the paper there.
+  bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
+  if (photoAreaPx.z >= halfSizePx.x && isAboveStrip) outsidePhotoPx = -1e3;
+  bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : hexagonReach == 0.0 || coverage > 0.0;
+#else
+  // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.
+  bool showsPhoto = hexagonReach == 0.0 || coverage > 0.0;
+#endif
+  vec4 photo = vec4(0);
+  if (showsPhoto) photo = photoColor();
+#ifdef TINTED
+  if (showsPhoto) photo = tinted(photo);
+#endif
+#ifdef ADJUSTED
+  if (showsPhoto) photo = adjusted(photo);
+#endif
+#ifdef STYLED
+  if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);
+#endif
+  color = photo * coverage;
+}`;
+}

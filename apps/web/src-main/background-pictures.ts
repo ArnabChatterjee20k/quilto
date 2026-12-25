@@ -1,0 +1,250 @@
+import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
+import type { Renderer } from "../../../packages/renderer/src-main/index.ts";
+import type { OpenedPicture } from "./keeping-worker.ts";
+import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart } from "./background-worker.ts";
+import { standInFor } from "./missing-originals.ts";
+import { bitmapOf } from "./photo-sample.ts";
+import { createSwatchDrawing } from "./swatch-drawing.ts";
+import type { Swatch, SwatchPicture } from "./swatch-drawing.ts";
+
+/** What it needs to know about the photos in the collage. */
+export interface BackgroundPhotos {
+  fileOf(photoId: string): File;
+  /** The original's size and a small copy. Undefined until the photo is decoded. */
+  pictureOf(photoId: string): SwatchPicture | undefined;
+}
+
+/** The pictures behind the collage, and everything about backgrounds that takes time: it all happens in one worker. */
+export interface BackgroundPictures {
+  /** Reads an image the person picked. Returns its id, or undefined when it can't be read. */
+  addImage(file: File): Promise<string | undefined>;
+  /** Of a small copy, when the background is a picture. */
+  pixelsOf(background: Background): Thumbnail["pixels"] | undefined;
+  /** Brings back an image from an earlier visit. */
+  restore(image: OpenedPicture): void;
+  imageName(imageId: string): string;
+  /** The whole original and its size, for a saved picture. Undefined for backgrounds without a picture. */
+  originalOf(background: Background): { readonly file: File; readonly width: number; readonly height: number } | undefined;
+  /** Whether the color behind the image shows through it. */
+  hasClearParts(imageId: string): boolean;
+  /** Gives the renderer the picture its background needs. Set the background there first: a request belongs to the one it has. */
+  show(background: Background): void;
+  /** Gives it again and draws all swatches again, after the graphics stopped. */
+  showAgain(): void;
+  /** Gives what arrived while the renderer drew something else than the collage. */
+  showMissed(): void;
+  /** Builds ahead of time, in the worker, what `drawWhole` and `drawSwatch` need. */
+  prepare(part: PreparedPart): Promise<unknown>;
+  findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
+  /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
+  drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
+  /** Draws what the background looks like. Of several calls for one swatch, only the last one counts. */
+  drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void;
+}
+
+interface AddedImage extends SwatchPicture {
+  readonly file: File;
+}
+
+export function createBackgroundPictures(
+  renderer: Renderer, photos: BackgroundPhotos, requestFrame: () => void, onUnreadable: (background: Background) => void,
+  onAdded: (imageId: string, image: SwatchPicture & { readonly file: File }) => void,
+): BackgroundPictures {
+  /** Kept as long as the page is open, because undo can bring any of them back. Only the file and a small copy. */
+  const images = new Map<string, AddedImage>();
+  let everAdded = 0;
+  /** An image that was just read, so it isn't read twice. */
+  let justRead: { readonly id: string; readonly decoded: DecodedPicture } | undefined;
+  let shown: Background = { kind: "transparent" };
+  let shownKey = "";
+  /** The renderer's number for the picture it needs now. */
+  let request: number | undefined;
+  let isMissed = false;
+  const waitingSwatches = new Map<HTMLCanvasElement, { background: Background; canvas: CanvasSize }>();
+  /** The last call for each swatch, so a late drawing doesn't cover a newer one. */
+  const swatchCalls = new WeakMap<HTMLCanvasElement, { readonly background: Background; readonly canvas: CanvasSize }>();
+  let isDrawingSwatches = false;
+  /** Only where the worker has no WebGL2. */
+  let pageSwatches: { readonly element: HTMLCanvasElement; readonly draw: (swatch: Swatch) => void } | undefined;
+
+  let worker: Worker | undefined;
+  let requestCount = 0;
+  const unanswered = new Map<number, (answer: unknown) => void>();
+
+  /** Null when it can't be done. */
+  function ask<Task extends BackgroundRequest["task"]>(request: Extract<BackgroundRequest, { task: Task }>): Promise<BackgroundAnswers[Task] | null> {
+    if (!worker) {
+      worker = new Worker(new URL("./background-worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = ({ data: { id, answer } }: MessageEvent<{ id: number; answer: unknown }>) => {
+        unanswered.get(id)?.(answer);
+        unanswered.delete(id);
+      };
+      // It never answers again, so the next request starts another one.
+      worker.onerror = () => {
+        worker?.terminate();
+        worker = undefined;
+        const givenUp = [...unanswered.values()];
+        unanswered.clear();
+        for (const answer of givenUp) answer(null);
+      };
+    }
+    const id = requestCount++;
+    worker.postMessage({ id, request });
+    return new Promise((resolve) => unanswered.set(id, resolve as (answer: unknown) => void));
+  }
+
+  let lastReading: Promise<unknown> = Promise.resolve();
+
+  /** Reads one file at a time, because decoded originals are large. Skips the ones nobody wants any more when it is their turn. */
+  function read(file: File, isWanted = () => true): Promise<DecodedPicture | null> {
+    const reading = lastReading.then(() => (isWanted() ? ask<"decode">({ task: "decode", file }) : null));
+    lastReading = reading;
+    return reading;
+  }
+
+  function pictureOf(background: Background): SwatchPicture | undefined {
+    if (background.kind === "image") return images.get(background.imageId);
+    return background.kind === "photo" ? photos.pictureOf(background.photoId) : undefined;
+  }
+
+  async function load(background: Background): Promise<void> {
+    if (background.kind !== "image" && background.kind !== "photo") return;
+    const { kind } = background;
+    const id = background.kind === "image" ? background.imageId : background.photoId;
+    // Before reading anything, so a photo that is removed meanwhile can't come back.
+    const asked = request = renderer.requestBackgroundPicture();
+    const give = (bitmap: ImageBitmap, { width, height }: { width: number; height: number }) => {
+      const isTaken = renderer.setBackgroundPicture({ request: asked, kind, id, bitmap, width, height });
+      if (asked === request) isMissed = !isTaken;
+      bitmap.close();
+      requestFrame();
+    };
+    if (justRead?.id === id) {
+      const { decoded } = justRead;
+      justRead = undefined;
+      give(decoded.bitmap, decoded);
+      return;
+    }
+    const small = pictureOf(background);
+    // The small copy is there at once and, blurred, looks nearly the same.
+    if (small) give(bitmapOf(small.sample), small);
+    if (asked !== request) return;
+    const decoded = await read(kind === "image" ? images.get(id)!.file : photos.fileOf(id), () => asked === request);
+    if (decoded) give(decoded.bitmap, decoded);
+    else if (asked === request) onUnreadable(background);
+  }
+
+  /** Null when it can't be done. */
+  async function draw(swatch: Swatch): Promise<ImageBitmap | null> {
+    if (!pageSwatches) {
+      const drawn = await ask<"draw swatch">({ task: "draw swatch", ...swatch });
+      if (drawn !== "no graphics") return drawn;
+    }
+    await new Promise(requestAnimationFrame); // One in each frame.
+    try {
+      if (!pageSwatches) {
+        const element = document.createElement("canvas");
+        pageSwatches = { element, draw: createSwatchDrawing(element) };
+      }
+      const { element } = pageSwatches;
+      pageSwatches.draw(swatch);
+      const copy = new OffscreenCanvas(element.width, element.height);
+      copy.getContext("2d")!.drawImage(element, 0, 0);
+      return copy.transferToImageBitmap();
+    } catch (error) {
+      console.warn("A small picture was not drawn:", error);
+      pageSwatches = undefined;
+      return null;
+    }
+  }
+
+  async function drawWaitingSwatches(): Promise<void> {
+    if (isDrawingSwatches) return;
+    isDrawingSwatches = true;
+    try {
+      for (let next = waitingSwatches.entries().next().value; next; next = waitingSwatches.entries().next().value) {
+        const [swatch, { background, canvas }] = next;
+        waitingSwatches.delete(swatch);
+        const call = swatchCalls.get(swatch);
+        const drawn = await draw({ background, canvas, picture: pictureOf(background) });
+        if (!drawn) continue;
+        if (swatchCalls.get(swatch) === call) swatch.getContext("2d")!.drawImage(drawn, 0, 0, swatch.width, swatch.height);
+        drawn.close();
+      }
+    } finally {
+      isDrawingSwatches = false;
+    }
+  }
+
+  function drawSwatch(swatch: HTMLCanvasElement, background: Background, canvas: CanvasSize): void {
+    swatchCalls.set(swatch, { background, canvas });
+    // A plain color doesn't need the worker, so the page starts without one.
+    if (background.kind === "solid") {
+      waitingSwatches.delete(swatch);
+      const context = swatch.getContext("2d")!;
+      const [red, green, blue] = background.color.map((channel) => channel * 255);
+      context.fillStyle = `rgb(${red} ${green} ${blue})`;
+      context.fillRect(0, 0, swatch.width, swatch.height);
+      return;
+    }
+    waitingSwatches.set(swatch, { background, canvas });
+    void drawWaitingSwatches();
+  }
+
+  return {
+    async addImage(file) {
+      // Decoding a video as an image would read all of it into memory first.
+      const decoded = file.type === "" || file.type.startsWith("image/") ? await read(file) : null;
+      if (!decoded) return undefined;
+      const id = `image-${everAdded++}`;
+      const { width, height, sample } = decoded;
+      images.set(id, { file, width, height, sample });
+      onAdded(id, { file, width, height, sample });
+      justRead?.decoded.bitmap.close();
+      justRead = { id, decoded };
+      return id;
+    },
+    restore({ id, name, file = standInFor(name), width, height, sample }) {
+      everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
+      images.set(id, { file, width: width!, height: height!, sample: sample! });
+    },
+    originalOf(background) {
+      const picture = pictureOf(background);
+      if (!picture) return undefined;
+      const file = background.kind === "photo" ? photos.fileOf(background.photoId) : images.get((background as ImageBackground).imageId)!.file;
+      return { file, width: picture.width, height: picture.height };
+    },
+    pixelsOf: (background) => pictureOf(background)?.sample.pixels,
+    imageName: (imageId) => images.get(imageId)!.file.name,
+    hasClearParts: (imageId) => images.get(imageId)!.sample.pixels.some((value, i) => i % 4 === 3 && value < 255),
+    show(background) {
+      shown = background;
+      const key = background.kind === "image" ? `image ${background.imageId}` : background.kind === "photo" ? `photo ${background.photoId}` : "";
+      if (key === shownKey) return;
+      shownKey = key;
+      request = undefined;
+      isMissed = false;
+      if (key !== `image ${justRead?.id}`) {
+        justRead?.decoded.bitmap.close();
+        justRead = undefined;
+      }
+      if (key === "") renderer.setBackgroundPicture(undefined);
+      else void load(background);
+    },
+    showAgain() {
+      void load(shown);
+      for (const swatch of document.querySelectorAll("canvas")) {
+        const last = swatchCalls.get(swatch);
+        if (last) drawSwatch(swatch, last.background, last.canvas);
+      }
+    },
+    showMissed() {
+      if (isMissed) void load(shown);
+      isMissed = false;
+    },
+    prepare: (part) => ask<"prepare">({ task: "prepare", part }),
+    findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
+    drawWhole: (background, canvas, size) => draw({ background, canvas, size, picture: pictureOf(background) }),
+    drawSwatch,
+  };
+}

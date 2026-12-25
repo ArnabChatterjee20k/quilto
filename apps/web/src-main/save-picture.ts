@@ -1,0 +1,88 @@
+import { drawTilesFor } from "./page-tiles.ts";
+import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
+import type { TakenPicture } from "./picture-file.ts";
+import type { Picture, PictureChoices, PictureFormat } from "./picture.ts";
+import { problemOf } from "./picture-problem.ts";
+import type { PictureProblem } from "./picture-problem.ts";
+import type { PictureNews, PictureRequest } from "./picture-worker.ts";
+import { saveFile } from "./save-file.ts";
+import { captionsAsText } from "./captions.ts";
+import { wordsOnStickers } from "./sticker-drawing.ts";
+import { loadedFontFiles } from "./text-fonts.ts";
+
+export interface PictureSaving {
+  /** The finished file, or what went wrong. Never settles after `cancel`. */
+  readonly result: Promise<FinishedPicture | PictureProblem>;
+  cancel(): void;
+}
+
+export interface FinishedPicture extends TakenPicture {
+  readonly kind: "finished";
+  readonly file: File;
+}
+
+/** Then the private files of this page are safe from other tabs. */
+export const areFilesHeld = holdPictureFiles();
+
+/** Draws the picture in a worker, for a file with this name. Call `release` when nobody needs its file any more. */
+export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, name: string, onProgress: (part: number) => void): PictureSaving {
+  /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
+  const stopping = new AbortController();
+  const fileName = newPictureName();
+  const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
+  let stopTiles = () => {};
+  const stopWorker = () => {
+    worker.terminate();
+    stopTiles();
+  };
+  const result = new Promise<FinishedPicture | PictureProblem>((resolve) => {
+    const finish = (outcome: FinishedPicture | PictureProblem) => {
+      if (stopping.signal.aborted) return;
+      stopWorker();
+      resolve(outcome);
+    };
+    worker.onmessage = ({ data }: MessageEvent<PictureNews>) => {
+      if (stopping.signal.aborted) return;
+      if ("progress" in data) onProgress(data.progress);
+      else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
+      else if ("file" in data) {
+        stopWorker();
+        void take(data.file).then(finish, () => finish({ kind: "unknown" }));
+      } else finish(data.problem);
+    };
+    worker.onerror = () => { // It crashed or did not start.
+      finish({ kind: "unknown" });
+      stopping.abort();
+      void removePicture(fileName);
+    };
+  });
+  const take = async (inMemory: Blob | undefined): Promise<FinishedPicture> => {
+    const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
+    return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
+  };
+  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
+  void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
+  return {
+    result,
+    cancel() {
+      stopping.abort();
+      stopWorker();
+      void removePicture(fileName);
+    },
+  };
+}
+
+/** `name` is without the ending. */
+export function pictureFile(name: string, format: PictureFormat, parts: BlobPart[]): File {
+  return new File(parts, `${name}.${format === "png" ? "png" : "jpg"}`, { type: `image/${format}` });
+}
+
+/** Where the picture is now, or why it isn't. "canceled" is when the person didn't pick a place for it. */
+export async function saveToFolder(file: File, signal: AbortSignal): Promise<{ readonly kind: "saved"; readonly folder: string } | "canceled" | PictureProblem> {
+  try {
+    const folder = await saveFile(file, file.name, signal);
+    return folder === undefined ? "canceled" : { kind: "saved", folder };
+  } catch (error) {
+    return problemOf(error);
+  }
+}

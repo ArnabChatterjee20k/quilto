@@ -1,0 +1,440 @@
+import "@ui-sdk/web/checkbox";
+import "@ui-sdk/web/segmented-control";
+import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
+import type { Renderer } from "../../../packages/renderer/src-main/index.ts";
+import type { AlikePhotos } from "./alike-photos.ts";
+import type { BackgroundPictures } from "./background-pictures.ts";
+import { collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
+import type { Editing } from "./editing.ts";
+import type { ShowEverybody } from "./everybody.ts";
+import type { Freeform } from "./freeform.ts";
+import type { LayoutPlaces } from "./layout-places.ts";
+import { outlinePath } from "./outline-path.ts";
+import type { PhotoLibrary } from "./photo-library.ts";
+import { isTyping } from "./text-panel.ts";
+import { loadedFileCount } from "./text-fonts.ts";
+import type { JoinDrags } from "./settings.ts";
+import { drawStickers } from "./sticker-drawing.ts";
+import { isShown } from "./shown.ts";
+import { drawTexts } from "./text-drawing.ts";
+import { looksDifferent } from "./visible-change.ts";
+import type { PlacedCollage } from "./visible-change.ts";
+
+/** In CSS pixels. */
+const PREVIEW_HEIGHT = 84;
+/** Enough to show what a preset does. More would be too small to see. */
+const PHOTOS_IN_PREVIEW = 12;
+/** Keeps a canvas off the graphics card. Firefox stands still with so many small ones there. */
+const IN_MEMORY: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
+export interface PresetStrip {
+  /** Marks the preset in use, and looks whether the previews still show what choosing one does. Call it after every change. */
+  show(choices: CollageChoices): void;
+  /** The picture of the current background has arrived or got sharper. */
+  noteBackgroundPicture(): void;
+  /** The graphics stopped, and the browser can have emptied them. */
+  drawAllAgain(): void;
+  /** Photos have moved in their frames, to show faces. */
+  noteFaces(): void;
+  /** Draws one outdated preview, with the thumbnails already on the GPU, and asks for a frame for the next one. */
+  drawNext(): void;
+  /** Whether some of the previews that can be seen are still to come. */
+  readonly isDrawing: boolean;
+  /** Leaves the graphics card alone for a moment. Call it while something moves. */
+  wait(): void;
+  /** The main colors of the photos, also for texts. The same list until they change. */
+  readonly photoColors: readonly PhotoColor[];
+}
+
+/** So much time without a change, and previews are drawn again. They would slow down changes that follow each other quickly. */
+const PAUSE_MS = 300;
+/** How long it is said that nothing changed. */
+const NOTE_MS = 6000;
+/** So soon after a preset was chosen, clicking it again was not meant to do more. */
+const JUST_CHOSEN_MS = 1000;
+
+/** How long Shuffle makes its order better, all in all. */
+const MOST_BETTERING_MS = 50;
+/** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
+const MOST_APART_MS = { withFew: 25, withMany: 12 };
+const MANY_PHOTOS = 100;
+
+/** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
+export function createPresetStrip(
+  canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
+  cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, announce: (text: string) => void,
+  /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
+  requestFrame: () => void,
+  /** Another number when a photomosaic was made. */
+  mosaicsMade: () => number, onBackground: () => void,
+  /** The colors of other photos were found. */
+  onColors: () => void,
+): PresetStrip {
+  const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const strip = element<HTMLElementTagNameMap["ui-segmented-control"]>("preset-strip");
+  const [keepLayout, keepBackground] = ["keep-layout", "keep-background"].map((id) => element<HTMLElementTagNameMap["ui-checkbox"]>(id)) as [Checkbox, Checkbox];
+  const previews = collagePresets.map((preset) => {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = preset.id;
+    const picture = document.createElement("canvas");
+    const name = document.createElement("span");
+    name.textContent = preset.name;
+    item.ariaLabel = preset.name;
+    item.append(picture, name);
+    return { preset, item, picture, drawnFor: "" };
+  });
+  strip.append(...previews.map(({ item }) => item));
+
+  const note = element("nothing-new-note");
+  let noteTimer: number | undefined;
+  let shown = editing.choices;
+  /** The photos in the previews: the first ones, in the collage's order. With this few photos, the big one here is the big one there. */
+  let sample: readonly Photo[] = [];
+  let colors: readonly PhotoColor[] = [];
+  let colorsOf: ReadonlySet<string> = new Set();
+  let colorsFoundFor: readonly string[] | undefined;
+  let isOutdated = false;
+  /** Runs while changes follow each other. */
+  let pause: number | undefined;
+  /** Previews on their way from the graphics card, and colors from the worker. */
+  let underway = 0;
+  let isReading = false;
+
+  const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
+
+  /** The look without what stays as it is. */
+  function chosenPart({ layout, gap, margin, spacesFrom, corners, cornersFrom, photoStyle, background }: CollageLook): Partial<CollageChoices> {
+    return { corners, cornersFrom, photoStyle, ...(editing.choices.keepLayout ? {} : { layout, gap, margin, spacesFrom, isFreeform: false, arrangement: freeform.kept }), ...(editing.choices.keepBackground ? {} : { background }) };
+  }
+
+  let lastChosen = { presetId: "", at: 0 };
+
+  /** Whether the collage has the preset now. It is refused when all that it chooses is chosen already, and nobody would see why nothing happens. */
+  function choose(presetId: string, event: Event | undefined): boolean {
+    const { preset } = previews.find(({ item }) => item.value === presetId)!;
+    const { choices } = editing;
+    const chosen = chosenPart(lookOf(preset, photosToSuit(library.photosOf(choices.photoIds))));
+    if (choices.keepLayout && choices.keepBackground && isSame({ ...choices, ...chosen, cornersFrom: choices.cornersFrom }, choices)) {
+      const isJustChosen = lastChosen.presetId === presetId && performance.now() - lastChosen.at < JUST_CHOSEN_MS;
+      const isDoubleClick = event instanceof MouseEvent && event.detail > 1;
+      if (!isJustChosen && !isDoubleClick) sayNothingNew("With Keep layout and Keep background on, this preset changes nothing.");
+      return false;
+    }
+    editing.change("Preset", { ...chosen, presetId });
+    lastChosen = { presetId, at: performance.now() };
+    if (!editing.choices.keepBackground) onBackground();
+    show(editing.choices);
+    return true;
+  }
+  joinDrags(strip, "Preset");
+  strip.addEventListener("valuechange", (event) => {
+    if (!choose(String(event.detail.value), event.detail.event)) event.preventDefault(); // So the mark stays where it is.
+  });
+  // The marked preset can give something else by now: other photos have come, or it was chosen with a Keep box on.
+  const chooseAgain = (event: Event) => {
+    const item = (event.target as HTMLElement).closest("ui-segmented-control-item");
+    if (item && item.value === markedBefore) choose(item.value, event);
+  };
+  // The strip marks another preset during the same click, and that one is chosen already.
+  let markedBefore = strip.value;
+  for (const press of ["click", "keydown"] as const) strip.addEventListener(press, () => (markedBefore = strip.value), { capture: true });
+  strip.addEventListener("click", chooseAgain);
+  strip.addEventListener("keydown", (event) => {
+    if (event.key === " " || event.key === "Enter") chooseAgain(event);
+  });
+  element("shuffle").addEventListener("click", () => {
+    const { choices } = editing;
+    const photos = library.photosOf(choices.photoIds);
+    const keep = { layout: choices.keepLayout, background: choices.keepBackground };
+    const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
+    // The space between photos means nothing then, so it mustn't keep them from getting round corners.
+    const mosaic = choices.keepLayout ? photomosaicIn(choices) : undefined;
+    const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
+    const staying = [...choices.lockedPhotoIds, ...largeInFront(choices.photoIds, choices.largePhotoIds)];
+    const look = () => shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
+    // The order of the photos doesn't count in a photomosaic, and it has no shadows, frames or corners from a preset.
+    const shuffled = (): Partial<CollageChoices> => mosaic ? { layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background }) } : ({
+      ...chosenPart(look()),
+      ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
+    });
+    const before = placed(choices);
+    const isSeen = (changed: Partial<CollageChoices>) => looksDifferent(before, placed({ ...choices, ...changed }));
+    let next = shuffled();
+    // A look can differ in what nobody sees, like the corners of hexagons.
+    let isNew = mosaic !== undefined || isSeen(next);
+    for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
+    if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
+    if (!keepsPlaces && !mosaic) {
+      const end = performance.now() + MOST_BETTERING_MS;
+      next = withAlikeApart(next, staying, isSeen);
+      // It has the last word: a person who is cut off is worse than two photos that look alike.
+      const { photoIds, placesTaken, largePhotoIds } = showEverybody({ ...choices, ...next, arrangement: null }, end - performance.now());
+      const withEverybody = { ...next, photoIds, placesTaken, largePhotoIds };
+      if (photoIds !== next.photoIds && isSeen(withEverybody)) next = withEverybody;
+    }
+    editing.change("Shuffle", next);
+    if (!keep.background) onBackground();
+    announce("Shuffled");
+  });
+
+  /** Photos that look alike get others between them. Without any, or before they are known, it stays as it is. */
+  function withAlikeApart(shuffled: Partial<CollageChoices>, staying: readonly string[], isSeen: (changed: Partial<CollageChoices>) => boolean): Partial<CollageChoices> {
+    const { photoIds } = editing.choices;
+    if (!photoIds.some((id) => alikeTo(id))) return shuffled;
+    const end = performance.now() + (photoIds.length < MANY_PHOTOS ? MOST_APART_MS.withFew : MOST_APART_MS.withMany);
+    const hasTime = () => performance.now() < end;
+    const placedAs = (photoIds: readonly string[]) => placed({ ...editing.choices, ...shuffled, photoIds }).tiles;
+    let [best, fewest] = [shuffled, Infinity];
+    let order = shuffled.photoIds!;
+    // With few photos, some orders leave no way to get them apart, or only the one that is there already.
+    do {
+      const { photoIds: apart, pairsBeside } = photosKeptApart(order, placedAs, alikeTo, new Set(staying), hasTime);
+      const next = { ...shuffled, photoIds: apart };
+      if (pairsBeside < fewest && isSeen(next)) [best, fewest] = [next, pairsBeside];
+      order = shuffledPhotos(photoIds, staying, Math.random);
+    } while (fewest > 0 && hasTime());
+    return best;
+  }
+
+  function placed(choices: CollageChoices): PlacedCollage {
+    const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
+    const collage = drawnCollage(choices, photos.length, choices.isFreeform);
+    // Which photo goes where in a photomosaic takes time to find out. Here only that it is one counts.
+    if (photomosaicIn(choices)) return { collage, tiles: placeLayout(photos, collage) };
+    return { collage, tiles: choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : places.place(photos, choices) };
+  }
+
+  /** An arrangement can have started from another layout than the one that is chosen now. */
+  function drawnCollage(choices: CollageChoices, photoCount: number, isArranged: boolean): Collage {
+    const collage = collageFrom(choices, photoCount);
+    return isArranged ? { ...collage, outline: freeform.arrangement.outline ?? "rectangle" } : collage;
+  }
+
+  function sayNothingNew(text: string): void {
+    note.textContent = text;
+    note.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = window.setTimeout(hideNote, NOTE_MS);
+    announce(text);
+  }
+  function hideNote(): void {
+    note.hidden = true;
+  }
+
+  keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
+  keepBackground.addEventListener("checkedchange", (event) => editing.change("Keep background", { keepBackground: event.detail.value === true }));
+  // A mouse wheel only turns up and down.
+  strip.addEventListener("wheel", (event) => {
+    if (event.deltaX === 0 && !event.ctrlKey) strip.scrollLeft += event.deltaY;
+  }, { passive: true });
+
+  function show(choices: CollageChoices): void {
+    if (choices !== shown) hideNote();
+    shown = choices;
+    if (keepLayout.checked !== choices.keepLayout) keepLayout.checked = choices.keepLayout;
+    if (keepBackground.checked !== choices.keepBackground) keepBackground.checked = choices.keepBackground;
+    const current = previews.find(({ preset }) => preset.id === choices.presetId);
+    if (strip.value !== (current?.preset.id ?? null)) strip.value = current?.preset.id ?? null;
+    element("preset-name").textContent = current?.preset.name ?? "Your own mix";
+    isOutdated = true;
+    showBusy();
+    wait();
+  }
+
+  function drawAllAgain(): void {
+    for (const preview of previews) preview.drawnFor = "";
+    show(editing.choices);
+  }
+
+  function wait(): void {
+    if (!isOutdated) return;
+    clearTimeout(pause);
+    pause = window.setTimeout(() => {
+      pause = undefined;
+      requestFrame();
+    }, PAUSE_MS);
+  }
+
+  function drawNext(): void {
+    // With Keep layout on, previews follow the sliders, but only once they are let go.
+    const { gesture } = editing.history;
+    if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
+    // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
+    if (!isShown(strip)) {
+      findColorsForTexts();
+      return;
+    }
+    // Nothing can be drawn now. The frame after that changes comes back here.
+    if (library.isBringingBack || canvas.width === 0 || canvas.height === 0 || canvas.getContext("webgl2")?.isContextLost()) return;
+    const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
+    const isImporting = library.progress.total > 0;
+    if (photos.length === 0) return;
+    const isArranged = shown.isFreeform && shown.keepLayout;
+    const keepsMosaic = shown.keepLayout && photomosaicIn(shown) !== undefined;
+    const keepsPlaces = isArranged || keepsMosaic; // Then a preview has all photos.
+    // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
+    if (keepsPlaces) sample = photos;
+    else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
+    if (isImporting && !sample.every(({ id }) => library.hasThumbnail(id))) return;
+    const samples = samplesOf(photos);
+    // While photos are still arriving, the first ones have to do.
+    const hasColors = isImporting ? [...samples.keys()].some((id) => colorsOf.has(id)) : samples.size === colorsOf.size && [...samples.keys()].every((id) => colorsOf.has(id));
+    if (!hasColors) {
+      void findColors(samples);
+      return;
+    }
+    // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
+    if (pause !== undefined) return;
+    if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
+    const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
+    for (const preview of previews) {
+      const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
+      // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
+      const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
+      const collage = drawnCollage(choices, sample.length, isArranged);
+      const texts = textsOf(choices);
+      const { stickers } = choices;
+      const drawnFor = JSON.stringify([collage, texts, stickers, devicePixelRatio, (texts.length > 0 || stickers.some(({ words }) => words)) && loadedFileCount()]) + sampleNow;
+      if (preview.drawnFor === drawnFor) continue;
+      preview.drawnFor = drawnFor;
+      const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
+      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
+      drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
+        if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
+        if (!image) {
+          preview.drawnFor = "";
+          isOutdated = true;
+          return;
+        }
+        // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
+        const behind = choices.background.kind === "photo" && !choices.keepBackground
+          ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }) : null;
+        if (preview.drawnFor !== drawnFor) return behind?.close();
+        preview.picture.width = image.width;
+        preview.picture.height = image.height;
+        preview.picture.getContext("2d", IN_MEMORY)!.putImageData(image, 0, 0);
+        if (behind) drawBehind(preview.picture, behind, placed, collage);
+        behind?.close();
+        const view = { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 };
+        if (stickers.length > 0) drawStickers(preview.picture.getContext("2d")!, stickers, collage.canvas, view);
+        if (texts.length > 0) drawTexts(preview.picture.getContext("2d")!, texts, collage.canvas, view);
+      });
+      return;
+    }
+    isOutdated = false;
+    showBusy();
+  }
+
+  /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
+  function drawAndRead(collage: Collage, { photoIds, placements, angles, tints }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
+    underway++;
+    isReading = true;
+    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints).finally(() => {
+      isReading = false;
+      requestFrame(); // For the next one.
+    }).then(onRead).finally(() => {
+      underway--;
+      showBusy();
+    });
+  }
+
+  function samplesOf(photos: readonly Photo[]): Map<string, Thumbnail> {
+    return new Map(photos.flatMap(({ id }) => {
+      const picture = library.pictureOf(id);
+      return picture ? [[id, picture.sample]] : [];
+    }));
+  }
+
+  /** Texts offer them also while the previews don't show. Once for each list of photos, after an import. */
+  function findColorsForTexts(): void {
+    if (library.progress.total > 0 || shown.photoIds === colorsFoundFor || shown.photoIds.length === 0) return;
+    colorsFoundFor = shown.photoIds;
+    const samples = samplesOf(library.photosOf(shown.photoIds));
+    if (samples.size !== colorsOf.size || [...samples.keys()].some((id) => !colorsOf.has(id))) void findColors(samples);
+  }
+
+  async function findColors(samples: ReadonlyMap<string, Thumbnail>): Promise<void> {
+    const from = (colorsOf = new Set(samples.keys()));
+    if (samples.size > 0) {
+      underway++;
+      const found = await backgrounds.findColors([...samples.values()]);
+      underway--;
+      if (colorsOf !== from) return;
+      colors = found;
+    }
+    onColors();
+    // A frame may have drawn the previews with the old colors meanwhile.
+    isOutdated = true;
+    showBusy();
+    requestFrame();
+  }
+
+  function showBusy(): void {
+    const isBusy = `${isOutdated || underway > 0}`;
+    if (strip.ariaBusy !== isBusy) strip.ariaBusy = isBusy;
+  }
+
+  return {
+    show,
+    noteFaces: () => show(editing.choices),
+    drawAllAgain,
+    noteBackgroundPicture() {
+      if (editing.choices.keepBackground) drawAllAgain();
+    },
+    drawNext,
+    get isDrawing() {
+      return (isOutdated || underway > 0) && isShown(strip);
+    },
+    wait,
+    get photoColors() {
+      return colors;
+    },
+  };
+}
+
+type Checkbox = HTMLElementTagNameMap["ui-checkbox"];
+
+/** Puts the background behind the photos in the picture, and their shadows on it. */
+function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { placements, angles }: TilePlacements, collage: Collage): void {
+  const { photoStyle } = collage;
+  const { width, height } = picture;
+  const context = picture.getContext("2d")!;
+  const front = new OffscreenCanvas(width, height);
+  front.getContext("2d", IN_MEMORY)!.drawImage(picture, 0, 0);
+  context.save();
+  context.drawImage(background, 0, 0);
+  const photos = new Path2D();
+  const scale = width / collage.canvas.width;
+  const [outline, cornerRadius] = [outlineOf(collage), cornerRadiusOf(collage)];
+  for (let i = 0; i < placements.length; i += 4) {
+    const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
+    const photo = outlinePath(outline, photoWidth, photoHeight, cornerRadius);
+    const turned = new Path2D();
+    turned.addPath(photo, new DOMMatrix().scale(scale).translate(x + photoWidth / 2, y + photoHeight / 2).rotate(angles[i / 4]!));
+    photos.addPath(turned);
+    if (photoStyle?.shadow) {
+      const { deviation, distance } = photoShadow(photoWidth, photoHeight, photoStyle.shadow);
+      context.shadowColor = `rgb(0 0 0 / ${photoStyle.shadow.strength})`;
+      context.shadowBlur = deviation * 2 * scale;
+      // Cast from outside the picture, or the shape itself would show as a dark line around the photo.
+      context.shadowOffsetX = width * 3;
+      context.shadowOffsetY = distance * scale;
+      const outside = new Path2D();
+      outside.addPath(turned, new DOMMatrix().translate(-width * 3, 0));
+      context.fill(outside);
+    }
+  }
+  context.shadowColor = "transparent";
+  context.clip(photos);
+  context.drawImage(front, 0, 0);
+  context.restore();
+}
+
+/** Whether all of `some` are among `photos`, in the same order. */
+function isInOrder(some: readonly Photo[], photos: readonly Photo[]): boolean {
+  let found = 0;
+  for (const { id } of photos) if (id === some[found]?.id) found++;
+  return found === some.length;
+}

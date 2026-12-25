@@ -1,0 +1,180 @@
+import { isSame } from "@quilto/engine";
+import type { Collage, PhotoCrop, PhotomosaicLayout, TilePlacements } from "@quilto/engine";
+import type { Renderer } from "../../../packages/renderer/src-main/index.ts";
+import { photomosaicIn } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
+import type { Editing } from "./editing.ts";
+import { formedPhotoId } from "./photomosaics.ts";
+import { showWithin, slider } from "./settings.ts";
+import type { SliderChanges } from "./settings.ts";
+
+/** Photos offered at once. */
+const MOST_OFFERED = 11;
+/** With fewer photos, the note says that more would help. */
+const FEW_PHOTOS = 60;
+/** In CSS pixels. */
+const OFFERED_SIZE = 44;
+const PREVIEW = { width: 44, height: 34 };
+const STARTING_LIKENESS = 0.25;
+/** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
+const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
+
+export interface PanelMosaicPhotos {
+  readonly isImporting: boolean;
+  cropOf(photoId: string): PhotoCrop | undefined;
+  nameOf(photoId: string): string;
+  /** For `known` in a photomosaic that the person chooses now. */
+  known(layout: PhotomosaicLayout): number;
+  /** The one to begin with when none is picked. */
+  propose(): string | undefined;
+}
+
+/** What decides about a photomosaic, in the Layout section. */
+export interface PhotomosaicPanel {
+  /** As it was the last time, but formed by the picked photo if there is one. */
+  layoutToStart(): PhotomosaicLayout;
+  /** `isMade` is false while its photos are still being matched. Only for the photos that can be shown. */
+  show(choices: CollageChoices, photoIds: readonly string[], isMade: boolean): void;
+  /** Offers the photo that is picked in the collage first. */
+  showPicked(photoId: string | undefined): void;
+  /** Puts the mosaic on the layout's button. */
+  showPreview(collage: Collage, tiles: TilePlacements): void;
+}
+
+export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, photos: PanelMosaicPhotos, changesInDrags: SliderChanges): PhotomosaicPanel {
+  const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const [panel, choicesArea, note, preview] = [element("photomosaic"), element("formed-photos"), element("photomosaic-note"), element<HTMLCanvasElement>("photomosaic-preview")];
+  const likeness = slider("likeness");
+  let last: PhotomosaicLayout | undefined;
+  let pickedId: string | undefined;
+  let shown: Parameters<PhotomosaicPanel["show"]> | undefined;
+  let offered: { readonly id: string; readonly input: HTMLInputElement; readonly picture: HTMLCanvasElement; readonly mark: HTMLElement }[] = [];
+  /** What the pictures show, so they are drawn once. */
+  let drawnFor = "";
+
+  changesInDrags(likeness, "Strength of the picture", (value) => {
+    const mosaic = photomosaicIn(editing.choices);
+    return mosaic ? { layout: { ...mosaic, likeness: value / 100 } } : {};
+  });
+
+  const chosenNow = (layout: PhotomosaicLayout): PhotomosaicLayout => ({ ...layout, known: photos.known(layout) });
+
+  let shownWidth = 0;
+  // When it comes into sight, and when the window changes. Not when only its height changes, because the person can have scrolled meanwhile.
+  new ResizeObserver(() => {
+    if (panel.clientWidth === shownWidth) return;
+    shownWidth = panel.clientWidth;
+    if (shownWidth > 0) scrollToOffered();
+  }).observe(panel);
+
+  /** On a phone the photos to choose from are below the layouts. Scrolls only as far as the layouts stay in sight. */
+  function scrollToOffered(): void {
+    const settings = panel.closest("aside")!;
+    const around = settings.getBoundingClientRect();
+    const missing = choicesArea.getBoundingClientRect().bottom + ROOM_BELOW - around.bottom;
+    const most = panel.closest("details")!.querySelector("#layout")!.getBoundingClientRect().top - ROOM_ABOVE - around.top;
+    settings.scrollTop += Math.max(0, Math.min(missing, most));
+  }
+
+  /** The picked photo is first and marked, but forms the mosaic only once it is chosen here. Taking photos away leaves the others where they are. */
+  function offer(formedId: string, photoIds: readonly string[]): void {
+    const there = new Set(photoIds);
+    const before = offered.map(({ id }) => id).filter((id) => there.has(id));
+    const ids = [...new Set([...(pickedId !== undefined && there.has(pickedId) ? [pickedId] : []), ...(before.includes(formedId) ? [] : [formedId]), ...before, ...photoIds])].slice(0, MOST_OFFERED);
+    if (!ids.includes(formedId)) ids[MOST_OFFERED - 1] = formedId;
+    if (ids.length === offered.length && ids.every((id, i) => id === offered[i]!.id)) return;
+    const hadFocus = choicesArea.contains(document.activeElement);
+    const known = new Map(offered.map((one) => [one.id, one]));
+    offered = ids.map((id) => known.get(id) ?? optionFor(id));
+    choicesArea.replaceChildren(...offered.map(({ input }) => input.parentElement!));
+    if (hadFocus) offered.find(({ id }) => id === formedId)?.input.focus();
+  }
+
+  function optionFor(id: string): (typeof offered)[number] {
+    const [label, input, picture, mark] = [document.createElement("label"), document.createElement("input"), document.createElement("canvas"), document.createElement("span")];
+    input.type = "radio";
+    input.name = "formed-photo";
+    input.ariaLabel = photos.nameOf(id);
+    label.title = photos.nameOf(id);
+    mark.textContent = "Picked";
+    label.append(input, picture, mark);
+    // Also when it is chosen already: by now more can be known about the photos.
+    input.addEventListener("click", () => {
+      const mosaic = photomosaicIn(editing.choices);
+      if (!mosaic) return;
+      const now = chosenNow({ ...mosaic, photoId: id });
+      if (!isSame({ known: 0, ...mosaic, photoId: formedPhotoId(editing.choices.photoIds, mosaic) }, now)) editing.change("Photo that the others form", { layout: now });
+    });
+    return { id, input, picture, mark };
+  }
+
+  /** With the thumbnails that are on the graphics card already. */
+  async function drawOffered(): Promise<void> {
+    const ids = offered.map(({ id }) => id);
+    const wanted = JSON.stringify([ids, devicePixelRatio]);
+    if (photos.isImporting || wanted === drawnFor) return;
+    drawnFor = wanted;
+    const size = Math.round(OFFERED_SIZE * devicePixelRatio);
+    const canvas = { width: size * ids.length, height: size };
+    const placements = Float32Array.from(ids.flatMap((_, i) => [i * size, 0, size, size]));
+    const collage: Collage = { canvas, layout: { kind: "grid", columns: ids.length }, margin: 0, gap: 0, cornerRadius: 0, background: { kind: "transparent" } };
+    const pictures = offered;
+    const image = await renderer.drawApart(canvas.width, canvas.height, collage, ids, placements, undefined, ids.map(photos.cropOf));
+    if (!image) return void (drawnFor = "");
+    pictures.forEach(({ picture }, i) => {
+      picture.width = picture.height = size;
+      picture.getContext("2d")!.putImageData(image, -i * size, 0);
+    });
+  }
+
+  const self: PhotomosaicPanel = {
+    layoutToStart() {
+      const { photoIds } = editing.choices;
+      const former = last && photoIds.includes(last.photoId) ? last.photoId : undefined;
+      return chosenNow({
+        likeness: STARTING_LIKENESS, gap: 0, corners: 0, seed: 1, lockedAt: {}, ...last, kind: "photomosaic",
+        photoId: pickedId ?? former ?? photos.propose() ?? "",
+      });
+    },
+    show(...now) {
+      const [choices, photoIds, isMade] = (shown = now);
+      const mosaic = photomosaicIn(choices);
+      panel.hidden = mosaic === undefined;
+      if (photoIds.length === 0) preview.hidden = true;
+      preview.previousElementSibling!.toggleAttribute("hidden", !preview.hidden);
+      if (!mosaic || photoIds.length === 0) return;
+      last = mosaic;
+      const formedId = formedPhotoId(photoIds, mosaic)!;
+      offer(formedId, photoIds);
+      for (const { id, input, mark } of offered) {
+        input.checked = id === formedId;
+        mark.hidden = id !== pickedId;
+        input.ariaDescription = mark.hidden ? null : mark.textContent;
+      }
+      element("more-to-form").hidden = photoIds.length <= MOST_OFFERED;
+      void drawOffered();
+      showWithin(likeness, Math.round(mosaic.likeness * 100), 100);
+      const text = !isMade ? "Finding the best place for each photo…"
+        : photoIds.length < FEW_PHOTOS ? "This gets better with more photos. It looks best from about 200 on." : "";
+      note.textContent = text;
+      note.hidden = text === "";
+    },
+    showPicked(photoId) {
+      if (photoId === pickedId) return;
+      pickedId = photoId;
+      if (shown) self.show(...shown);
+    },
+    showPreview(collage, { photoIds, placements, angles, tints }) {
+      const scale = Math.min(PREVIEW.width / collage.canvas.width, PREVIEW.height / collage.canvas.height) * devicePixelRatio * 2;
+      const [width, height] = [collage.canvas.width, collage.canvas.height].map((side) => Math.max(1, Math.round(side * scale))) as [number, number];
+      void renderer.drawApart(width, height, collage, photoIds, placements, angles, photoIds.map(photos.cropOf), undefined, tints).then((image) => {
+        if (!image) return;
+        [preview.width, preview.height] = [width, height];
+        preview.getContext("2d")!.putImageData(image, 0, 0);
+        preview.hidden = false;
+        preview.previousElementSibling!.toggleAttribute("hidden", true);
+      });
+    },
+  };
+  return self;
+}

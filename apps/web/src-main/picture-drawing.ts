@@ -1,0 +1,380 @@
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, stripUnder } from "@quilto/engine";
+import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
+import { coverCrop, turnOf } from "../../../packages/renderer/src-main/index.ts";
+import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
+import type { PhotoAdjusting } from "./photo-adjusting.ts";
+import { createPictureBackground, drawnScale } from "./picture-background.ts";
+import { UnreadablePhotos } from "./picture-problem.ts";
+import { drawShrunk } from "./picture-shrinking.ts";
+import type { OpenTiles } from "./picture-tiles.ts";
+import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
+import { drawStickers } from "./sticker-drawing.ts";
+import { drawTexts } from "./text-drawing.ts";
+import { drawCaptions, placeCaptions } from "./captions.ts";
+
+/** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
+const BAND_PIXELS = 16_000_000;
+/** Rows handed over at once. */
+const STRIP_ROWS = 64;
+/** Originals held decoded, in pixels: 200 MB. A single larger one is still drawn, alone. */
+const MOST_DECODED_PIXELS = 50_000_000;
+const MOST_DECODED_PHOTOS = 4;
+/** Of those, the most for the rest of photos that reach into the next band: 64 MB. */
+const MOST_CUT_PIXELS = 16_000_000;
+const SPARE_ROWS = 8;
+/** After so long without waiting for anything, the worker takes a break. Without one, browsers need up to two seconds to stop it after Cancel. */
+const BREAK_MS = 50;
+
+/**
+ * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.
+ * The fonts of its texts have to be there. It draws one band of the picture at a time.
+ * A photo that reaches into the next band is cut out as a whole and its rest stays until its last band, so its original is decoded once. When there is no room, it is decoded again,
+ * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
+ */
+export async function drawPicture(
+  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
+  openTiles?: OpenTiles, adjustingWorkers = adjustingWorkersFor(size),
+): Promise<void> {
+  // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
+  const firstWith = new Map<File, number>();
+  picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
+  const firstOf = picture.photos.map(({ file }) => firstWith.get(file)!);
+  await checkFiles([...[...firstWith.values()].map((i) => picture.photos[i]!), ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])]);
+  const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(bandPixels / size.width)));
+  const boxes = picture.photos.map((_, i) => boxOf(picture, i, size));
+  const bands = Array.from({ length: Math.ceil(size.height / bandRows) }, (_, band) => {
+    const top = band * bandRows;
+    const bottom = Math.min(size.height, top + bandRows);
+    return { top, bottom, indexes: boxes.flatMap((box, i) => (box && box.top < bottom && box.bottom > top ? [i] : [])) };
+  });
+  // A photo takes about as long as this many strips. Only the progress bar depends on it.
+  const photoSteps = 4;
+  const steps = Math.ceil(size.height / STRIP_ROWS) + bands.reduce((total, { indexes }) => total + indexes.length * photoSteps, 0);
+  let stepsDone = 0;
+  const advance = (by: number) => onProgress(Math.min(1, (stepsDone += by) / steps));
+
+  const context = new OffscreenCanvas(size.width, bandRows).getContext("2d", { willReadFrequently: true });
+  if (!context) throw new RangeError("No memory for the canvas");
+  const background = await createPictureBackground(picture, size, async (photo) => {
+    const bitmap = await decode(photo);
+    if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
+    return bitmap;
+  }, openTiles);
+  const adjusting = createPhotoAdjusting(adjustingWorkers);
+  const { levels } = background;
+  const captions = placeCaptions(picture);
+  const largest = picture.photos.reduce((most, { width, height }) => Math.max(most, width * height), 0);
+  const mostCutPixels = Math.max(0, Math.min(MOST_CUT_PIXELS, MOST_DECODED_PIXELS - largest));
+  /** The rest of photos that started in an earlier band. */
+  const cutOuts = new Map<number, CutOut>();
+  const seeThrough = new Set<number>();
+  const highestLevel = levels.reduce((highest, level) => Math.max(highest, level), 0);
+  try {
+    for (const { top, bottom, indexes } of bands) {
+      await background.draw(context, top, 0);
+      let level = 0;
+      const drawUpTo = async (nextLevel: number) => {
+        while (level < nextLevel) await background.draw(context, top, ++level);
+      };
+      indexes.sort((a, b) => levels[a]! - levels[b]! || firstOf[a]! - firstOf[b]! || a - b);
+      const cutWhole = new Set<number>();
+      let cutPixels = [...cutOuts.values()].reduce((total, { canvas }) => total + canvas.width * canvas.height, 0);
+      let mostHeld = cutPixels;
+      for (const i of indexes) {
+        const box = boxes[i]!, cutOut = cutOuts.get(i);
+        if (cutOut) {
+          if (box.bottom <= bottom) cutPixels -= cutOut.canvas.width * cutOut.canvas.height;
+          continue;
+        }
+        if (box.bottom <= bottom || bottom === size.height || seeThrough.has(i)) continue;
+        const part = partToDraw(box, size.width, top, size.height);
+        const width = part.right - part.left, pixels = width * (part.bottom - bottom);
+        if (width <= 0 || width * (part.bottom - part.top) > MOST_CUT_PIXELS || cutPixels + pixels > mostCutPixels) continue;
+        cutWhole.add(i);
+        cutPixels += pixels;
+        mostHeld = Math.max(mostHeld, cutPixels);
+      }
+      let next = 0;
+      const drawCutOutsUpTo = async (end: number) => {
+        for (; next < end; next++) {
+          const i = indexes[next]!, cutOut = cutOuts.get(i);
+          if (!cutOut) continue;
+          await drawUpTo(levels[i]!);
+          context.drawImage(cutOut.canvas, cutOut.left, cutOut.top - top);
+          if (boxes[i]!.bottom <= bottom) {
+            free(cutOut);
+            cutOuts.delete(i);
+          }
+          advance(photoSteps);
+        }
+      };
+      const positions = indexes.flatMap((i, position) => (cutOuts.has(i) ? [] : [position]));
+      await inOrder(positions.map((position) => picture.photos[indexes[position]!]!), MOST_DECODED_PIXELS - mostHeld, async (bitmap, at) => {
+        const i = indexes[positions[at]!]!;
+        await drawCutOutsUpTo(positions[at]!);
+        await drawUpTo(levels[i]!);
+        next++;
+        // Whole rows only, so a photo comes out the same in every band.
+        context.setTransform(1, 0, 0, 1, 0, -top);
+        const cutOut = await drawPhoto(context, bitmap, boxes[i]!, picture.crops[i], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[i]), adjusting, top, cutWhole.has(i) ? size.height : bottom, cutWhole.has(i), picture.tints?.subarray(i * FLOATS_PER_TINT, (i + 1) * FLOATS_PER_TINT));
+        if (cutOut) cutOuts.set(i, below(cutOut, bottom));
+        else if (cutWhole.has(i)) seeThrough.add(i);
+        context.resetTransform();
+        advance(photoSteps);
+      });
+      await drawCutOutsUpTo(indexes.length);
+      await drawUpTo(highestLevel); // Shadows and frames can reach into the band when their photos don't.
+      const view = { scale: size.width / picture.collage.canvas.width, offsetX: 0, offsetY: -top };
+      drawCaptions(context, captions, picture.captionFont, view);
+      drawStickers(context, picture.stickers, picture.collage.canvas, view);
+      drawTexts(context, picture.texts, picture.collage.canvas, view);
+      for (let y = top; y < bottom; y += STRIP_ROWS) {
+        onStrip(context.getImageData(0, y - top, size.width, Math.min(STRIP_ROWS, bottom - y)).data);
+        advance(1);
+      }
+      await background.checkDrawn();
+    }
+  } finally {
+    for (const cutOut of cutOuts.values()) free(cutOut);
+    adjusting.dispose();
+    background.dispose();
+  }
+}
+
+/** Where one photo goes in the file, in its pixels, without its frame. */
+interface PhotoBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly radius: number;
+  readonly outline: Outline;
+  /** How far the outline lies outside, in pixels. Without a gap hexagons reach over each other, as on screen. */
+  readonly reach: number;
+  /** Cosine and sine of the clockwise turn around the center. */
+  readonly turn: readonly [number, number];
+  /** All pixels it can touch. */
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+function boxOf({ collage, placements, angles }: Picture, index: number, size: PictureSize): PhotoBox | undefined {
+  // The sides are rounded to whole pixels, so each has its own scale. They differ by under half a pixel over the whole side.
+  // Shadows and frames have one scale, and the photo has to fit them.
+  const { shadow, frame } = drawnPhotoStyle(collage);
+  const scaleX = shadow || frame ? drawnScale(collage, size) : size.width / collage.canvas.width;
+  const scaleY = shadow || frame ? scaleX : size.height / collage.canvas.height;
+  const turn = turnOf(angles?.[index]);
+  const [cos, sin] = [Math.abs(turn[0]), Math.abs(turn[1])];
+  const isStraight = cos === 0 || sin === 0;
+  let width = placements[index * 4 + 2]! * scaleX;
+  let height = placements[index * 4 + 3]! * scaleY;
+  let middleX = placements[index * 4]! * scaleX + width / 2;
+  let middleY = placements[index * 4 + 1]! * scaleY + height / 2;
+  if (!(width > 0 && height > 0)) return undefined;
+  const outline = outlineOf(collage);
+  let cornerRadius = cornerRadiusOf(collage);
+  if (frame) {
+    const area = photoArea(placements[index * 4 + 2]!, placements[index * 4 + 3]!, cornerRadius, frame, outline, stripUnder(collage, index));
+    const fromMiddleX = (area.x + area.width / 2) * scaleX - width / 2, fromMiddleY = (area.y + area.height / 2) * scaleY - height / 2;
+    middleX += fromMiddleX * turn[0] - fromMiddleY * turn[1];
+    middleY += fromMiddleX * turn[1] + fromMiddleY * turn[0];
+    [width, height, cornerRadius] = [area.width * scaleX, area.height * scaleY, area.cornerRadius];
+  }
+  // Two smoothed edges that touch would let the background through as a thin line. The renderer does the same.
+  if (collage.gap <= 0 && isStraight && !frame?.width && outline === "rectangle") {
+    const [across, down] = [width * cos + height * sin, width * sin + height * cos];
+    const [left, top] = [Math.round(middleX - across / 2), Math.round(middleY - down / 2)];
+    // The next photo starts here, stored as a slightly different number. Rounded up a little early, they overlap instead of leaving a line.
+    const [right, bottom] = [Math.round(middleX + across / 2 + 0.01), Math.round(middleY + down / 2 + 0.01)];
+    [middleX, middleY] = [(left + right) / 2, (top + bottom) / 2];
+    [width, height] = cos === 1 ? [right - left, bottom - top] : [bottom - top, right - left];
+    if (!(width > 0 && height > 0)) return undefined;
+  }
+  const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
+  return {
+    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline,
+    reach: outline === "hexagon" && collage.gap <= 0 && !frame ? 0.5 : 0,
+    radius: Math.max(0, Math.min(cornerRadius * scaleX, width / 2, height / 2)),
+    left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
+  };
+}
+
+/** A photo as it goes into the picture, and where. */
+interface CutOut {
+  readonly canvas: OffscreenCanvas;
+  readonly left: number;
+  readonly top: number;
+}
+
+/** Frees it now instead of at some later moment. */
+function free({ canvas }: Pick<CutOut, "canvas">): void {
+  canvas.width = canvas.height = 0;
+}
+
+/** Only its rows from `row` on, so that the ones that are drawn don't take memory. */
+function below({ canvas, left, top }: CutOut, row: number): CutOut {
+  const rest = new OffscreenCanvas(canvas.width, top + canvas.height - row);
+  const context = rest.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new RangeError("No memory for the rest of a photo");
+  context.drawImage(canvas, 0, top - row);
+  free({ canvas });
+  return { canvas: rest, left, top: row };
+}
+
+/** In this part of its canvas, or as much of it as there is. */
+function isOpaque(context: OffscreenCanvasRenderingContext2D, x: number, y: number, width: number, height: number): boolean {
+  const left = Math.max(0, x), right = Math.min(context.canvas.width, x + width), bottom = Math.min(context.canvas.height, y + height);
+  for (let top = Math.max(0, y); top < bottom; top += STRIP_ROWS) {
+    const { data } = context.getImageData(left, top, right - left, Math.min(STRIP_ROWS, bottom - top));
+    for (let i = 3; i < data.length; i += 4) if (data[i]! < 255) return false;
+  }
+  return true;
+}
+
+/** A few rows more than asked for: smoothing comes out a little different where a shape leaves its canvas. */
+const partToDraw = (box: PhotoBox, pictureWidth: number, top: number, bottom: number) => ({
+  left: Math.max(0, Math.floor(box.left)), right: Math.min(pictureWidth, Math.ceil(box.right)),
+  top: Math.max(top - SPARE_ROWS, Math.floor(box.top)), bottom: Math.min(bottom + SPARE_ROWS, Math.ceil(box.bottom)),
+});
+
+/** Draws the rows of a photo from `firstRow` to `endRow`. Gives what it drew when that `isKept`. */
+async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, adjusting: PhotoAdjusting, firstRow: number, endRow: number, isKept: boolean, tint?: Float32Array): Promise<CutOut | undefined> {
+  const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, photoCrop, box.outline);
+  const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
+  const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
+  const fillsWholePixels = radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger);
+  const drawWhole = (on: OffscreenCanvasRenderingContext2D) => {
+    on.imageSmoothingQuality = "high";
+    drawShrunk(bitmap, timesSmaller, (source, scale) => on.drawImage(source, ...scaled(crop, scale), x, y, width, height));
+  };
+  const isPlain = !amounts && !tint && fillsWholePixels;
+  if (isPlain && !isKept) return void drawWhole(context);
+  // Canvas doesn't smooth the edges of pictures and clips, only of filled shapes. So the photo is drawn a little too
+  // large on a canvas of its own, and the shape is cut out of it.
+  const { left, right, top, bottom } = partToDraw(box, context.canvas.width, firstRow, endRow);
+  if (left >= right || top >= bottom) return;
+  const cutOut = new OffscreenCanvas(right - left, bottom - top);
+  const shape = cutOut.getContext("2d", { willReadFrequently: true });
+  if (!shape) throw new RangeError("No memory for a photo");
+  if (isPlain) {
+    shape.translate(-left, -top);
+    drawWhole(shape);
+    if (isOpaque(shape, x - left, y - top, width, height)) {
+      context.drawImage(cutOut, left, top);
+      return { canvas: cutOut, left, top };
+    }
+    free({ canvas: cutOut });
+    return void drawWhole(context);
+  }
+  shape.imageSmoothingQuality = "high";
+  shape.translate(x + width / 2 - left, y + height / 2 - top);
+  shape.transform(cos, sin, -sin, cos, 0, 0);
+  const reachX = width / 2 + 1, reachY = height / 2 + 1;
+  drawShrunk(bitmap, timesSmaller, (source, scale) => {
+    const part = scaled(crop, scale);
+    if (!fillsWholePixels) shape.drawImage(source, ...part, -reachX, -reachY, reachX * 2, reachY * 2);
+    // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
+    // would get stronger from a second drawing.
+    shape.save();
+    shape.beginPath();
+    // Slanted, the photo's own edge is smoothed already and would fade twice.
+    const inset = cos === 0 || sin === 0 ? 0 : 1;
+    shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
+    shape.clip();
+    shape.globalCompositeOperation = "copy";
+    shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
+    shape.restore();
+  });
+  // At the file's size, as the screen does it after shrinking the photo.
+  if (tint) {
+    const pixels = shape.getImageData(0, 0, cutOut.width, cutOut.height);
+    tintPixels(pixels.data, tint);
+    shape.putImageData(pixels, 0, 0);
+  }
+  if (amounts) await adjusting.adjust(shape, left, top, amounts);
+  if (!fillsWholePixels) {
+    shape.globalCompositeOperation = "destination-in";
+    shape.beginPath();
+    if (outline === "hexagon") {
+      // Its slanted sides move out by as much as its upright ones.
+      const halfWidth = width / 2 + reach, halfHeight = height / 2 + (reach * Math.hypot(width, height / 2)) / width;
+      for (const [cornerX, cornerY] of hexagonCorners) shape.lineTo(cornerX * halfWidth, cornerY * halfHeight);
+    } else shape.roundRect(-width / 2, -height / 2, width, height, radius);
+    shape.fill();
+  }
+  context.drawImage(cutOut, left, top);
+  if (isKept) return { canvas: cutOut, left, top };
+  free({ canvas: cutOut });
+}
+
+const scaled = (part: readonly [number, number, number, number], scale: number) => part.map((side) => side * scale) as [number, number, number, number];
+
+/** What the renderer does with a tint, for straight colors. */
+function tintPixels(pixels: Uint8ClampedArray, tint: Float32Array): void {
+  for (let channel = 0; channel < 3; channel++) {
+    const [multiply, screen] = [tint[channel]!, tint[channel + 3]!];
+    const tinted = Uint8ClampedArray.from({ length: 256 }, (_, value) => 255 * (1 - (1 - (value / 255) * multiply) * (1 - screen)));
+    for (let i = channel; i < pixels.length; i += 4) pixels[i] = tinted[pixels[i]!]!;
+  }
+}
+
+/** Decodes a few photos ahead, as many as fit in `mostPixels`, but draws them in order and closes each at once. The same file again right after itself isn't decoded again. */
+async function inOrder(photos: readonly PhotoToDraw[], mostPixels: number, draw: (bitmap: ImageBitmap, index: number) => Promise<void>): Promise<void> {
+  const ahead: { decoded: Promise<ImageBitmap | undefined>; pixels: number }[] = [];
+  let pixels = 0;
+  let started = 0;
+  const unreadable: string[] = [];
+  const isSameAsBefore = (i: number) => i > 0 && photos[i]!.file === photos[i - 1]!.file;
+  let bitmap: ImageBitmap | undefined;
+  let lastBreak = performance.now();
+  for (let i = 0; i < photos.length; i++) {
+    while (started < photos.length && unreadable.length === 0) {
+      const photo = photos[started]!;
+      if (isSameAsBefore(started)) {
+        started++;
+        continue;
+      }
+      const photoPixels = photo.width * photo.height;
+      if (ahead.length > 0 && (ahead.length >= MOST_DECODED_PHOTOS || pixels + photoPixels > mostPixels)) break;
+      ahead.push({ decoded: decode(photo), pixels: photoPixels });
+      pixels += photoPixels;
+      started++;
+    }
+    if (!isSameAsBefore(i)) {
+      const next = ahead.shift();
+      if (!next) break;
+      bitmap = await next.decoded;
+      pixels -= next.pixels;
+      if (!bitmap) unreadable.push(photos[i]!.file.name);
+      lastBreak = performance.now();
+    } else if (performance.now() - lastBreak > BREAK_MS) {
+      await new Promise((resolve) => setTimeout(resolve));
+      lastBreak = performance.now();
+    }
+    if (bitmap && unreadable.length === 0) await draw(bitmap, i);
+    if (i + 1 === photos.length || !isSameAsBefore(i + 1)) bitmap?.close();
+  }
+  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
+}
+
+/** Nothing when the file can't be decoded, or holds a picture of another size than the one that was added. */
+async function decode({ file, width, height }: PhotoToDraw): Promise<ImageBitmap | undefined> {
+  const bitmap = await createImageBitmap(file).catch(() => undefined); // Upright: EXIF rotation is applied.
+  if (!bitmap || (bitmap.width === width && bitmap.height === height)) return bitmap;
+  bitmap.close();
+  return undefined;
+}
+
+/** Finds files that were moved, deleted or changed before any work is done, so all of them can be named at once. */
+async function checkFiles(photos: readonly PhotoToDraw[]): Promise<void> {
+  const unreadable: string[] = [];
+  for (let i = 0; i < photos.length; i += 32) {
+    const group = photos.slice(i, i + 32);
+    const results = await Promise.allSettled(group.map(({ file }) => file.slice(0, 1).arrayBuffer()));
+    results.forEach(({ status }, at) => status === "rejected" && unreadable.push(group[at]!.file.name));
+  }
+  if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
+}

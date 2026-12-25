@@ -1,0 +1,660 @@
+import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import type { Arrangement, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
+import { colorOf } from "./background-choices.ts";
+import type { Editing } from "./editing.ts";
+import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
+import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
+import { drawStickers, drawStickerWords, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
+import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
+import type { Place } from "./text-dragging.ts";
+import { isUnderText } from "./covered-sticker.ts";
+import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
+import type { TextFrame } from "./text-drawing.ts";
+import { textsOf } from "./collage-choices.ts";
+import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
+import { areaOf, placeForSticker, placeForText } from "./text-place.ts";
+import type { TakenAreas } from "./text-place.ts";
+import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
+import { asTitle, coloredTitle, coveredByApps, placeTitle, withoutStrip } from "./title-strip.ts";
+import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
+import type { FrameHandle } from "./tile-frame.ts";
+import { lookWhereItLands } from "./unreadable-texts.ts";
+import type { PhotoCommands } from "./view-input.ts";
+
+/** CSS pixels within which a text jumps to the middle of the collage. */
+const SNAP_DISTANCE = 7;
+/** Of a new sticker, as a part of the canvas's side if that were square. */
+const STICKER_SIZE = 0.22;
+/** A new sticker takes at most this part of what the person sees of the collage. */
+const STICKER_IN_VIEW = 0.4;
+/** Half the height and width that a small text can at least be picked by, in CSS pixels. */
+const SMALLEST_REACH = 16;
+/** Part of the canvas, or of the window when zoomed in, that an arrow key moves a text by. */
+const KEY_STEP = 0.01;
+const KEY_SCALE = 1.05;
+/** Shown where a new text goes until something is typed. It is never in the picture. */
+const PLACEHOLDER = "Your text";
+// The same ones, so that nothing is drawn again for them.
+const [noTexts, noStickers]: [readonly CollageText[], readonly CollageSticker[]] = [[], []];
+const TITLE_PLACEHOLDER = "Your title";
+/** On a picked sticker with room for words. */
+const wordsPlaceholder = { words: "Your words", font: "montserrat" } as const;
+
+const startingText: Omit<CollageText, "id"> = {
+  words: "", x: 0.5, y: 0.5, width: 0.5, size: 0.09, angle: 0, font: "montserrat", color: [0.106, 0.106, 0.11, 1], align: "center",
+  backing: { kind: "box", color: [1, 1, 1, 1] }, // The only one that is readable on every photo.
+};
+
+/** On the background instead of photos, so it needs no box. */
+const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true, clearOfApps: true };
+
+/** The first text is mostly a title, and later ones say more. */
+const NEXT_SIZE = 0.06;
+
+/** The collage as it is on screen. */
+export interface ShownCollage {
+  readonly canvas: CanvasSize;
+  readonly view: View;
+  readonly windowWidth: number;
+  readonly windowHeight: number;
+  /** In canvas pixels. */
+  readonly margin: number;
+  /** Where the photos are now. */
+  readonly arrangement: Arrangement;
+  /** What a new text or sticker should stay off. */
+  readonly takenAreas: Omit<TakenAreas, "texts">;
+  /** Nothing in the frame has a photo behind it. */
+  isBesidePhotos(frame: TextFrame): boolean;
+}
+
+type Thing = CollageText | CollageSticker;
+const isSticker = (thing: Thing): thing is CollageSticker => "drawing" in thing;
+
+/** Picking, moving, resizing and turning texts and stickers on the collage. What isn't for one of them goes on to the photos. */
+export interface TextPicking extends PhotoCommands {
+  /** Also a new one without words, which is not in the collage yet. */
+  readonly picked: CollageText | undefined;
+  readonly pickedSticker: CollageSticker | undefined;
+  /** A text covers a part of the picked sticker. */
+  readonly isStickerUnderText: boolean;
+  /** A new title without words, as it is shown. The photos make room for it already. */
+  readonly waitingTitle: CollageText | undefined;
+  readonly isCarrying: boolean;
+  /** Picks a new text without words. Without any, it is gone when something else is picked. */
+  add(): void;
+  /** The same for the title, in a strip of its own. In Freeform photos make no room, so there it is a text at the top. */
+  addTitle(): void;
+  /** Adds a sticker and picks it. Does nothing when there are as many as fit. */
+  addSticker(drawing: StickerDrawingId): void;
+  /** Changes the picked sticker. One undo step with this label, or part of the open drag with the same one. */
+  changeSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void;
+  /** Puts the picked text in the strip at the top or bottom, or on the photos. */
+  moveTitle(to: TitleRoom["side"] | undefined): void;
+  /** A text or a sticker. */
+  pick(id: string | undefined): void;
+  /** Changes the picked text, or the one with this id. One undo step with this label, or part of the open drag with the same one. */
+  change(label: string, changes: Partial<Omit<CollageText, "id">>, textId?: string): void;
+  remove(): void;
+  /** Tries again to load the fonts that the texts need. */
+  loadFonts(): void;
+  /** Ends a drag before undo or redo. */
+  settle(): void;
+  /** Lets go of the picked text or sticker. Returns false if there is none. */
+  stepBack(): boolean;
+  /** Draws the stickers and texts, and the frame around the picked one. */
+  show(view: View): void;
+  /** With the next `show`, because the graphics stopped and the browser can have emptied them. */
+  drawAgain(): void;
+}
+
+/** `startTyping` opens the field for the picked text's words, `showStickers` what can be changed about a sticker, and `startWriting` the field for the words on one. */
+export function createTextPicking(
+  canvas: HTMLCanvasElement, editing: Editing, photos: PhotoPicking, shown: ShownCollage, startTyping: () => void, showStickers: () => void, startWriting: () => void, announce: (text: string) => void, requestFrame: () => void,
+): TextPicking {
+  const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+  const drawing = element<HTMLCanvasElement>("texts");
+  const ring = element("text-ring");
+  const toolbar = element("text-toolbar");
+  const editButton = toolbar.querySelector("[data-text=edit]")!;
+  const guideLines = [...document.querySelectorAll<HTMLElement>(".guide")];
+  let pickedId: string | undefined;
+  /** A new text until it has words. */
+  let draft: CollageText | undefined;
+  /** The font files that were there when its frame was made. */
+  let draftFitsFiles = 0;
+  let drag: { readonly label: string; readonly thing: Thing; readonly handle: FrameHandle | undefined; readonly draft: CollageText | undefined; to(at: Point): void } | undefined;
+  let guides: readonly SnapGuide[] = [];
+  /** Picks again what was picked before the last `pickUp`. */
+  let pickAgain = () => {};
+  let heldKey: string | undefined;
+  /** What was picked when the key went down. */
+  let heldFrom: Thing | undefined;
+  /** A press beside a text that was being typed only ends the typing. */
+  let wasTyping = false;
+  /** A press on the picked text starts typing on the click that follows, because a tap first moves the focus to the canvas. */
+  let typesOnClick = false;
+  let drawnFor: readonly unknown[] = [];
+  let fontsFor: readonly unknown[] = [];
+
+  const pickedText = () => (draft ? wordless(draft) : textsOf(editing.choices).find(({ id }) => id === pickedId));
+  const pickedSticker = () => (draft ? undefined : editing.choices.stickers.find(({ id }) => id === pickedId));
+  const hasRoom = (sticker: CollageSticker | undefined) => sticker !== undefined && stickerDrawings[sticker.drawing].room !== undefined;
+  const picked = (): Thing | undefined => pickedText() ?? pickedSticker();
+  const seen = (text: CollageText): CollageText => (text.id === draft?.id ? seenDraft(text) : text);
+
+  const withoutWords = new WeakMap<CollageText, CollageText>();
+  function wordless(text: CollageText): CollageText {
+    if (!text.titleAt) return text;
+    const placed = seenDraft(text);
+    if (!withoutWords.has(placed)) withoutWords.set(placed, { ...placed, words: text.words });
+    return withoutWords.get(placed)!;
+  }
+
+  const withPlaceholders = new WeakMap<CollageText, CollageText>();
+  /** The new text with words to see. The same one until something changes. A title follows the margin and the background before it is in the collage, too. */
+  function seenDraft(text: CollageText): CollageText {
+    let shownText = withPlaceholders.get(text);
+    if (!shownText) withPlaceholders.set(text, (shownText = { ...text, words: text.titleAt ? TITLE_PLACEHOLDER : PLACEHOLDER }));
+    return shownText.titleAt ? coloredTitle(placeTitle(shownText, shown.canvas, shown.margin).text, editing.choices.background) : shownText;
+  }
+
+  const frameOf = (thing: Thing) => (isSticker(thing) ? stickerFrame(thing, shown.canvas) : textFrame(seen(thing), shown.canvas));
+
+  function boxOf(thing: Thing): ScreenBox {
+    const { x, y, width, height, angle } = frameOf(thing);
+    const { scale, offsetX, offsetY } = shown.view;
+    return { x: (x - width / 2) * scale + offsetX, y: (y - height / 2) * scale + offsetY, width: width * scale, height: height * scale, angle };
+  }
+
+  function idAt(at: Point): string | undefined {
+    const things = [...editing.choices.stickers, ...textsOf(editing.choices), ...(draft ? [draft] : [])];
+    return things.findLast((thing) => {
+      const box = boxOf(thing);
+      const { x, y } = fromMiddle(box, at);
+      return Math.abs(x) <= Math.max(SMALLEST_REACH, box.width / 2) && Math.abs(y) <= Math.max(SMALLEST_REACH, box.height / 2);
+    })?.id;
+  }
+
+  function handleOfPicked(at: Point, reach: number): FrameHandle | undefined {
+    const thing = picked();
+    if (!thing) return undefined;
+    const handle = handleAt(boxOf(thing), at, reach, canvas, isSticker(thing) ? "sticker" : "text");
+    // Its strip decides how wide and how straight a title is.
+    return !isSticker(thing) && thing.titleAt && handle && ["e", "w", "turn"].includes(handle) ? undefined : handle;
+  }
+
+  function pick(id: string | undefined): void {
+    if (id === pickedId) return;
+    endKeyDrag();
+    draft = undefined;
+    pickedId = id;
+    const thing = picked();
+    if (thing) {
+      photos.unpick();
+      announce(isSticker(thing) ? `Sticker: ${stickerDrawings[thing.drawing].name}${thing.words ? `, “${thing.words.text}”` : ""}` : `Text: ${thing.words}`);
+    } else canvas.style.cursor = "";
+    requestFrame();
+  }
+
+  function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
+    const { texts } = editing.choices;
+    if (!draft || textId !== draft.id) {
+      if (textId !== undefined) changeTexts(label, changeText(texts, textId, { ...drawnShape(textId), ...changes }));
+    } else if (changes.words?.trim()) {
+      const text = { ...draft, ...changes };
+      draft = undefined;
+      changeTexts(label, addText(texts, text));
+    } else draft = changeText([draft], draft.id, changes)[0];
+    requestFrame();
+  }
+
+  function changePickedSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void {
+    const { stickers } = editing.choices;
+    if (pickedId !== undefined) editing.change(label, { stickers: changeSticker(stickers, pickedId, changes) });
+    requestFrame();
+  }
+
+  /** What a drag or a key does. */
+  function changePlace(thing: Thing, label: string, place: Place): void {
+    if (isSticker(thing)) changePickedSticker(label, place);
+    else change(label, place);
+  }
+
+  /** A kept text can be drawn with more room for its words. A change starts from what is seen, or the rest of it would jump. */
+  function drawnShape(textId: string): Partial<CollageText> {
+    const text = textsOf(editing.choices).find(({ id }) => id === textId);
+    return !text || text.titleAt ? {} : { x: text.x, y: text.y, width: text.width, size: text.size };
+  }
+
+  /** A title's height decides where the layout puts photos, but in Freeform they stay where they are. */
+  function changeTexts(label: string, texts: readonly CollageText[]): void {
+    const { isFreeform, arrangement, texts: before } = editing.choices;
+    const movesPhotos = isFreeform && !arrangement && texts !== before && [...texts, ...before].some(({ titleAt }) => titleAt);
+    editing.change(label, { texts, ...(movesPhotos && { arrangement: shown.arrangement }) });
+  }
+
+  function moveTitle(to: TitleRoom["side"] | undefined): void {
+    const text = pickedText();
+    if (!text || text.titleAt === to) return;
+    change("Move title", to ? asTitle(text, to, editing.choices.background) : onPhotos(text));
+  }
+
+  /** What changes when a title becomes a text like others. */
+  function onPhotos(title: CollageText): Partial<CollageText> {
+    return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, clearOfApps: undefined };
+  }
+
+  /** Undo can take it away, and only the next frame lets go of it. */
+  function letGoIfGone(): boolean {
+    if (pickedId === undefined || picked()) return false;
+    pick(undefined);
+    return true;
+  }
+
+  function remove(): void {
+    if (letGoIfGone()) return;
+    const id = pickedId;
+    const [wasDraft, wasSticker] = [draft !== undefined, pickedSticker() !== undefined];
+    pick(undefined);
+    if (wasSticker) editing.change("Remove sticker", { stickers: editing.choices.stickers.filter((sticker) => sticker.id !== id) });
+    else if (!wasDraft) changeTexts("Remove text", editing.choices.texts.filter((text) => text.id !== id));
+    announce(wasSticker ? "Sticker removed" : "Text removed");
+    canvas.focus({ preventScroll: true });
+  }
+
+  function startDrag(at: Point, handle: FrameHandle | undefined): void {
+    endKeyDrag();
+    const thing = picked()!;
+    const title = !isSticker(thing) && thing.titleAt ? thing : undefined;
+    const stored = title && (editing.choices.texts.find(({ id }) => id === title.id) ?? draft!);
+    const strip = title && stripOf(title);
+    const frame = frameOf(thing);
+    const narrowest = isSticker(thing) ? 0 : textFit(seen(thing)).widthForWords;
+    const fromWindow = ({ x, y }: Point) => ({ x: (x - shown.view.offsetX) / shown.view.scale, y: (y - shown.view.offsetY) / shown.view.scale });
+    const from = fromWindow(at);
+    const startDirection = directionFrom(frame, from);
+    const label = `${handle === undefined ? "Move" : handle === "turn" ? "Turn" : "Resize"} ${isSticker(thing) ? "sticker" : "text"}`;
+    drag = {
+      label, thing, handle, draft,
+      to(at) {
+        const { x, y } = fromWindow(at);
+        if (handle === "turn") return changePlace(thing, label, turnedText(thing, directionFrom(frame, { x, y }) - startDirection));
+        if (handle && handle !== "n" && handle !== "s")
+          return changePlace(thing, label, isSticker(thing) ? resizedSticker(thing, frame, shown.canvas, handle, x - from.x, y - from.y) : resizedText(thing, frame, shown.canvas, handle, x - from.x, y - from.y, narrowest));
+        // A title stays in its strip until the pointer leaves that.
+        if (strip && y >= strip.top && y <= strip.bottom) {
+          guides = [];
+          return change(label, stored!);
+        }
+        const step = movedText(thing, frame, shown.canvas, x - from.x, y - from.y, SNAP_DISTANCE / shown.view.scale);
+        guides = step.guides;
+        if (title) change(label, { ...onPhotos(title), ...step.place });
+        else changePlace(thing, label, step.place);
+      },
+    };
+    if (!draft) editing.startDrag(label);
+  }
+
+  /** From the canvas's edge to the photos. */
+  function stripOf(title: CollageText): { readonly top: number; readonly bottom: number } {
+    const { height } = shown.canvas;
+    const high = placeTitle(title, shown.canvas, shown.margin).room.height + shown.margin;
+    return title.titleAt === "top" ? { top: 0, bottom: high } : { top: height - high, bottom: height };
+  }
+
+  function endDrag(): void {
+    if (!drag) return;
+    const text = pickedText();
+    // More lines need more room. A corner is where the person put it.
+    if (text && !text.titleAt && !isSticker(drag.thing) && (drag.handle === "e" || drag.handle === "w")) change(drag.label, placeOf(onCanvas(seen(drag.thing), seen(text), shown.canvas)));
+    drag = undefined;
+    guides = [];
+    editing.endDrag();
+    requestFrame();
+  }
+
+  const snugPlace = (text: CollageText) => {
+    const { x, y, width } = snug(seen(text), shown.canvas);
+    return { x, y, width };
+  };
+
+  const placeOf = ({ x, y }: CollageText) => ({ x, y });
+
+  function fitDraft(): void {
+    draft = { ...draft!, ...snugPlace({ ...draft!, width: startingText.width }) };
+    draftFitsFiles = loadedFileCount();
+  }
+
+  /** Everything while a key is down is one undo step. */
+  function nudge(key: string, { x, y }: Point, resizes: boolean): void {
+    const thing = picked()!;
+    if (!isSticker(thing) && thing.titleAt && !resizes) return y === 0 ? undefined : moveTitle(y < 0 ? "top" : "bottom");
+    if (!isSticker(thing) && thing.titleAt && x !== 0) return;
+    const label = `${resizes ? "Resize" : "Move"} ${isSticker(thing) ? "sticker" : "text"}`;
+    if (heldKey !== undefined && editing.history.gesture?.label !== label) endKeyDrag();
+    if (heldKey === undefined) {
+      heldKey = key;
+      heldFrom = thing;
+      if (!draft) editing.startDrag(label);
+    }
+    const { canvas } = shown;
+    const step = KEY_STEP * Math.min(canvas.width, shown.windowWidth / shown.view.scale);
+    if (!resizes) return changePlace(thing, label, movedText(thing, frameOf(thing), canvas, x * step, y * step, 0).place);
+    if (isSticker(thing)) return changePickedSticker(label, { size: thing.size * KEY_SCALE ** (x - y) });
+    const text = thing;
+    if (y !== 0) {
+      const size = Math.max(SMALLEST_TEXT, Math.min(textLimits.maxSize, text.size * KEY_SCALE ** -y));
+      const width = (text.width * size) / text.size;
+      return change(label, { size, width, ...placeOf(onCanvas(seen(text), { ...seen(text), size, width }, canvas)) });
+    }
+    const { widthForWords, widthForLines } = textFit(seen(text));
+    const width = Math.max(widthForWords, Math.min(widthForLines, text.width + (x * step * 2) / canvas.width));
+    change(label, { width, ...placeOf(onCanvas(seen(text), { ...seen(text), width }, canvas)) });
+  }
+
+  function startWith(kind: "text" | "title" | "text at the top"): void {
+    const { texts } = editing.choices;
+    pick(undefined);
+    photos.unpick();
+    const id = crypto.randomUUID();
+    if (kind === "title") draft = { ...startingTitle, id, font: texts.at(-1)?.font ?? startingTitle.font };
+    else {
+      const last = textsOf(editing.choices).at(-1);
+      draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), size: texts.length > 0 ? NEXT_SIZE : startingText.size };
+      fitDraft();
+      draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
+      const wide = textFrame(seen({ ...draft, width: WIDEST }), shown.canvas); // Words that are typed can make it as wide as that.
+      if (last) draft = { ...draft, ...lookWhereItLands(last, shown.isBesidePhotos(wide), editing.choices.background) };
+    }
+    pickedId = id;
+    requestFrame();
+  }
+
+  function startWithSticker(drawing: StickerDrawingId): void {
+    const { stickers } = editing.choices;
+    if (stickers.length >= stickerLimits.stickers) return;
+    pick(undefined);
+    const { canvas, view, takenAreas } = shown;
+    const inWindow = (length: number, offset: number, size: number) => [Math.max(0, -offset / view.scale), Math.min(size, (length - offset) / view.scale)] as const;
+    const [[left, right], [top, bottom]] = [inWindow(shown.windowWidth, view.offsetX, canvas.width), inWindow(shown.windowHeight, view.offsetY, canvas.height)];
+    const isInView = right > left && bottom > top; // The collage can be moved out of the window.
+    const seenArea = isInView ? { left, right, top, bottom } : { left: 0, right: canvas.width, top: 0, bottom: canvas.height };
+    const [wide, high] = stickerSides({ drawing, size: 1 });
+    // A ribbon looks as large as a ball when it takes as much room.
+    const side = (STICKER_SIZE * Math.sqrt(canvas.width * canvas.height)) / Math.max(Math.sqrt(wide * high), 0.6);
+    const size = Math.min(side, STICKER_IN_VIEW * Math.min((seenArea.right - seenArea.left) / wide, (seenArea.bottom - seenArea.top) / high)) / canvas.width;
+    const place = placeForSticker(wide * size * canvas.width, high * size * canvas.width, seenArea, { ...takenAreas, texts: takenByThings() }, EDGE_MARGIN * canvas.width);
+    const id = crypto.randomUUID();
+    const color = colorOf(stickerDrawings[drawing].color);
+    editing.change("Add sticker", { stickers: addSticker(stickers, { id, drawing, x: place.x / canvas.width, y: place.y / canvas.height, size, angle: 0, color, hasEdge: true }) });
+    pick(id);
+  }
+
+  const takenByThings = () => [...editing.choices.stickers, ...textsOf(editing.choices)].map(frameOf).map(({ x, y, width, height, angle }) => areaOf(x, y, width, height, angle));
+
+  /** In a story below what apps cover, also with a second line. */
+  function topPlace(text: CollageText): number {
+    const { canvas } = shown;
+    const atEdge = onCanvas({ ...seen(text), size: textLimits.minSize }, { ...seen(text), y: 0 }, canvas).y;
+    const covered = coveredByApps(canvas);
+    return covered ? (covered + textFrame(seen(text), canvas).height) / canvas.height : atEdge;
+  }
+
+  /** Words that are typed can make it as wide as a text gets. */
+  function freePlace(text: CollageText): number {
+    const { canvas, takenAreas } = shown;
+    return placeForText(WIDEST * canvas.width, textFrame(seen(text), canvas).height, canvas, { ...takenAreas, texts: takenByThings() }, EDGE_MARGIN * canvas.width);
+  }
+
+  function endKeyDrag(): void {
+    if (heldKey === undefined) return;
+    heldKey = undefined;
+    editing.endDrag();
+    const thing = picked();
+    if (!thing || thing === heldFrom) return;
+    const { x, y, width, height } = frameOf(thing);
+    const isAsLarge = thing.size === heldFrom!.size && (isSticker(thing) || thing.width === (heldFrom as CollageText).width);
+    const share = (length: number, side: "width" | "height") => `${Math.round((length / shown.canvas[side]) * 100)}%`;
+    announce(isAsLarge
+      ? `Moved to ${share(x, "width")} across, ${share(y, "height")} down`
+      : `Now ${share(width, "width")} wide, ${share(height, "height")} high`);
+  }
+  addEventListener("keyup", ({ key }) => {
+    if (key === heldKey) endKeyDrag();
+  });
+  addEventListener("blur", endKeyDrag);
+
+  // Before the photos' own keys and the view's.
+  canvas.addEventListener("keydown", (event) => {
+    if (pickedId === undefined || event.ctrlKey || event.metaKey || event.altKey) return;
+    const direction = DIRECTIONS[event.key];
+    if (event.key === "Escape" || event.key === "Tab" || event.key === "Shift") return;
+    if (pickedSticker() && !direction && !["Delete", "Backspace", "Enter"].includes(event.key)) return; // For the view, like + and -.
+    event.stopImmediatePropagation();
+    if (letGoIfGone()) return;
+    if (drag) return event.preventDefault();
+    if (direction) nudge(event.key, direction, event.shiftKey);
+    else if (event.key === "Delete" || event.key === "Backspace") remove();
+    else if (event.key === "Enter") edit();
+    else {
+      if (event.key.length === 1) startTyping(); // The letter goes on to the field.
+      return;
+    }
+    event.preventDefault();
+  }, { capture: true });
+  canvas.addEventListener("pointerdown", () => {
+    wasTyping = ["text-words", "sticker-words"].includes(document.activeElement?.id ?? "");
+    typesOnClick = false;
+  }, { capture: true });
+  canvas.addEventListener("click", () => {
+    if (typesOnClick && pickedText()) startTyping();
+    else if (typesOnClick && hasRoom(pickedSticker())) startWriting();
+    typesOnClick = false;
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (event.buttons !== 0 || photos.needsPress) return;
+    const { left, top } = canvas.getBoundingClientRect();
+    const at = { x: event.clientX - left, y: event.clientY - top };
+    const handle = handleOfPicked(at, HANDLE_REACH);
+    if (handle) canvas.style.cursor = cursorFor(handle, boxOf(picked()!).angle);
+    else if (idAt(at)) canvas.style.cursor = "move";
+    else if (photos.pickedId === undefined) canvas.style.cursor = "";
+  });
+  toolbar.addEventListener("click", (event) => {
+    if (!letGoIfGone()) return;
+    event.stopPropagation();
+    canvas.focus({ preventScroll: true });
+  }, { capture: true });
+  editButton.addEventListener("click", edit);
+  toolbar.querySelector("[data-text=remove]")!.addEventListener("click", remove);
+  toolbar.querySelector("[data-text=done]")!.addEventListener("click", () => {
+    pick(undefined);
+    canvas.focus({ preventScroll: true });
+  });
+
+  function edit(): void {
+    if (hasRoom(pickedSticker())) startWriting();
+    else if (pickedSticker()) showStickers();
+    else startTyping();
+  }
+
+  /** The picked sticker, while one can see that it has room for words. */
+  function withoutWordsYet(): CollageSticker | undefined {
+    const sticker = photos.isCropping ? undefined : pickedSticker();
+    return hasRoom(sticker) && !sticker!.words ? sticker : undefined;
+  }
+
+  function loadFonts(retries = false): void {
+    const { stickers } = editing.choices;
+    const texts = [...textsOf(editing.choices), ...wordsOnStickers(stickers)];
+    const writable = withoutWordsYet();
+    fontsFor = [textsOf(editing.choices), stickers, draft, writable];
+    const all = [...texts, ...(draft ? [seen(draft)] : []), ...(writable ? [wordsPlaceholder] : [])];
+    if (all.length === 0) return;
+    void loadTextFonts(all, retries).catch(() => undefined);
+  }
+
+  function comeBack(): void {
+    noteComeBack(); // Also for a font that was chosen and is on its way: no text has it yet.
+    loadFonts(true);
+  }
+
+  addEventListener("online", comeBack);
+
+  function putBack(): void {
+    if (!drag) return photos.putBack();
+    draft &&= drag.draft;
+    drag = undefined;
+    guides = [];
+    editing.cancelDrag();
+    editing.endDrag();
+    requestFrame();
+  }
+
+  function draw(view: View): void {
+    // A photo that is being cropped is over everything.
+    const texts = photos.isCropping ? noTexts : textsOf(editing.choices);
+    const stickers = photos.isCropping ? noStickers : editing.choices.stickers;
+    drawing.hidden = texts.length === 0 && stickers.length === 0 && !draft;
+    if (drawing.hidden) {
+      drawnFor = [];
+      return;
+    }
+    // Only after a change, and not for every step of a drag.
+    const writable = withoutWordsYet();
+    if ([texts, stickers, draft, writable].some((value, i) => value !== fontsFor[i]) && !drag && heldKey === undefined) loadFonts();
+    const [width, height] = [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
+    const needed = [texts, stickers, writable, draft && seenDraft(draft), view.scale, view.offsetX, view.offsetY, shown.canvas, width, height, loadedFileCount()];
+    if (needed.every((value, i) => value === drawnFor[i])) return;
+    drawnFor = needed;
+    if (drawing.width !== width) drawing.width = width;
+    if (drawing.height !== height) drawing.height = height;
+    const context = drawing.getContext("2d")!;
+    context.clearRect(0, 0, width, height);
+    const inPixels = { scale: view.scale * devicePixelRatio, offsetX: view.offsetX * devicePixelRatio, offsetY: view.offsetY * devicePixelRatio };
+    drawStickers(context, stickers, shown.canvas, inPixels);
+    if (writable) {
+      context.globalAlpha = 0.6;
+      drawStickerWords(context, writable, { text: wordsPlaceholder.words, font: wordsPlaceholder.font }, shown.canvas, inPixels);
+      context.globalAlpha = 1;
+    }
+    drawTexts(context, texts, shown.canvas, inPixels);
+    if (!draft) return;
+    context.globalAlpha = 0.6;
+    drawTexts(context, [seen(draft)], shown.canvas, inPixels);
+    context.globalAlpha = 1;
+  }
+
+  return {
+    get waitingTitle() {
+      return draft?.titleAt && withPlaceholders.get(draft);
+    },
+    get picked() {
+      return pickedText();
+    },
+    get pickedSticker() {
+      return pickedSticker();
+    },
+    get isStickerUnderText() {
+      const sticker = pickedSticker();
+      return sticker !== undefined && isUnderText(sticker, textsOf(editing.choices), shown.canvas);
+    },
+    get isCarrying() {
+      return drag !== undefined;
+    },
+    get isCropping() {
+      return photos.isCropping;
+    },
+    add: () => startWith("text"),
+    addTitle: () => startWith(editing.choices.isFreeform ? "text at the top" : "title"),
+    addSticker: startWithSticker,
+    changeSticker: changePickedSticker,
+    moveTitle,
+    pick,
+    change,
+    remove,
+    loadFonts: comeBack,
+    settle() {
+      endKeyDrag();
+      endDrag();
+    },
+    stepBack() {
+      if (pickedId === undefined) return false;
+      pick(undefined);
+      return true;
+    },
+    press(at) {
+      const id = photos.needsPress ? undefined : idAt(at);
+      if (id === undefined && handleOfPicked(at, HANDLE_REACH)) return;
+      if (id !== undefined && id === pickedId) typesOnClick = true;
+      else if (id !== undefined) pick(id);
+      else {
+        const endsTyping = wasTyping && pickedId !== undefined;
+        pick(undefined);
+        if (!endsTyping) photos.press(at);
+      }
+    },
+    pickUp(at, source) {
+      const [idBefore, draftBefore, pickPhotoAgain] = [pickedId, draft, photos.rememberPick()];
+      pickAgain = () => {
+        pickPhotoAgain();
+        [pickedId, draft] = [idBefore, draftBefore];
+        requestFrame();
+      };
+      const reach = reachOf(source);
+      const handle = handleOfPicked(at, reach);
+      const id = handle ? pickedId : photos.needsPress || photos.hasHandleAt(at, source) ? undefined : idAt(at);
+      // Like a tap, a rest elsewhere can only end typing. That is known when the finger is lifted.
+      if (source === "rested finger" && wasTyping && pickedId !== undefined && id !== pickedId) return "moves view";
+      if (id === undefined) {
+        const use = photos.pickUp(at, source);
+        if (use !== "moves view") pick(undefined);
+        return use;
+      }
+      if (source === "finger" && id !== pickedId) return "moves view";
+      pick(id);
+      startDrag(at, handle);
+      requestFrame();
+      return "carries photo";
+    },
+    carry(at) {
+      if (drag) drag.to(at);
+      else photos.carry(at);
+    },
+    drop() {
+      if (drag) endDrag();
+      else photos.drop();
+    },
+    putBack,
+    takeBackPickUp() {
+      putBack();
+      pickAgain();
+    },
+    startPinch: photos.startPinch,
+    pinch: photos.pinch,
+    wheel: photos.wheel,
+    drawAgain() {
+      drawnFor = [];
+    },
+    show(view) {
+      if (pickedId !== undefined && !picked()) pickedId = undefined; // Undo took it away.
+      if (draft && !draft.titleAt && draftFitsFiles !== loadedFileCount()) fitDraft();
+      draw(view);
+      const thing = picked();
+      const isStickerPicked = thing !== undefined && isSticker(thing);
+      ring.hidden = thing === undefined;
+      ring.toggleAttribute("data-title", thing !== undefined && !isSticker(thing) && thing.titleAt !== undefined);
+      ring.toggleAttribute("data-sticker", isStickerPicked);
+      toolbar.ariaLabel = isStickerPicked ? "Selected sticker" : "Selected text";
+      editButton.textContent = !isStickerPicked ? "Edit text" : !hasRoom(thing) ? "Edit sticker" : thing.words ? "Edit words" : "Write on it";
+      toolbar.hidden = thing === undefined || drag !== undefined || draft !== undefined;
+      if (!thing) return;
+      const box = boxOf(thing);
+      ring.style.transform = `translate(${box.x}px, ${box.y}px) rotate(${box.angle}deg)`;
+      ring.style.width = `${box.width}px`;
+      ring.style.height = `${box.height}px`;
+      showHandles(ring, box, canvas);
+      if (drag) showGuides(guideLines, guides, view);
+    },
+  };
+}
