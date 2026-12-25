@@ -143,3 +143,19 @@ export async function loseAndRestore(stage: Stage, whileLost?: () => Promise<voi
 export function expectNear(actual: number, expected: number, tolerance: number, what: string): void {
   if (!(Math.abs(actual - expected) <= tolerance)) throw new Error(`${what} is ${actual}, expected ${expected} within ${tolerance}`);
 }
+
+/** What is drawn from now on, up to each time the renderer waits for the graphics. */
+export function turnsOf(gl: WebGL2RenderingContext): () => string[] {
+  const turns: string[] = [];
+  let drawn: string[] = [];
+  const methods = gl as unknown as Record<string, (...args: unknown[]) => unknown>;
+  for (const [name, what] of [["drawArrays", "background"], ["drawArraysInstanced", "photos"], ["fenceSync", undefined]] as const) {
+    const method = methods[name]!;
+    methods[name] = (...args) => {
+      if (what) drawn.push(what);
+      else if (drawn.length > 0) turns.push(drawn.splice(0).join(" "));
+      return method.apply(gl, args);
+    };
+  }
+  return () => turns;
+}

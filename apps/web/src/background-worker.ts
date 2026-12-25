@@ -5,7 +5,7 @@ import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { hasWebGL } from "./picture-tiles.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
-import type { Swatch } from "./swatch-drawing.ts";
+import type { Swatch, SwatchDrawing } from "./swatch-drawing.ts";
 
 /** A decoded picture for the background, upright. `width` and `height` are the original's. */
 export interface DecodedPicture {
@@ -33,7 +33,7 @@ export interface BackgroundAnswers {
   readonly "draw swatch": ImageBitmap | "no graphics";
 }
 
-let drawOnCanvas: ReturnType<typeof createSwatchDrawing> | undefined;
+let drawing: SwatchDrawing | undefined;
 let swatchCanvas = new OffscreenCanvas(1, 1);
 
 addEventListener("message", async ({ data: { id, request } }: MessageEvent<{ id: number; request: BackgroundRequest }>) => {
@@ -68,26 +68,27 @@ async function decode(file: File): Promise<DecodedPicture> {
   }
 }
 
-function drawSwatch(swatch: Swatch): ImageBitmap | "no graphics" {
-  if (!drawOnCanvas && !hasWebGL()) return "no graphics";
+async function drawSwatch(swatch: Swatch): Promise<ImageBitmap | "no graphics"> {
+  if (!drawing && !hasWebGL()) return "no graphics";
+  await (drawing ??= createSwatchDrawing(swatchCanvas)).prepareFor(swatch);
+  // From here on nothing waits, or another request could draw on the canvas in between.
   try {
-    drawOnCanvas ??= createSwatchDrawing(swatchCanvas);
-    drawOnCanvas(swatch);
+    drawing.draw(swatch);
   } catch {
     // They may only have stopped for a moment, and a new canvas doesn't have to wait until this one gets them back.
     swatchCanvas = new OffscreenCanvas(1, 1);
-    drawOnCanvas = createSwatchDrawing(swatchCanvas);
-    drawOnCanvas(swatch);
+    drawing = createSwatchDrawing(swatchCanvas);
+    drawing.draw(swatch);
   }
   return swatchCanvas.transferToImageBitmap();
 }
 
 /** Graphics drivers build a part when something is first drawn with it. */
-function prepare(part: PreparedPart): undefined {
+async function prepare(part: PreparedPart): Promise<undefined> {
   if (part === "worker") return;
   const canvas = { width: 1200, height: 800 };
   const picture = { sample: { width: 1, height: 1, pixels: new Uint8ClampedArray([128, 128, 128, 255]) }, width: 1200, height: 800 };
-  const drawn = drawSwatch(part === "backgrounds"
+  const drawn = await drawSwatch(part === "backgrounds"
     ? { background: { kind: "solid", color: [1, 1, 1, 1], grain: 0 }, canvas }
     : { background: { kind: "photo", photoId: "", blur: 0.5, color: [1, 1, 1, 1], grain: 0 }, canvas, picture, size: { width: 120, height: 80 } });
   if (drawn === "no graphics") return;

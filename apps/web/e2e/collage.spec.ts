@@ -2840,6 +2840,27 @@ for (const [smallest, columns] of [[0, 3], [20, 2]] as const)
     await browser.close();
   });
 
+test("in a narrow window all layouts are in sight, also with large text", async ({ playwright, baseURL }) => {
+  test.slow();
+  for (const smallest of [0, 16, 18, 20, 22, 24]) {
+    const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", `--blink-settings=minimumFontSize=${smallest}`] });
+    const page = await browser.newPage({ baseURL, viewport: { width: 480, height: 900 } });
+    await page.goto("/");
+    await choose(page, await solidPhotos(page, [[200, 200]]));
+    await importFinished(page, "1 photo");
+    await openSection(page, "Layout");
+    for (let width = 480; width < 600; width += 7) {
+      await page.setViewportSize({ width, height: 900 });
+      const outside = await page.locator("#layout").evaluate((layout) => {
+        const { left, right } = layout.getBoundingClientRect();
+        return [...layout.children].filter((item) => item.getBoundingClientRect().left < left || item.getBoundingClientRect().right > right).map((item) => item.textContent!.trim());
+      });
+      expect(outside, `${smallest} px in ${width}`).toEqual([]);
+    }
+    await browser.close();
+  }
+});
+
 test("on a phone the layouts are in two rows that show there are more, also the photomosaic, and the chosen one is always in sight", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
@@ -3173,6 +3194,23 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await expect.poll(large).toBe(3);
   });
+
+test("the sizes of the large photos are found right after choosing their place, before anybody can drag the slider", async ({ page }) => {
+  await page.clock.install();
+  await choose(page, await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: i % 3 ? 200 : 400, color: "#c0c0c0" }))));
+  await importFinished(page, "40 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  const slider = page.locator("#large-size");
+  const ends = () => slider.evaluate((slider: HTMLElementTagNameMap["ui-slider"]) => `${slider.min} to ${slider.max}`);
+  await slider.scrollIntoViewIfNeeded();
+  await expect.poll(ends).not.toBe("-100 to 100");
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await slider.evaluate((slider: HTMLElementTagNameMap["ui-slider"]) => Object.assign(slider, { min: -99, max: 99 }));
+  await page.getByRole("radio", { name: "In the middle" }).click();
+  await page.clock.runFor(100);
+  expect(await ends()).not.toBe("-99 to 99");
+});
 
 test("the large photos spread over the collage and get larger and smaller, also after another layout, undo and a reload", async ({ page }) => {
   test.slow();

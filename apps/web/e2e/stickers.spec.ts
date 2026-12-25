@@ -368,7 +368,7 @@ test("the saved picture has the sticker in the same place", async ({ page }) => 
   const [frame, collage] = [await ring(page), await edge(page)];
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByRole("radio", { name: "PNG" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save image" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
   const picture = (await readFile(await download.path())).toString("base64");
   const found = await page.evaluate(async ([picture, red]) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());

@@ -2,9 +2,9 @@ import {
   adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, stripUnder,
   type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
-import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
+import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
-import { premultiplied, startProgram } from "./program.ts";
+import { premultiplied, startProgram, type WarmUp } from "./program.ts";
 import { fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
 import type { ShaderParts } from "./shaders.ts";
 import {
@@ -105,11 +105,15 @@ export interface Renderer {
   prepareStyles(): Promise<void>;
   /** The same for the tints of a photomosaic. */
   prepareTints(): Promise<void>;
+  /** The same for blurred background pictures. That takes several programs, with a moment for others after each. */
+  prepareBlur(): Promise<void>;
+  /** The same for a background that is more than one color. */
+  prepareBackgrounds(): Promise<void>;
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
   /**
    * A small picture of another collage, `width` by `height` device pixels, with the thumbnails that are here. Neither the
-   * element nor what it shows next changes. The picture arrives when the GPU has got that far, so nothing waits for it.
+   * element nor what it shows next changes. What the graphics have to build for it is built first, on its own. The picture arrives when the GPU has got that far, so nothing waits for it.
    * Undefined when the context is lost.
    */
   drawApart(
@@ -182,7 +186,11 @@ const CHECK_SIZE = 8;
  * `showsCheckerboard` draws one wherever the background lets something through. Leave it out for an export.
  */
 export function createRenderer(
-  element: HTMLCanvasElement | OffscreenCanvas, options: { onRestored(): void; readonly showsCheckerboard?: boolean },
+  element: HTMLCanvasElement | OffscreenCanvas, options: {
+    onRestored(): void; readonly showsCheckerboard?: boolean;
+    /** So that nothing is built for photos until there are some. */
+    readonly startsWithoutPhotos?: boolean;
+  },
 ): Renderer {
   const gl = (element as HTMLCanvasElement).getContext("webgl2", {
     antialias: false, depth: false, stencil: false, powerPreference: "high-performance",
@@ -231,12 +239,17 @@ export function createRenderer(
   let apart: { readonly framebuffer: WebGLFramebuffer; readonly width: number; readonly height: number } | undefined;
   let disposed = false;
 
-  const plainResources = createResources(gl, "plain");
-  warmUp(gl, plainResources);
-  /** Each is built when it is first drawn. Plain photos are always first. */
-  let resources = new Map<PhotoProgram, Resources>([["plain", plainResources]]);
+  /** Each is built when it is first drawn. */
+  let resources = new Map<PhotoProgram, Resources>();
+  if (!options.startsWithoutPhotos) {
+    resources.set("plain", createResources(gl, "plain"));
+    warmUp(gl, resources.get("plain")!);
+  }
   /** Linked ahead of time by `prepare`, until something is drawn with it. */
   const started = new Map<PhotoProgram, StartedProgram>();
+  const preparations = new Map<PhotoProgram, Promise<void>>();
+  let blurPreparation: Promise<void> | undefined;
+  let backgroundPreparation: Promise<void> | undefined;
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
   const uploadBitmap = createBitmapUpload(gl);
 
@@ -589,15 +602,31 @@ export function createRenderer(
     return found;
   }
 
+  function prepare(kind: PhotoProgram): Promise<void> {
+    if (disposed || gl!.isContextLost() || resources.has(kind)) return Promise.resolve();
+    let preparation = preparations.get(kind);
+    if (!preparation) {
+      preparation = buildAhead(kind).finally(() => {
+        if (preparations.get(kind) === preparation) preparations.delete(kind);
+      });
+      preparations.set(kind, preparation);
+    }
+    return preparation;
+  }
+
+  /** Until it can be used without waiting, or nobody needs it any more. */
+  async function linked(program: WebGLProgram, isStillNeeded: () => boolean): Promise<void> {
+    const parallel = gl!.getExtension("KHR_parallel_shader_compile");
+    while (parallel && isStillNeeded() && !gl!.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) await pause();
+  }
+
   /** Outside the element: the browser then has nothing to put on the screen, and doesn't wait for the graphics. */
-  async function prepare(kind: PhotoProgram): Promise<void> {
-    if (disposed || gl!.isContextLost() || resources.has(kind) || started.has(kind)) return;
+  async function buildAhead(kind: PhotoProgram): Promise<void> {
     const starting = startPhotoProgram(gl!, kind);
     started.set(kind, starting);
-    const parallel = gl!.getExtension("KHR_parallel_shader_compile");
     // A change that comes first takes it over, and a lost context ends it.
     const isStillNeeded = () => started.get(kind) === starting && !disposed && !gl!.isContextLost();
-    while (parallel && isStillNeeded() && !gl!.getProgramParameter(starting.program, parallel.COMPLETION_STATUS_KHR)) await pause();
+    await linked(starting.program, isStillNeeded);
     if (!isStillNeeded()) return;
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
@@ -613,6 +642,27 @@ export function createRenderer(
     await finished();
   }
 
+  /** One after the other, so that others get their turn in between. */
+  async function drawAhead(drawing: BackgroundDrawing, warmUps: readonly WarmUp[]): Promise<void> {
+    const isStillNeeded = () => backgroundDrawing === drawing && !disposed && !gl!.isContextLost();
+    for (const { program, draw } of warmUps) {
+      await linked(program, isStillNeeded);
+      if (!isStillNeeded()) return;
+      draw();
+      await finished();
+    }
+  }
+
+  function prepareBackgrounds(): Promise<void> {
+    if (disposed || gl!.isContextLost() || (backgroundDrawing.isBuilt && !backgroundPreparation)) return Promise.resolve();
+    return (backgroundPreparation ??= drawAhead(backgroundDrawing, backgroundDrawing.warmUps()));
+  }
+
+  function prepareBlur(): Promise<void> {
+    if (disposed || gl!.isContextLost()) return Promise.resolve();
+    return (blurPreparation ??= drawAhead(backgroundDrawing, backgroundDrawing.blurWarmUps()));
+  }
+
   /** Waits until the graphics have done everything so far, without holding up the page. False when the context was lost. */
   async function finished(): Promise<boolean> {
     const done = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
@@ -624,14 +674,21 @@ export function createRenderer(
     return true;
   }
 
+  function programNeeded(): PhotoProgram {
+    const hasStyle = photoStyle.shadow !== undefined || photoStyle.frame !== undefined;
+    if (levelToDraw === undefined) {
+      if (adjustments || (tints && hasStyle)) return "adjusted";
+      if (tints) return "tinted";
+    } // Without the photos themselves there is nothing to adjust.
+    return hasStyle ? "styled" : "plain";
+  }
+
   /** Fills the buffers if they are out of date and sets the shader up. Undefined if there is nothing to draw. */
   function preparePhotos({ canvas, gap }: Collage, photoCount: number, { scale, offsetX, offsetY }: CanvasPlace): Resources | undefined {
     const { shadow, frame } = photoStyle;
     const hasStyle = shadow !== undefined || frame !== undefined;
     if (!hasStyle && levelToDraw !== undefined) return undefined;
-    // Without the photos themselves there is nothing to adjust.
-    const colored = levelToDraw === undefined && (adjustments || (tints && hasStyle)) ? "adjusted" : levelToDraw === undefined && tints ? "tinted" : undefined;
-    const used = resourcesFor(colored ?? (hasStyle ? "styled" : "plain"));
+    const used = resourcesFor(programNeeded());
     const { program, uniforms, placementBuffer, cropBuffer, stylingBuffer, tintBuffer } = used;
     if (stylingBuffer || whole) {
       if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(used, instancesToDraw(photoCount, hasStyle));
@@ -724,13 +781,45 @@ export function createRenderer(
     return uprightImage(bottomUp, width, height);
   }
 
+  const drawApart: Renderer["drawApart"] = (width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) => {
+    if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
+    const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs };
+    setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
+    const program = programNeeded();
+    const isBuilt = resources.has(program) && backgroundDrawing.isBuilt;
+    const image = isBuilt ? drawInto(width, height, nextCollage) : undefined;
+    ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs } = before);
+    placementsChanged = cropsChanged = true; // The buffers hold the other collage.
+    // Built together with the rest, the graphics could do nothing else for a second.
+    return image ?? prepareBackgrounds().then(() => prepare(program)).then(() => drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints));
+  };
+
+  function drawInto(width: number, height: number, { canvas }: Collage): Promise<ImageData | undefined> {
+    const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
+    gl!.bindRenderbuffer(gl!.RENDERBUFFER, pixels);
+    gl!.renderbufferStorage(gl!.RENDERBUFFER, gl!.RGBA8, width, height);
+    gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
+    view = { scale: width / canvas.width / pixelRatio, offsetX: 0, offsetY: 0 };
+    apart = { framebuffer, width, height };
+    draw();
+    apart = undefined;
+    const image = readPixels(width, height);
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+    gl!.deleteFramebuffer(framebuffer);
+    gl!.deleteRenderbuffer(pixels);
+    return image;
+  }
+
   function onContextLost(event: Event): void {
     event.preventDefault(); // allows the browser to restore it
   }
 
   function onContextRestored(): void {
-    resources = new Map([["plain", createResources(gl!, "plain")]]);
+    resources = new Map(options.startsWithoutPhotos ? [] : [["plain", createResources(gl!, "plain")]]);
     started.clear();
+    preparations.clear();
+    blurPreparation = backgroundPreparation = undefined;
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunks = [];
     isFull = false;
@@ -884,6 +973,8 @@ export function createRenderer(
     prepareAdjustments: () => prepare("adjusted"),
     prepareStyles: () => prepare("styled"),
     prepareTints: () => prepare("tinted"),
+    prepareBlur,
+    prepareBackgrounds,
 
     draw,
 
@@ -893,27 +984,7 @@ export function createRenderer(
       levelToDraw = undefined;
     },
 
-    drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) {
-      if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
-      const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs };
-      const [framebuffer, pixels] = [gl.createFramebuffer(), gl.createRenderbuffer()];
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, pixels);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixels);
-      setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
-      view = { scale: width / nextCollage.canvas.width / pixelRatio, offsetX: 0, offsetY: 0 };
-      apart = { framebuffer, width, height };
-      draw();
-      apart = undefined;
-      ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs } = before);
-      placementsChanged = cropsChanged = true; // The buffers hold the other collage.
-      const image = readPixels(width, height);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.deleteFramebuffer(framebuffer);
-      gl.deleteRenderbuffer(pixels);
-      return image;
-    },
+    drawApart,
 
     get stats() {
       return {

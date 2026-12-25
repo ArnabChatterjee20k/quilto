@@ -726,7 +726,7 @@ test("Export doesn't promise a sharp print when the picture in the background is
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 20_000 });
   await startExport(page, "PNG", "Quick share");
   await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
@@ -866,10 +866,8 @@ test.describe("on a touch screen", () => {
     await expect(saving).toContainText("Saving your collage.");
     await press("Undo");
     await expect(saving).toContainText("Saving the earlier collage.");
-    await expect(async () => {
-      finish(); // The worker may not be listening yet.
-      await expect(message).toContainText("The earlier collage was not saved.", { timeout: 300 });
-    }).toPass();
+    finish();
+    await expect(message).toContainText("The earlier collage was not saved.");
     // The message that is there already changes too: its advice would now take back another step.
     await press("Redo");
     await expect(message).toContainText(`Nothing was saved. The files of ${photos.length} photos were`);
@@ -889,10 +887,8 @@ test.describe("on a touch screen", () => {
     await choose(page, await generatePhotos(page, photos));
     await startExport(page, "PNG", "Quick share");
     await page.locator("#undo").click();
-    await expect(async () => {
-      finish();
-      await expect(page.locator("#saving-result")).toBeVisible({ timeout: 300 });
-    }).toPass();
+    finish();
+    await expect(page.locator("#saving-result")).toBeVisible();
     await page.clock.runFor(12_000);
     await expect(page.locator("#saving-result")).toBeHidden();
   });
@@ -931,10 +927,8 @@ test.describe("on a touch screen", () => {
       // The next save is about the new collage again.
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toContainText("Saving your collage.");
-      await expect(async () => {
-        finish(); // This worker may not be listening yet.
-        await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your picture is now in Downloads", { timeout: 300 });
-      }).toPass();
+      finish();
+      await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your picture is now in Downloads");
     });
 });
 
@@ -1081,7 +1075,7 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.");
   expect(await storedPictures(page)).toBe(0);
   await page.unroute(/picture-worker/);
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 20_000 });
   await page.getByRole("button", { name: "Make the picture again" }).click();
   await download;
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
@@ -1467,7 +1461,7 @@ test.describe("on a phone that can share files", () => {
 
   test("a saved picture can't be shared after a change, during the save or later, and is saved again", async ({ page }) => {
     const letDraw = await holdSaving(page);
-    const [first] = await Promise.all([page.waitForEvent("download"), (async () => {
+    const [first] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), (async () => {
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toBeVisible();
       await removePhoto(page);
@@ -1476,7 +1470,7 @@ test.describe("on a phone that can share files", () => {
     })()]);
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
     await page.unrouteAll();
-    const [second] = await Promise.all([page.waitForEvent("download"), again(page).tap()]);
+    const [second] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), again(page).tap()]);
     await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     expect(await readFile(await first.path())).not.toEqual(await readFile(await second.path()));
     await expect(page.locator("#share-saved")).toHaveText("Share");
@@ -1503,7 +1497,7 @@ test.describe("on a phone that can share files", () => {
     await prepare(page, "PNG");
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
-    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#share-saved").filter({ hasText: "Save" }).tap()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#share-saved").filter({ hasText: "Save" }).tap()]);
     expect((await openSaved(page, await readFile(await download.path()))).width).toBe(1620);
     await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     await page.locator("#share-saved").tap();
@@ -1694,14 +1688,26 @@ async function beforePictureWorker(page: Page, script: string): Promise<void> {
   });
 }
 
-/** Keeps the worker from decoding photos until the returned function is called. */
+/** Keeps each save from decoding photos until the returned function is called once for it, also when that is before its worker has started. */
 async function holdSaving(page: Page, fails = false): Promise<() => void> {
+  const holds: { readonly untilGone: Promise<void>; readonly letGo: () => void }[] = [];
+  const holdOf = (save: number) => (holds[save] ??= createHold());
+  const createHold = () => {
+    let letGo = () => {};
+    const untilGone = new Promise<void>((resolve) => (letGo = resolve));
+    return { untilGone, letGo };
+  };
+  let [saves, goes] = [0, 0];
+  await page.route("**/hold-this-save", async (route) => {
+    await holdOf(saves++).untilGone;
+    await route.fulfill({ body: "" }).catch(() => {}); // The save can have been canceled.
+  });
   await beforePictureWorker(page, `{
-    const go = new Promise((resolve) => new BroadcastChannel("saving").addEventListener("message", resolve));
+    const go = fetch("/hold-this-save");
     const create = createImageBitmap;
     globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new Error())" : "create(...args)"});
   }`);
-  return () => void page.evaluate(() => new BroadcastChannel("saving").postMessage("go"));
+  return () => holdOf(goes++).letGo();
 }
 
 function storedPictures(page: Page): Promise<number> {

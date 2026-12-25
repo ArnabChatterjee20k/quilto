@@ -472,6 +472,11 @@ test("looking at a size in another unit doesn't change it", async ({ page }) => 
   await page.getByRole("button", { name: "Turn" }).click();
   await unit("Pixels");
   await expectSides(page, "12165", "8110"); // More than can be typed.
+  await page.getByRole("textbox", { name: "Width", exact: true }).press("ArrowUp");
+  await expectSides(page, "10000", "8110");
+  await expect(page.locator("#size-hint")).toHaveText(/^A side can have \d+ to 10000 px\.$/);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expectSides(page, "12165", "8110");
   await page.getByRole("textbox", { name: "Width", exact: true }).press("Enter");
   await expect(summary).toHaveText("300 × 200 cm");
   await unit("Inches");
@@ -518,6 +523,53 @@ test("a size of one's own is back after a reload", async ({ page }) => {
   await expectSides(page, "50", "70");
   await expect(page.getByRole("radio", { name: "Centimeters" })).toBeChecked();
 });
+
+test("a step that changes both sides says so", async ({ page }) => {
+  await chooseOwn(page);
+  await type(page, "Width", "150");
+  await type(page, "Height", "230");
+  await page.locator("#turn-size").click(); // So it is a size in use, not numbers for the next unit.
+  await page.locator("#turn-size").click();
+  await page.getByRole("radio", { name: "Centimeters" }).click();
+  await page.getByRole("textbox", { name: "Width", exact: true }).press("ArrowUp");
+  await expect(page.locator("#size-hint")).toHaveText(/ So the width is [\d.]+ and the height [\d.]+ cm now\.$/);
+});
+
+for (const height of [700, 800]) {
+  test(`in a window ${height} pixels high, the reason is in sight, and the first click on Turn counts`, async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height });
+    await chooseOwn(page);
+    await page.getByRole("radio", { name: "Centimeters" }).click();
+    await type(page, "Width", "300");
+    await type(page, "Height", "200");
+    await page.locator("#turn-size").click();
+    await page.locator("#turn-size").click();
+    await page.getByRole("radio", { name: "Pixels" }).click();
+    const [width, hint] = [page.getByRole("textbox", { name: "Width", exact: true }), page.locator("#size-hint")];
+    const press = async (target: Locator) => {
+      const { x, y, width, height } = (await target.boundingBox())!;
+      await page.mouse.click(x + width / 2, y + height / 2, { delay: 60 });
+    };
+    await expect(width).toHaveValue("12165");
+    await width.press("ArrowUp");
+    await expect(width).toHaveValue("10000");
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await press(page.locator("#turn-size"));
+    await expectSides(page, "8110", "10000");
+
+    // Also after scrolling back, when showing the reason again would move the button away.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("radio", { name: "Pixels" }).click();
+    await expect(width).toHaveValue("12165");
+    await width.press("ArrowUp");
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await page.locator("aside").evaluate((settings) => settings.scrollBy(0, -50));
+    await expect(hint).not.toBeInViewport({ ratio: 1 });
+    await press(page.locator("#turn-size"));
+    await expectSides(page, "8110", "10000");
+  });
+}
 
 test.describe("on a small phone", () => {
   test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
