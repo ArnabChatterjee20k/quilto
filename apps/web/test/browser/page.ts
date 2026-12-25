@@ -736,7 +736,7 @@ checks["measure"] = async () => {
       const small = new OffscreenCanvas(256, Math.round((256 * height) / width)), context = small.getContext("2d", { willReadFrequently: true })!;
       context.imageSmoothingQuality = "high";
       if (name === "before") context.drawImage(photo, 0, 0, small.width, small.height);
-      else drawShrunk(photo, width / 256, (source, scale) => context.drawImage(source, 0, 0, width * scale, height * scale, 0, 0, small.width, small.height));
+      else drawShrunk(photo, width / 256, (source, scale) => context.drawImage(source, 0, 0, width * scale, height * scale, 0, 0, small.width, small.height), true);
       context.getImageData(0, 0, 1, 1);
       times[`${name}, shrinking`]!.push(performance.now() - decoded);
       const thumbnail = await createImageBitmap(small, { resizeWidth: 128, resizeHeight: Math.round(small.height / 2), resizeQuality: "high" });
@@ -748,6 +748,21 @@ checks["measure"] = async () => {
       times[`${name}, all`]!.push(performance.now() - start);
     }
     for (const [name, all] of Object.entries(times)) { all.shift(); all.sort((a, b) => a - b); said.push(`MEASURED ${width}x${height}, ${Math.round(file.size / 1000)} kB, ${name}: median ${all[all.length >> 1]!.toFixed(1)} ms, ${all[0]!.toFixed(1)} to ${all.at(-1)!.toFixed(1)}`); }
+  }
+  for (const line of [1, 3, 4]) {
+    const lines = new OffscreenCanvas(3200, 600), context = lines.getContext("2d")!;
+    context.fillRect(0, 0, 3200, 600);
+    context.fillStyle = "#fff";
+    for (let x = 0; x < 3200; x += line * 2) context.fillRect(x, 0, line, 600);
+    const photo = await createImageBitmap(await lines.convertToBlob());
+    for (const way of ["plain", "careful", "quick"]) {
+      const small = new OffscreenCanvas(203, 38).getContext("2d", { willReadFrequently: true })!;
+      small.imageSmoothingQuality = "high";
+      if (way === "plain") small.drawImage(photo, 0, 0, 203, 38);
+      else drawShrunk(photo, 3200 / 203, (source, scale) => small.drawImage(source, 0, 0, 3200 * scale, 600 * scale, 0, 0, 203, 38), way === "quick");
+      const greys = small.getImageData(2, 10, 199, 1).data.filter((_, i) => i % 4 === 0);
+      said.push(`MEASURED lines of ${line}, ${way}: ${Math.min(...greys)} to ${Math.max(...greys)}`);
+    }
   }
   throw new Error(said.join("\n"));
 };
