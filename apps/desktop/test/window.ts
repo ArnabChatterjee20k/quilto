@@ -418,6 +418,7 @@ try {
   expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));
+  messages.push(error instanceof Error ? error.stack! : "");
   await takePicture().catch(() => messages.push("The page gives no picture any more"));
 } finally {
   if (session) await endSession().catch(() => {});
@@ -490,6 +491,7 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
 
 /** Saves the collage itself, and gives the file in base64. */
 async function collageAsFile(): Promise<string> {
+  await until(() => inPage(() => !document.querySelector<HTMLButtonElement>("#export")!.disabled), "Export stays off");
   return inPage(async () => {
     const file = await new Promise<Blob>((resolve) => {
       window.saveFile = async (file) => (resolve((await (file as () => Promise<Blob>)())), "Collages");
