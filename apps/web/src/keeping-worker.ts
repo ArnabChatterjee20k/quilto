@@ -1073,7 +1073,13 @@ async function checkFile(size: number): Promise<{ keptId: string | undefined }> 
     const ids = (await stored<[string, string][]>("originals", (all) => all.getAllKeys(ofCollage(id)))).map(([, fileId]) => fileId);
     const originals = await stored<unknown[]>("originals", (all) => all.getAll(ofCollage(id)));
     const sizeOf = new Map(ids.map((fileId, i) => [fileId, originals[i] instanceof Blob ? originals[i].size : 0]));
-    if (inFile.pictures.every((each) => each.originalBytes === 0 || sizeOf.get(each.id) === each.originalBytes)) return { keptId: id };
+    const missing = inFile.pictures.filter(({ id: fileId, originalBytes }) => originalBytes > 0 && sizeOf.get(fileId) !== originalBytes);
+    // `keepFile` leaves out an original with a wrong length.
+    const wasLeftOut = await Promise.all(missing.map(async ({ id: fileId, originalBytes }) => {
+      const picture = await unpackPicture(await stored<unknown>("pictures", (pictures) => pictures.get([id, fileId])));
+      return !isWhole(originalBytes, picture?.fileSize);
+    }));
+    if (wasLeftOut.every(Boolean)) return { keptId: id };
   }
   return { keptId: undefined };
 }
@@ -1087,22 +1093,27 @@ async function keepFile(): Promise<{ keptId: string }> {
   const id = crypto.randomUUID();
   if (!(await hasRoomFor(pictures.reduce((sum, { pictureBytes, originalBytes }) => sum + pictureBytes + originalBytes, 0)))) throw new UnusableFile("no room");
   await whileFree(id, async () => {
+    let reading: ReturnType<typeof readPictures> | undefined;
     try {
       let hasPhoto = false;
-      for (const { id: pictureId, start, pictureBytes, originalBytes, type, lastModified } of pictures) {
-        const { picture, hasSmall, fileSize } = await pictureFrom(await partOf(start, start + pictureBytes));
-        const originalStart = start + pictureBytes;
-        const original = originalBytes > 0 && isWhole(originalBytes, fileSize) ? new File([await partOf(originalStart, originalStart + originalBytes)], "", { type, lastModified }) : undefined;
-        await original?.slice(-1).arrayBuffer(); // Chromium can crash when it keeps a file whose parts it is still putting together.
-        if (!hasPhoto && pictureId.startsWith("photo-")) hasPhoto = hasSmall || (original !== undefined && (await canShow(original)));
+      const groups = groupsOf(pictures);
+      reading = groups[0] && readPictures(groups[0]);
+      for (let i = 0; i < groups.length; i++) {
+        const read = await reading!;
+        reading = groups[i + 1] && readPictures(groups[i + 1]!); // Beside the writing.
+        reading?.catch(() => {});
+        for (const { id: pictureId, hasSmall, original } of read) if (!hasPhoto && pictureId.startsWith("photo-")) hasPhoto = hasSmall || (original !== undefined && (await canShow(original)));
         await write(["pictures", "originals"], (stores) => {
-          if (picture) stores("pictures").put(picture, [id, pictureId]);
-          if (original) stores("originals").put(original, [id, pictureId]);
+          for (const { id: pictureId, picture, original } of read) {
+            if (picture) stores("pictures").put(picture, [id, pictureId]);
+            if (original) stores("originals").put(original, [id, pictureId]);
+          }
         });
       }
       if (!hasPhoto) throw new UnusableFile("damaged");
       await write(["collages"], (stores) => stores("collages").put(pack({ ...collage, format: KEPT_FORMAT, changedAt, inFileAt: changedAt }), id));
     } catch (error) {
+      await reading?.catch(() => {}); // The page answers one question at a time.
       await removeCollage(id);
       if (error instanceof UnusableFile) throw error;
       const isUnreadable = await partOf(0, 1).then((part) => part.arrayBuffer()).then(() => false, () => true);
@@ -1110,6 +1121,37 @@ async function keepFile(): Promise<{ keptId: string }> {
     }
   });
   return { keptId: id };
+}
+
+/** Pictures that are read and written together, because each round trip takes a while. A large one is alone. */
+function groupsOf(pictures: CollageInFile["pictures"]): CollageInFile["pictures"][] {
+  const groups: CollageInFile["pictures"][number][][] = [];
+  let bytes = Infinity;
+  for (const picture of pictures) {
+    const size = picture.pictureBytes + picture.originalBytes;
+    if (bytes + size > PART_BYTES) {
+      groups.push([]);
+      bytes = 0;
+    }
+    groups.at(-1)!.push(picture);
+    bytes += size;
+  }
+  return groups;
+}
+
+async function readPictures(group: CollageInFile["pictures"]) {
+  const from = group[0]!.start;
+  const last = group.at(-1)!;
+  const end = last.start + last.pictureBytes + last.originalBytes;
+  const bytes = end - from <= PART_BYTES ? await bytesOf(from, end) : undefined;
+  // Never a slice of a blob: WebKit stores the whole one for it.
+  const part = async (start: number, size: number) => (bytes ? new Blob([new Uint8Array(bytes, start - from, size)]) : partOf(start, start + size));
+  return Promise.all(group.map(async ({ id, start, pictureBytes, originalBytes, type, lastModified }) => {
+    const { picture, hasSmall, fileSize } = await pictureFrom(await part(start, pictureBytes));
+    const original = originalBytes > 0 && isWhole(originalBytes, fileSize) ? new File([await part(start + pictureBytes, originalBytes)], "", { type, lastModified }) : undefined;
+    if (!isWebKit) await original?.slice(-1).arrayBuffer(); // Chromium can crash when it keeps a file whose parts it is still putting together.
+    return { id, picture, hasSmall, original };
+  }));
 }
 
 /** No picture when it is broken. A small copy that isn't one would be opened with many others at each start, so it is left out. */
@@ -1127,16 +1169,18 @@ const canShow = (original: File) => createImageBitmap(original).then((bitmap) =>
 /** Throws when it can't be read. */
 async function partOf(start: number, end: number): Promise<Blob> {
   const parts: Blob[] = []; // The browser can put these on the disk, so a large photo is never whole in memory.
-  for (let from = start; from < end; from += PART_BYTES) {
-    const to = Math.min(end, from + PART_BYTES);
-    const part = await new Promise<ArrayBuffer | undefined>((resolve) => {
-      onPart = resolve;
-      tell({ needsPart: { start: from, end: to } });
-    });
-    if (part?.byteLength !== to - from) throw new UnusableFile("unreadable");
-    parts.push(new Blob([part]));
-  }
+  for (let from = start; from < end; from += PART_BYTES) parts.push(new Blob([await bytesOf(from, Math.min(end, from + PART_BYTES))]));
   return new Blob(parts);
+}
+
+/** Only one question at a time. */
+async function bytesOf(start: number, end: number): Promise<ArrayBuffer> {
+  const part = await new Promise<ArrayBuffer | undefined>((resolve) => {
+    onPart = resolve;
+    tell({ needsPart: { start, end } });
+  });
+  if (part?.byteLength !== end - start) throw new UnusableFile("unreadable");
+  return part;
 }
 
 // The database
