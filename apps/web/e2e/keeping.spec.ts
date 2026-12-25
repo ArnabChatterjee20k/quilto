@@ -888,11 +888,21 @@ test("the list shows a small picture of the whole collage, never with a photo th
   }
 });
 
-test("a collage is called by its first text, or by its title", async ({ page }) => {
+test("a collage is called by its largest text, whichever is in front, or by its title", async ({ page }) => {
   await choose(page, await photos(page, 1));
   await section(page, "Text");
   await page.locator("#add-text").click();
   await page.keyboard.type("Our year\n2026");
+  await page.locator("#new-collage").click();
+  await expect(page.locator("#kept-collages strong")).toHaveText("Our year 2026");
+  await page.locator(".kept-collage").click();
+  await expectPhotos(page, 1);
+  await section(page, "Text");
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Anna");
+  await page.locator("#text-size").getByRole("slider").focus();
+  await page.keyboard.press("Home");
+  await page.locator("#text-pile [data-to=back]").click();
   await page.locator("#new-collage").click();
   await expect(page.locator("#kept-collages strong")).toHaveText("Our year 2026");
   await page.locator(".kept-collage").click();
@@ -2005,15 +2015,14 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
       await expect(page.locator("#frame-width")).toBeVisible();
     }
-    if (layout === "Freeform") {
-      await page.locator("#collage").focus();
-      await page.keyboard.press("Escape"); // Lets go of the text.
-      await page.keyboard.press("Enter");
-    } else if (layout === "Rows") {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape"); // Lets go of the text or sticker.
+    if (layout === "Freeform") await page.keyboard.press("Enter");
+    else if (layout === "Rows") {
       await page.locator("#add-text").click();
       await page.keyboard.type("Summer");
       await page.keyboard.press("Escape");
-    }
+    } else if (layout === "Columns") await page.getByRole("button", { name: "Add heart", exact: true }).click();
     // The ends of this slider are only looked for while it is in sight, and again after each change.
     const largeSizeSettled = async () => {
       if (layout !== "Large photos") return;
@@ -2053,6 +2062,9 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       } else if (layout === "Rows") {
         await page.locator("#text-list button").click();
         await expect(page.locator("#text-size")).toBeVisible();
+      } else if (layout === "Columns") {
+        await page.locator("#sticker-list button").click();
+        await expect(page.locator("#sticker-size")).toBeVisible();
       }
       await largeSizeSettled();
       expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);

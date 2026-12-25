@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
 let pageErrors: Error[];
@@ -645,8 +646,61 @@ test("texts go with the last photo, and undo brings both back", async ({ page })
   expect(await ink(page)).toBeTruthy();
 });
 
+test("a text goes to the back and to the front of the others, each as one step, and what is in front is picked", async ({ page }) => {
+  await addText(page, "Under");
+  await expect(page.locator("#text-pile")).toBeHidden();
+  const place = await ring(page);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await addText(page, "Over");
+  await page.keyboard.press("Escape");
+  await drag(page, await ring(page), place);
+  const [front, back] = [page.locator("#text-pile [data-to=front]"), page.locator("#text-pile [data-to=back]")];
+  const inFront = async () => {
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-ring")).toBeHidden();
+    await page.mouse.click(place.x, place.y);
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await nextFrame(page);
+    return page.locator("#text-words").inputValue();
+  };
+  await expect(front).toBeDisabled();
+  const before = await page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(back).toBeDisabled();
+  await expect(back).toBeFocused();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text to the back");
+  await expect.poll(() => page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before);
+  expect(await inFront()).toBe("Under");
+  await page.locator("#undo").click();
+  expect(await inFront()).toBe("Over");
+  await back.click();
+  await front.click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text to the front");
+  expect(await inFront()).toBe("Over");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+
+  test("a tap sends a text to the back, and its button is as high as a finger needs", async ({ page }) => {
+    await page.locator("#panel-choice").getByText("Text").tap();
+    for (const words of ["Mia", "Tom"]) {
+      await page.locator("#add-text").tap();
+      await page.keyboard.type(words);
+      await page.keyboard.press("Escape");
+      if (words === "Mia") await page.locator("#text-toolbar [data-text=done]").tap();
+    }
+    const back = page.locator("#text-pile [data-to=back]");
+    expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await back.tap();
+    await expect(back).toBeDisabled();
+    await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Text to the back");
+    await page.locator("#text-toolbar [data-text=done]").tap();
+    await expect(page.locator("#text-list button")).toHaveText(["Tom", "Mia"]);
+  });
 
   test("a name is added with a few taps, and the collage is seen while typing", async ({ page }) => {
     await page.locator("#panel-choice").getByText("Text").tap();
@@ -1478,29 +1532,6 @@ function previewInk(page: Page): Promise<{ top: number; bottom: number }> {
   });
 }
 
-/** The middle and size of the frame around the picked text, in the window. */
-async function ring(page: Page) {
-  await nextFrame(page);
-  const { x, y } = (await page.locator("#stage").boundingBox())!;
-  const frame = await page.locator("#text-ring").evaluate((element: HTMLElement) => {
-    const [left, top, angle] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number, number];
-    const [width, height] = [element.style.width, element.style.height].map(parseFloat) as [number, number];
-    return { x: left + width / 2, y: top + height / 2, width, height, angle };
-  });
-  return { ...frame, x: frame.x + x, y: frame.y + y };
-}
-
-/** The whole collage in the window. */
-async function edge(page: Page) {
-  await nextFrame(page);
-  const { x, y } = (await page.locator("#stage").boundingBox())!;
-  const box = await page.locator("#collage-edge").evaluate((element: HTMLElement) => {
-    const [left, top] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number];
-    return { x: left, y: top, width: parseFloat(element.style.width), height: parseFloat(element.style.height) };
-  });
-  return { ...box, x: box.x + x, y: box.y + y };
-}
-
 /** The most common two colors of the texts, or nothing if there are none on screen. */
 function ink(page: Page): Promise<{ colors: string[] } | undefined> {
   return page.locator("#texts").evaluate((element) => {
@@ -1516,22 +1547,6 @@ function ink(page: Page): Promise<{ colors: string[] } | undefined> {
     if (counts.size === 0) return undefined;
     return { colors: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([color]) => color).sort() };
   });
-}
-
-async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 6 });
-  await page.mouse.up();
-}
-
-async function swipe(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  const client = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
-    client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
-  // All at once, because a finger that seems to rest before it moves picks up what is under it.
-  const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
-  await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
 }
 
 async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
@@ -1562,8 +1577,4 @@ async function openKeyboard(page: Page, height: number): Promise<void> {
     visualViewport!.dispatchEvent(new Event("resize"));
   }, height);
   await nextFrame(page);
-}
-
-function nextFrame(page: Page): Promise<void> {
-  return page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }

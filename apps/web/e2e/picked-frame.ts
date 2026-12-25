@@ -1,0 +1,44 @@
+import type { Page } from "@playwright/test";
+
+/** The middle and size of the frame around the picked text or sticker, in the window. */
+export async function ring(page: Page) {
+  await nextFrame(page);
+  const { x, y } = (await page.locator("#stage").boundingBox())!;
+  const frame = await page.locator("#text-ring").evaluate((element: HTMLElement) => {
+    const [left, top, angle] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number, number];
+    const [width, height] = [element.style.width, element.style.height].map(parseFloat) as [number, number];
+    return { x: left + width / 2, y: top + height / 2, width, height, angle };
+  });
+  return { ...frame, x: frame.x + x, y: frame.y + y };
+}
+
+/** The whole collage in the window. */
+export async function edge(page: Page) {
+  await nextFrame(page);
+  const { x, y } = (await page.locator("#stage").boundingBox())!;
+  const box = await page.locator("#collage-edge").evaluate((element: HTMLElement) => {
+    const [left, top] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number];
+    return { x: left, y: top, width: parseFloat(element.style.width), height: parseFloat(element.style.height) };
+  });
+  return { ...box, x: box.x + x, y: box.y + y };
+}
+
+export async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+export async function swipe(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
+    client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+  // All at once, because a finger that seems to rest before it moves picks up what is under it.
+  const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
+  await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
+}
+
+export function nextFrame(page: Page): Promise<void> {
+  return page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
