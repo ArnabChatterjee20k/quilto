@@ -4,23 +4,20 @@ import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
+import { photoShape } from "./photo-shape.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
 import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
+import { savingMemory } from "./saving-memory.ts";
+import type { SavingMemory } from "./saving-memory.ts";
+import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawStickers } from "./sticker-drawing.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { drawCaptions, placeCaptions } from "./captions.ts";
 
-/** Pixels drawn at once: 64 MB, and the most that iPhones allow in one canvas. */
-const BAND_PIXELS = 16_000_000;
 /** Rows handed over at once. */
 const STRIP_ROWS = 64;
-/** Originals held decoded, in pixels: 200 MB. A single larger one is still drawn, alone. */
-const MOST_DECODED_PIXELS = 50_000_000;
-const MOST_DECODED_PHOTOS = 4;
-/** Of those, the most for the rest of photos that reach into the next band: 64 MB. */
-const MOST_CUT_PIXELS = 16_000_000;
 const SPARE_ROWS = 8;
 /** After so long without waiting for anything, the worker takes a break. Without one, browsers need up to two seconds to stop it after Cancel. */
 const BREAK_MS = 50;
@@ -32,16 +29,17 @@ const BREAK_MS = 50;
  * and so is a see-through one on whole pixels, because that comes out a little different in two steps.
  */
 export async function drawPicture(
-  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
-  openTiles?: OpenTiles, adjustingWorkers = adjustingWorkersFor(size),
+  picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, memory: SavingMemory = savingMemory.usual,
+  openTiles?: OpenTiles, adjustingWorkers = Math.min(memory.mostAdjustingWorkers, adjustingWorkersFor(size)),
 ): Promise<void> {
   // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
   const firstWith = new Map<File, number>();
   picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
   const firstOf = picture.photos.map(({ file }) => firstWith.get(file)!);
   await checkFiles([...[...firstWith.values()].map((i) => picture.photos[i]!), ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])]);
-  const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(bandPixels / size.width)));
+  const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(memory.bandPixels / size.width)));
   const boxes = picture.photos.map((_, i) => boxOf(picture, i, size));
+  const toDecode = toDecodeFor(picture, boxes, memory);
   const bands = Array.from({ length: Math.ceil(size.height / bandRows) }, (_, band) => {
     const top = band * bandRows;
     const bottom = Math.min(size.height, top + bandRows);
@@ -55,16 +53,16 @@ export async function drawPicture(
 
   const context = new OffscreenCanvas(size.width, bandRows).getContext("2d", { willReadFrequently: true });
   if (!context) throw new RangeError("No memory for the canvas");
-  const background = await createPictureBackground(picture, size, async (photo) => {
-    const bitmap = await decode(photo);
+  const background = await createPictureBackground(picture, size, async (photo, timesSmaller) => {
+    const bitmap = await decode({ photo, by: memory.readsSmaller ? smallerBy(photo, timesSmaller) : 1 });
     if (!bitmap) throw new UnreadablePhotos([photo.file.name]);
     return bitmap;
-  }, openTiles);
+  }, openTiles, memory.mostBackgroundPixels);
   const adjusting = createPhotoAdjusting(adjustingWorkers);
   const { levels } = background;
   const captions = placeCaptions(picture);
-  const largest = picture.photos.reduce((most, { width, height }) => Math.max(most, width * height), 0);
-  const mostCutPixels = Math.max(0, Math.min(MOST_CUT_PIXELS, MOST_DECODED_PIXELS - largest));
+  const largest = toDecode.reduce((most, photo) => Math.max(most, pixelsOf(photo)), 0);
+  const mostCutPixels = Math.max(0, Math.min(memory.mostCutPixels, memory.mostDecodedPixels - largest));
   /** The rest of photos that started in an earlier band. */
   const cutOuts = new Map<number, CutOut>();
   const seeThrough = new Set<number>();
@@ -89,7 +87,7 @@ export async function drawPicture(
         if (box.bottom <= bottom || bottom === size.height || seeThrough.has(i)) continue;
         const part = partToDraw(box, size.width, top, size.height);
         const width = part.right - part.left, pixels = width * (part.bottom - bottom);
-        if (width <= 0 || width * (part.bottom - part.top) > MOST_CUT_PIXELS || cutPixels + pixels > mostCutPixels) continue;
+        if (width <= 0 || width * (part.bottom - part.top) > memory.mostCutPixels || cutPixels + pixels > mostCutPixels) continue;
         cutWhole.add(i);
         cutPixels += pixels;
         mostHeld = Math.max(mostHeld, cutPixels);
@@ -109,7 +107,7 @@ export async function drawPicture(
         }
       };
       const positions = indexes.flatMap((i, position) => (cutOuts.has(i) ? [] : [position]));
-      await inOrder(positions.map((position) => picture.photos[indexes[position]!]!), MOST_DECODED_PIXELS - mostHeld, async (bitmap, at) => {
+      await inOrder(positions.map((position) => toDecode[indexes[position]!]!), memory.mostDecodedPixels - mostHeld, memory.mostDecodedPhotos, async (bitmap, at) => {
         const i = indexes[positions[at]!]!;
         await drawCutOutsUpTo(positions[at]!);
         await drawUpTo(levels[i]!);
@@ -240,11 +238,13 @@ const partToDraw = (box: PhotoBox, pictureWidth: number, top: number, bottom: nu
   top: Math.max(top - SPARE_ROWS, Math.floor(box.top)), bottom: Math.min(bottom + SPARE_ROWS, Math.ceil(box.bottom)),
 });
 
+const timesSmallerIn = (crop: readonly [number, number, number, number], box: PhotoBox) => Math.min(crop[2] / box.width, crop[3] / box.height);
+
 /** Draws the rows of a photo from `firstRow` to `endRow`. Gives what it drew when that `isKept`. */
 async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, adjusting: PhotoAdjusting, firstRow: number, endRow: number, isKept: boolean, tint?: Float32Array): Promise<CutOut | undefined> {
   const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, photoCrop, box.outline);
   const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
-  const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
+  const timesSmaller = timesSmallerIn(crop, box);
   const fillsWholePixels = radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger);
   const drawWhole = (on: OffscreenCanvasRenderingContext2D) => {
     on.imageSmoothingQuality = smoothingFor(timesSmaller);
@@ -342,13 +342,32 @@ function tintPixels(pixels: Uint8ClampedArray, tint: Float32Array): void {
   }
 }
 
+interface PhotoToDecode {
+  readonly photo: PhotoToDraw;
+  /** This many times smaller than it is. */
+  readonly by: number;
+}
+
+/** A photo that is there more than once is read for its largest place. */
+function toDecodeFor({ photos, crops }: Picture, boxes: readonly (PhotoBox | undefined)[], { readsSmaller }: SavingMemory): PhotoToDecode[] {
+  if (!readsSmaller) return photos.map((photo) => ({ photo, by: 1 }));
+  const timesSmaller = new Map<File, number>();
+  photos.forEach(({ file, width, height }, i) => {
+    const box = boxes[i];
+    if (box) timesSmaller.set(file, Math.min(timesSmaller.get(file) ?? Infinity, timesSmallerIn(coverCrop(width, height, box.width, box.height, crops[i], box.outline), box)));
+  });
+  return photos.map((photo) => ({ photo, by: smallerBy(photo, timesSmaller.get(photo.file) ?? 1) }));
+}
+
+const pixelsOf = ({ photo: { width, height }, by }: PhotoToDecode) => (width / by) * (height / by);
+
 /** Decodes a few photos ahead, as many as fit in `mostPixels`, but draws them in order and closes each at once. The same file again right after itself isn't decoded again. */
-async function inOrder(photos: readonly PhotoToDraw[], mostPixels: number, draw: (bitmap: ImageBitmap, index: number) => Promise<void>): Promise<void> {
+async function inOrder(photos: readonly PhotoToDecode[], mostPixels: number, mostPhotos: number, draw: (bitmap: ImageBitmap, index: number) => Promise<void>): Promise<void> {
   const ahead: { decoded: Promise<ImageBitmap | undefined>; pixels: number }[] = [];
   let pixels = 0;
   let started = 0;
   const unreadable: string[] = [];
-  const isSameAsBefore = (i: number) => i > 0 && photos[i]!.file === photos[i - 1]!.file;
+  const isSameAsBefore = (i: number) => i > 0 && photos[i]!.photo.file === photos[i - 1]!.photo.file;
   let bitmap: ImageBitmap | undefined;
   let lastBreak = performance.now();
   for (let i = 0; i < photos.length; i++) {
@@ -358,9 +377,11 @@ async function inOrder(photos: readonly PhotoToDraw[], mostPixels: number, draw:
         started++;
         continue;
       }
-      const photoPixels = photo.width * photo.height;
-      if (ahead.length > 0 && (ahead.length >= MOST_DECODED_PHOTOS || pixels + photoPixels > mostPixels)) break;
-      ahead.push({ decoded: decode(photo), pixels: photoPixels });
+      const photoPixels = pixelsOf(photo);
+      if (ahead.length > 0 && (ahead.length >= mostPhotos || pixels + photoPixels > mostPixels)) break;
+      const decoded = decode(photo);
+      decoded.catch(() => {}); // It is told when it is this one's turn.
+      ahead.push({ decoded, pixels: photoPixels });
       pixels += photoPixels;
       started++;
     }
@@ -369,7 +390,7 @@ async function inOrder(photos: readonly PhotoToDraw[], mostPixels: number, draw:
       if (!next) break;
       bitmap = await next.decoded;
       pixels -= next.pixels;
-      if (!bitmap) unreadable.push(photos[i]!.file.name);
+      if (!bitmap) unreadable.push(photos[i]!.photo.file.name);
       lastBreak = performance.now();
     } else if (performance.now() - lastBreak > BREAK_MS) {
       await new Promise((resolve) => setTimeout(resolve));
@@ -381,10 +402,21 @@ async function inOrder(photos: readonly PhotoToDraw[], mostPixels: number, draw:
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
 }
 
-/** Nothing when the file can't be decoded, or holds a picture of another size than the one that was added. */
-async function decode({ file, width, height }: PhotoToDraw): Promise<ImageBitmap | undefined> {
-  const bitmap = await createImageBitmap(file).catch(() => undefined); // Upright: EXIF rotation is applied.
-  if (!bitmap || (bitmap.width === width && bitmap.height === height)) return bitmap;
+/** Nothing when the file can't be read, or holds a picture of another size than the one that was added. */
+async function decode({ photo, by }: PhotoToDecode): Promise<ImageBitmap | undefined> {
+  const { file, width, height } = photo;
+  const smaller = by > 1 ? await decodeSmaller(photo, by) : undefined;
+  if (smaller) return smaller;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file); // Upright: EXIF rotation is applied.
+  } catch (error) {
+    // Browsers say the same when there is no memory for it.
+    const shape = await file.arrayBuffer().then((bytes) => photoShape(new DataView(bytes)), () => undefined);
+    if (shape?.width === width && shape.height === height) throw new Error("A photo that can be read was not decoded", { cause: error });
+    return undefined;
+  }
+  if (bitmap.width === width && bitmap.height === height) return bitmap;
   bitmap.close();
   return undefined;
 }
