@@ -3,6 +3,7 @@ import type { Color, CollageText, TextBacking } from "@quilto/engine";
 import { canvasSizes, collageFrom, startingChoices, textsOf } from "../../src/collage-choices.ts";
 import type { CollageChoices } from "../../src/collage-choices.ts";
 import { drawTexts, isWordCutOff, textFrame, wordFrames } from "../../src/text-drawing.ts";
+import { drawShrunk } from "../../src/picture-shrinking.ts";
 import { cssFont, loadTextFonts } from "../../src/text-fonts.ts";
 import { placeTitle } from "../../src/title-strip.ts";
 
@@ -101,25 +102,29 @@ export const textChecks: Record<string, () => Promise<void>> = {
         super(family, source.includes("latin-ext") ? "url(/not-there.woff2)" : source, descriptors);
       }
     } as typeof FontFace;
-    await loadTextFonts([{ font: "caveat", words: "Hi" }]);
-    const text = { ...plain, font: "shantell-sans", words: "Łódź and a week by the sea with everyone", backing: backings[3]! } as const;
-    const canvas = () => new OffscreenCanvas(CANVAS.width, CANVAS.height).getContext("2d", { willReadFrequently: true })!;
-    const pixelsNow = (text: CollageText) => {
-      const context = canvas();
-      drawTexts(context, [text], CANVAS, { scale: 1, offsetX: 0, offsetY: 0 });
-      return context.getImageData(0, 0, CANVAS.width, CANVAS.height).data;
-    };
-    pixelsNow(text);
-    const failed = await loadTextFonts([{ font: "caveat", words: "Żółć" }, text]).then(() => false, () => true);
-    await document.fonts.load(cssFont("shantell-sans"), "sea").catch(() => undefined); // The file that can be read. Firefox fails for the other one here, too.
-    // The space can't be seen, but nothing is kept for these words.
-    expect(different(pixelsNow(text), pixelsNow({ ...text, words: `${text.words} ` }), 8) === 0, "the lines are still those of the device's font");
-    window.FontFace = RealFont;
-    expect(failed, "it went on without the font");
-    const nextTry = loadTextFonts([{ font: "caveat", words: "Żółć" }, text], true); // The later checks need both fonts.
-    expect(document.fonts.check(cssFont("caveat"), "Hi"), "letters that were there are gone during the next try");
-    await nextTry;
-    expect(document.fonts.check(cssFont("caveat"), "Żółć"), "the letters are still missing");
+    try {
+      await loadTextFonts([{ font: "caveat", words: "Hi" }]);
+      const text = { ...plain, font: "shantell-sans", words: "Łódź and a week by the sea with everyone", backing: backings[3]! } as const;
+      const canvas = () => new OffscreenCanvas(CANVAS.width, CANVAS.height).getContext("2d", { willReadFrequently: true })!;
+      const pixelsNow = (text: CollageText) => {
+        const context = canvas();
+        drawTexts(context, [text], CANVAS, { scale: 1, offsetX: 0, offsetY: 0 });
+        return context.getImageData(0, 0, CANVAS.width, CANVAS.height).data;
+      };
+      pixelsNow(text);
+      const failed = await loadTextFonts([{ font: "caveat", words: "Żółć" }, text]).then(() => false, () => true);
+      await document.fonts.load(cssFont("shantell-sans"), "sea").catch(() => undefined); // The file that can be read. Firefox fails for the other one here, too.
+      // The space can't be seen, but nothing is kept for these words.
+      expect(different(pixelsNow(text), pixelsNow({ ...text, words: `${text.words} ` }), 8) === 0, "the lines are still those of the device's font");
+      window.FontFace = RealFont;
+      expect(failed, "it went on without the font");
+      const nextTry = loadTextFonts([{ font: "caveat", words: "Żółć" }, text], true); // The later checks need both fonts.
+      expect(document.fonts.check(cssFont("caveat"), "Hi"), "letters that were there are gone during the next try");
+      await nextTry;
+      expect(document.fonts.check(cssFont("caveat"), "Żółć"), "the letters are still missing");
+    } finally {
+      window.FontFace = RealFont; // The later checks need it.
+    }
   },
   "texts: one that was drawn before its font was there gets new lines when it is": async () => {
     const text = { ...plain, font: "pacifico", words: "Two weeks by the sea with everyone we love", backing: backings[1]! } as const;
@@ -192,7 +197,9 @@ export const textChecks: Record<string, () => Promise<void>> = {
       source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(larger), width), 0, 0);
       const context = new OffscreenCanvas(CANVAS.width * small, CANVAS.height * small).getContext("2d", { willReadFrequently: true })!;
       context.imageSmoothingQuality = "high";
-      context.drawImage(source, 0, 0, context.canvas.width, context.canvas.height);
+      const picture = source.transferToImageBitmap();
+      drawShrunk(picture, large / small, (from) => context.drawImage(from, 0, 0, context.canvas.width, context.canvas.height));
+      picture.close();
       const count = different(context.getImageData(0, 0, context.canvas.width, context.canvas.height).data, smaller, 90);
       expect(count < (isChromium ? 1000 : 3000), `at ${small} and ${large}, ${count} pixels differ`);
     }
