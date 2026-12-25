@@ -1742,6 +1742,7 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
   await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 4));
   await twoFrames();
   for (let i = 0; i < 2; i++) await page.locator("#photo-size").click();
+  await twoFrames();
   await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
   await twoFrames();
   const before = photoNumber(await nameInMiddle(page));
@@ -1763,6 +1764,17 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
   await page.setViewportSize({ width: 390, height: 844 });
   await twoFrames();
   expect(Math.abs(photoNumber(await nameInMiddle(page)) - beforeLow), "after a very low window").toBeLessThan(7);
+
+  // And when only the height is another one, as far as it goes.
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const middle = () => list(page).evaluate((element) => element.scrollTop + element.clientHeight / 2);
+  const beforeHeight = await middle();
+  for (const height of [560, 844, 700, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await twoFrames();
+    expect(Math.abs(await middle() - beforeHeight), `${height} px high`).toBeLessThan(60); // Half a row.
+  }
 
   // At the start, it stays there.
   await list(page).evaluate((element) => element.scrollTo(0, 0));
