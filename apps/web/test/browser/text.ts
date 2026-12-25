@@ -158,6 +158,33 @@ export const textChecks: Record<string, () => Promise<void>> = {
       seen.push(letters);
     }
   },
+  "zz texts": async () => {
+    const out: string[] = [];
+    const worker = new Worker(new URL("./text-worker.ts", import.meta.url), { type: "module" });
+    for (const text of mixedTexts) {
+      const pixels = await new Promise<Uint8ClampedArray>((resolve) => { worker.onmessage = ({ data }) => resolve(data); worker.postMessage({ texts: [text], canvas: CANVAS }); });
+      const page = await drawn([text]);
+      const [a, b] = [inkOf(pixels), inkOf(page)];
+      out.push(`${text.font} ${text.backing.kind} turned ${text.angle}: worker and page differ in ${different(pixels, page, 1)} by over 1, ${different(pixels, page, 40)} by over 40, ${different(pixels, page, 120)} by over 120; ink ${Object.values(a)} and ${Object.values(b)}; scales: ${await (async () => { const [small, large] = [page, await drawn([text], 2)]; const source = new OffscreenCanvas(2400, 1600); source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(large), 2400), 0, 0); const c = new OffscreenCanvas(1200, 800).getContext("2d", { willReadFrequently: true })!; c.imageSmoothingQuality = "high"; c.drawImage(source, 0, 0, 1200, 800); return different(c.getImageData(0, 0, 1200, 800).data, small, 90); })()}`);
+    }
+    worker.terminate();
+    for (const angle of [0, 90, 180, 270]) {
+      const text = { ...plain, words: "OXO", width: 0.5, angle, id: "z" } as const;
+      out.push(`OXO turned ${angle}: letters ${Object.values(inkOf(await drawn([text])))}, shadow ${Object.values(inkOf(await drawn([{ ...text, backing: backings[1]! }])))}`);
+    }
+    let [worst, by] = ["", 0]; const all: string[] = [];
+    for (const font of textFonts) for (const words of ["Wave ẤQ", "Wave", "Way\n\nat the sea\nfly"]) {
+      const text = { ...plain, font, words, size: 0.06, width: 0.5, backing: backings[0]!, align: "left" } as const;
+      const ink = inkOf(await drawn([text]));
+      const frames = wordFrames(text, CANVAS);
+      const [l, t, r, b] = [Math.min(...frames.map((f) => f.x - f.width / 2)), Math.min(...frames.map((f) => f.y - f.height / 2)), Math.max(...frames.map((f) => f.x + f.width / 2)), Math.max(...frames.map((f) => f.y + f.height / 2))];
+      const outs = [l - ink.left, t - ink.top, ink.right - r, ink.bottom - b].map((v) => v.toFixed(1));
+      all.push(`${font} ${JSON.stringify(words)} ${outs}`);
+    }
+    out.push(`ink outside the measured frame (left, top, right, bottom): ${all.join("; ")}`);
+    void worst; void by;
+    throw new Error(out.join("\n     "));
+  },
   "texts: a worker draws the same pixels as the page": async () => {
     const worker = new Worker(new URL("./text-worker.ts", import.meta.url), { type: "module" });
     try {

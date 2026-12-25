@@ -779,6 +779,105 @@ checks["shrinks a photo at most twice for the many tiles of a photomosaic"] = as
   expect(count <= 2, `it was shrunk ${count} times`);
 };
 
+
+/** Diagnosis: what differs, where, and which of the two is nearer to an exact average. */
+const lines4 = (p: Uint8ClampedArray, width: number, at: number, reach = 3) => { const y = Math.floor(at / width), x = at % width; const px = (X: number, Y: number) => [...p.slice((Y * width + X) * 4, (Y * width + X) * 4 + 3)].join("/"); return `across ${Array.from({ length: reach * 2 + 1 }, (_, i) => px(x - reach + i, y)).join(" ")} down ${Array.from({ length: reach * 2 + 1 }, (_, i) => px(x, y - reach + i)).join(" ")}`; };
+function edgeStats(picture: any, saved: Uint8ClampedArray, shown: Uint8ClampedArray, width: number, scale: number, tolerance: number): string {
+  let far = 0, nearEdge = 0, sumSaved = 0, sumShown = 0, outside = 0; const samples: number[] = []; const kinds: Record<string, number> = {};
+  const around = (x: number, y: number) => {
+    let best = Infinity, which = "";
+    for (let i = 0; i < picture.placements.length; i += 4) {
+      const [l, t, w, h] = [...picture.placements.slice(i, i + 4)].map((v: number) => v * scale) as [number, number, number, number];
+      if (x + 0.5 < l - 2 || x + 0.5 > l + w + 2 || y + 0.5 < t - 2 || y + 0.5 > t + h + 2) continue;
+      for (const [name, off] of [["left", Math.abs(x + 0.5 - l)], ["right", Math.abs(x + 0.5 - l - w)], ["top", Math.abs(y + 0.5 - t)], ["bottom", Math.abs(y + 0.5 - t - h)]] as const) if (off < best) [best, which] = [off, `${name} of ${i / 4}`];
+    }
+    return [best, which] as const;
+  };
+  for (let i = 0; i < saved.length; i += 4) {
+    const off = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(saved[i + c]! - shown[i + c]!)));
+    if (off <= tolerance) continue;
+    far++; const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+    const [best, which] = around(x, y); if (best <= 1) nearEdge++;
+    kinds[which] = (kinds[which] ?? 0) + 1;
+    let isOut = false;
+    for (let c = 0; c < 4; c++) { let lo = 255, hi = 0; for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) { const v = shown[i + c + (dy * width + dx) * 4]; if (v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } if (saved[i + c]! < lo - 6 || saved[i + c]! > hi + 6) isOut = true; }
+    if (isOut) outside++;
+    if (samples.length < 400) samples.push(i / 4);
+  }
+  const top = Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => `${k}: ${n}`).join(", ");
+  const some = [0.1, 0.5, 0.9].map((f) => samples[Math.floor(samples.length * f)]!).filter((v) => v !== undefined);
+  return `${far} over ${tolerance}, ${nearEdge} within 1 px of an edge, ${outside} outside what is around on screen; ${top}\n       ${some.map((at) => `${at % width},${Math.floor(at / width)} saved ${lines4(saved, width, at)}\n         shown ${lines4(shown, width, at)}`).join("\n       ")}`;
+}
+checks["zz grid"] = async () => {
+  const out: string[] = [];
+  for (const [layout, scale] of [[{ kind: "grid", columns: 3 }, 0.5], [{ kind: "grid", columns: 3 }, 1], [{ kind: "mosaic", seed: 3 }, 1]] as const) {
+    const picture = await pictureOf({ layout, gap: 13.3, cornerRadius: 0 });
+    const { width } = pictureSize(picture.collage, scale);
+    const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
+    out.push(`${layout.kind} ${scale}: placements ${[...picture.placements.slice(0, 8)].map((v) => (v * scale).toFixed(2))}; ${edgeStats(picture, saved, shown, width, scale, 40)}`);
+  }
+  throw new Error(out.join("\n     "));
+};
+checks["zz borders"] = async () => {
+  const out: string[] = [];
+  const bordered = await borderedPhotos;
+  for (const [count, scale] of [[60, 0.5], [400, 1]] as const) {
+    const all = Array.from({ length: count }, (_, i) => bordered[i % bordered.length]!);
+    const collage: Collage = { canvas: CANVAS, layout: { kind: "justified", rows: "auto" }, margin: 20, gap: 3, cornerRadius: 0, background: [1, 1, 1, 1] };
+    const picture = { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage) };
+    const { width } = pictureSize(collage, scale);
+    const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
+    // An exact average of the original under each pixel that is wholly inside of a photo.
+    const sources = await Promise.all(bordered.map(async ({ file }) => { const b = await create(file); const c = new OffscreenCanvas(b.width, b.height).getContext("2d")!; c.drawImage(b, 0, 0); return c.getImageData(0, 0, b.width, b.height); }));
+    let [n, offSaved, offShown, farSaved, farShown] = [0, 0, 0, 0, 0];
+    for (let i = 0; i < 40; i++) {
+      const source = sources[i % 3]!; const [l, t, w, h] = [...picture.placements.slice(i * 4, i * 4 + 4)].map((v) => v * scale) as [number, number, number, number];
+      const k = Math.min(source.width / w, source.height / h); const [cx, cy] = [(source.width - w * k) / 2, (source.height - h * k) / 2];
+      for (let y = Math.ceil(t) + 1; y < Math.floor(t + h) - 1; y++) for (let x = Math.ceil(l) + 1; x < Math.floor(l + w) - 1; x++) {
+        const [x0, x1, y0, y1] = [cx + (x - l) * k, cx + (x + 1 - l) * k, cy + (y - t) * k, cy + (y + 1 - t) * k];
+        let [sum, area] = [0, 0];
+        for (let Y = Math.floor(y0); Y < y1; Y++) for (let X = Math.floor(x0); X < x1; X++) { const a = (Math.min(X + 1, x1) - Math.max(X, x0)) * (Math.min(Y + 1, y1) - Math.max(Y, y0)); sum += a * (source.data[(Math.min(Y, source.height - 1) * source.width + Math.min(X, source.width - 1)) * 4] ?? 0); area += a; }
+        const exact = sum / area; const at = (y * width + x) * 4; const [a, b] = [Math.abs(saved[at]! - exact), Math.abs(shown[at]! - exact)];
+        n++; offSaved += a; offShown += b; if (a > 40) farSaved++; if (b > 40) farShown++;
+      }
+    }
+    out.push(`${count} at ${scale}: ${n} pixels, saved off by ${(offSaved / n).toFixed(1)} (${farSaved} over 40), screen off by ${(offShown / n).toFixed(1)} (${farShown} over 40); first ${[...picture.placements.slice(0, 4)].map((v) => (v * scale).toFixed(2))}; ${edgeStats(picture, saved, shown, width, scale, 40)}`);
+  }
+  throw new Error(out.join("\n     "));
+};
+checks["zz shrinks"] = async () => {
+  // How far each way of shrinking is from an exact average, in red.
+  const { file } = (await borderedPhotos)[0]!; const bitmap = await create(file); const out: string[] = [];
+  for (const [w, h] of [[90, 60], [45, 30], [30, 20], [200, 133]] as const) {
+    const ways: Record<string, (() => Promise<CanvasImageSource>) | undefined> = {};
+    const on = (quality: ImageSmoothingQuality, isRead: boolean, halves = false) => async () => {
+      let from: ImageBitmap | OffscreenCanvas = bitmap;
+      while (halves && from.width / w > 2) { const c: OffscreenCanvas = new OffscreenCanvas(Math.ceil(from.width / 2), Math.ceil(from.height / 2)); const x = c.getContext("2d", { willReadFrequently: isRead })!; x.imageSmoothingQuality = quality; x.drawImage(from, 0, 0, from.width / 2, from.height / 2); from = c; }
+      const c = new OffscreenCanvas(w, h); const x = c.getContext("2d", { willReadFrequently: isRead })!; x.imageSmoothingQuality = quality; x.drawImage(from, 0, 0, w, h); return c; };
+    for (const q of ["low", "medium", "high"] as const) for (const r of [true, false]) ways[`${q}${r ? " in memory" : ""}`] = on(q, r);
+    ways["high halved"] = on("high", true, true);
+    ways["bitmap high"] = () => createImageBitmap(bitmap, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+    const c0 = new OffscreenCanvas(900, 600).getContext("2d")!; c0.drawImage(bitmap, 0, 0); const src = c0.getImageData(0, 0, 900, 600).data; const k = 900 / w, kv = 600 / h;
+    for (const [name, make] of Object.entries(ways)) {
+      const c = new OffscreenCanvas(w, h).getContext("2d")!; c.drawImage(await make!(), 0, 0); const got = c.getImageData(0, 0, w, h).data; let [sum, far] = [0, 0];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let [s, a] = [0, 0]; for (let Y = Math.floor(y * kv); Y < (y + 1) * kv && Y < 600; Y++) for (let X = Math.floor(x * k); X < (x + 1) * k && X < 900; X++) { const q = (Math.min(X + 1, (x + 1) * k) - Math.max(X, x * k)) * (Math.min(Y + 1, (y + 1) * kv) - Math.max(Y, y * kv)); s += q * src[(Y * 900 + X) * 4]!; a += q; } const off = Math.abs(got[(y * w + x) * 4]! - s / a); sum += off; if (off > 40) far++; }
+      out.push(`${w}x${h} ${name}: off ${(sum / w / h).toFixed(1)}, ${far} over 40`);
+    }
+  }
+  throw new Error(out.join("\n     "));
+};
+checks["zz bright"] = async () => {
+  const out: string[] = [];
+  const { collage, ...turned } = await freeformPicture({ background: backgrounds.mesh!, photoStyle: styles["a sharp shadow and a border"]! });
+  for (const { name, adjustments } of photoLooks) for (const again of [false, true]) {
+    const picture = { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments };
+    const [a, b] = [again ? await drawn(picture, 1) : await drawnWithPageTiles(picture, 1), await drawn(picture, 1)];
+    const { count, most, at } = compare(a, b, 1);
+    out.push(`${name}${again ? ", the same way twice" : ""}: ${count} over 1, most ${most} at ${at % 1200},${Math.floor(at / 1200)}${most > 1 ? ` page ${lines4(a, 1200, at, 2)} worker ${lines4(b, 1200, at, 2)}` : ""}`);
+  }
+  throw new Error(out.join("\n     "));
+};
+
 window.drawWithoutGraphics = async (isStyled) => {
   const picture = await (isStyled ? styledPicture() : onlyBackground(backgrounds.mesh!));
   await drawn(picture, 0.5);
