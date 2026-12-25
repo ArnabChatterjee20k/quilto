@@ -45,6 +45,10 @@
           <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
+          <div id="collage-file" hidden>
+            <p>To go on later or on another computer, save the collage itself, with all its photos.</p>
+            <button type="button" id="save-collage-file">Save collage file</button>
+          </div>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -62,6 +66,15 @@
             <button type="button" id="leave-anyway" class="quiet">Leave anyway</button>
             <button type="button" id="stay" class="primary"></button>
           </div>
+        </ui-dialog-content>
+      </ui-dialog>
+      <ui-dialog id="open-file-dialog">
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content aria-describedby="open-file-text" hidden>
+          <ui-dialog-title id="open-file-title"></ui-dialog-title>
+          <p id="open-file-text"></p>
+          <ui-progress aria-label="Opening the collage" value="0" max="1"><ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track></ui-progress>
+          <div class="dialog-buttons"><button type="button" id="stop-opening-file" class="primary"></button></div>
         </ui-dialog-content>
       </ui-dialog>
     </header>
@@ -174,6 +187,7 @@
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
+          <button type="button" id="open-collage-file" hidden>Open a collage file</button>
         </div>
         <section id="kept-collages" aria-labelledby="kept-collages-title" hidden>
           <h2 id="kept-collages-title">Your collages</h2>
@@ -907,5 +921,6 @@
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
     <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
+    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
   </body>
 </html>
