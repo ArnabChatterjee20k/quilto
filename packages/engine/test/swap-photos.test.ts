@@ -5,7 +5,7 @@ import { partOfAllowedTime } from "./timing.ts";
 
 const layouts: readonly Layout[] = [
   { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: "auto" }, { kind: "masonry", columns: 3 },
-  { kind: "mosaic", seed: 3 }, { kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "scatter" },
+  { kind: "mosaic", seed: 3 }, { kind: "feature", at: "corner" }, { kind: "feature", at: "center" }, { kind: "feature", at: "spread", large: 3, size: 60 }, { kind: "feature", at: "spread", large: 3, size: 100 }, { kind: "scatter" },
 ];
 const canvases = [{ width: 2400, height: 1600 }, { width: 2160, height: 2160 }, { width: 1080, height: 1920 }];
 const shapes = [4 / 3, 3 / 4, 3 / 2, 2 / 3, 1, 3 / 4, 4 / 3, 16 / 9, 9 / 16];
@@ -83,7 +83,9 @@ it("fits the cells to the photos, so that a swap cuts little more than usual", (
           }
         }
     cropped.sort((a, b) => a - b);
-    expect(cropped[cropped.length >> 1], JSON.stringify(layout)).toBeLessThan(0.33);
+    // Large photos of another size are fitted a little less, so that they don't push small ones away.
+    const hasOtherSize = layout.kind === "feature" && layout.size !== undefined;
+    expect(cropped[cropped.length >> 1], JSON.stringify(layout)).toBeLessThan(hasOtherSize ? 0.35 : 0.33);
   }
 });
 
