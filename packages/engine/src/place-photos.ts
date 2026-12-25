@@ -1,5 +1,5 @@
 import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
-import type { Collage, Layout, Photo, Placements, TilePlacements } from "./collage.ts";
+import type { Collage, Layout, Photo, Placements, TilePlacements, TitleRoom, TitleStrip } from "./collage.ts";
 import { featureInPlaces, largeSizesIn } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
@@ -28,16 +28,18 @@ export function placeLayout(photos: readonly Photo[], collage: Collage): TilePla
   return { photoIds: photos.map((photo) => photo.id), placements, angles };
 }
 
-/** The canvas without its margin and the strip for a title. */
+/** The canvas without its margin and the strips for texts. */
 export function areaForPhotos({ canvas, margin: asked, titleRoom }: Collage): Area {
   const [canvasWidth, canvasHeight] = [usableCanvasSide(canvas.width), usableCanvasSide(canvas.height)];
   const margin = usableMargin(asked, canvasWidth, canvasHeight);
-  const titleHeight = titleRoom ? usableTitleHeight(titleRoom.height, canvasHeight - margin * 2) : 0;
-  return {
-    x: margin, y: titleRoom?.side === "top" ? margin + titleHeight : margin,
-    width: canvasWidth - margin * 2, height: canvasHeight - margin * 2 - titleHeight,
-  };
+  const { top, bottom } = stripsOf(titleRoom);
+  const topHeight = usableTitleHeight(top?.height ?? 0, canvasHeight - margin * 2);
+  const bottomHeight = usableTitleHeight(bottom?.height ?? 0, canvasHeight - margin * 2, topHeight);
+  return { x: margin, y: margin + topHeight, width: canvasWidth - margin * 2, height: canvasHeight - margin * 2 - topHeight - bottomHeight };
 }
+
+const stripsOf = (room: TitleRoom | undefined): { readonly top?: TitleStrip | undefined; readonly bottom?: TitleStrip | undefined } =>
+  room?.side === "top" ? { top: room, bottom: room.other } : { top: room?.other, bottom: room };
 
 /** Computes every photo's rectangle, before it is turned. Pure: the same input always gives the same result. */
 export function placePhotos(photos: readonly Photo[], collage: Collage): Placements {
@@ -76,8 +78,9 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
   }
   if (layout.kind !== "grid") {
     if (layout.kind === "scatter") {
-      const within = (inset: number) => scatterPhotos(photos, shape, margin, titleRoom?.side === "top" ? top + inset : top, width, height - inset);
-      return titleRoom?.keepsCornersOut && titleRoom.height > 0 ? withoutCornersIn(titleRoom.side, titleRoom.side === "top" ? top : top + height, within) : within(0);
+      const strips = stripsOf(titleRoom);
+      const edgeOf = (strip: TitleStrip | undefined, edge: number) => (strip?.keepsCornersOut && strip.height > 0 ? edge : undefined);
+      return withoutCornersIn(edgeOf(strips.top, top), edgeOf(strips.bottom, top + height), (above, below) => scatterPhotos(photos, shape, margin, top + above, width, height - above - below));
     }
     const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)
       : layout.kind === "feature" ? featureInPlaces(photos, layout, room)
@@ -114,19 +117,20 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
 /** Changing the height changes the turns a little, so what hangs over is measured again. After that, less is left than can be seen. */
 const MOST_MEASURED = 4;
 
-/** The photos in a lower area, so that none hangs over `edge`, where a title begins. */
-function withoutCornersIn(side: "top" | "bottom", edge: number, within: (inset: number) => TurnedPlacements): TurnedPlacements {
-  let turned = within(0);
-  for (let [i, inset] = [0, 0]; i < MOST_MEASURED; i++) {
-    const over = hangingOver(turned, side, edge);
-    if (over <= 0) break;
-    turned = within((inset += over));
+/** The photos in a lower area, so that none hangs over the edges where texts begin. Over an edge that isn't given they can hang. */
+function withoutCornersIn(top: number | undefined, bottom: number | undefined, within: (above: number, below: number) => TurnedPlacements): TurnedPlacements {
+  let turned = within(0, 0);
+  for (let [i, above, below] = [0, 0, 0]; i < MOST_MEASURED; i++) {
+    const [overTop, overBottom] = [hangingOver(turned, "top", top), hangingOver(turned, "bottom", bottom)];
+    if (overTop <= 0 && overBottom <= 0) break;
+    turned = within((above += Math.max(0, overTop)), (below += Math.max(0, overBottom)));
   }
   return turned;
 }
 
-/** How far the corner that reaches farthest is beyond the edge. */
-function hangingOver({ placements, angles }: TurnedPlacements, side: "top" | "bottom", edge: number): number {
+/** How far the corner that reaches farthest is beyond the edge, if there is one. */
+function hangingOver({ placements, angles }: TurnedPlacements, side: "top" | "bottom", edge: number | undefined): number {
+  if (edge === undefined) return 0;
   let most = -Infinity;
   for (let i = 0; i < angles.length; i++) {
     const [, y, width, height] = placements.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];

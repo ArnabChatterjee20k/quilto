@@ -10,12 +10,13 @@ import type { Place } from "./text-dragging.ts";
 import { isUnderText } from "./covered-sticker.ts";
 import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
-import { textsOf } from "./collage-choices.ts";
+import { textsOf, titlesIn } from "./collage-choices.ts";
+import type { CollageChoices } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, placeForSticker, placeForText } from "./text-place.ts";
 import type { TakenAreas } from "./text-place.ts";
 import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
-import { asTitle, coloredTitle, coveredByApps, placeTitle, withoutStrip } from "./title-strip.ts";
+import { asTitle, coveredByApps, heightOfStrip, leaveHalfForPhotos, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
 import { lookWhereItLands } from "./unreadable-texts.ts";
@@ -50,6 +51,8 @@ const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, ba
 
 /** The first text is mostly a title, and later ones say more. */
 const NEXT_SIZE = 0.06;
+/** For three lines beside the photos, such as when, where and what to bring. */
+const DETAILS_SIZE = 0.045;
 
 /** The collage as it is on screen. */
 export interface ShownCollage {
@@ -74,15 +77,17 @@ const isSticker = (thing: Thing): thing is CollageSticker => "drawing" in thing;
 export interface TextPicking extends PhotoCommands {
   /** Also a new one without words, which is not in the collage yet. */
   readonly picked: CollageText | undefined;
+  /** In the size that was chosen for it. Beside the photos it can be drawn smaller, and is larger again once there is room. */
+  asChosen(text: CollageText): CollageText;
   readonly pickedSticker: CollageSticker | undefined;
   /** A text covers a part of the picked sticker. */
   readonly isStickerUnderText: boolean;
-  /** A new title without words, as it is shown. The photos make room for it already. */
+  /** A new title or text beside the photos without words, as it is shown. The photos make room for it already. */
   readonly waitingTitle: CollageText | undefined;
   readonly isCarrying: boolean;
-  /** Picks a new text without words. Without any, it is gone when something else is picked. */
+  /** Picks a new text without words. Without any, it is gone when something else is picked. The first one after a title goes to the strip at the bottom, if photos keep enough room. */
   add(): void;
-  /** The same for the title, in a strip of its own. In Freeform photos make no room, so there it is a text at the top. */
+  /** The same for the title, in a strip at the top. In Freeform photos make no room, so there it is a text at the top. */
   addTitle(): void;
   /** Adds a sticker and picks it. Does nothing when there are as many as fit. */
   addSticker(drawing: StickerDrawingId): void;
@@ -136,7 +141,7 @@ export function createTextPicking(
   let drawnFor: readonly unknown[] = [];
   let fontsFor: readonly unknown[] = [];
 
-  const pickedText = () => (draft ? wordless(draft) : textsOf(editing.choices).find(({ id }) => id === pickedId));
+  const pickedText = () => (draft ? wordless(draft) : drawnTexts().find(({ id }) => id === pickedId));
   const pickedSticker = () => (draft ? undefined : editing.choices.stickers.find(({ id }) => id === pickedId));
   const hasRoom = (sticker: CollageSticker | undefined) => sticker !== undefined && stickerDrawings[sticker.drawing].room !== undefined;
   const picked = (): Thing | undefined => pickedText() ?? pickedSticker();
@@ -151,11 +156,30 @@ export function createTextPicking(
   }
 
   const withPlaceholders = new WeakMap<CollageText, CollageText>();
-  /** The new text with words to see. The same one until something changes. A title follows the margin and the background before it is in the collage, too. */
+  /** The new text with words to see. The same one until something changes. Beside the photos it has its place among the others there before it is in the collage, too. */
   function seenDraft(text: CollageText): CollageText {
-    let shownText = withPlaceholders.get(text);
-    if (!shownText) withPlaceholders.set(text, (shownText = { ...text, words: text.titleAt ? TITLE_PLACEHOLDER : PLACEHOLDER }));
-    return shownText.titleAt ? coloredTitle(placeTitle(shownText, shown.canvas, shown.margin).text, editing.choices.background) : shownText;
+    return text.titleAt ? textsOf(choicesWith(text)).at(-1)! : withPlaceholder(text);
+  }
+
+  function withPlaceholder(text: CollageText): CollageText {
+    if (!withPlaceholders.has(text)) withPlaceholders.set(text, { ...text, words: text.titleAt === "top" ? TITLE_PLACEHOLDER : PLACEHOLDER });
+    return withPlaceholders.get(text)!;
+  }
+
+  let lastWith: { readonly texts: readonly CollageText[]; readonly draft: CollageText; readonly all: readonly CollageText[] } | undefined;
+  function choicesWith(draft: CollageText): CollageChoices {
+    const { texts } = editing.choices;
+    if (lastWith?.texts !== texts || lastWith.draft !== draft) lastWith = { texts, draft, all: [...texts, withPlaceholder(draft)] };
+    return { ...editing.choices, texts: lastWith.all };
+  }
+
+  let withoutDraft: { readonly all: readonly CollageText[]; readonly texts: readonly CollageText[] } | undefined;
+  /** Without a new one that has no words yet. Others in its strip make room for it. */
+  function drawnTexts(): readonly CollageText[] {
+    if (!draft?.titleAt) return textsOf(editing.choices);
+    const all = textsOf(choicesWith(draft));
+    if (withoutDraft?.all !== all) withoutDraft = { all, texts: all.slice(0, -1) };
+    return withoutDraft.texts;
   }
 
   const frameOf = (thing: Thing) => (isSticker(thing) ? stickerFrame(thing, shown.canvas) : textFrame(seen(thing), shown.canvas));
@@ -167,7 +191,7 @@ export function createTextPicking(
   }
 
   function idAt(at: Point): string | undefined {
-    const things = [...editing.choices.stickers, ...textsOf(editing.choices), ...(draft ? [draft] : [])];
+    const things = [...editing.choices.stickers, ...drawnTexts(), ...(draft ? [draft] : [])];
     return things.findLast((thing) => {
       const box = boxOf(thing);
       const { x, y } = fromMiddle(box, at);
@@ -179,7 +203,7 @@ export function createTextPicking(
     const thing = picked();
     if (!thing) return undefined;
     const handle = handleAt(boxOf(thing), at, reach, canvas, isSticker(thing) ? "sticker" : "text");
-    // Its strip decides how wide and how straight a title is.
+    // Its strip decides how wide and how straight a text is.
     return !isSticker(thing) && thing.titleAt && handle && ["e", "w", "turn"].includes(handle) ? undefined : handle;
   }
 
@@ -236,10 +260,10 @@ export function createTextPicking(
   function moveTitle(to: TitleRoom["side"] | undefined): void {
     const text = pickedText();
     if (!text || text.titleAt === to) return;
-    change("Move title", to ? asTitle(text, to, editing.choices.background) : onPhotos(text));
+    change("Move text", to ? asTitle(text, to, editing.choices.background) : onPhotos(text));
   }
 
-  /** What changes when a title becomes a text like others. */
+  /** What changes when a text leaves its strip. */
   function onPhotos(title: CollageText): Partial<CollageText> {
     return { ...withoutStrip(title), titleAt: undefined, followsBackground: undefined, clearOfApps: undefined };
   }
@@ -281,7 +305,7 @@ export function createTextPicking(
         if (handle === "turn") return changePlace(thing, label, turnedText(thing, directionFrom(frame, { x, y }) - startDirection));
         if (handle && handle !== "n" && handle !== "s")
           return changePlace(thing, label, isSticker(thing) ? resizedSticker(thing, frame, shown.canvas, handle, x - from.x, y - from.y) : resizedText(thing, frame, shown.canvas, handle, x - from.x, y - from.y, narrowest));
-        // A title stays in its strip until the pointer leaves that.
+        // A text stays in its strip until the pointer leaves that.
         if (strip && y >= strip.top && y <= strip.bottom) {
           guides = [];
           return change(label, stored!);
@@ -298,7 +322,7 @@ export function createTextPicking(
   /** From the canvas's edge to the photos. */
   function stripOf(title: CollageText): { readonly top: number; readonly bottom: number } {
     const { height } = shown.canvas;
-    const high = placeTitle(title, shown.canvas, shown.margin).room.height + shown.margin;
+    const high = heightOfStrip(titlesIn(draft ? choicesWith(draft) : editing.choices)!.room, title.titleAt!) + shown.margin;
     return title.titleAt === "top" ? { top: 0, bottom: high } : { top: height - high, bottom: height };
   }
 
@@ -357,7 +381,9 @@ export function createTextPicking(
     pick(undefined);
     photos.unpick();
     const id = crypto.randomUUID();
+    const details = kind === "text" ? detailsUnderPhotos(id) : undefined;
     if (kind === "title") draft = { ...startingTitle, id, font: texts.at(-1)?.font ?? startingTitle.font };
+    else if (details) draft = details;
     else {
       const last = textsOf(editing.choices).at(-1);
       draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), size: texts.length > 0 ? NEXT_SIZE : startingText.size };
@@ -368,6 +394,16 @@ export function createTextPicking(
     }
     pickedId = id;
     requestFrame();
+  }
+
+  /** What the first text after a title starts as, so that an invitation has its title and its details beside the photos. */
+  function detailsUnderPhotos(id: string): CollageText | undefined {
+    const [title, ...others] = textsOf(editing.choices);
+    if (!title?.titleAt || others.length > 0 || editing.choices.isFreeform) return undefined;
+    const { font, color, backing, followsBackground } = title;
+    const details: CollageText = { ...startingTitle, id, titleAt: "bottom", size: DETAILS_SIZE, font, color, backing, followsBackground };
+    if (!followsBackground) delete (details as { followsBackground?: true }).followsBackground;
+    return leaveHalfForPhotos([title, withPlaceholder(details)], shown.canvas, shown.margin) ? details : undefined;
   }
 
   function startWithSticker(drawing: StickerDrawingId): void {
@@ -513,7 +549,7 @@ export function createTextPicking(
 
   function draw(view: View): void {
     // A photo that is being cropped is over everything.
-    const texts = photos.isCropping ? noTexts : textsOf(editing.choices);
+    const texts = photos.isCropping ? noTexts : drawnTexts();
     const stickers = photos.isCropping ? noStickers : editing.choices.stickers;
     drawing.hidden = texts.length === 0 && stickers.length === 0 && !draft;
     if (drawing.hidden) {
@@ -547,10 +583,14 @@ export function createTextPicking(
 
   return {
     get waitingTitle() {
-      return draft?.titleAt && withPlaceholders.get(draft);
+      return draft?.titleAt && withPlaceholder(draft);
     },
     get picked() {
       return pickedText();
+    },
+    asChosen(text) {
+      const chosen = text.titleAt && (draft?.id === text.id ? draft : editing.choices.texts.find(({ id }) => id === text.id));
+      return chosen ? { ...text, size: chosen.size } : text;
     },
     get pickedSticker() {
       return pickedSticker();

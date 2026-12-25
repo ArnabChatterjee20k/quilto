@@ -1,6 +1,6 @@
 import { arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
 import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
-import { collageFrom, titleIn } from "./collage-choices.ts";
+import { collageFrom, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
@@ -141,7 +141,7 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       return arrangementNow();
     },
     withPlacesFrom(before, after) {
-      if (!before.isFreeform || before.arrangement || isSame(withEarlyRooms(() => titleIn(before))?.room, titleIn(after)?.room)) return after;
+      if (!before.isFreeform || before.arrangement || isSame(withEarlyRooms(() => titlesIn(before))?.room, titlesIn(after)?.room)) return after;
       return { ...after, arrangement: layOut(before, now.photosOf(before)) };
     },
     get kept() {
