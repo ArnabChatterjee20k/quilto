@@ -14,6 +14,8 @@ const LOOK_AGAIN_MS = 100;
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
 const LAST_OPEN_ID = "last-open-collage";
+/** The copy that was just made. Only the page that starts for it says so. */
+const NEW_COPY_ID = "new-copy";
 
 declare global {
   interface Window {
@@ -25,7 +27,7 @@ declare global {
   }
 }
 
-export type OpenedWithPictures = OpenedCollage & { readonly pictures: readonly OpenedPicture[] };
+export type OpenedWithPictures = OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy: boolean };
 
 /** Keeps the collage in this browser, so it is still there after the tab was closed. A worker does all of it. */
 export interface CollageKeeping {
@@ -62,7 +64,7 @@ export interface CollageKeeping {
   /** Ends when everything is kept that can be, also what `isMoreComing` tells of. */
   whenKept(isMoreComing: () => boolean): Promise<void>;
   /** Starts the page again with this kept collage, or with a new one. */
-  leaveFor(collageId?: string): void;
+  leaveFor(collageId?: string, isNewCopy?: boolean): void;
   /** For the list of kept collages. `draw` draws the collage as it is now. */
   keepPicture(draw: () => Promise<Blob | undefined>): Promise<void>;
   readonly state: KeepingState;
@@ -88,6 +90,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let unwritten: CollageChoices | undefined;
   let written: CollageChoices | undefined;
   let opened: CollageChoices | undefined;
+  let newCopyId: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastChangeAt = -Infinity;
   let hasAskedToStay = false;
@@ -170,7 +173,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         onCopied({ hasNoRoom: false });
         onReadyToClose();
         show({ kind: "not kept" });
-        resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: isStillOpening, isStillOpening, pictures: [] });
+        resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: isStillOpening, isStillOpening, pictures: [], isNewCopy: false });
       };
       const openLate = (late: OpenedWithPictures) => {
         const show = onLate(late);
@@ -183,7 +186,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
         if (hasGivenUp) {
           if ("pictures" in data) pictures.push(...data.pictures);
-          else if ("opened" in data) openLate({ ...data.opened, pictures });
+          else if ("opened" in data) openLate({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
           return;
         }
         if ("isReading" in data || "isComing" in data || "pictures" in data) {
@@ -198,7 +201,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           clearTimeout(waiting);
           noteOpened(data.opened);
           noteOpen();
-          resolve({ ...data.opened, pictures });
+          resolve({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("others" in data) onOthers(data.others);
@@ -213,6 +216,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       let lastOpenId: string | undefined;
       try {
         wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
+        newCopyId = sessionStorage.getItem(NEW_COPY_ID);
+        sessionStorage.removeItem(NEW_COPY_ID);
         lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
       } catch {}
       ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined });
@@ -266,8 +271,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     },
     // One wait for all who ask, or they would take each other's answers.
     whenKept: (isMoreComing) => (untilKept ??= waitUntilKept(isMoreComing).finally(() => (untilKept = undefined))),
-    leaveFor(id = crypto.randomUUID()) {
+    leaveFor(id = crypto.randomUUID(), isNewCopy = false) {
       rememberId(id);
+      try {
+        if (isNewCopy) sessionStorage.setItem(NEW_COPY_ID, id);
+      } catch {} // Turned off. Then nothing says that it is the copy.
       noteOpen(true);
       location.reload();
     },

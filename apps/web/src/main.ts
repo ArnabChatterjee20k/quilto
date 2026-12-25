@@ -893,15 +893,15 @@ async function copyCollage(id: string, name: string): Promise<void> {
   opensCopy = true;
   const copy = await keeping.copyOther(id);
   if (!copy.id) announce(keepingNotes.showNotCopied(name, copy.hasNoRoom));
-  else if (opensCopy && document.body.hasAttribute("data-empty") && !isMoreComing()) void leave(() => goTo(copy.id));
+  else if (opensCopy && document.body.hasAttribute("data-empty") && !isMoreComing()) void leave(() => goTo(copy.id, true));
   else announce(`The copy of ${name} is in “Your collages”`);
 }
 
 /** To a kept collage, or to a new one. The page starts again, so nothing of this one can get into the other. */
-function goTo(collageId?: string): void {
+function goTo(collageId?: string, isNewCopy = false): void {
   isLeaving = true; // The person was asked already.
   askBeforeLosing();
-  keeping.leaveFor(collageId);
+  keeping.leaveFor(collageId, isNewCopy);
 }
 
 function stepBack(): void {

@@ -2699,6 +2699,21 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
   }
 });
 
+test("on the smallest phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340]] as const) {
+    await page.setViewportSize({ width, height });
+    const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
+      const { left, right, top, bottom } = choice.getBoundingClientRect();
+      return ![left + 2, right - 2].every((x) => [top + 6, bottom - 6].every((y) => choice.contains(document.elementFromPoint(x, y))));
+    }).map(({ textContent }) => textContent));
+    await expect.poll(covered, `${width} x ${height}`).toEqual([]);
+    for (const preset of await page.locator("#preset-strip canvas").all().then((all) => all.slice(0, 2))) await expect(preset).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("radio", { name: "Large photos" })).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test("on the smallest phones held sideways, the number of photos and the size lie over no button", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
