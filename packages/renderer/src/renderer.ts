@@ -125,7 +125,6 @@ export interface Renderer {
    * under the photos of one level of `stackLevels`: on level 0 the background, and on each level its shadows and frames.
    * The rest is left clear. So start with level 0, and on each level lay this over the picture and then the level's
    * photos, each in its `photoArea`. No thumbnails are needed.
-   * What the element shows beyond the canvas is not cut off.
    */
   drawUnderPhotos(level: number): void;
   readonly stats: RendererStats;
