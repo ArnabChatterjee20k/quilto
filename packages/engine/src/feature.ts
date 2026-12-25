@@ -237,12 +237,14 @@ function searchFor(photos: readonly Photo[], layout: FeatureLayout, shapes: Shap
   const collage = collageOf(photos, layout, shapes);
   const known = lastSearches.get(collage);
   lastSearches.delete(collage);
-  const steps = known ? undefined : findSizes(photos, layout, shapes);
+  let steps = known ? undefined : findSizes(photos, layout, shapes);
   const search: SizeSearch = known ?? {
     photoCount: photos.length, found: undefined,
     goOn() {
       const { done, value } = steps!.next();
-      if (done) this.found = value;
+      if (!done) return;
+      this.found = value;
+      steps = undefined; // It holds everything that was tried.
     },
   };
   let photoCount = search.photoCount;
