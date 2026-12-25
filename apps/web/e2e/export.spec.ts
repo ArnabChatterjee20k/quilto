@@ -328,11 +328,11 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
 
 for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half see-through image", "#f7e393"]] as const)
   test(`the ${kind} in the background has its colors in the margin, on the screen and in the saved picture`, async ({ page, browserName }) => {
-    test.slow(browserName === "firefox"); // A screenshot can take it 5 seconds on GitHub's Macs.
+    test.slow(browserName === "firefox"); // On GitHub's Macs, without a graphics card, it needs seconds to blur the photo.
     await choose(page, await generatePhotos(page, [{ name: "red.jpg", width: 1600, height: 1200, color: "#d02020" }]));
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     await page.getByRole("radio", { name: kind === "photo" ? "Photo" : "Image", exact: true }).click();
-    if (kind === "photo") await page.locator("#background-choices input").first().check();
+    if (kind === "photo") await page.locator("#background-choices input").first().check({ timeout: 20_000 });
     else {
       const png = await page.evaluate((color) => {
         const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
