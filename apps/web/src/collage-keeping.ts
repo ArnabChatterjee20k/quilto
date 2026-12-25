@@ -12,6 +12,7 @@ const ANSWER_MS = 6000;
 const LONG_WAIT_MS = 55_000;
 const READ_MS = 20_000;
 const LOOK_AGAIN_MS = 100;
+const IS_WEBKIT = navigator.vendor.startsWith("Apple");
 /** The collage to open after a reload. Survives that, but is this tab's own. */
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
@@ -182,9 +183,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       };
       const wait = () => {
         goOnWithout(true);
-        const wasUsed = lastOpenId !== undefined;
-        show({ kind: "not kept", waiting: { wasUsed, isLong: false } });
-        setTimeout(() => canStillAnswer && show({ kind: "not kept", waiting: { wasUsed, isLong: true } }), LONG_WAIT_MS);
+        const waiting = { wasUsed: lastOpenId !== undefined, quittingHelps: IS_WEBKIT && !window.smallCopies }; // The desktop app is no browser.
+        show({ kind: "not kept", waiting: { ...waiting, isLong: false } });
+        setTimeout(() => canStillAnswer && show({ kind: "not kept", waiting: { ...waiting, isLong: true } }), LONG_WAIT_MS);
         resolve({ ...nothing, hasFailed: true, isStillOpening: true });
       };
       const breakDown = () => {

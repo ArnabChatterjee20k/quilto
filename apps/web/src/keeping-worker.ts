@@ -114,8 +114,11 @@ export type KeepingState =
    * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
   | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
-  /** Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before. */
-  | { readonly kind: "not kept"; readonly waiting?: { readonly wasUsed: boolean; readonly isLong: boolean } };
+  /**
+   * Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before,
+   * `quittingHelps` when quitting the browser usually makes the storage answer again.
+   */
+  | { readonly kind: "not kept"; readonly waiting?: { readonly wasUsed: boolean; readonly isLong: boolean; readonly quittingHelps: boolean } };
 
 /** Someone who removes a photo by mistake undoes it soon. Then nothing has to be copied again. */
 const REMOVE_AFTER_MS = 60_000;

@@ -159,8 +159,8 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
 
 function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>): string {
   if (state.kind === "not kept" && state.waiting) {
-    const { wasUsed, isLong } = state.waiting;
-    if (isLong) return `The storage on this device still doesn’t answer.${wasUsed ? " Your last collage can’t be opened right now, but nothing of it was overwritten." : ""} What you make now is only in this window, so save the picture before you close it.`;
+    const { wasUsed, isLong, quittingHelps } = state.waiting;
+    if (isLong) return `The storage on this device still doesn’t answer.${wasUsed ? " Your last collage can’t be opened right now, but nothing of it was overwritten." : ""} What you make now is only in this window, so save the picture before you close it.${quittingHelps ? " Quit your browser completely and open it again. That usually helps." : ""}`;
     return wasUsed
       ? "The storage on this device doesn’t answer, so your last collage can’t be shown yet. Quilto goes on waiting, and overwrites nothing. Photos you add are kept once it answers. Until then they are only in this window."
       : "The storage on this device doesn’t answer yet. Photos you add are kept once it does. Until then they are only in this window, so save the picture before you close it.";

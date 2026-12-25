@@ -1362,13 +1362,16 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     expect(await differentPart(page, shown, await screenshotOf(page))).toBeLessThan(0.005);
   });
 
-  test("after a minute it is said that the last collage can't be opened now, and a late answer still counts", async ({ page }) => {
-    await page.addInitScript(() => {
+  for (const vendor of ["Google Inc.", "Apple Computer, Inc."]) test(`after a minute it is said that the last collage can't be opened now, and a late answer still counts, in a browser of ${vendor}`, async ({ page }) => {
+    await page.addInitScript((vendor) => {
+      Object.defineProperty(navigator, "vendor", { get: () => vendor });
       const { setTimeout } = window;
       window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => setTimeout(run, ms === 55_000 ? 1500 : ms, ...args)) as typeof window.setTimeout;
-    });
+    }, vendor);
     const answer = await openSlowly(page);
     await expect(page.locator("#kept-note")).toContainText("Your last collage can’t be opened right now, but nothing of it was overwritten.");
+    // Measured in WebKit only, whose storage can hang until the browser is quit.
+    await expect(page.locator("#kept-note")).toContainText(vendor.startsWith("Apple") ? /before you close it\. Quit your browser completely and open it again\. That usually helps\./ : /before you close it\.(?! ?Quit)/);
     await answer();
     await expectPhotos(page, 3);
     await expect(page.locator("#kept-note")).toBeHidden();
