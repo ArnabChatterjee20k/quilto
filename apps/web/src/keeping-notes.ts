@@ -36,8 +36,8 @@ export interface KeepingNotes {
   noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
   showClosing(hasPhotos: boolean): string;
-  /** After files were added again. `incomplete` are names of photos that are still small copies. Returns what to announce. */
-  showCompleted(count: number, incomplete: readonly string[]): string;
+  /** After files were added again. `incomplete` are names of photos that are still small copies, `hidden` of those that can't be shown at all. Returns what to announce. */
+  showCompleted(count: number, incomplete: readonly string[], hidden: readonly string[]): string;
 }
 
 export function createKeepingNotes(keepFocus: (change: () => void) => void): KeepingNotes {
@@ -168,15 +168,15 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       goAfter(KEPT_MESSAGE_S);
       return words;
     },
-    showCompleted(count, incomplete) {
+    showCompleted(count, incomplete, hidden) {
       isAboutOpening = true;
-      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}`;
-      say(text, incomplete);
+      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}${hidden.length > 0 ? ` ${hiddenText(hidden.length, "still ")}` : ""}`;
+      say(text, [...incomplete, ...hidden]);
       return text;
     },
     showFailed: (otherCount, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount, hasFailed: true }, problem),
     showUnreadable(names) {
-      const text = `${photos(names.length)} can’t be shown now. ${names.length === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
+      const text = hiddenText(names.length);
       isAboutOpening = true;
       say(note.hidden ? text : `${element("kept-note-text").textContent} ${text}`, note.hidden ? names : [...shownNames, ...names]);
       return text;
@@ -245,6 +245,8 @@ function smallCopiesIn({ smallPhotoCount: count, hasSmallImage }: Extract<Keepin
   const aboutPhotos = `Only a small copy of ${photos(count)} is kept. Add the same files again to complete ${count === 1 ? "it" : "them"}.`;
   return [count > 0 && aboutPhotos, hasSmallImage && "The background image is not kept in full. Choose it again before you export."].filter(Boolean).join(" ");
 }
+
+const hiddenText = (count: number, still = "") => `${photos(count)} ${still}can’t be shown now. ${count === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
 
 function photos(count: number): string {
   return count === 1 ? "1 photo" : `${numbers.format(count)} photos`;

@@ -1049,7 +1049,11 @@ function finishPhotos(completedIds: readonly string[]): void {
   requestFrame();
   sharperPhotos.tryAgain();
   backgroundPictures.showAgain();
-  announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
+  const { photoIds } = editing.choices;
+  const visible = new Set(library.photosOf(photoIds).map(({ id }) => id));
+  const incomplete = photoIds.filter((id) => visible.has(id) && isStandIn(library.fileOf(id)));
+  const namesOf = (ids: readonly string[]) => ids.map((id) => library.fileOf(id).name);
+  announce(keepingNotes.showCompleted(completedIds.length, namesOf(incomplete), namesOf(photoIds.filter((id) => !visible.has(id)))));
 }
 
 /** Whether files are being opened that will be in the collage. What comes back is stored already. */

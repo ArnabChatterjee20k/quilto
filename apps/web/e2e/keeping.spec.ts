@@ -2898,6 +2898,22 @@ for (const areGone of [false, true]) test(`files that are added while their phot
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
+test("when only some photos that can't be shown are complete again, the others aren't said to have small copies", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await kept(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
+  await page.locator("#choose-photos").setInputFiles(paths.slice(0, 1));
+  await expect(page.locator("#kept-note")).toContainText("1 photo is complete again. 1 photo still can’t be shown now. It stays kept, and the next visit tries again.");
+  await expect(page.locator("#kept-note")).not.toContainText("small copy");
+});
+
 test("photos stay the same ones for the page when their small copies are made again in a visit that can't read them", async ({ page }) => {
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
