@@ -65,7 +65,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   await previewsDrawn(page); // Until then, the first picture can take long.
   await expectPhotoColors(page, colors, {}, sizes);
   for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["Large photos", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
-    await page.getByRole("radio", { name }).click();
+    await page.getByRole("radio", { name, exact: true }).click();
     await expectPhotoColors(page, colors, { layout }, sizes);
   }
 });
@@ -1382,7 +1382,7 @@ test("the rows and columns sliders show the number drawn", async ({ page }) => {
   await columns.press("End");
   await expect(page.locator("#count ui-slider-value")).toHaveText("5");
   await expectPhotoColors(page, colors.slice(0, 11), { layout: { kind: "grid", columns: 5 } });
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await expect(columns).toBeHidden();
 });
 
@@ -1504,7 +1504,7 @@ test("in Columns, exactly the two swapped photos trade places, and stay so", asy
   const swapped = colors.slice(0, 9).with(6, colors[7]!).with(7, colors[6]!);
   await expectPhotoColors(page, swapped, inColumns, sizes);
 
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await page.getByRole("radio", { name: "Columns" }).click();
   await expectPhotoColors(page, swapped, inColumns, sizes);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");

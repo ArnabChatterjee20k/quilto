@@ -11,6 +11,8 @@ export interface CaptionedPhotos {
   readonly isTextPicked: boolean;
   /** In the order of the collage. */
   readonly ids: readonly string[];
+  /** No captions are shown in a photomosaic. */
+  readonly isMosaic: boolean;
   /** Whether the photo has a caption, but no place where all of it can be seen. */
   isHidden(photoId: string): boolean;
   pick(photoId: string): void;
@@ -95,13 +97,16 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, st
     }
     part.hidden = pickedId === undefined;
     hint.hidden = pickedId !== undefined || photos.isTextPicked;
-    hidden.hidden = pickedId === undefined || !photos.isHidden(pickedId);
+    const { isMosaic } = photos;
+    hidden.hidden = pickedId === undefined || !(isMosaic || photos.isHidden(pickedId));
+    hidden.textContent = isMosaic ? "A photomosaic shows no captions, because its photos are too small. The other layouts do."
+      : "This caption is hidden, because there is no place on its photo where all of it can be seen.";
     if (pickedId === undefined) return;
     const caption = captionOf(pickedId);
     // While someone types, a space at the end stays.
     if (document.activeElement === field ? usableCaption(field.value) !== caption : field.value !== caption) field.value = caption;
     nextButton.textContent = nextId() === undefined ? "Done" : "Next photo";
-    side.hidden = caption === "";
+    side.hidden = caption === "" || isMosaic;
     side.value = editing.choices.captions[pickedId]?.side ?? "auto";
   }
 

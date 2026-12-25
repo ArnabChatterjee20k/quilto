@@ -33,6 +33,8 @@ const STEPS_RIGHT_AFTER = 40;
 const DISTINCT_PHOTOS = 8;
 /** The targets in AGENTS.md. */
 const LAYOUT_TARGET_MS = 50;
+/** Of all layout changes that are measured, more than this many held up ones are no accident. */
+const MOST_HELD_UP_CHANGES = 2;
 const TASK_TARGET_MS = 50;
 const FRAMES_PER_SECOND_TARGET = 60;
 /** Each of panning and zooming, about two seconds. */
@@ -90,17 +92,19 @@ try {
   const layoutChanges: [layout: string, wallMs: readonly number[]][] = [];
   await browser.startTracing(page, { categories: ["blink.user_timing"] }); // Only the marks, which take next to no time.
   for (const [layout, count] of [["Grid", "Columns"], ["Rows", "Rows"], ["Columns", "Columns"], ["Large photos", undefined], ["In the middle", undefined], ["Scatter", undefined], ["Mosaic", undefined]] as const) {
-    await page.getByRole("radio", { name: layout }).click();
+    await page.getByRole("radio", { name: layout, exact: true }).click();
     layoutChanges.push([layout, [
       ...(await pressSlider(page, layout === "Scatter" ? "Space around the edge" : "Space between photos", ["ArrowLeft", "ArrowRight"])),
       ...(count ? await pressSlider(page, count, ["ArrowRight", "ArrowLeft"]) : []),
     ]]);
   }
   const layoutProcessorMs = processorMsOfChanges(await stopTracing());
+  const longLayoutChanges: number[] = []; // Their processor time.
   /** A long change with little processor time was held up by the machine or the graphics, not by our code. */
   const layoutChangeMs = Object.fromEntries(layoutChanges.map(([layout, wallMs]) => {
     const processorMs = layoutProcessorMs.splice(0, wallMs.length);
     if (processorMs.length !== wallMs.length) throw new Error(`The trace misses changes of ${layout}`);
+    longLayoutChanges.push(...processorMs.filter((_, i) => wallMs[i]! >= LAYOUT_TARGET_MS));
     const times = summary(wallMs);
     return [layout, { ...times, processorMsOfLongest: round(processorMs[wallMs.indexOf(Math.max(...wallMs))]!) }];
   }));
@@ -161,12 +165,13 @@ try {
   await writeFile(join(root, "bench-results", "latest.json"), JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results, null, 2));
 
-  const longestLayoutChange = Math.max(...Object.values(layoutChangeMs).map(({ longest }) => longest));
+  // The machine may stop for a moment. A change that is long by its own work misses the target anywhere, and so do several.
+  const wereHeldUp = softwareGraphics && longLayoutChanges.length <= MOST_HELD_UP_CHANGES && longLayoutChanges.every((processorMs) => processorMs < LAYOUT_TARGET_MS);
   console.log(`\nGraphics: ${stats.gpuName} (${results.graphics})`);
   // Screens that say 60 are often a little slower, such as 59.94.
   const reachesTarget = (...rates: number[]) => Math.min(...rates) >= FRAMES_PER_SECOND_TARGET - 1;
   targets = {
-    [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longestLayoutChange < LAYOUT_TARGET_MS ? "met" : "not met",
+    [`Layout change under ${LAYOUT_TARGET_MS} ms, every layout`]: longLayoutChanges.length === 0 ? "met" : wereHeldUp ? "not provable here" : "not met",
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos chosen`]: taskVerdict(chosen, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, ${photos.paths.length} photos dropped`]: taskVerdict(dropped, softwareGraphics),
     [`No main-thread task over ${TASK_TARGET_MS} ms, 12 MP photos`]: taskVerdict(camera, softwareGraphics),
@@ -458,7 +463,7 @@ async function framesWhile(page: Page, movement: "panning" | "zooming") {
 async function zoomWithLocks(page: Page) {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Fit" }).click();
-  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("radio", { name: "Scatter", exact: true }).click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   let locked = 0;
@@ -479,7 +484,7 @@ async function zoomWithLocks(page: Page) {
 }
 
 async function dragInFreeform(page: Page) {
-  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.getByRole("radio", { name: "Freeform", exact: true }).click();
   return dragPhoto(page);
 }
 
