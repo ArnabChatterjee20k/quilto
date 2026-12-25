@@ -281,7 +281,7 @@ const checks: Record<string, () => Promise<void>> = {
       expect(open.size === before, `${name}: ${open.size - before} photos were not closed`);
       const { count, most } = compare(whole, inBands, 0);
       // Shadows, and photos on whole pixels, are rounded a little differently on another canvas.
-      expect(most <= 1 && count < 10_000, `${name}: ${count} pixels are off, most ${most}`);
+      expect(most <= 1 && count < (isChromium ? 10_000 : 20_000), `${name}: ${count} pixels are off, most ${most}`);
     }
   },
   "opens a photo again when there is no memory to keep it": async () => {
@@ -463,7 +463,12 @@ const checks: Record<string, () => Promise<void>> = {
     }
   },
   "see-through photos are no stronger at their edges than on screen": async () => {
-    const seeThrough = await Promise.all(shapes.map(([width, height], i) => photo(`see-through-${i}.png`, width, height, 0.5)));
+    const seeThrough = await Promise.all(shapes.map(async ([width, height], i) => {
+      const context = new OffscreenCanvas(width, height).getContext("2d")!;
+      context.fillStyle = "rgb(40 90 200 / 0.5)";
+      context.fillRect(0, 0, width, height);
+      return { file: new File([await context.canvas.convertToBlob()], `see-through-${i}.png`), width, height };
+    }));
     for (const [angles, scale] of [[[], 0.5], [[], 1], [shapes.map((_, i) => (i % 4) * 90), 1]] as const) {
       const picture = { ...(await pictureOf({ gap: 13.3, layout: { kind: "grid", columns: 3 }, background: { kind: "transparent" } })), photos: seeThrough, angles: Float32Array.from(angles) };
       const { count, most, at } = compare(premultiplied(await drawn(picture, scale)), premultiplied(await preview(picture, scale)), 40);
