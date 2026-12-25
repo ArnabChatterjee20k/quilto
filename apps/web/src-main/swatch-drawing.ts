@@ -1,0 +1,47 @@
+import type { Background, CanvasSize, Thumbnail } from "@quilto/engine";
+import { createRenderer } from "@quilto/renderer";
+import { bitmapOf } from "./photo-sample.ts";
+
+/** A small copy of the picture that a swatch shows, and the original's size. */
+export interface SwatchPicture {
+  readonly sample: Thumbnail;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Swatch {
+  readonly background: Background;
+  readonly canvas: CanvasSize;
+  readonly picture?: SwatchPicture;
+  /** The whole canvas in this many pixels, instead of a swatch. */
+  readonly size?: CanvasSize;
+}
+
+/** Pixels along each side of a swatch. */
+const SWATCH_SIZE = 96;
+const PIXELS_PER_CSS_PIXEL = 2;
+
+/** Draws swatches on the canvas, with the collage's own renderer, so one can't look different from what it stands for. Throws when the graphics have stopped. */
+export function createSwatchDrawing(element: HTMLCanvasElement | OffscreenCanvas): (swatch: Swatch) => void {
+  const renderer = createRenderer(element, { showsCheckerboard: true, onRestored() {} });
+  const side = SWATCH_SIZE / PIXELS_PER_CSS_PIXEL;
+  return ({ background, canvas, picture, size }) => {
+    // Pictures are shown as on the collage's canvas, patterns close enough to see, anything else on a square.
+    const area = picture || size ? canvas : { width: side, height: side };
+    const shown = background.kind === "pattern" && !size ? { ...background, spacing: side / 3 } : background;
+    const scale = size ? size.width / canvas.width : side / Math.min(area.width, area.height);
+    const fromCorner = size !== undefined || (background.kind === "image" && background.fit === "tile");
+    if (size) renderer.resize(size.width, size.height, 1);
+    else renderer.resize(side, side, PIXELS_PER_CSS_PIXEL);
+    renderer.setCollage({ canvas: area, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: shown }, [], new Float32Array());
+    if (picture && (background.kind === "image" || background.kind === "photo")) {
+      const bitmap = bitmapOf(picture.sample);
+      const id = background.kind === "image" ? background.imageId : background.photoId;
+      renderer.setBackgroundPicture({ request: renderer.requestBackgroundPicture(), kind: background.kind, id, bitmap, width: picture.width, height: picture.height });
+      bitmap.close();
+    }
+    renderer.setView({ scale, offsetX: fromCorner ? 0 : (side - area.width * scale) / 2, offsetY: fromCorner ? 0 : (side - area.height * scale) / 2 });
+    renderer.draw();
+    if ((element as HTMLCanvasElement).getContext("webgl2")!.isContextLost()) throw new Error("The graphics stopped");
+  };
+}

@@ -1,3 +1,4 @@
+import { drawPicture as drawAsOnMain } from "../../src-main/picture-drawing.ts";
 import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
@@ -157,12 +158,13 @@ async function onlyBackground(background: Background): Promise<Picture> {
 /** Most checks have photos that are not turned, on a color. */
 type SimplePicture = Omit<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
 
+let draws = drawPicture;
 async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await draws({ angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -878,3 +880,78 @@ async function openSaved(base64: string): Promise<ImageData> {
   context.drawImage(bitmap, 0, 0);
   return context.getImageData(0, 0, bitmap.width, bitmap.height);
 }
+
+async function wires(name: string, width: number, height: number, hue: number): Promise<PhotoToDraw> {
+  const canvas = new OffscreenCanvas(width, height);
+  const c = canvas.getContext("2d")!;
+  const sky = c.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, `hsl(${hue} 60% 45%)`); sky.addColorStop(0.7, `hsl(${hue + 30} 70% 85%)`); sky.addColorStop(1, "#3a4a2a");
+  c.fillStyle = sky; c.fillRect(0, 0, width, height);
+  c.strokeStyle = "#181818";
+  for (let i = 0; i < 9; i++) { c.lineWidth = 1 + (i % 4); c.beginPath(); c.moveTo(0, height * (0.1 + i * 0.03)); c.quadraticCurveTo(width / 2, height * (0.2 + i * 0.05), width, height * (0.08 + i * 0.03)); c.stroke(); }
+  c.fillStyle = "#e9e2d2"; c.fillRect(width * 0.2, height * 0.45, width * 0.5, height * 0.4);
+  c.fillStyle = "#5a2a20"; for (let y = height * 0.45; y < height * 0.85; y += 16) c.fillRect(width * 0.2, y, width * 0.5, 4);
+  for (let x = width * 0.2; x < width * 0.7; x += 40) c.fillRect(x, height * 0.45, 4, height * 0.4);
+  c.fillStyle = "#101010"; c.font = `${height / 14}px serif`; c.fillText("CAFE CENTRAL", width * 0.24, height * 0.62);
+  return { file: new File([await canvas.convertToBlob()], name), width, height };
+}
+async function lookCases(): Promise<[string, SimplePicture, number, boolean][]> {
+  const bordered = await borderedPhotos;
+  const arranged = (all: readonly PhotoToDraw[], changes: Partial<Collage>): SimplePicture => {
+    const collage: Collage = { canvas: CANVAS, layout: { kind: "justified", rows: "auto" }, margin: 20, gap: 3, cornerRadius: 0, background: [1, 1, 1, 1], ...changes };
+    return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage) };
+  };
+  const many = (some: readonly PhotoToDraw[], count: number) => Array.from({ length: count }, (_, i) => some[i % some.length]!);
+  const real = await Promise.all([wires("a.png", 3000, 2000, 200), wires("b.png", 2000, 3000, 20), wires("c.png", 2400, 2400, 260)]);
+  const glass = await Promise.all([[900, 600], [600, 900], [800, 800]].map(async ([w, h], i) => { const c = new OffscreenCanvas(w!, h!); const x = c.getContext("2d")!; x.fillStyle = "rgb(20 60 160 / 0.5)"; x.fillRect(0, 0, w!, h!); return { file: new File([await c.convertToBlob()], `glass-${i}.png`), width: w!, height: h! }; }));
+  const turnedGlass = arranged(many(glass, 8), { gap: 13.3 });
+  const cases: [string, SimplePicture, number, boolean][] = [];
+  for (const [count, scale, cornerRadius] of [[6, 1, 0], [60, 0.5, 0], [60, 1, 6], [400, 1, 0]] as const) cases.push([`borders-${count}`, arranged(many(bordered, count), { cornerRadius }), scale, true]);
+  for (const [name, photoStyle] of Object.entries(styles)) for (const scale of [1, 2]) {
+    cases.push([`freeform ${name}`, { ...(await freeformPicture({ photoStyle, cornerRadius: 10 })), crops: chosenCrops }, scale, scale === 2 || name === "a print"]);
+    cases.push([`rows ${name}`, arranged(many(real, 24), { photoStyle, gap: 13.3, margin: 40, background: [0.9, 0.85, 0.75, 1] }), scale, scale === 2 && name !== "a shadow"]);
+  }
+  for (const gap of [0, 13.3]) for (const cornerRadius of [0, 12]) for (const scale of [0.5, 1, 2]) cases.push([`wires gap ${gap} corners ${cornerRadius}`, arranged(many(real, 24), { gap, cornerRadius }), scale, scale === 1 && cornerRadius === 0]);
+  cases.push(["wires 200", arranged(many(real, 200), { gap: 4.3 }), 1, true]);
+  for (const cornerRadius of [0, 12]) for (const scale of [0.5, 1, 2]) cases.push([`glass corners ${cornerRadius}`, { ...turnedGlass, collage: { ...turnedGlass.collage, cornerRadius } }, scale, scale === 1]);
+  cases.push(["glass quarter turned", { ...turnedGlass, angles: Float32Array.from({ length: 8 }, (_, i) => [90, 180, -90, 0][i % 4]!) }, 1, true]);
+  cases.push(["glass in a print with shadow", { ...turnedGlass, collage: { ...turnedGlass.collage, photoStyle: { shadow: SHADOW, frame: { kind: "print", width: 9 } } } }, 2, true]);
+  cases.push(["freeform turned looks", { ...(await freeformPicture({ background: backgrounds.mesh!, adjustments: photoLooks[2]!.adjustments })), adjustments: ownAdjustments }, 1.37, true]);
+  cases.push(["mixed rows", await pictureOf(), 1.37, true]);
+  return cases;
+}
+const once = globalThis as { drawOnce?: boolean; atop?: boolean };
+const toPng = async (pixels: Uint8ClampedArray, width: number) => {
+  const canvas = new OffscreenCanvas(width, pixels.length / 4 / width);
+  canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width), 0, 0);
+  let text = ""; for (const byte of new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())) text += String.fromCharCode(byte);
+  return btoa(text);
+};
+let cases: [string, SimplePicture, number, boolean][];
+Object.assign(window, {
+  lookCount: async () => (cases = await lookCases()).length,
+  look: async (index: number) => {
+    const [name, picture, scale, isKept] = cases[index]!;
+    const { width } = pictureSize(picture.collage, scale);
+    const say = (what: string, a: Uint8ClampedArray, b: Uint8ClampedArray) => { const { count, most, at } = compare(premultiplied(a), premultiplied(b), 0); return `${what}: ${count} differ, ${compare(premultiplied(a), premultiplied(b), 40).count} over 40, ${compare(premultiplied(a), premultiplied(b), 70).count} over 70, most ${most} at ${at % width},${Math.floor(at / width)}`; };
+    draws = drawAsOnMain; const main = await drawn(picture, scale); draws = drawPicture;
+    const now = await drawn(picture, scale); const again = await drawn(picture, scale);
+    once.drawOnce = true; const single = await drawn(picture, scale); once.drawOnce = false;
+    once.atop = true; const atop = await drawn(picture, scale); once.atop = false;
+    const shown = await preview(picture, scale);
+    const pictures: Record<string, string> = isKept ? { main: await toPng(main, width), now: await toPng(now, width), atop: await toPng(atop, width), screen: await toPng(shown, width) } : {};
+    return { name: `${name} at ${scale}`, lines: [`bytes the same as on main: ${main.every((value, i) => value === now[i])}`, say("main and now", main, now), say("now twice", now, again), say("atop and now", atop, now), say("atop and main", atop, main), say("atop and screen", atop, shown), say("drawn once and twice", single, now), say("main and screen", main, shown), say("now and screen", now, shown)], pictures };
+  },
+  times: async () => {
+    const all = Array.from({ length: 100 }, (_, i) => i); const some = await photos; const lines: string[] = [];
+    for (const [name, background, photoStyle] of [["plain", [1, 1, 1, 1], styles["a print"]], ["mesh and shadow", backgrounds.mesh!, styles["a shadow and paper"]], ["mesh alone", backgrounds.mesh!, {}]] as const) for (const scale of [2, 5]) {
+      const collage = { ...(await pictureOf()).collage, background, photoStyle } as Collage;
+      const picture = { collage, photos: all.map((i) => some[i % some.length]!), placements: placePhotos(all.map((i) => ({ id: `${i}`, width: some[i % some.length]!.width, height: some[i % some.length]!.height })), collage) };
+      const times: [number[], number[]] = [[], []];
+      for (let run = 0; run < 5; run++) for (const single of [true, false]) { once.drawOnce = single; const start = performance.now(); await drawn(picture, scale); times[single ? 0 : 1].push(Math.round(performance.now() - start)); }
+      once.drawOnce = false;
+      lines.push(`${name} at ${scale}: once ${times[0].sort((a, b) => a - b)} ms, twice ${times[1].sort((a, b) => a - b)} ms`);
+    }
+    return lines;
+  },
+});

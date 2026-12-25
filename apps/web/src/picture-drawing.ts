@@ -212,7 +212,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
       shape.setTransform(transform);
     };
     drawInside(clipToWholePixels(false), "copy");
-    if (!fillsWholePixels) drawInside(clipToWholePixels(true), "source-over");
+    if (!fillsWholePixels) drawInside(clipToWholePixels(true), (globalThis as { atop?: boolean }).atop ? "source-atop" : "source-over");
   });
   // At the file's size, as the screen does it after shrinking the photo.
   if (tint) {

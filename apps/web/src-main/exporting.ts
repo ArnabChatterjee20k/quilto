@@ -1,0 +1,522 @@
+import "@ui-sdk/web/dialog";
+import "@ui-sdk/web/progress";
+import "@ui-sdk/web/segmented-control";
+import { sheetOf } from "./collage-choices.ts";
+import type { ChosenSize } from "./collage-choices.ts";
+import { COLLAGE_ENDING } from "./collage-file.ts";
+import { missingText } from "./everybody-note.ts";
+import { isStandIn } from "./missing-originals.ts";
+import { removeOldPictures } from "./picture-file.ts";
+import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
+import type { Picture, PictureFormat } from "./picture.ts";
+import type { PictureProblem } from "./picture-problem.ts";
+import { collageFileName, pictureName } from "./picture-name.ts";
+import { textNote, printNote, purposeOf } from "./print-note.ts";
+import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
+import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
+import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
+import { isWordCutOff, wordFrames } from "./text-drawing.ts";
+import { isLostOnBackground } from "./unreadable-texts.ts";
+import { captionsAsText } from "./captions.ts";
+import { wordsOnStickers } from "./sticker-drawing.ts";
+import { isShown } from "./shown.ts";
+import { hasTextFonts } from "./text-fonts.ts";
+
+/** What the export dialog needs to know about the collage. */
+export interface ExportedCollage {
+  /** The picture as it is now, or nothing while photos are still being added. */
+  picture(): Picture | undefined;
+  readonly size: ChosenSize;
+  /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
+  asFile(): Promise<{ readonly file: Blob; readonly incomplete: readonly string[] } | undefined>;
+  /** How often the device's graphics have stopped since the start. */
+  readonly graphicsStops: number;
+  /** One undo step. Only for a picture as the background. */
+  blurBackground(blur: number): void;
+  /** Tries again to load the fonts of the texts that are missing. */
+  loadFonts(): void;
+  /** How many photos don't show everybody. */
+  countCutPhotos(): number;
+  /** Picks the first of them, and leads to the others. */
+  showCutPhotos(): void;
+  /** Picks the first photo that is too small for this choice, and leads to the others. */
+  showSoftPhotos(choice: PictureScale): void;
+  /** Picks the text with this id. */
+  pickText(id: string): void;
+}
+
+export interface Exporting {
+  /**
+   * The photos in the collage now, and whether it can be exported, or what it waits for. Once none of the saved photos are left, as after Start
+   * over, a save goes on, but its messages say that they are about the earlier collage and don't stay. Undo ends that.
+   */
+  follow(photoIds: readonly string[], isPossible: boolean, waitsFor?: string): void;
+  /** The collage looks different now, so no picture made before can be shared. A save to Downloads goes on. */
+  noteChange(): void;
+  readonly isSaving: boolean;
+  /** One is being made, or it is ready and its message is there. */
+  readonly hasPicture: boolean;
+}
+
+type Outcome = PictureReady | PictureOutdated | CollageFileSaved | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
+
+interface PictureReady {
+  readonly kind: "ready";
+  readonly picture: FinishedPicture;
+  /** Where it was saved, if it was. */
+  readonly folder: string | undefined;
+  /** The device didn't take it. */
+  readonly sharingFailed: boolean;
+  /** Otherwise a text is in the device's font, because ours could not be loaded. */
+  readonly hasFonts: boolean;
+}
+
+/** It could be shared, but the collage changed since. */
+interface PictureOutdated {
+  readonly kind: "outdated";
+  readonly folder: string | undefined;
+}
+
+/** The collage itself, to open it again. `names` are of photos that aren't in it in full. */
+interface CollageFileSaved {
+  readonly kind: "collage file";
+  readonly folder: string;
+  readonly names: readonly string[];
+}
+
+export type PictureScale = keyof typeof pictureScales;
+
+/** For a size in cm or inches, printing comes first. */
+const scaleOrder: Readonly<Record<"print" | "other", readonly PictureScale[]>> = {
+  print: ["full-quality", "large-print", "quick-share"],
+  other: ["quick-share", "full-quality", "large-print"],
+};
+
+/** How long the message that a picture was saved stays. */
+const SAVED_MESSAGE_MS = 6000;
+/** The same with Share in it, which takes a moment to decide. */
+const SHAREABLE_MESSAGE_MS = 12_000;
+/** Longer, because it is bad news, but it can't stay with the next collage. */
+const EARLIER_PROBLEM_MS = 12_000;
+
+/** Phones and some computers can hand a file to other apps. */
+const canShare = (file: File) => navigator.canShare?.({ files: [file] }) ?? false;
+
+const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+
+/** The export dialog, and the messages while a picture is being saved and after it. The collage can be edited meanwhile. `onPicture` runs when `isSaving` or `hasPicture` can have changed. */
+export function createExporting(collage: ExportedCollage, announce: (text: string) => void, onPicture: () => void): Exporting {
+  const button = element<HTMLButtonElement>("export");
+  const dialog = document.querySelector("ui-dialog")!;
+  const content = dialog.querySelector("ui-dialog-content")!;
+  const format = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-format");
+  const scale = element<HTMLElementTagNameMap["ui-segmented-control"]>("export-scale");
+  const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
+  /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
+  const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
+  const kindOfSize = () => (sheetOf(collage.size) ? "print" : "other");
+  const saving = element("saving");
+  const progress = saving.querySelector("ui-progress")!;
+  const cancelButton = element<HTMLButtonElement>("cancel-saving");
+  const result = element("saving-result");
+  const names = element<HTMLDetailsElement>("unreadable-names");
+  const shareButton = element("share-saved");
+  const remakeButton = element<HTMLButtonElement>("remake-picture");
+  const showSoftButton = element<HTMLButtonElement>("show-soft-photo");
+  const blurButton = element<HTMLButtonElement>("blur-background");
+  let blurThatHides: number | undefined;
+  const showTextButton = element<HTMLButtonElement>("show-text");
+  let firstTextToMend: string | undefined;
+  let isPossible = false;
+  let current: Pick<PictureSaving, "cancel"> | undefined;
+  let photoIds: readonly string[] = [];
+  /** The ones in the last save. */
+  let savedIds: ReadonlySet<string> = new Set();
+  let isOfEarlierCollage = false;
+  /** What the last save was asked for. */
+  let choices = { forSharing: false, isCollageFile: false, format: format.value as PictureFormat, scale: scale.value as PictureScale };
+  /** The collage looks different than when the last save began. */
+  let hasChanged = false;
+  /** The device shows where to share to. */
+  let isSharing = false;
+  /** Of the last save, while its message is there. */
+  let shownOutcome: Outcome | undefined;
+  let resultTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const showButtons = () => {
+    button.disabled = !isPossible || current !== undefined;
+    remakeButton.disabled = !isPossible;
+  };
+  const setCurrent = (saving: typeof current) => {
+    current = saving;
+    onPicture();
+  };
+  const showForFormat = () => {
+    element("jpeg-credit").hidden = format.value !== "jpeg";
+    element("share-picture").hidden = !canShare(pictureFile("collage", format.value as PictureFormat, ["x"]));
+  };
+
+  let isPrintSoft = false;
+  const showPrintNote = () => {
+    const picture = collage.picture();
+    if (!picture) return;
+    const factor = pictureScales[scale.value as PictureScale](picture.collage.canvas);
+    const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size));
+    const soft = softPhotos(picture, factor, dpi);
+    blurThatHides = blurForSoftBackground(picture, factor, dpi);
+    const hasSoftBackground = blurThatHides !== undefined;
+    const softCount = new Set(soft.map((index) => picture.photos[index]!.file)).size; // A photomosaic has them more than once.
+    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground);
+    isPrintSoft = soft.length > 0 || hasSoftBackground;
+    blurButton.hidden = !hasSoftBackground;
+    showSoftButton.hidden = soft.length === 0;
+    showSoftButton.textContent = softCount === 1 ? "Show the photo" : "Show the first";
+    showNoteButton(); // The new text can take the same room.
+  };
+  const showTextNote = () => {
+    const picture = collage.picture();
+    if (!picture) return;
+    const seen = picture.texts.map((text) => ({ text, words: wordFrames(text, picture.collage.canvas) }));
+    const cut = seen.filter(({ text, words }) => words.some((word) => isWordCutOff(text, word, picture.collage.canvas)));
+    const lost = seen.filter(({ text, words }) => isLostOnBackground(text, words, picture));
+    const found = new Set([...cut, ...lost].map(({ text }) => text.id));
+    [firstTextToMend] = found;
+    element("text-note").textContent = textNote(cut.map(({ text }) => text.words), lost.map(({ text }) => text.words));
+    showTextButton.hidden = found.size === 0;
+    showTextButton.textContent = found.size === 1 ? "Show the text" : "Show the first text";
+  };
+  const showFacesNote = () => {
+    const count = collage.countCutPhotos();
+    element("faces-note").textContent = missingText(count);
+    element("show-cut-faces").hidden = count === 0;
+  };
+  const notes = [element("print-note"), element("faces-note"), element("text-note")];
+  const goToNoteButton = element<HTMLButtonElement>("go-to-note");
+  const warnings = () => notes.filter((note) => note.textContent !== "" && (isPrintSoft || note !== element("print-note")));
+  /** The first one that is too far down to be seen. */
+  const noteBelow = () => {
+    const { top } = goToNoteButton.parentElement!.getBoundingClientRect();
+    return warnings().find((note) => note.getBoundingClientRect().top + 16 > top); // Less than its first line shows.
+  };
+  const showNoteButton = () => {
+    // Reaching it with the keyboard scrolls already, and it must not go then.
+    goToNoteButton.hidden = noteBelow() === undefined && document.activeElement !== goToNoteButton;
+  };
+  const sizes = new ResizeObserver(showNoteButton);
+  for (const part of [content, scale, ...notes]) sizes.observe(part);
+  content.addEventListener("scroll", showNoteButton);
+  goToNoteButton.addEventListener("blur", () => queueMicrotask(showNoteButton));
+  goToNoteButton.addEventListener("click", () => {
+    const note = noteBelow() ?? warnings()[0];
+    note?.scrollIntoView({ block: "center" });
+    note?.focus({ preventScroll: true }); // The button goes.
+  });
+  // From the last button, the focus goes back to the top without scrolling there. A press must not move what it is on, and the buttons below are always in sight.
+  content.addEventListener("focusin", ({ target }) => {
+    const focused = target as HTMLElement;
+    if (focused !== content && focused.matches(":focus-visible") && !goToNoteButton.parentElement!.contains(focused)) focused.scrollIntoView({ block: "nearest" });
+  });
+  const goBackTo = (pick: () => void) => {
+    content.setAttribute("final-focus", "#collage");
+    dialog.open = false;
+    pick();
+  };
+  showSoftButton.addEventListener("click", () => goBackTo(() => collage.showSoftPhotos(scale.value as PictureScale)));
+  blurButton.addEventListener("click", () => {
+    collage.blurBackground(blurThatHides!);
+    showPrintNote();
+    element("save-picture").focus({ preventScroll: true }); // The button is gone.
+  });
+  element("show-cut-faces").addEventListener("click", () => goBackTo(() => collage.showCutPhotos()));
+  showTextButton.addEventListener("click", () => goBackTo(() => collage.pickText(firstTextToMend!)));
+
+  dialog.addEventListener("openchange", ({ detail }) => {
+    const picture = detail.value ? collage.picture() : undefined;
+    if (!picture) return;
+    content.removeAttribute("final-focus");
+    requestAnimationFrame(() => (content.scrollTop = 0)); // It keeps where it was the last time.
+    collage.loadFonts();
+    const kind = kindOfSize();
+    for (const name of scaleOrder[kind]) {
+      const item = scaleItems[name];
+      const factor = pictureScales[name](picture.collage.canvas);
+      const { width, height } = pictureSize(picture.collage, factor);
+      item.firstElementChild!.textContent = purposeOf(collage.size, name, factor);
+      item.lastElementChild!.textContent = `${width} × ${height}`;
+      // Small canvases are shared at full quality already, and very large ones have no more than that for printing.
+      item.hidden = name !== "full-quality" && factor === 1;
+      item.toggleAttribute("disabled", item.hidden); // So the arrow keys skip it.
+    }
+    if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
+    scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
+    showForFormat();
+    showPrintNote();
+    showFacesNote();
+    showTextNote();
+  });
+  scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
+    chosenScales[kindOfSize()] = detail.value as PictureScale;
+    queueMicrotask(showPrintNote);
+  });
+  format.addEventListener("valuechange", () => queueMicrotask(showForFormat));
+  element("save-picture").addEventListener("click", () => saveAsChosen(false));
+  // Making the picture takes longer than the browser lets a click open the sheet for sharing. So that needs one more click.
+  element("collage-file").hidden = window.takeCollageFile === undefined; // Without it, nothing opens such a file.
+  element("save-collage-file").addEventListener("click", () => void saveCollageFile());
+  element("share-picture").addEventListener("click", () => saveAsChosen(true));
+  shareButton.addEventListener("click", () => {
+    if (shownOutcome?.kind !== "ready") return;
+    if (shownOutcome.sharingFailed) void saveInstead(shownOutcome);
+    else void share(shownOutcome);
+  });
+  remakeButton.addEventListener("click", () => {
+    void save();
+    if (current) cancelButton.focus(); // This button is hidden now.
+  });
+  cancelButton.addEventListener("click", () => {
+    current?.cancel();
+    stop();
+    announce("Export canceled");
+  });
+  element("dismiss-saving-result").addEventListener("click", () => {
+    dismissResult();
+    focusNext();
+  });
+  void removeOldPictures();
+
+  function saveAsChosen(forSharing: boolean): void {
+    choices = { forSharing, isCollageFile: false, format: format.value as PictureFormat, scale: scale.value as PictureScale };
+    void save();
+  }
+
+  async function save(): Promise<void> {
+    const { forSharing } = choices;
+    const picture = collage.picture();
+    if (!picture) {
+      announce("Photos are still being added");
+      return;
+    }
+    const incomplete = [...picture.photos, ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])].filter(({ file }) => isStandIn(file));
+    if (incomplete.length > 0) {
+      dialog.open = false;
+      savedIds = new Set(photoIds);
+      showWhichCollage();
+      showResult({ kind: "only small copies", names: [...new Set(incomplete.map(({ file }) => file.name))] });
+      return;
+    }
+    const factor = pictureScales[choices.scale](picture.collage.canvas);
+    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
+    const stopsBefore = collage.graphicsStops;
+    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), pictureName(collage.size, choices.scale, factor, picture.texts, new Date()), showPart);
+    const writing = new AbortController();
+    begin(() => {
+      writing.abort();
+      thisSaving.cancel();
+    });
+    const drawn = await thisSaving.result; // Never settles when it is canceled.
+    if (drawn.kind !== "finished") {
+      stop();
+      showResult(drawn.kind === "unknown" && collage.graphicsStops > stopsBefore ? { kind: "graphics stopped" } : drawn);
+      return;
+    }
+    const place = forSharing ? undefined : await saveToFolder(drawn.file, writing.signal);
+    if (writing.signal.aborted) return drawn.release();
+    const problem = place === "canceled" || (place && place.kind !== "saved") ? place : undefined;
+    const folder = place !== "canceled" && place?.kind === "saved" ? place.folder : undefined;
+    const isShareable = !problem && canShare(drawn.file);
+    if (hasChanged || !isShareable) drawn.release();
+    stop();
+    if (problem === "canceled") announce("Export canceled");
+    else if (problem) showResult(problem);
+    else if (hasChanged && isShareable) showResult({ kind: "outdated", folder });
+    else showResult({ kind: "ready", picture: drawn, folder, sharingFailed: false, hasFonts });
+  }
+
+  function begin(cancel: () => void): void {
+    setCurrent({ cancel });
+    hasChanged = false;
+    showPart(0);
+    dismissResult();
+    savedIds = new Set(photoIds);
+    showWhichCollage();
+    saving.hidden = false;
+    content.setAttribute("final-focus", "#cancel-saving"); // The Export button is about to be off.
+    dialog.open = false;
+    showButtons();
+    announce(`${verb()} your collage`);
+  }
+
+  function showPart(part: number): void {
+    progress.value = part;
+    element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
+  }
+
+  async function saveCollageFile(): Promise<void> {
+    const picture = collage.picture();
+    if (!picture) return announce("Photos are still being added");
+    choices = { ...choices, forSharing: false, isCollageFile: true };
+    const writing = new AbortController();
+    begin(() => writing.abort());
+    const packed = await collage.asFile().catch(() => undefined);
+    if (writing.signal.aborted) return;
+    const file = packed && new File([packed.file], collageFileName(picture.texts, new Date()) + COLLAGE_ENDING);
+    const place = file ? await saveToFolder(file, writing.signal, showPart) : { kind: "unknown" as const };
+    if (writing.signal.aborted) return;
+    stop();
+    if (place === "canceled") announce("Export canceled");
+    else showResult(place.kind === "saved" ? { kind: "collage file", folder: place.folder, names: packed!.incomplete } : place);
+  }
+
+  async function share(outcome: PictureReady): Promise<void> {
+    if (isSharing) return;
+    isSharing = true;
+    const error = await navigator.share({ files: [outcome.picture.file] }).then(() => undefined, (error: unknown) => error ?? "unknown");
+    isSharing = false;
+    if (shownOutcome !== outcome) return;
+    if (error instanceof DOMException && error.name === "AbortError") return dismissLater(outcome); // The person changed their mind, and can again.
+    if (error) return showResult({ ...outcome, sharingFailed: true });
+    const hadFocus = result.contains(document.activeElement);
+    dismissResult();
+    if (hadFocus) focusNext();
+    announce("Shared");
+  }
+
+  async function saveInstead(outcome: PictureReady): Promise<void> {
+    const place = await saveToFolder(outcome.picture.file, new AbortController().signal);
+    if (shownOutcome !== outcome || place === "canceled") return;
+    showResult(place.kind === "saved" ? { ...outcome, folder: place.folder, sharingFailed: false } : place);
+  }
+
+  const verb = () => (choices.forSharing ? "Preparing" : "Saving");
+
+  function showWhichCollage(): void {
+    isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
+    const text = `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`;
+    element("saving-text").textContent = `${text}.`;
+    progress.ariaLabel = text;
+  }
+
+  function stop(): void {
+    const hadFocus = saving.contains(document.activeElement);
+    setCurrent(undefined);
+    saving.hidden = true;
+    showButtons();
+    if (hadFocus) focusNext();
+  }
+
+  /** The start screen has no Export button. */
+  function focusNext(): void {
+    (isShown(button) ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
+  }
+
+  function showResult(outcome: Outcome): void {
+    setShown(outcome);
+    const text = outcome.kind === "ready" ? newsOf(outcome)
+      : outcome.kind === "outdated" ? changeOf(outcome)
+      : outcome.kind === "collage file" ? fileNewsOf(outcome)
+      : isOfEarlierCollage ? "The earlier collage was not saved. To try again, bring it back with Undo or Redo." : `Nothing was saved. ${explanationOf(outcome, choices.isCollageFile)}`;
+    element("saving-result-text").textContent = text;
+    shareButton.hidden = outcome.kind !== "ready" || (outcome.sharingFailed ? outcome.folder !== undefined : !canShare(outcome.picture.file));
+    shareButton.textContent = outcome.kind === "ready" && outcome.sharingFailed ? "Save" : "Share";
+    remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
+    const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
+    names.hidden = unreadable.length < 2;
+    names.open = false;
+    names.querySelector("ul")!.replaceChildren(...unreadable.map((name) => {
+      const item = document.createElement("li");
+      item.textContent = name;
+      return item;
+    }));
+    result.hidden = false;
+    announce(text);
+    dismissLater(outcome);
+  }
+
+  function newsOf({ folder, sharingFailed, hasFonts }: PictureReady): string {
+    if (sharingFailed) return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : "Sharing didn’t work. Save it, or try a smaller size.";
+    if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
+    return `${isOfEarlierCollage ? "The earlier" : "Your"} collage is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
+  }
+
+  function fileNewsOf({ folder, names }: CollageFileSaved): string {
+    const text = `${isOfEarlierCollage ? "The earlier" : "Your"} collage is now in ${folder}`;
+    if (names.length === 0) return text;
+    return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy: ${names.length === 1 ? "the file was" : "their files were"} moved, deleted or changed.`;
+  }
+
+  function changeOf({ folder }: PictureOutdated): string {
+    if (isOfEarlierCollage) return `The earlier collage is now in ${folder}`;
+    return folder !== undefined ? "Saved, but your collage has changed since" : "Your collage has changed";
+  }
+
+  /** A problem stays, and so does a picture that is nowhere else yet. */
+  function dismissLater(outcome: Outcome): void {
+    clearTimeout(resultTimer);
+    const isDone = "folder" in outcome && outcome.folder !== undefined && (isOfEarlierCollage || outcome.kind === "outdated" || (outcome.kind === "ready" ? outcome.hasFonts : outcome.names.length === 0));
+    if (isDone || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS);
+  }
+
+  /** The file of a picture stays for as long as its message can share it. */
+  function setShown(outcome: Outcome | undefined): void {
+    const before = shownOutcome?.kind === "ready" ? shownOutcome.picture : undefined;
+    if (before && !(outcome?.kind === "ready" && outcome.picture === before)) before.release();
+    shownOutcome = outcome;
+    onPicture();
+  }
+
+  function dismissWhenLeftAlone(): void {
+    if (isSharing || result.matches(":hover, :focus-within")) resultTimer = setTimeout(dismissWhenLeftAlone, 1000);
+    else dismissResult();
+  }
+
+  function dismissResult(): void {
+    clearTimeout(resultTimer);
+    setShown(undefined);
+    result.hidden = true;
+  }
+
+  return {
+    follow(nowIds, nowPossible, waitsFor = "") {
+      photoIds = nowIds;
+      isPossible = nowPossible;
+      button.title = waitsFor;
+      showButtons();
+      const wasOfEarlier = isOfEarlierCollage;
+      showWhichCollage();
+      if (isOfEarlierCollage === wasOfEarlier || !shownOutcome) return;
+      if (isOfEarlierCollage) dismissResult();
+      else showResult(shownOutcome); // Its advice to use Undo would now take back another step.
+    },
+    noteChange() {
+      hasChanged = true;
+      if (current && choices.forSharing) {
+        current.cancel();
+        stop();
+        showResult({ kind: "outdated", folder: undefined });
+      } else if (shownOutcome?.kind === "ready" && !shareButton.hidden) showResult({ kind: "outdated", folder: shownOutcome.folder });
+    },
+    get hasPicture() {
+      return current !== undefined || shownOutcome?.kind === "ready";
+    },
+    get isSaving() {
+      return current !== undefined;
+    },
+  };
+}
+
+function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated | CollageFileSaved>, isCollageFile: boolean): string {
+  switch (problem.kind) {
+    case "unreadable photos": {
+      const { names } = problem;
+      return names.length === 1
+        ? `The file ${names[0]} was moved, deleted or changed. Put it back or remove the photo, then export again.`
+        : `The files of ${names.length} photos were moved, deleted or changed. Put them back or remove the photos, then export again.`;
+    }
+    case "only small copies": return `Only a small copy of ${problem.names.length === 1 ? problem.names[0] : `${problem.names.length} photos`} was kept. Add the same ${problem.names.length === 1 ? "file" : "files"} again, then export.`;
+    case "no room": return `There isn’t enough free space on this device. Free some space${isCollageFile ? ", then try again" : " or pick a smaller size"}.`;
+    case "folder not writable": return "Files can’t be saved in that folder. Export again and pick another one.";
+    case "no font": return "The font of a text couldn’t be loaded. Check your connection, then export again.";
+    case "graphics stopped": return "The graphics of this device stopped. Trying again usually helps.";
+    case "unknown": return `Something went wrong. Try again${isCollageFile ? "" : ", or pick a smaller size"}.`;
+  }
+}

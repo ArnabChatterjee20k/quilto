@@ -1,0 +1,540 @@
+import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TextFont, TitleRoom } from "@quilto/engine";
+import { inCanvasPixels, solid } from "./background-choices.ts";
+import type { CaptionSide } from "./captions.ts";
+import type { Swap } from "./cut-faces.ts";
+import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
+import type { OwnSize } from "./own-size.ts";
+import { withWordsWhole } from "./text-fitting.ts";
+import { coloredTitle, noteOpenedTitle, placeTitle } from "./title-strip.ts";
+import type { PlacedTitle } from "./title-strip.ts";
+
+export interface PhotoCaption {
+  readonly words: string;
+  /** Only when the person chose one, which then wins over faces. */
+  readonly side?: CaptionSide;
+}
+
+/** How all captions look. */
+export interface CaptionLook {
+  /** Until the person chooses, they are under photos with a frame of paper, and on the others. */
+  readonly place?: "photo" | "under";
+  /** Until the person chooses, it is that of the title. */
+  readonly font?: TextFont;
+}
+
+/** Everything the person decided about the collage: what undo and redo step through. */
+export interface CollageChoices {
+  /** In collage order. A photo that turns out to be unreadable stays listed here and is left out of the picture. */
+  readonly photoIds: readonly string[];
+  /** Photos that keep their place: they can't be swapped, and stay put when others are removed. */
+  readonly lockedPhotoIds: readonly string[];
+  /** Which part its frame shows, by photo id, so it goes along to every place, layout and look. Photos without one show the usual part. */
+  readonly crops: Readonly<Record<string, PhotoCrop>>;
+  /**
+   * For each swapped photo, by id, the photo whose place it took. Layouts arrange it in that one's shape, so every other
+   * photo keeps its place, also after later changes. Ids and not shapes, because a shape can still be unread, and a place goes when its photo does.
+   * After Make large it can be half a swap: the large one is in its own shape again.
+   */
+  readonly placesTaken: Readonly<Record<string, string>>;
+  /** For each photo that replaced another, by id: that one's width divided by its height. Layouts arrange it in that shape, so no other photo moves. */
+  readonly replacedShapes: Readonly<Record<string, number>>;
+  /** The photos that the person made large, which are the first ones of the collage, in its order. They stay large through Shuffle and in every preset with that layout. */
+  readonly largePhotoIds: readonly string[];
+  /** In Freeform, the layout it started from and can start again from. */
+  readonly layout: Layout;
+  readonly isFreeform: boolean;
+  /**
+   * Where the person put each photo in Freeform. Null until they change something by hand: photos are then where `layout`
+   * has them. It stays while another layout is shown, so it is there to come back to. Photos that came or went since the last change to it are matched when it is shown. Locks are in `lockedPhotoIds` only.
+   */
+  readonly arrangement: Arrangement | null;
+  /** A new look leaves the layout alone. Freeform turns it on, so the arrangement can't be lost that way. */
+  readonly keepLayout: boolean;
+  /** Freeform turned `keepLayout` on, not the person. Then it only stays on for what was placed by hand, see `withKeepLayout`. */
+  readonly keepsLayoutForFreeform: boolean;
+  readonly keepBackground: boolean;
+  readonly size: ChosenSize;
+  /** Lengths are in thousandths of the canvas width, so they look the same at every size. "auto" until the person chooses. */
+  readonly gap: number | "auto";
+  readonly margin: number;
+  /** With up to 24 photos. They get smaller with more, see `cornersFor`. */
+  readonly corners: number;
+  /** The look that gap and margin came with, a preset or one of Shuffle's, so they can follow the number of photos. Null once the person chose one of the two. */
+  readonly spacesFrom: string | null;
+  /** The same for the corners. */
+  readonly cornersFrom: string | null;
+  /** Shadow and frame. Never larger than suits the size of a photo, see `photoArea` and `photoShadow`. */
+  readonly photoStyle: PhotoStyle;
+  /** The colors of all photos. Presets and Shuffle leave them alone. */
+  readonly adjustments: PhotoAdjustments;
+  /** By photo id, for photos that have other colors than the rest. They stay when `adjustments` changes. */
+  readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
+  /** One line of words by photo id, for photos that have one. Its place follows from the photo's, so it goes along to every layout, size and look. */
+  readonly captions: Readonly<Record<string, PhotoCaption>>;
+  /** Presets and Shuffle leave it alone. Null in a collage with captions from before there was this choice, whose captions stay as they were. */
+  readonly captionLook: CaptionLook | null;
+  /** Whole, also when it was made from the photos, so it stays the same when they change. */
+  readonly background: Background;
+  /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
+  readonly texts: readonly CollageText[];
+  /** Between the photos and the texts, the last one over the others. Layouts, presets and Shuffle leave them alone, too. */
+  readonly stickers: readonly CollageSticker[];
+  /** The preset that the look came from, until something about the look changes. */
+  readonly presetId: string | null;
+}
+
+/** A name in `canvasSizes`, or the person's own. */
+export type ChosenSize = string | OwnSize;
+
+export const canvasSizes: Readonly<Record<string, CanvasSize>> = {
+  "Square": { width: 2160, height: 2160 },
+  "Post 4:5": { width: 1080, height: 1350 },
+  "Story 9:16": { width: 1080, height: 1920 },
+  "Wide 16:9": { width: 1920, height: 1080 },
+  "Photo 3:2": { width: 2400, height: 1600 },
+  "Banner 2:1": { width: 3000, height: 1500 },
+  "A4 print": { width: 2480, height: 3508 },
+  "A3 print": { width: 4961, height: 3508 },
+  "Desktop 16:10": { width: 2560, height: 1600 },
+  "20 × 15 cm": { width: 2362, height: 1772 },
+  "40 × 30 cm": { width: 4724, height: 3543 },
+  "80 × 60 cm": { width: 9449, height: 7087 },
+  "Post 5:4": { width: 1350, height: 1080 },
+  "Photo 2:3": { width: 1600, height: 2400 },
+  "Banner 1:2": { width: 1500, height: 3000 },
+  "A4 landscape": { width: 3508, height: 2480 },
+  "A3 portrait": { width: 3508, height: 4961 },
+  "30 × 40 cm": { width: 3543, height: 4724 },
+  "50 × 70 cm": { width: 5906, height: 8268 },
+  "70 × 50 cm": { width: 8268, height: 5906 },
+  "60 × 80 cm": { width: 7087, height: 9449 },
+  "70 × 100 cm": { width: 8268, height: 11811 },
+  "100 × 70 cm": { width: 11811, height: 8268 },
+};
+
+/** The same size upright and lying. The others become the person's own when they are turned. */
+const turnedNames = [
+  ["Post 4:5", "Post 5:4"], ["Story 9:16", "Wide 16:9"], ["Photo 3:2", "Photo 2:3"], ["Banner 2:1", "Banner 1:2"],
+  ["A4 print", "A4 landscape"], ["A3 portrait", "A3 print"],
+  ["30 × 40 cm", "40 × 30 cm"], ["50 × 70 cm", "70 × 50 cm"], ["60 × 80 cm", "80 × 60 cm"], ["70 × 100 cm", "100 × 70 cm"],
+] as const;
+
+export function turnedName(name: string): string | undefined {
+  const names = turnedNames.find((names) => names.some((one) => one === name));
+  return names?.find((one) => one !== name);
+}
+
+/** What the print sizes above measure on paper, in cm. */
+const sheets: Readonly<Record<string, CanvasSize>> = {
+  "A4 print": { width: 21, height: 29.7 },
+  "A3 print": { width: 42, height: 29.7 },
+  "20 × 15 cm": { width: 20, height: 15 },
+  "40 × 30 cm": { width: 40, height: 30 },
+  "80 × 60 cm": { width: 80, height: 60 },
+  "A4 landscape": { width: 29.7, height: 21 },
+  "A3 portrait": { width: 29.7, height: 42 },
+  "30 × 40 cm": { width: 30, height: 40 },
+  "50 × 70 cm": { width: 50, height: 70 },
+  "70 × 50 cm": { width: 70, height: 50 },
+  "60 × 80 cm": { width: 60, height: 80 },
+  "70 × 100 cm": { width: 70, height: 100 },
+  "100 × 70 cm": { width: 100, height: 70 },
+};
+
+/** Names in kept collages that don't say which way the sheet is. */
+const clearerNames: Readonly<Record<string, string>> = { "A4 print": "A4 portrait", "A3 print": "A3 landscape" };
+
+export function canvasOf(size: ChosenSize): CanvasSize {
+  return typeof size === "string" ? canvasSizes[size]! : ownCanvas(size);
+}
+
+/** The paper that a size is made for, in cm. Sizes in pixels have none. */
+export function sheetOf(size: ChosenSize): CanvasSize | undefined {
+  if (typeof size === "string") return sheets[size];
+  if (size.unit === "px") return undefined;
+  const cm = size.unit === "in" ? CM_PER_INCH : 1;
+  return { width: size.width * cm, height: size.height * cm };
+}
+
+export function sizeName(size: ChosenSize): string {
+  return typeof size === "string" ? clearerNames[size] ?? size : `${size.width} × ${size.height} ${size.unit}`;
+}
+
+export const startingChoices: CollageChoices = {
+  photoIds: [],
+  lockedPhotoIds: [],
+  crops: {},
+  placesTaken: {},
+  replacedShapes: {},
+  largePhotoIds: [],
+  layout: { kind: "justified", rows: "auto" },
+  isFreeform: false,
+  arrangement: null,
+  keepLayout: false,
+  keepsLayoutForFreeform: false,
+  keepBackground: false,
+  size: "Photo 3:2",
+  gap: "auto",
+  margin: 56,
+  corners: 0,
+  spacesFrom: "gallery",
+  cornersFrom: "gallery",
+  photoStyle: {},
+  adjustments: noAdjustments,
+  ownAdjustments: {},
+  captions: {},
+  captionLook: {},
+  background: solid("#ffffff"),
+  texts: [],
+  stickers: [],
+  presetId: "gallery",
+};
+
+export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean {
+  return isSame(lookIn(one), lookIn(other));
+}
+
+const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout, isFreeform, gap, margin, corners, photoStyle, background];
+
+/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
+export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
+  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
+}
+
+/** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
+export function clearedIfEmpty(left: CollageChoices): CollageChoices {
+  if (left.photoIds.length > 0) return left;
+  const cleared = { ...left, ...withoutPersonalThings(left) };
+  return hasSameLook(left, cleared) ? cleared : { ...cleared, presetId: null };
+}
+
+/** What a change means for "Keep layout" as long as Freeform has it on: it goes when Freeform ends or starts again, and comes back with the next photo that is placed. */
+export function withKeepLayout(after: CollageChoices, before: CollageChoices): CollageChoices {
+  if (!after.keepsLayoutForFreeform) return after;
+  if (!after.isFreeform) return { ...after, keepLayout: false, keepsLayoutForFreeform: false };
+  return after.arrangement === before.arrangement ? after : { ...after, keepLayout: after.arrangement !== null };
+}
+
+/** The photomosaic, while that is what is shown. In Freeform it is only the layout from before. */
+export function photomosaicIn({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): PhotomosaicLayout | undefined {
+  return layout.kind === "photomosaic" && !isFreeform ? layout : undefined;
+}
+
+export const widestGap = 50;
+export const widestMargin = 140;
+export const roundestCorners = 80;
+
+/** How large the margin, gap and corners can get before more would only shrink the photos to slivers. */
+export function mostSpacing(choices: CollageChoices, photoCount: number): { margin: number; gap: number; corners: number } {
+  const height = heightInThousandths(choices);
+  const margin = marginFor(choices);
+  const titleHeight = ((titleIn(choices)?.room.height ?? 0) / canvasOf(choices.size).width) * 1000;
+  const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
+  const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
+  const averageCell = Math.sqrt((area.width * area.height) / (columns * rows));
+  return {
+    margin: mostMargin(choices),
+    gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3))),
+    corners: Math.max(1, Math.min(roundestCorners, Math.floor(averageCell))),
+  };
+}
+
+function heightInThousandths({ size }: CollageChoices): number {
+  const { width, height } = canvasOf(size);
+  return (height / width) * 1000;
+}
+
+/** On a wide and low canvas, two of the widest margins would leave no room between them. */
+function mostMargin(choices: CollageChoices): number {
+  return Math.min(widestMargin, Math.floor(heightInThousandths(choices) * 0.28));
+}
+
+/** The margin that is drawn. */
+export function marginFor(choices: CollageChoices): number {
+  return Math.min(choices.margin, mostMargin(choices));
+}
+
+/** Photos get smaller as there are more of them, so from 24 on, spacing shrinks along with their sides. */
+function shrinkFor(photoCount: number): number {
+  return Math.min(1, Math.sqrt(24 / photoCount));
+}
+
+/** The space between photos that is drawn. */
+export function gapFor(choices: CollageChoices, photoCount: number): number {
+  const chosen = photomosaicIn(choices)?.gap ?? (choices.gap === "auto" ? spacesOf(collagePresets[0]!, photoCount).gap : choices.gap);
+  return Math.min(chosen, mostSpacing(choices, photoCount).gap);
+}
+
+/** What changes with the number of photos: spaces that came with a look become the ones it has for `photoIds`. Those that the person chose stay. */
+export function withSpacesFor(choices: CollageChoices, photoIds: readonly string[]): CollageChoices {
+  const [spaces, corners] = [choices.spacesFrom, choices.cornersFrom].map((id) => {
+    const arrangement = arrangementOf(id);
+    return arrangement && spacesOf(arrangement, photoIds.length);
+  });
+  return {
+    ...choices, photoIds,
+    ...(spaces ? { margin: spaces.margin, gap: choices.gap === "auto" ? "auto" : spaces.gap } : {}),
+    ...(corners ? { corners: corners.corners } : {}),
+  };
+}
+
+/** What "auto" was before looks had spaces for many photos. */
+export function formerAutoGap(photoCount: number): number {
+  return Math.max(1, Math.round(14 * shrinkFor(photoCount)));
+}
+
+/** How round the corners are drawn. */
+export function cornersFor(choices: CollageChoices, photoCount: number): number {
+  return Math.min(photomosaicIn(choices)?.corners ?? Math.round(choices.corners * shrinkFor(photoCount)), mostSpacing(choices, photoCount).corners);
+}
+
+/** The choice that draws corners this round with this many photos. */
+export function cornersChoice(drawn: number, photoCount: number): number {
+  return drawn / shrinkFor(photoCount);
+}
+
+/**
+ * The layout with the number of photos that the person made large, if it's more than the one that always is. Freeform has each photo once, so from
+ * a photomosaic it starts with rows.
+ */
+export function drawnLayout({ layout, photoIds, largePhotoIds, isFreeform }: Pick<CollageChoices, "layout" | "photoIds" | "largePhotoIds" | "isFreeform">): Layout {
+  if (layout.kind === "photomosaic" && isFreeform) return startingChoices.layout;
+  const large = largeInFront(photoIds, largePhotoIds).length;
+  return layout.kind === "feature" && large > 1 ? { ...layout, large } : layout;
+}
+
+/** Those of the large photos that are still at the start of the collage. */
+export function largeInFront(photoIds: readonly string[], largePhotoIds: readonly string[]): readonly string[] {
+  const end = photoIds.findIndex((id) => !largePhotoIds.includes(id));
+  return photoIds.slice(0, end < 0 ? photoIds.length : end);
+}
+
+/** The same list if they are the first ones already. */
+function withFirst(photoIds: readonly string[], first: readonly string[]): readonly string[] {
+  return first.every((id, i) => photoIds[i] === id) ? photoIds : [...first, ...photoIds.filter((id) => !first.includes(id))];
+}
+
+/** The title in its strip, if there is one. */
+export function titleIn(choices: CollageChoices): PlacedTitle | undefined {
+  const strip = stripOf(choices);
+  return strip && placeTitle(...strip);
+}
+
+/** Call it with a collage that was kept, before its title is placed. `titleRoom` is what its photos left free, if that is known. */
+export function noteOpened(choices: CollageChoices, titleRoom: TitleRoom | undefined): void {
+  const strip = stripOf(choices);
+  if (strip) noteOpenedTitle(...strip, titleRoom);
+}
+
+function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSize, margin: number] | undefined {
+  const title = choices.texts.find(({ titleAt }) => titleAt);
+  if (!title) return undefined;
+  const canvas = canvasOf(choices.size);
+  return [title, canvas, (marginFor(choices) * canvas.width) / 1000];
+}
+
+const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
+
+/** The texts as they are drawn: a title follows the size, the margin and the background, and words are whole. The same list until one looks different. */
+export function textsOf(choices: CollageChoices): readonly CollageText[] {
+  const placed = titleIn(choices);
+  const title = placed && coloredTitle(placed.text, choices.background);
+  const texts = choices.texts.map((text) => (text.titleAt ? title! : withWordsWhole(text, canvasOf(choices.size))));
+  const last = textsFor.get(choices.texts) ?? choices.texts;
+  if (texts.every((text, i) => text === last[i])) return last;
+  textsFor.set(choices.texts, texts);
+  return texts;
+}
+
+/** The choices in canvas pixels, for the engine and the renderer. */
+export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
+  const canvas = canvasOf(choices.size);
+  const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
+  const title = titleIn(choices);
+  return {
+    canvas,
+    ...(title && { titleRoom: title.room }),
+    layout: drawnLayout(choices),
+    gap: pixels(gapFor(choices, photoCount)),
+    margin: pixels(marginFor(choices)),
+    cornerRadius: pixels(cornersFor(choices, photoCount)),
+    // Around thousands of small photos, shadows and frames would hide the picture.
+    photoStyle: photomosaicIn(choices) ? {} : styleInCanvasPixels(choices.photoStyle, pixels),
+    adjustments: choices.adjustments,
+    background: inCanvasPixels(choices.background, canvas),
+  };
+}
+
+function styleInCanvasPixels({ shadow, frame }: PhotoStyle, pixels: (thousandths: number) => number): PhotoStyle {
+  return {
+    ...(shadow && { shadow: { ...shadow, softness: pixels(shadow.softness), distance: pixels(shadow.distance) } }),
+    ...(frame && { frame: { ...frame, width: pixels(frame.width) } }),
+  };
+}
+
+/** The choices with these photos gone. Locked photos keep their place, and the others close the holes around them. */
+export function withoutPhotos(choices: CollageChoices, goneIds: ReadonlySet<string>): CollageChoices {
+  const { photoIds } = choices;
+  const lockedPhotoIds = choices.lockedPhotoIds.filter((id) => !goneIds.has(id));
+  const locked = new Set(lockedPhotoIds);
+  const others = photoIds.filter((id) => !goneIds.has(id) && !locked.has(id));
+  const left: string[] = [];
+  // From the end, so a locked photo whose place no longer exists moves to the last free one.
+  const count = others.length + locked.size;
+  let place = count;
+  photoIds.toReversed().forEach((id, fromEnd) => {
+    if (!locked.has(id)) return;
+    place = Math.min(place - 1, photoIds.length - 1 - fromEnd);
+    left[place] = id;
+  });
+  for (let i = 0; i < count; i++) left[i] ??= others.shift()!;
+  const large = largeInFront(photoIds, choices.largePhotoIds);
+  const largePhotoIds = left.filter((id) => large.includes(id)); // In their new order, so that a locked one stays.
+  return {
+    ...withSpacesFor(choices, withFirst(left, largePhotoIds)), lockedPhotoIds, largePhotoIds, placesTaken: withoutPlaces(choices.placesTaken, goneIds),
+    crops: entriesWithout(choices.crops, goneIds), replacedShapes: entriesWithout(choices.replacedShapes, goneIds),
+    ownAdjustments: entriesWithout(choices.ownAdjustments, goneIds), captions: entriesWithout(choices.captions, goneIds),
+  };
+}
+
+/** The same object if it has none of them. */
+export function entriesWithout<Value>(entries: Readonly<Record<string, Value>>, goneIds: ReadonlySet<string>): Readonly<Record<string, Value>> {
+  const left = Object.entries(entries).filter(([id]) => !goneIds.has(id));
+  return left.length < Object.keys(entries).length ? Object.fromEntries(left) : entries;
+}
+
+/**
+ * The choices with another photo in the place of one. It takes over everything but the crop, its own colors and the caption, which were made for the other picture.
+ * `shape` is the replaced photo's width divided by its height, if that is known.
+ */
+export function photoReplaced(choices: CollageChoices, goneId: string, newId: string, shape: number | undefined): CollageChoices {
+  const after = (id: string) => (id === goneId ? newId : id);
+  const { [goneId]: shapeBefore = shape, ...replacedShapes } = choices.replacedShapes;
+  const { arrangement, background, layout } = choices;
+  return {
+    ...choices,
+    photoIds: choices.photoIds.map(after),
+    lockedPhotoIds: choices.lockedPhotoIds.map(after),
+    crops: entriesWithout(choices.crops, new Set([goneId])),
+    ownAdjustments: entriesWithout(choices.ownAdjustments, new Set([goneId])),
+    captions: entriesWithout(choices.captions, new Set([goneId])),
+    placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
+    replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
+    largePhotoIds: choices.largePhotoIds.map(after),
+    layout: layout.kind !== "photomosaic" ? layout : {
+      ...layout, photoId: after(layout.photoId), lockedAt: Object.fromEntries(Object.entries(layout.lockedAt).map(([id, at]) => [after(id), at])),
+    },
+    background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
+    arrangement: arrangement && { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === goneId ? { ...tile, photoId: newId } : tile)) },
+  };
+}
+
+/** The crops with this one, or without the photo's own when it shows the usual part. The same object if nothing changes. */
+export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: PhotoCrop | undefined): CollageChoices["crops"] {
+  const before = crops[photoId];
+  const isUsual = !crop || (crop.zoom <= 1 && crop.x == null && crop.y == null);
+  if (isUsual ? !before : before?.zoom === crop.zoom && before.x === crop.x && before.y === crop.y) return crops;
+  const { [photoId]: _, ...others } = crops;
+  return isUsual ? others : { ...others, [photoId]: crop };
+}
+
+/** Whether captions go under photos that have the shape for it. */
+export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
+  return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
+}
+
+/** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */
+export function withCaption(captions: CollageChoices["captions"], photoId: string, words: string): CollageChoices["captions"] {
+  const caption = usableCaption(words);
+  if (caption === (captions[photoId]?.words ?? "")) return captions;
+  return caption === "" ? entriesWithout(captions, new Set([photoId])) : { ...captions, [photoId]: { ...captions[photoId], words: caption } };
+}
+
+/** Without a side, it goes where it hides no face. */
+export function withCaptionSide(captions: CollageChoices["captions"], photoId: string, side: CaptionSide | undefined): CollageChoices["captions"] {
+  const caption = captions[photoId];
+  if (!caption || caption.side === side) return captions;
+  return { ...captions, [photoId]: { words: caption.words, ...(side && { side }) } };
+}
+
+/** Who took the place of a photo that is gone gets the place that one had taken. After a single swap that is its own. */
+function withoutPlaces(placesTaken: CollageChoices["placesTaken"], goneIds: ReadonlySet<string>): CollageChoices["placesTaken"] {
+  const left: [string, string][] = [];
+  for (const id of Object.keys(placesTaken)) {
+    if (goneIds.has(id)) continue;
+    let place = placesTaken[id]!;
+    for (let i = 0; i < goneIds.size && goneIds.has(place); i++) place = placesTaken[place] ?? id;
+    if (place !== id && !goneIds.has(place)) left.push([id, place]);
+  }
+  return Object.fromEntries(left);
+}
+
+/** The photos as the engine should arrange them. The same list if none was swapped or replaced. */
+export function photosInPlaces(photos: readonly Photo[], { placesTaken, replacedShapes }: CollageChoices): readonly Photo[] {
+  if (Object.keys(placesTaken).length + Object.keys(replacedShapes).length === 0) return photos;
+  const inShapes = photos.map((photo) => (replacedShapes[photo.id] === undefined ? photo : { ...photo, width: replacedShapes[photo.id]!, height: 1 }));
+  const byId = new Map(inShapes.map((photo) => [photo.id, photo]));
+  return inShapes.map((photo) => {
+    const place = byId.get(placesTaken[photo.id] ?? photo.id);
+    return place && place !== photo ? { ...photo, placeShape: place.width / place.height } : photo;
+  });
+}
+
+/** Another layout, or a Shuffle, which moves more than the two photos of a swap. In Freeform photos stay where they are. */
+export function placesAllAnew(after: CollageChoices, before: CollageChoices): boolean {
+  if (after.isFreeform) return false;
+  if (before.isFreeform || !isSame(after.layout, before.layout)) return true;
+  return after.photoIds.length === before.photoIds.length && after.photoIds.filter((id, i) => id !== before.photoIds[i]).length > 2;
+}
+
+type PhotoOrder = Pick<CollageChoices, "photoIds" | "placesTaken" | "largePhotoIds">;
+
+export function photosSwapped({ photoIds, lockedPhotoIds, placesTaken, largePhotoIds }: CollageChoices, first: string, second: string): PhotoOrder {
+  if (lockedPhotoIds.includes(first) || lockedPhotoIds.includes(second)) return { photoIds, placesTaken, largePhotoIds };
+  const traded = (ids: readonly string[]) => ids.map((id) => (id === first ? second : id === second ? first : id));
+  const { [first]: firstPlace = first, [second]: secondPlace = second, ...others } = placesTaken;
+  return {
+    photoIds: traded(photoIds),
+    placesTaken: { ...others, ...(secondPlace !== first && { [first]: secondPlace }), ...(firstPlace !== second && { [second]: firstPlace }) },
+    // Without the only one, any photo can be the large one after a Shuffle again.
+    largePhotoIds: largePhotoIds.length > 1 ? traded(largePhotoIds) : largePhotoIds.filter((id) => id !== first && id !== second),
+  };
+}
+
+/** The choices after these swaps, one after the other. `arrangement` is where the photos are now, in Freeform. */
+export function withSwaps(choices: CollageChoices, swaps: readonly Swap[], arrangement: Arrangement | undefined): CollageChoices {
+  if (!arrangement) return swaps.reduce((swapped, [first, second]) => ({ ...swapped, ...photosSwapped(swapped, first, second) }), choices);
+  const ids = new Map(arrangement.tiles.map(({ photoId }) => [photoId, photoId])); // By the tile, whose photo it was at first.
+  const tileOf = new Map(ids);
+  for (const [first, second] of swaps) {
+    const [firstTile, secondTile] = [tileOf.get(first)!, tileOf.get(second)!];
+    ids.set(firstTile, second).set(secondTile, first);
+    tileOf.set(first, secondTile).set(second, firstTile);
+  }
+  return { ...choices, arrangement: { ...arrangement, tiles: arrangement.tiles.map((tile) => (ids.get(tile.photoId) === tile.photoId ? tile : { ...tile, photoId: ids.get(tile.photoId)! })) } };
+}
+
+/**
+ * Puts the photo right behind those of `large`, which stay large. It trades places with the photo there, but locked ones only
+ * make room. Both are arranged in their own shapes: a large photo should show as much of itself as it can, although that
+ * moves others. Other swapped photos keep the places they took.
+ */
+export function photoMadeLarge(choices: CollageChoices, photoId: string, large: readonly string[]): PhotoOrder & Pick<CollageChoices, "replacedShapes"> {
+  const photoIds = [...withFirst(choices.photoIds, large)];
+  const from = photoIds.indexOf(photoId);
+  let to = large.length;
+  while (to < from && choices.lockedPhotoIds.includes(photoIds[to]!)) to++;
+  const other = photoIds[to]!;
+  photoIds[from] = other;
+  photoIds.splice(to, 1);
+  photoIds.splice(large.length, 0, photoId);
+  const { [photoId]: _, [other]: __, ...placesTaken } = choices.placesTaken;
+  return { photoIds, placesTaken, replacedShapes: entriesWithout(choices.replacedShapes, new Set([photoId, other])), largePhotoIds: [...large, photoId] };
+}
+
+/** It becomes the first one behind the other large ones. */
+export function photoMadeSmall({ photoIds }: CollageChoices, photoId: string, large: readonly string[]): Pick<CollageChoices, "photoIds" | "largePhotoIds"> {
+  const largePhotoIds = large.filter((id) => id !== photoId);
+  return { photoIds: withFirst(photoIds, [...largePhotoIds, photoId]), largePhotoIds };
+}

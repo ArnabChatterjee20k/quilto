@@ -69,7 +69,7 @@ export function createPictureTiles(canvas: HTMLCanvasElement | OffscreenCanvas, 
     async draw(context, { x, y, level }, toX, toY) {
       renderer.setView({ scale, offsetX: -x, offsetY: -y });
       renderer.drawUnderPhotos(level);
-      if (LEAVES_OUT_SHADOWS) renderer.drawUnderPhotos(level);
+      if (LEAVES_OUT_SHADOWS && !(globalThis as { drawOnce?: boolean }).drawOnce) renderer.drawUnderPhotos(level);
       context.drawImage(canvas, toX, toY);
     },
     async checkDrawn() {

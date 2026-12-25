@@ -1,0 +1,91 @@
+import type { CanvasSize, Point } from "@quilto/engine";
+
+/** In canvas pixels. */
+export interface Area {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** What a new text should not cover, the first being the worst. */
+export interface TakenAreas {
+  /** And stickers. */
+  readonly texts: readonly Area[];
+  readonly faces: readonly Area[];
+  /** Only a photo that is clearly larger than the others. */
+  readonly largePhoto: Area | undefined;
+}
+
+/** The middle of the lower third, where a text covers the least of most photos. */
+const USUAL_PLACE = 5 / 6;
+const STEPS = 60;
+/** From the middle to each side. */
+const STICKER_STEPS = 8;
+/** A photo counts as the large one when it is this many times as large as the next one. */
+const CLEARLY_LARGER = 2;
+
+/** How far down a new text goes, as a share of the canvas's height. It is in the middle from left to right. */
+export function placeForText(width: number, height: number, canvas: CanvasSize, { texts, faces, largePhoto }: TakenAreas, edge: number): number {
+  const [first, last] = [height / 2 + edge, canvas.height - height / 2 - edge];
+  if (first >= last) return 0.5;
+  const usual = Math.max(first, Math.min(last, USUAL_PLACE * canvas.height));
+  const places = [usual, ...Array.from({ length: STEPS + 1 }, (_, i) => first + ((last - first) * i) / STEPS)];
+  const scores = places.map((y) => {
+    const text = { left: (canvas.width - width) / 2, right: (canvas.width + width) / 2, top: y - height / 2, bottom: y + height / 2 };
+    // In steps, so that a sliver more or less doesn't send it to the other end.
+    const covered = (area: Area) => Math.ceil((sharedArea(text, area) / (width * height)) * 20 - 1e-6);
+    return [texts.reduce((sum, area) => sum + covered(area), 0), faces.filter((face) => covered(face) > 0).length, largePhoto ? covered(largePhoto) : 0, Math.abs(y - usual)];
+  });
+  const best = scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0);
+  return places[best]! / canvas.height;
+}
+
+/**
+ * The middle of a new sticker, near the middle of what the person sees of the collage. It keeps off faces and what else
+ * lies on the photos, also so that stickers that are added quickly don't hide each other.
+ */
+export function placeForSticker(width: number, height: number, seen: Area, { texts, faces }: Pick<TakenAreas, "texts" | "faces">, edge: number): Point {
+  const middle = { x: (seen.left + seen.right) / 2, y: (seen.top + seen.bottom) / 2 };
+  const along = (from: number, to: number, size: number) => {
+    const room = Math.max(0, (to - from - size) / 2 - edge);
+    return Array.from({ length: STICKER_STEPS * 2 + 1 }, (_, i) => (from + to) / 2 + (room * (i - STICKER_STEPS)) / STICKER_STEPS);
+  };
+  const across = along(seen.left, seen.right, width);
+  const places = [middle, ...along(seen.top, seen.bottom, height).flatMap((y) => across.map((x) => ({ x, y })))];
+  const scores = places.map(({ x, y }) => {
+    const sticker = areaOf(x, y, width + edge * 2, height + edge * 2, 0);
+    const covered = (area: Area) => Math.ceil((sharedArea(sticker, area) / (width * height)) * 20 - 1e-6);
+    return [texts.reduce((sum, area) => sum + covered(area), 0), faces.filter((face) => covered(face) > 0).length, Math.hypot(x - middle.x, y - middle.y)];
+  });
+  return places[scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0)]!;
+}
+
+/** The photo that is clearly larger than all others. `placements` are as in the engine's `Placements`. */
+export function clearlyLargest(placements: ArrayLike<number>): number | undefined {
+  let [largest, size, next] = [0, 0, 0];
+  for (let i = 0; i * 4 < placements.length; i++) {
+    const own = placements[i * 4 + 2]! * placements[i * 4 + 3]!;
+    if (own > size) [largest, size, next] = [i, own, size];
+    else next = Math.max(next, own);
+  }
+  return next > 0 && size >= next * CLEARLY_LARGER ? largest : undefined;
+}
+
+/** What a box takes that is turned by clockwise degrees around its middle. */
+export function areaOf(middleX: number, middleY: number, width: number, height: number, angle: number): Area {
+  const turn = (angle * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const [halfWidth, halfHeight] = [(width * cos + height * sin) / 2, (width * sin + height * cos) / 2];
+  return { left: middleX - halfWidth, right: middleX + halfWidth, top: middleY - halfHeight, bottom: middleY + halfHeight };
+}
+
+function sharedArea(a: Area, b: Area): number {
+  return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+}
+
+/** The first number that differs decides. */
+function isLess(a: readonly number[], b: readonly number[]): boolean {
+  const i = a.findIndex((value, i) => Math.abs(value - b[i]!) > 1e-6);
+  return i >= 0 && a[i]! < b[i]!;
+}
