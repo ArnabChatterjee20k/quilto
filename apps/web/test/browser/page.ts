@@ -751,58 +751,7 @@ checks["shrinks a large photo to the same place"] = async () => {
   expect(seen.every((value, i) => Math.abs(value - [0, 255, 0, 255, 255][i]!) < 12), `it has ${seen}`);
 };
 
-// MEASURE
-checks["measure"] = async () => {
-  const said: string[] = [];
-  const photoOf = async (width: number, height: number) => {
-    const canvas = new OffscreenCanvas(width, height), context = canvas.getContext("2d")!;
-    for (let i = 0; i < 4000; i++) { context.fillStyle = `hsl(${Math.random() * 360} 60% ${Math.random() * 100}%)`; context.beginPath(); context.ellipse(Math.random() * width, Math.random() * height, Math.random() * width / 20, Math.random() * height / 40, i, 0, 7); context.fill(); }
-    return canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
-  };
-  for (const [width, height] of [[4000, 3000], [4001, 3001], [1600, 1200]] as const) {
-    const file = await photoOf(width, height);
-    const times: Record<string, number[]> = { "before, all": [], "now, all": [], "before, shrinking": [], "now, shrinking": [] };
-    for (let round = 0; round < 24; round++) {
-      const name = round % 2 ? "now" : "before";
-      const start = performance.now();
-      const photo = await createImageBitmap(file);
-      const decoded = performance.now();
-      const small = new OffscreenCanvas(256, Math.round((256 * height) / width)), context = small.getContext("2d", { willReadFrequently: true })!;
-      context.imageSmoothingQuality = "high";
-      if (name === "before") context.drawImage(photo, 0, 0, small.width, small.height);
-      else drawShrunk(photo, width / 256, (source, scale) => context.drawImage(source, 0, 0, width * scale, height * scale, 0, 0, small.width, small.height), true);
-      context.getImageData(0, 0, 1, 1);
-      times[`${name}, shrinking`]!.push(performance.now() - decoded);
-      const thumbnail = await createImageBitmap(small, { resizeWidth: 128, resizeHeight: Math.round(small.height / 2), resizeQuality: "high" });
-      const copy = new OffscreenCanvas(thumbnail.width, thumbnail.height);
-      copy.getContext("2d", { willReadFrequently: true })!.drawImage(thumbnail, 0, 0);
-      await copy.convertToBlob({ type: "image/jpeg", quality: 0.9 });
-      await small.convertToBlob({ type: "image/jpeg", quality: 0.9 });
-      photo.close();
-      times[`${name}, all`]!.push(performance.now() - start);
-    }
-    for (const [name, all] of Object.entries(times)) { all.shift(); all.sort((a, b) => a - b); said.push(`MEASURED ${width}x${height}, ${Math.round(file.size / 1000)} kB, ${name}: median ${all[all.length >> 1]!.toFixed(1)} ms, ${all[0]!.toFixed(1)} to ${all.at(-1)!.toFixed(1)}`); }
-  }
-  for (const line of [1, 3, 4]) {
-    const lines = new OffscreenCanvas(3200, 600), context = lines.getContext("2d")!;
-    context.fillRect(0, 0, 3200, 600);
-    context.fillStyle = "#fff";
-    for (let x = 0; x < 3200; x += line * 2) context.fillRect(x, 0, line, 600);
-    const photo = await createImageBitmap(await lines.convertToBlob());
-    for (const way of ["plain", "careful", "quick"]) {
-      const small = new OffscreenCanvas(203, 38).getContext("2d", { willReadFrequently: true })!;
-      small.imageSmoothingQuality = "high";
-      if (way === "plain") small.drawImage(photo, 0, 0, 203, 38);
-      else drawShrunk(photo, 3200 / 203, (source, scale) => small.drawImage(source, 0, 0, 3200 * scale, 600 * scale, 0, 0, 203, 38), way === "quick");
-      const greys = small.getImageData(2, 10, 199, 1).data.filter((_, i) => i % 4 === 0);
-      said.push(`MEASURED lines of ${line}, ${way}: ${Math.min(...greys)} to ${Math.max(...greys)}`);
-    }
-  }
-  throw new Error(said.join("\n"));
-};
-// END
-
-checks["shrinks a photo only once for the many tiles of a photomosaic"] = async () => {
+checks["shrinks a photo at most twice for the many tiles of a photomosaic"] = async () => {
   const photo = new OffscreenCanvas(1601, 1200);
   photo.getContext("2d")!.fillRect(0, 0, 1601, 1200);
   const bitmap = await createImageBitmap(photo);
@@ -826,7 +775,8 @@ checks["shrinks a photo only once for the many tiles of a photomosaic"] = async 
     OffscreenCanvasRenderingContext2D.prototype.drawImage = drawImage;
     bitmap.close();
   }
-  expect(count <= 1, `it was shrunk ${count} times`);
+  // Twice, because their sizes are a pixel apart, and it can be halved once more for some.
+  expect(count <= 2, `it was shrunk ${count} times`);
 };
 
 window.drawWithoutGraphics = async (isStyled) => {

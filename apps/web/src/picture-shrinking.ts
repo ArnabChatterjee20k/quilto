@@ -1,9 +1,10 @@
 /** Firefox doesn't know "high" smoothing, and skips pixels when it draws a picture much smaller. */
 const skipsPixels = () => !("imageSmoothingQuality" in OffscreenCanvasRenderingContext2D.prototype);
 
-/** A photomosaic draws one photo many times in the same small size. */
+/** A photomosaic draws one photo many times in nearly the same small size, so its small copies stay until the next photo. */
 const MOST_KEPT_PIXELS = 1_000_000;
-let kept: { readonly picture: ImageBitmap; readonly source: OffscreenCanvas; readonly scale: number } | undefined;
+const kept = new Map<number, OffscreenCanvas>();
+let keptOf: ImageBitmap | undefined;
 
 /**
  * Gives `draw` the picture to draw from: itself, or a copy that is `scale` times its size. Where the browser skips pixels,
@@ -12,8 +13,16 @@ let kept: { readonly picture: ImageBitmap; readonly source: OffscreenCanvas; rea
  */
 export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (source: ImageBitmap | OffscreenCanvas, scale: number) => void, isQuick = false): void {
   if (timesSmaller <= 2 || !skipsPixels()) return draw(picture, 1);
-  const needed = timesSmaller * (kept?.scale ?? 0);
-  if (kept?.picture === picture && needed > 1 && needed <= 2) return draw(kept.source, kept.scale);
+  if (!isQuick) {
+    if (keptOf !== picture) {
+      for (const copy of kept.values()) free(copy);
+      kept.clear();
+      keptOf = picture;
+    }
+    const scale = 2 ** (1 - Math.ceil(Math.log2(timesSmaller)));
+    const copy = kept.get(scale);
+    if (copy) return draw(copy, scale);
+  }
   let source: ImageBitmap | OffscreenCanvas = picture;
   let scale = 1;
   while (timesSmaller * scale > 2) {
@@ -24,9 +33,7 @@ export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (so
     scale *= by;
   }
   draw(source, scale);
-  if (kept) free(kept.source);
-  kept = undefined;
-  if (!isQuick && source instanceof OffscreenCanvas && source.width * source.height <= MOST_KEPT_PIXELS) kept = { picture, source, scale };
+  if (!isQuick && source instanceof OffscreenCanvas && source.width * source.height <= MOST_KEPT_PIXELS) kept.set(scale, source);
   else free(source);
 }
 
