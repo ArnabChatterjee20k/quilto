@@ -501,8 +501,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     expectEqual(calls.deleteSync, calls.fenceSync, "deleted fences");
     for (const kind of kinds) expectEqual(calls[`delete${kind}`], calls[`create${kind}`], `deleted ${kind}s`);
     expectSame(show(stage, {}, placements), expected);
-    await loseAndRestore(stage);
-    const lost = stage.renderer.prepareSharperCopies();
+    const lost = stage.renderer.prepareSharperCopies(); // Not awaited: the context is lost meanwhile.
     await loseAndRestore(stage, () => stage.renderer.prepareSharperCopies());
     await lost;
     expectSame(show(stage, {}, placements), expected);
