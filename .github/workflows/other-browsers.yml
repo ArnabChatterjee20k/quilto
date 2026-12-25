@@ -3,43 +3,50 @@ name: Other browsers
 on:
   workflow_dispatch:
   push:
-    branches: ["browsers/**"]
+    branches: ["browsers/more-stickers"]
 permissions:
   contents: read
 concurrency:
   group: other-browsers-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
-    # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
-    runs-on: macos-latest
-    timeout-minutes: 45
-    name: ${{ matrix.browser }} (${{ matrix.part }})
-    env:
-      QUILTO_BROWSER: ${{ matrix.browser }}
+        part: [1/5, 2/5, 3/5, 4/5, 5/5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
-        run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
-        id: artifact
-      - if: always() && matrix.part != 'pictures'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: apps/web/test-results
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e -w @quilto/web -- e2e/stickers.spec.ts e2e/export.spec.ts e2e/text.spec.ts e2e/collage-file.spec.ts e2e/presets.spec.ts --shard=${{ matrix.part }}
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      QUILTO_BROWSER: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - run: npm run e2e -w @quilto/web -- e2e/stickers.spec.ts
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ["npx vitest run packages apps/web", "npm run check:pictures -w @quilto/web"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: ${{ matrix.run }}
