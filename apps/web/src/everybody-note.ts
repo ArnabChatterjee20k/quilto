@@ -13,8 +13,8 @@ export interface CutPhotos {
   readonly isChanging: boolean;
   /** Swaps photos as one step, if that helps. */
   showEverybody(): void;
-  /** Another layout that shows everybody, if there is one. It is one step too. */
-  betterLayout(): BetterLayout | undefined;
+  /** Another layout that shows everybody, if there is one. It is one step too. Looks for it only as long as the choices stay the same. */
+  betterLayout(): Promise<BetterLayout | undefined>;
   isLocked(photoId: string): boolean;
   /** Leads through them. */
   lookAtThem(): void;
@@ -29,6 +29,8 @@ interface BetterLayout {
 interface Left {
   readonly lockedCount: number;
   readonly layoutName: string | undefined;
+  /** For another layout. It takes a moment. */
+  readonly isLooking: boolean;
 }
 
 /** Says when somebody is missing from photos. */
@@ -50,8 +52,9 @@ export function missingText(count: number, left?: Left): string {
   if (count === 0) return "";
   const text = count === 1 ? "1 photo doesn’t show everybody" : `${numbers.format(count)} photos don’t show everybody`;
   if (!left) return `${text}.`;
-  const { lockedCount, layoutName } = left;
+  const { lockedCount, layoutName, isLooking } = left;
   const locked = lockedCount === 0 ? "" : count === 1 ? " It is locked." : lockedCount === count ? " They are locked." : ` ${numbers.format(lockedCount)} of them ${lockedCount === 1 ? "is" : "are"} locked.`;
+  if (isLooking) return `${text}.${locked} Looking at other layouts…`;
   return `${text}.${locked} ${layoutName ? `The ${layoutName} layout shows everybody.` : "Another layout or size can have a better place."}`;
 }
 
@@ -66,7 +69,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   /** They are fine as they are. One is asked about again after it has shown everybody. */
   let dismissedIds: ReadonlySet<string> = new Set();
   /** What was left after swapping, and the choices then. */
-  let tried: { readonly choices: object; readonly leftIds: ReadonlySet<string>; readonly layout: BetterLayout | undefined } | undefined;
+  let tried: { readonly choices: object; readonly leftIds: ReadonlySet<string>; readonly layout: BetterLayout | undefined; readonly isLooking: boolean } | undefined;
   const isAsGoodAsItGets = () => tried?.choices === photos.choices && photoIds.every((id) => tried!.leftIds.has(id));
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -80,14 +83,16 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   }
 
   function show(): void {
-    const layout = isAsGoodAsItGets() ? tried?.layout : undefined;
-    const says = missingText(photoIds.length, isAsGoodAsItGets() ? { lockedCount: photoIds.filter(photos.isLocked).length, layoutName: layout?.name } : undefined);
+    const left = isAsGoodAsItGets() ? tried : undefined;
+    const layout = left?.layout;
+    const isLooking = left?.isLooking ?? false;
+    const says = missingText(photoIds.length, left && { lockedCount: photoIds.filter(photos.isLocked).length, layoutName: layout?.name, isLooking });
     const isShown = photoIds.some((id) => !dismissedIds.has(id));
-    if (isShown && (note.hidden || text.textContent !== says)) announce(says);
+    if (isShown && !isLooking && (note.hidden || text.textContent !== says)) announce(says);
     text.textContent = says;
     lookButton.textContent = photoIds.length === 1 ? "Look at it" : "Look at them";
     keepFocus(() => {
-      showButton.hidden = isAsGoodAsItGets() && !layout;
+      showButton.hidden = left !== undefined && !layout && !isLooking; // It keeps the focus while it is looking.
       showButton.textContent = layout ? `Use ${layout.name}` : "Show everybody";
       note.hidden = !isShown;
       // On low windows it takes the place of the presets, but not from somebody who goes through them with the arrow keys.
@@ -103,14 +108,22 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   function showEverybody(): void {
     photos.showEverybody();
     const leftIds = new Set(photos.find());
-    tried = { choices: photos.choices, leftIds, layout: leftIds.size > 0 ? photos.betterLayout() : undefined };
+    const { choices } = photos;
+    const looking = tried = { choices, leftIds, layout: undefined, isLooking: leftIds.size > 0 };
     dismissedIds = new Set();
+    if (looking.isLooking) void photos.betterLayout().then((layout) => {
+      if (tried !== looking) return;
+      // Undo can bring these choices back, and nobody has looked to the end for them.
+      tried = photos.choices === choices ? { ...looking, layout, isLooking: false } : undefined;
+      show();
+    });
     look();
     if (photoIds.length === 0) announce("Everybody is shown now");
   }
 
   lookButton.addEventListener("click", () => photos.lookAtThem());
   showButton.addEventListener("click", () => {
+    if (isAsGoodAsItGets() && tried?.isLooking) return;
     if (!isAsGoodAsItGets() || !tried?.layout) return showEverybody();
     tried.layout.use();
     lookLater();
