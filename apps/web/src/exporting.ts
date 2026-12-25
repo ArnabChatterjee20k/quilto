@@ -558,7 +558,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (sharing === "failed") return `Sharing didn’t work, but it is ${where}.`;
     const text = `${isOfEarlierCollage ? "The file of the earlier collage" : "Your collage file"} is ${where}`;
     if (names.length === 0) return isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
-    return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy: ${names.length === 1 ? "the file was" : "their files were"} moved, deleted or changed.`;
+    return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy, because the ${names.length === 1 ? "file" : "files"} can’t be read now.`;
   }
 
   function changeOf({ folder }: PictureOutdated): string {

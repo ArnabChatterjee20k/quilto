@@ -694,7 +694,7 @@ test("photos whose files were moved are named, and come back as small copies", a
   await expect(page.locator("#kept-note")).toContainText("There isn’t enough room");
   await rm(paths[1]!);
   const file = await saveFile(page);
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of lake-1.jpg it has only a small copy: the file was moved, deleted or changed.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of lake-1.jpg it has only a small copy, because the file can’t be read now.");
   await deleteAll(page);
   await page.addInitScript(() => {
     window.roomToKeep = async () => 1e9;

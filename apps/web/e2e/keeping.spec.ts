@@ -2099,6 +2099,41 @@ test("a photo whose file never answers holds up nothing else, and is kept once i
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
 });
 
+test("while the files of several photos don't answer, the others and new changes are kept, and a collage file names those that it doesn't have in full", async ({ page }) => {
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    const script = `{
+      const { slice } = Blob.prototype;
+      const silent = new Set();
+      Blob.prototype.slice = function (start, end) {
+        const part = slice.call(this, start, end);
+        if (start !== 0 || end !== 1) return part;
+        if (silent.size < 3) silent.add(this);
+        if (silent.has(this)) part.arrayBuffer = () => new Promise(() => {});
+        return part;
+      };
+    }`;
+    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replaceAll(/3e4|30000|30_000/g, "15000")}` });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 5));
+  await expect.poll(() => storedIds(page), { timeout: 10_000 }).toEqual({ collages: 1, pictures: 5, originals: 2 });
+  await setSlider(page, "Space between photos", 3);
+  const gap = Number(await page.getByRole("slider", { name: "Space between photos" }).inputValue());
+  await expect.poll(() => read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.gap`)).toBe(gap);
+  await expect(page.locator("#keeping")).toHaveText("Keeping a copy…"); // They still have time.
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("3 photos couldn’t be kept in full, because the files can’t be read now.", { timeout: 20_000 });
+
+  await page.getByRole("button", { name: "Export" }).click();
+  const download = page.waitForEvent("download", { timeout: 15_000 }); // The person waited for them already.
+  await page.getByRole("button", { name: "Save as a file…" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because the files can’t be read now.");
+  await page.locator("#saving-result summary").click();
+  await expect(page.locator("#saving-result li")).toHaveCount(3);
+});
+
 test("a list with ids of another kind opens with the photos that are there", async ({ page }) => {
   await choose(page, await photos(page, 2));
   await kept(page);
