@@ -24,6 +24,8 @@ declare global {
   interface Window {
     savedFile?: Blob;
     folderChosen?: string;
+    /** Why the app didn't keep small copies. */
+    refused?: string[];
   }
 }
 
@@ -65,6 +67,14 @@ const expect = (isRight: boolean, problem: string) => void (isRight || problems.
 try {
   await driverAnswers();
   await open();
+  await inPage(() => {
+    const { keep } = window.smallCopies!;
+    window.refused = [];
+    window.smallCopies!.keep = (...copy) => keep(...copy).catch((reason) => {
+      window.refused!.push(String(reason));
+      throw reason;
+    });
+  });
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
   const paths = [];
@@ -73,7 +83,10 @@ try {
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
   const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
-  await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk");
+  await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk").catch(async (error: Error) => {
+    // With "no room", the disk was nearly full at that moment, and nothing is wrong with the app.
+    throw new Error(`${error.message}. The app refused: ${(await inPage(() => window.refused!)).join(", ") || "none"}`);
+  });
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
 
   // In the list they are larger than their thumbnails, also in a small window.
@@ -213,6 +226,17 @@ try {
   console.log(`after a restart: saved ${width} pixels wide`);
   await inPage(() => [...document.querySelectorAll<HTMLElement>("[data-small-copies] button")].at(-1)!.click());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 0), "the small copies are still there");
+
+  // After a failed request, Tauri sends bytes as lists of numbers until the window closes. All that follows here goes that way.
+  const cameBack = await inPage(async () => {
+    const { fetch } = window;
+    window.fetch = () => Promise.reject(new TypeError("Load failed"));
+    await window.roomToKeep!();
+    window.fetch = fetch;
+    const kept = await window.smallCopies!.keep("a copy", Uint8Array.of(0, 255)).then(() => "kept", String);
+    return [kept, ...new Uint8Array(await window.smallCopies!.read("a copy"))].join();
+  });
+  expect(cameBack === "kept,0,255", `after a failed request, a small copy comes back as ${cameBack}`);
 
   // A collage file opens with a second start, which only tells the window that is open, and with a first one.
   const collageFile = join(outside, "Lake days.quilto");

@@ -4,6 +4,7 @@ mod closing;
 mod collage_file;
 #[cfg(target_os = "linux")]
 mod linux;
+mod page_bytes;
 mod picture_file;
 mod room;
 mod small_copies;
