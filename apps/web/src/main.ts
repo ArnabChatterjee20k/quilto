@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -47,6 +47,7 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createPhotoRounds } from "./photo-rounds.ts";
 import { createPhotosAddedTwice } from "./photos-added-twice.ts";
+import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales } from "./picture.ts";
@@ -61,7 +62,8 @@ import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
-import { captionFont } from "./captions.ts";
+import { captionFont, captionsAsText } from "./captions.ts";
+import { listenForFontFiles } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -79,6 +81,10 @@ const SAY_OPENING_AFTER_MS = 500;
 /** The same for its photos, once the collage is there. */
 const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
+/** So long after the page can be used. */
+const PREPARE_AFTER_MS = 100;
+/** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
+const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -166,7 +172,7 @@ let hasAnnouncedComingBack = false;
  * in a photomosaic that of one of its copies: the one that was picked, or else the last.
  */
 let drawn: DrawnLayout & { indexes: Map<string, number>; tints?: Float32Array | undefined; placements: Placements; angles: Float32Array; outline: Outline } = {
-  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true,
+  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true, *largeSizes() { return { min: 0, max: 0 }; },
 };
 
 /** What the renderer was given last. */
@@ -206,11 +212,26 @@ const searchPause = createQuietTime(500, () => {
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
 const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
-const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
+const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+/**
+ * Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. So it is built before, while
+ * the page is empty, or once nothing happens any more.
+ */
+const preparation = createGraphicsPreparation([
+  () => {
+    void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
+    return renderer.prepareStyles();
+  },
+  () => renderer.prepareSharperCopies(),
+  () => backgroundPictures.prepare("backgrounds"),
+  () => backgroundPictures.prepare("blur"),
+], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
+() => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
+() => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -418,10 +439,18 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
-}, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
+}, () => textPanel.startTyping(), announce, requestFrame);
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
 
-const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame, () => exporting.noteChange());
+const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame);
+
+listenForFontFiles((hasLettersIn) => {
+  const { choices } = editing;
+  const texts = textsOf(choices);
+  const captions = captionsAsText({ captions: Object.values(choices.captions).map(({ words }) => words), captionFont: captionFont(texts) });
+  if (hasLettersIn([...texts, ...captions])) exporting.noteChange();
+  requestFrame();
+});
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -616,16 +645,19 @@ listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
 element("show-size").addEventListener("click", showSizes);
-undoButton.addEventListener("click", stepBack);
-redoButton.addEventListener("click", stepForward);
+for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]] as const) button.addEventListener("click", ({ detail }) => {
+  step();
+  // After the mouse, the keys go on in the list or the large photo.
+  if (detail > 0 && allPhotos.isOpen) element(allPhotos.isLooking ? "photo-look" : "photo-list").focus({ preventScroll: true });
+});
 element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
-// A key that is held removes one thing, and presses a button once. The focus can have moved on to something else by the next repeat.
+// A key that is held removes one thing, presses a button once and goes back one step. The focus can have moved on to something else by the next repeat.
 addEventListener("keydown", (event) => {
-  if (!event.repeat || !["Delete", "Backspace", "Enter"].includes(event.key)) return;
+  if (!event.repeat || !["Delete", "Backspace", "Enter", "Escape"].includes(event.key)) return;
   if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], [type=checkbox])")) return; // It is for the words there.
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -709,6 +741,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   askBeforeLosing();
 });
 const comeBack = bringBack();
+void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
   opensCopy = false; // Like with another one from the list.
@@ -856,6 +889,7 @@ function startRenderer(): Renderer {
         library.bringBackThumbnails();
         isBringingBack = true;
         backgroundPictures.showAgain();
+        preparation.startAgain();
         textPicking.drawAgain();
         presetStrip.drawAllAgain();
         sharperPhotos.postpone();
@@ -1358,6 +1392,7 @@ function drawCollageFrame(): void {
     isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
     sharperPhotos.postpone();
+    preparation.goOn();
   }
   showWithoutRoom();
   finishReplacing();
@@ -1482,6 +1517,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   }
   if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
+  preparation.goOn();
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
@@ -1515,7 +1551,7 @@ function placeAll(): void {
   const pickedCopy = pickedId === undefined ? undefined : drawn.indexes.get(pickedId);
   if (pickedCopy !== undefined && ids[pickedCopy] === pickedId) indexes.set(pickedId!, pickedCopy);
   const isSameCount = drawn.photoCount === photos.length;
-  drawn = { ids, photoCount: photos.length, indexes, placements, angles, tints, outline, rowsOrColumns, startsInCorner };
+  drawn = { ids, photoCount: photos.length, indexes, placements, angles, tints, outline, rowsOrColumns, startsInCorner, largeSizes: () => largeSizesFor(photos, collage) };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
   findEdge();

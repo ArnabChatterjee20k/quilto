@@ -120,8 +120,8 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
   });
 }
 
-test("the first photos don't wait for shadows and frames, and the first preset that has them is ready", async ({ page }) => {
-  test.slow(); // All previews are drawn first.
+/** Counts in `data-styles` when the program for shadows and frames is made, one for each half of it. */
+async function countStylePrograms(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const { shaderSource } = WebGL2RenderingContext.prototype;
     WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
@@ -130,17 +130,46 @@ test("the first photos don't wait for shadows and frames, and the first preset t
       shaderSource.call(this, shader, source);
     };
   });
+}
+
+test("the empty page gets ready for shadows and frames, and the first photos and presets then have nothing to wait for", async ({ page }) => {
+  test.slow(); // All previews are drawn first.
+  await countStylePrograms(page);
   await page.reload();
   const html = page.locator("html");
-  await page.waitForTimeout(1500);
-  await expect(html).not.toHaveAttribute("data-styles");
+  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
   await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-  await expect(html).toHaveAttribute("data-styles", "made made "); // By the previews, one for each half of the program.
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await page.waitForTimeout(300);
   await expect(html).toHaveAttribute("data-styles", "made made ");
 });
+
+for (const isLost of [false, true]) {
+  test(`a collage that opens again is there before anything else is prepared, and then all previews come${isLost ? ", also when the graphics stop meanwhile" : ""}`, async ({ page }) => {
+    test.slow();
+    await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await countStylePrograms(page);
+    await page.reload();
+    const html = page.locator("html");
+    await expect(html).toHaveAttribute("data-styles", /made/, { timeout: 15_000 });
+    expect(await page.evaluate(() => ["collage-back", "first-thumbnail"].map((name) => performance.getEntriesByName(name).length > 0))).toEqual([true, true]);
+    if (isLost) {
+      await page.evaluate(async () => {
+        const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+        lost.loseContext();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        lost.restoreContext();
+      });
+    }
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+    const isDrawn = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).map((canvas) =>
+      canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value > 0)));
+    expect(isDrawn.length).toBeGreaterThan(10);
+    expect(isDrawn).not.toContain(false);
+  });
+}
 
 test("a photo with EXIF rotation is shown upright", async ({ page }) => {
   await choose(page, await generatePhotos(page, [
@@ -1199,8 +1228,8 @@ test("originals decoded for sharper copies are closed, and so are the copies", a
   await choose(page, await solidPhotos(page, [[1200, 1200]]));
   await importFinished(page, "1 photo");
   await expect.poll(() => sharperCopyCount(page)).toBe(1);
-  // Opened: the original twice and the thumbnail. The copy comes from a canvas and is only counted when it closes.
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 3, closed: 4, openBackgrounds: 0 });
+  // The original twice, the thumbnail and the copy.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 4, closed: 4, openBackgrounds: 0 });
 });
 
 test("photos added during an import go after the earlier ones", async ({ page }) => {
@@ -2998,6 +3027,91 @@ for (const [count, size] of [[12, "Photo 3:2"], [60, "Story 9:16"], [300, "Photo
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await expect.poll(large).toBe(3);
   });
+
+test("the large photos spread over the collage and get larger and smaller, also after another layout, undo and a reload", async ({ page }) => {
+  test.slow();
+  const favourites = ["#ff0000", "#00c000", "#0000ff"];
+  await choose(page, await generatePhotos(page, Array.from({ length: 40 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: i % 3 ? 200 : 400, color: favourites[i] ?? "#c0c0c0" }))));
+  await importFinished(page, "40 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  const size = page.getByRole("slider", { name: "Size of the large photos" });
+  const shownSize = page.locator("#large-size ui-slider-value");
+  await expect(shownSize).toHaveText("Usual");
+  await page.getByRole("radio", { name: "Spread", exact: true }).click();
+  await expect(page.locator("#spreads-several")).toBeVisible();
+  for (const color of favourites.slice(1)) {
+    const { middle } = (await whereColorsAre(page, [color]))[0]!;
+    await page.mouse.click(middle.x, middle.y);
+    await page.getByRole("button", { name: "Make large" }).click();
+  }
+  await expect(page.locator("#status")).toHaveText("Large, 3 of 6");
+  await expect(page.locator("#spreads-several")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-note")).toBeHidden({ timeout: 15_000 });
+  const parts = async () => (await whereColorsAre(page, favourites)).reduce((sum, { part }) => sum + part, 0);
+  const usual = await parts();
+  // Apart from each other: in the middle of all three is another photo or more.
+  const middles = (await whereColorsAre(page, favourites)).map(({ middle }) => middle);
+  const { width } = await wholeCanvas(page);
+  for (const [i, one] of middles.entries()) for (const other of middles.slice(i + 1)) expect(Math.hypot(one.x - other.x, one.y - other.y)).toBeGreaterThan(width / 4);
+
+  // The slider ends where the collage has room for no smaller or larger ones.
+  await expect.poll(() => size.getAttribute("min")).not.toBe("-100");
+  await size.press("Home");
+  await expect(shownSize).toHaveText(/^-\d+$/);
+  const smallest = (await shownSize.textContent())!;
+  await expect.poll(parts).toBeLessThan(usual * 0.9);
+  const least = await parts();
+  await size.press("End");
+  await expect(shownSize).toHaveText(/^\+\d+$/);
+  await expect.poll(parts).toBeGreaterThan(usual * 1.1);
+  await page.locator("#undo").click();
+  await expect(shownSize).toHaveText(smallest);
+  await page.getByRole("radio", { name: "Scatter" }).click();
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  await expect(page.getByRole("radio", { name: "Spread", exact: true })).toBeChecked();
+  await expect(shownSize).toHaveText(smallest);
+  await expect.poll(parts).toBeCloseTo(least, 2);
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("40 photos");
+  await expect.poll(parts).toBeCloseTo(least, 2);
+  await expect(shownSize).toHaveText(smallest);
+});
+
+test("the slider for the large photos finds its ends only while it is in sight", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array.from({ length: 9 }, (_, i) => (i % 3 ? [300, 200] : [200, 300]))));
+  await importFinished(page, "9 photos");
+  await showSettings(page);
+  // At once, before it starts to look for them.
+  await page.getByRole("radio", { name: "Large photos" }).evaluate((radio: HTMLElement) => {
+    radio.click();
+    document.querySelector<HTMLElement>("summary:has(#layout-summary)")!.click();
+  });
+  await expect(page.locator("#layout-summary")).toContainText("Large photos");
+  const size = page.locator("#large-size");
+  await expect(size).toBeHidden();
+  await page.waitForTimeout(1500);
+  await expect(size).toHaveJSProperty("min", -100);
+  await page.locator("summary:has(#layout-summary)").click();
+  await expect.poll(() => size.evaluate(({ min }: HTMLElementTagNameMap["ui-slider"]) => min)).toBeGreaterThan(-100);
+});
+
+test("with three photos, the panel says that a spread one stays in the corner, and with more that it is in the middle", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(3).fill([300, 200])));
+  await importFinished(page, "3 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  await page.getByRole("radio", { name: "Spread", exact: true }).click();
+  await expect(page.locator("#stays-in-corner")).toBeVisible();
+  await expect(page.locator("#spreads-several")).toBeHidden();
+  await choose(page, await solidPhotos(page, Array(17).fill([300, 200])));
+  await importFinished(page, "20 photos");
+  await expect(page.locator("#spreads-several")).toBeVisible();
+  await expect(page.locator("#stays-in-corner")).toBeHidden();
+});
 
 test("Make large says why when enough photos are large, and Make small makes room", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(9).fill([200, 200])));

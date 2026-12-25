@@ -10,7 +10,7 @@ import { textsOf } from "./collage-choices.ts";
 import { onCanvas, snug, WIDEST } from "./text-fitting.ts";
 import { areaOf, placeForText } from "./text-place.ts";
 import type { TakenAreas } from "./text-place.ts";
-import { hasTextFonts, loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
+import { loadedFileCount, loadTextFonts, noteComeBack } from "./text-fonts.ts";
 import { asTitle, coloredTitle, coveredByApps, placeTitle, withoutStrip } from "./title-strip.ts";
 import { cursorFor, directionFrom, fromMiddle, handleAt, middleOf, showGuides, showHandles } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
@@ -86,8 +86,6 @@ export interface TextPicking extends PhotoCommands {
 /** `startTyping` opens the field for the picked text's words. */
 export function createTextPicking(
   canvas: HTMLCanvasElement, editing: Editing, photos: PhotoPicking, shown: ShownCollage, startTyping: () => void, announce: (text: string) => void, requestFrame: () => void,
-  /** Texts look different now, although nothing about them changed. */
-  onFontsArrived: () => void,
 ): TextPicking {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const drawing = element<HTMLCanvasElement>("texts");
@@ -400,8 +398,7 @@ export function createTextPicking(
     fontsFor = [texts, draft];
     const all = draft ? [...texts, seen(draft)] : texts;
     if (all.length === 0) return;
-    const wasMissing = texts.length > 0 && !hasTextFonts(texts);
-    void loadTextFonts(all, retries).then(() => wasMissing && onFontsArrived(), () => undefined).then(requestFrame); // Others can have arrived.
+    void loadTextFonts(all, retries).catch(() => undefined);
   }
 
   function comeBack(): void {
