@@ -1,11 +1,11 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
 import type { BackgroundPictures } from "./background-pictures.ts";
-import { collageFrom, gapFor, largeInFront, photosInPlaces, textsOf } from "./collage-choices.ts";
+import { collageFrom, gapFor, largeInFront, photomosaicIn, photosInPlaces, textsOf } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { ShowEverybody } from "./everybody.ts";
@@ -60,7 +60,9 @@ export function createPresetStrip(
   canvas: HTMLCanvasElement, renderer: Renderer, editing: Editing, places: LayoutPlaces, freeform: Freeform, joinDrags: JoinDrags, library: PhotoLibrary, backgrounds: BackgroundPictures,
   cropOf: (photoId: string, chosen: CollageChoices["crops"]) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], showEverybody: ShowEverybody, announce: (text: string) => void,
   /** `requestFrame` is for the next preview. The collage isn't drawn for it. */
-  requestFrame: () => void, onBackground: () => void,
+  requestFrame: () => void,
+  /** Another number when a photomosaic was made. */
+  mosaicsMade: () => number, onBackground: () => void,
   /** The colors of other photos were found. */
   onColors: () => void,
 ): PresetStrip {
@@ -141,20 +143,23 @@ export function createPresetStrip(
     const keep = { layout: choices.keepLayout, background: choices.keepBackground };
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
+    const mosaic = choices.keepLayout ? photomosaicIn(choices) : undefined;
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
     const staying = [...choices.lockedPhotoIds, ...largeInFront(choices.photoIds, choices.largePhotoIds)];
-    const shuffled = (): Partial<CollageChoices> => ({
-      ...chosenPart(shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random)),
+    const look = () => shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
+    // The order of the photos doesn't count in a photomosaic, and it has no shadows, frames or corners from a preset.
+    const shuffled = (): Partial<CollageChoices> => mosaic ? { layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background }) } : ({
+      ...chosenPart(look()),
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
     });
     const before = placed(choices);
     const isSeen = (changed: Partial<CollageChoices>) => looksDifferent(before, placed({ ...choices, ...changed }));
     let next = shuffled();
     // A look can differ in what nobody sees, like the corners of hexagons.
-    let isNew = isSeen(next);
+    let isNew = mosaic !== undefined || isSeen(next);
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
     if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
-    if (!keepsPlaces) {
+    if (!keepsPlaces && !mosaic) {
       const end = performance.now() + MOST_BETTERING_MS;
       next = withAlikeApart(next, staying, isSeen);
       // It has the last word: a person who is cut off is worse than two photos that look alike.
@@ -189,6 +194,8 @@ export function createPresetStrip(
   function placed(choices: CollageChoices): PlacedCollage {
     const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
     const collage = drawnCollage(choices, photos.length, choices.isFreeform);
+    // Which photo goes where in a photomosaic takes time to find out. Here only that it is one counts.
+    if (photomosaicIn(choices)) return { collage, tiles: placeLayout(photos, collage) };
     return { collage, tiles: choices.isFreeform ? placeTiles(freeform.arrangement, collage.canvas) : places.place(photos, choices) };
   }
 
@@ -257,7 +264,9 @@ export function createPresetStrip(
     const photos = photosInPlaces(library.photosOf(shown.photoIds), shown);
     const isImporting = library.progress.total > 0;
     if (photos.length === 0) return;
-    const keepsPlaces = shown.isFreeform && shown.keepLayout;
+    const isArranged = shown.isFreeform && shown.keepLayout;
+    const keepsMosaic = shown.keepLayout && photomosaicIn(shown) !== undefined;
+    const keepsPlaces = isArranged || keepsMosaic; // Then a preview has all photos.
     // While photos are still arriving, some land between the first ones. Previews wait with those until the import is done.
     if (keepsPlaces) sample = photos;
     else if (!isImporting || sample.length < PHOTOS_IN_PREVIEW || !isInOrder(sample, photos)) sample = photos.slice(0, PHOTOS_IN_PREVIEW);
@@ -271,18 +280,18 @@ export function createPresetStrip(
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return;
-    const sampleNow = JSON.stringify([keepsPlaces ? freeform.arrangement : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
+    const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previews) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
       // As wide next to the photos as in the collage, where they are smaller. So as much of the background shows.
       const choices = { ...chosen, gap: Math.round(gapFor(chosen, shown.photoIds.length) * Math.sqrt(shown.photoIds.length / sample.length)) };
-      const collage = drawnCollage(choices, sample.length, keepsPlaces);
+      const collage = drawnCollage(choices, sample.length, isArranged);
       const title = textsOf(choices).filter(({ titleAt }) => titleAt); // Without its words, the strip would look like a mistake.
       const drawnFor = JSON.stringify([collage, title, devicePixelRatio, title.length > 0 && loadedFileCount()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
-      const placed = keepsPlaces ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
+      const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
       drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
         if (preview.drawnFor !== drawnFor) return; // A newer one is on its way.
         if (!image) {
@@ -309,9 +318,9 @@ export function createPresetStrip(
   }
 
   /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
-  function drawAndRead(collage: Collage, { photoIds, placements, angles }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
+  function drawAndRead(collage: Collage, { photoIds, placements, angles, tints }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     underway++;
-    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id])).then(onRead).finally(() => {
+    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints).then(onRead).finally(() => {
       underway--;
       showBusy();
     });
