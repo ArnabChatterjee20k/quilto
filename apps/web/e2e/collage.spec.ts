@@ -120,8 +120,8 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
   });
 }
 
-test("the first photos don't wait for shadows and frames, and the first preset that has them is ready", async ({ page }) => {
-  test.slow(); // All previews are drawn first.
+/** Counts in `data-styles` when the program for shadows and frames is made, one for each half of it. */
+async function countStylePrograms(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const { shaderSource } = WebGL2RenderingContext.prototype;
     WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
@@ -130,17 +130,46 @@ test("the first photos don't wait for shadows and frames, and the first preset t
       shaderSource.call(this, shader, source);
     };
   });
+}
+
+test("the empty page gets ready for shadows and frames, and the first photos and presets then have nothing to wait for", async ({ page }) => {
+  test.slow(); // All previews are drawn first.
+  await countStylePrograms(page);
   await page.reload();
   const html = page.locator("html");
-  await page.waitForTimeout(1500);
-  await expect(html).not.toHaveAttribute("data-styles");
+  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
   await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-  await expect(html).toHaveAttribute("data-styles", "made made "); // By the previews, one for each half of the program.
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await page.waitForTimeout(300);
   await expect(html).toHaveAttribute("data-styles", "made made ");
 });
+
+for (const isLost of [false, true]) {
+  test(`a collage that opens again is there before anything else is prepared, and then all previews come${isLost ? ", also when the graphics stop meanwhile" : ""}`, async ({ page }) => {
+    test.slow();
+    await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await countStylePrograms(page);
+    await page.reload();
+    const html = page.locator("html");
+    await expect(html).toHaveAttribute("data-styles", /made/, { timeout: 15_000 });
+    expect(await page.evaluate(() => ["collage-back", "first-thumbnail"].map((name) => performance.getEntriesByName(name).length > 0))).toEqual([true, true]);
+    if (isLost) {
+      await page.evaluate(async () => {
+        const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+        lost.loseContext();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        lost.restoreContext();
+      });
+    }
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+    const isDrawn = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).map((canvas) =>
+      canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value > 0)));
+    expect(isDrawn.length).toBeGreaterThan(10);
+    expect(isDrawn).not.toContain(false);
+  });
+}
 
 test("a photo with EXIF rotation is shown upright", async ({ page }) => {
   await choose(page, await generatePhotos(page, [
