@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+
+// What holds up the page while the previews are drawn: is it what was asked of the graphics after the fence?
+for (const round of [1, 2, 3]) for (const way of ["as it is", "reads only when nothing waits", "one at a time", "both"])
+  test(`${way}, ${round}`, async ({ page }) => {
+    test.setTimeout(300_000);
+    await page.addInitScript((way) => {
+      const w = window as any;
+      Object.assign(w, { reads: [], gaps: [], slow: [], oneAtATime: way === "one at a time" || way === "both" });
+      const isQuiet = way.startsWith("reads") || way === "both";
+      const gl = WebGL2RenderingContext.prototype as any;
+      const { getBufferSubData, clientWaitSync, fenceSync, flush } = gl;
+      const counts = { draws: 0, uploads: 0 };
+      const atFence = new WeakMap<object, { draws: number; uploads: number; own?: object }>();
+      let lastFence: { draws: number; uploads: number } | undefined;
+      for (const name of Object.getOwnPropertyNames(gl)) {
+        const old = Object.getOwnPropertyDescriptor(gl, name)?.value;
+        if (typeof old !== "function" || name === "constructor") continue;
+        const kind = /^draw|^clear$|^blit/.test(name) ? "draws" : /^(tex|compressedTex|copyTex|buffer).*(Image|Data|Storage)|^generateMipmap/.test(name) ? "uploads" : undefined;
+        gl[name] = function (...input: any[]) {
+          if (kind) counts[kind]++;
+          const started = performance.now();
+          const answer = old.apply(this, input);
+          const ms = performance.now() - started;
+          if (ms > 30 && name !== "getBufferSubData") w.slow.push(`${name} ${Math.round(ms)}`);
+          return answer;
+        };
+      }
+      gl.fenceSync = function (...input: any[]) {
+        const sync = fenceSync.apply(this, input);
+        atFence.set(sync, { ...counts });
+        return sync;
+      };
+      gl.clientWaitSync = function (sync: object, ...rest: unknown[]) {
+        const answer = clientWaitSync.call(this, sync, ...rest);
+        if (answer === this.TIMEOUT_EXPIRED) return answer;
+        const known = atFence.get(sync)!;
+        lastFence = known;
+        if (!isQuiet) return answer;
+        if (known.draws !== counts.draws || known.uploads !== counts.uploads) {
+          Object.assign(known, counts, { own: fenceSync.call(this, this.SYNC_GPU_COMMANDS_COMPLETE, 0) });
+          flush.call(this);
+          return this.TIMEOUT_EXPIRED;
+        }
+        return known.own ? clientWaitSync.call(this, known.own, 0, 0) : answer;
+      };
+      gl.getBufferSubData = function (...input: any[]) {
+        const since = lastFence ? [counts.draws - lastFence.draws, counts.uploads - lastFence.uploads] : [-1, -1];
+        const started = performance.now();
+        getBufferSubData.apply(this, input);
+        w.reads.push([Math.round(performance.now() - started), ...since]);
+      };
+      let last = performance.now();
+      setInterval(() => { const now = performance.now(); if (now - last > 50) w.gaps.push(now - last); last = now; }, 5);
+    }, way);
+    await page.goto("/");
+    await page.waitForTimeout(4000);
+    const colors = ["#c03030", "#30a050", "#3060d0", "#e0b030", "#8030c0", "#30b0b0"];
+    const files = await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: i % 2 ? 900 : 1600, height: 1200, color, topColor: "#f0e8d8", noisy: true })));
+    const report = async (what: string, ready: number) => console.log(`${way}, ${what}: ready after ${ready} ms; ${await page.evaluate(() => {
+      const w = window as any;
+      const say = (all: number[]) => `${all.length}, sum ${Math.round(all.reduce((sum, one) => sum + one, 0))}, most ${Math.round(Math.max(0, ...all))}`;
+      const reads = w.reads.splice(0) as number[][];
+      return `reads ${say(reads.map(([ms]) => ms!))}; STOOD STILL ${say(w.gaps.splice(0))}; slow calls ${w.slow.splice(0).slice(0, 12).join(", ")}; each read ms/draws/uploads since the fence ${reads.map((read) => read.join("/")).join(" ")}`;
+    })}`);
+    const ready = async (from: number) => {
+      await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
+      return Date.now() - from;
+    };
+    await report("start", 0);
+    let from = Date.now();
+    await page.locator("#choose-photos").setInputFiles(files);
+    await expect(page.locator("#export")).toBeEnabled({ timeout: 60_000 });
+    await report("import", await ready(from));
+    for (const turn of [1, 2, 3]) {
+      from = Date.now();
+      await page.locator("#shuffle").click({ timeout: 60_000 });
+      const started = Date.now();
+      await page.locator("summary", { hasText: "Layout" }).click({ timeout: 60_000 });
+      const click = Date.now() - started;
+      await report(`shuffle ${turn}, click after ${click} ms`, await ready(from));
+    }
+  });
