@@ -29,7 +29,7 @@ export interface BackgroundPictures {
   originalOf(background: Background): { readonly file: File; readonly width: number; readonly height: number } | undefined;
   /** Whether the color behind the image shows through it. */
   hasClearParts(imageId: string): boolean;
-  /** Gives the renderer the picture its background needs. Set the background there first: a request belongs to the one it has. */
+  /** Gives the renderer the picture its background needs. Set the background there first: its picture can be there at once. */
   show(background: Background): void;
   /** Gives it again and draws all swatches again, after the graphics stopped. */
   showAgain(): void;

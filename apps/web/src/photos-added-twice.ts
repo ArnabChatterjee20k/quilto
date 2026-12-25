@@ -2,13 +2,16 @@ import type { Tile } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { clearedIfEmpty, withoutPhotos } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { likenessOf, pairedBySecond } from "./missing-originals.ts";
+import { markOf } from "./file-mark.ts";
+import { isWholeSecond, likenessOf, pairedBySecond } from "./missing-originals.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
 /** For the first look at a file's size and date the page waits for the disk, up to some seconds for 1,000 files. */
 const COMPARE_BUDGET_MS = 4;
+/** So many files are read at once when their dates don't tell enough. */
+const READ_AT_ONCE = 8;
 /** The choices that say which copies can go. */
 const DECIDING = ["photoIds", "lockedPhotoIds", "largePhotoIds", "crops", "ownAdjustments", "captions", "arrangement", "background"] as const;
 
@@ -106,7 +109,27 @@ export function createPhotosAddedTwice(
     }
     const traitsOf = (ids: ReadonlySet<string>) => [...ids].filter((id) => library.has(id) && !matched.has(id)).map((id) => [id, library.traitsOf(id)] as const);
     for (const [id, other] of pairedBySecond(traitsOf(unmatched), traitsOf(earlier))) if (lookedAt.get(id)!.includes(other)) found.set(id, [other]);
+    await leaveOutOthers(found);
+    if (added !== lookedAt) return undefined;
     return new Map([...lookedAt.keys()].flatMap((id) => (found.has(id) ? [[id, found.get(id)!] as const] : [])));
+  }
+
+  /** With a date in whole seconds, it can be another photo with the same name and size. Only the bytes tell. */
+  async function leaveOutOthers(found: Map<string, readonly string[]>): Promise<void> {
+    const lookedAt = added;
+    const isExact = (id: string) => !library.has(id) || !isWholeSecond(library.traitsOf(id));
+    const unsure = [...found].filter(([id, older]) => !isExact(id) || !older.every(isExact)).values();
+    const markOfPhoto = (id: string) => (library.has(id) ? markOf(library.fileOf(id)).catch(() => undefined) : undefined);
+    await Promise.all(Array.from({ length: READ_AT_ONCE }, async () => {
+      for (const [id, older] of unsure) {
+        const mark = await markOfPhoto(id);
+        const olderMarks = await Promise.all(older.map(markOfPhoto));
+        if (added !== lookedAt) return;
+        const same = older.filter((_, i) => mark !== undefined && olderMarks[i] === mark);
+        if (same.length > 0) found.set(id, same);
+        else found.delete(id);
+      }
+    }));
   }
 
   /** The message follows the collage, also through undo. Returns what it says. */

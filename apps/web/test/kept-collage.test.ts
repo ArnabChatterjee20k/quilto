@@ -53,6 +53,15 @@ describe("readCollage", () => {
     expect(read({ ...stored, copiedWords: 5 })).toMatchObject({ copiedWords: undefined, isRepaired: false });
   });
 
+  it("gives back every angle exactly, also a long number from before", () => {
+    for (const angle of [33.3, 33.299999999999955, -179.89999999999998, -33.30000000000001, 179.99999999999997, 12.345678901234567, -180]) {
+      const turned: CollageChoices = { ...choices, texts: [{ ...text, angle }], stickers: [{ ...sticker, angle }], arrangement: { ...choices.arrangement!, tiles: [{ ...choices.arrangement!.tiles[0]!, angle }] } };
+      const { choices: opened, isRepaired } = read(JSON.parse(JSON.stringify({ ...stored, choices: turned })));
+      expect(opened).toEqual(turned);
+      expect(isRepaired).toBe(false);
+    }
+  });
+
   it("gives back a size of the person's own", () => {
     for (const size of [{ width: 40, height: 30, unit: "cm" }, { width: 8.8, height: 2.2, unit: "cm" }, { width: 118, height: 29.5, unit: "in" }, { width: 100, height: 400, unit: "px" }] as const) {
       const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, size } });

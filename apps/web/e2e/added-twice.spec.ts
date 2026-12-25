@@ -1,5 +1,5 @@
-import { mkdir, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, mkdir, utimes, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
@@ -69,8 +69,12 @@ test("a photo with the same name, size and second is told of only when one of th
   const [path] = await onDisk(page, 1);
   const [note, status] = [page.locator("#added-twice"), page.locator("#status")];
   const addAt = async (seconds: number, count: number) => {
-    await utimes(path!, seconds, seconds);
-    await add(page, [path!], count);
+    // Each from its own folder, because the browser can't read a file any more whose date has changed.
+    const copy = test.info().outputPath(String(seconds), basename(path!));
+    await mkdir(dirname(copy), { recursive: true });
+    await copyFile(path!, copy);
+    await utimes(copy, seconds, seconds);
+    await add(page, [copy], count);
     await expect(status).toHaveText(/^Added 1 photo/);
   };
   await addAt(1_700_000_000.25, 1);
