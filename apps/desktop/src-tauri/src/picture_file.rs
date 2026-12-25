@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
-use tauri::ipc::{InvokeBody, Request};
+use tauri::ipc::Request;
 use tauri::{State, WebviewWindow};
 
 use crate::closing::{Questions, ask};
@@ -224,14 +224,12 @@ fn ask_for_file(window: &WebviewWindow, folder: Option<&Path>, name: &str, endin
 /// Adds the bytes in the request's body to the end. The header `picture` has the number.
 #[tauri::command(async)]
 pub fn write_picture(open: State<OpenPicture>, request: Request) -> Result<(), Problem> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(Problem::Other);
-    };
+    let bytes = crate::page_bytes::bytes_in(request.body()).ok_or(Problem::Other)?;
     let number = request
         .headers()
         .get("picture")
         .and_then(|value| value.to_str().ok()?.parse().ok());
-    Ok(open.write(number.ok_or(Problem::Other)?, bytes)?)
+    Ok(open.write(number.ok_or(Problem::Other)?, &bytes)?)
 }
 
 #[tauri::command(async)]

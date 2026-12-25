@@ -24,6 +24,8 @@ declare global {
   interface Window {
     savedFile?: Blob;
     folderChosen?: string;
+    /** Why the app didn't keep small copies. */
+    refused?: string[];
   }
 }
 
@@ -43,16 +45,17 @@ let driver = startDriver();
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
 let session = "";
+/** The app ends a moment after its session. */
+const hasEnded = () => until(async () => {
+  try {
+    execFileSync("pgrep", ["-f", `^${APP}`]);
+    return false;
+  } catch {
+    return true; // There is none.
+  }
+}, "the app before this one doesn't end");
 const open = async (...args: string[]) => {
-  // The app before this one ends a moment after its session. Until then, a new one would only hand over to it.
-  await until(async () => {
-    try {
-      execFileSync("pgrep", ["-f", `^${APP}`]);
-      return false;
-    } catch {
-      return true; // There is none.
-    }
-  }, "the app before this one doesn't end");
+  await hasEnded(); // Until then, a new one would only hand over to it.
   const { sessionId } = await ask("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: APP, args } } } });
   session = `/session/${sessionId}`;
   await ask("POST", `${session}/timeouts`, { script: 60_000 });
@@ -67,6 +70,17 @@ try {
   const saysThatItStarts = once(spawn("python3", [join(import.meta.dirname, "see-start.py"), "60"], { stdio: "inherit" }), "exit");
   await open();
   expect((await saysThatItStarts)[0] === 0, "the window doesn't say that Quilto is starting");
+  // Then the app keeps no small copies, and nothing is wrong with it. small_copies.rs asks for as much.
+  const roomAtStart = await inPage(() => window.roomToKeep!());
+  if (roomAtStart < 100_000_000) throw new Error(`There is not enough room on the disk for this check. Quilto may use ${Math.floor(roomAtStart / 1e6)} MB of it, and it needs 100 MB. It leaves 5% of the disk free, but at least 2 GB and at most 10 GB.`);
+  await inPage(() => {
+    const { keep } = window.smallCopies!;
+    window.refused = [];
+    window.smallCopies!.keep = (...copy) => keep(...copy).catch((reason) => {
+      window.refused!.push(String(reason));
+      throw reason;
+    });
+  });
 
   // Six photos are drawn large enough for sharper copies, which WebKitGTK can show with wrong pixels.
   const paths = [];
@@ -75,7 +89,10 @@ try {
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
   const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
-  await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk");
+  await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk").catch(async (error: Error) => {
+    // With "no room", the disk filled up during the check.
+    throw new Error(`${error.message}. The app refused: ${(await inPage(() => window.refused!)).join(", ") || "none"}`);
+  });
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
 
   // In the list they are larger than their thumbnails, also in a small window.
@@ -177,7 +194,9 @@ try {
 
   // The next day it has to be complete, so that it can be saved without the files.
   await until(isKeptWhole, "the photos were not kept whole");
-  const marks = await Promise.all(paths.map(async (path) => (await readFile(path)).subarray(-MARK_BYTES)));
+  const photos = await Promise.all(paths.map((path) => readFile(path)));
+  const image = await readFile(behind);
+  const marks = photos.map((photo) => photo.subarray(-MARK_BYTES));
   await ask("DELETE", session);
   for (const path of [...paths, behind]) await rm(path);
   await open();
@@ -215,6 +234,17 @@ try {
   console.log(`after a restart: saved ${width} pixels wide`);
   await inPage(() => [...document.querySelectorAll<HTMLElement>("[data-small-copies] button")].at(-1)!.click());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 0), "the small copies are still there");
+
+  // After a failed request, Tauri sends bytes as lists of numbers until the window closes. All that follows here goes that way.
+  const cameBack = await inPage(async () => {
+    const { fetch } = window;
+    window.fetch = () => Promise.reject(new TypeError("Load failed"));
+    await window.roomToKeep!();
+    window.fetch = fetch;
+    const kept = await window.smallCopies!.keep("a copy", Uint8Array.of(0, 255)).then(() => "kept", String);
+    return [kept, ...new Uint8Array(await window.smallCopies!.read("a copy"))].join();
+  });
+  expect(cameBack === "kept,0,255", `after a failed request, a small copy comes back as ${cameBack}`);
 
   // A collage file opens with a second start, which only tells the window that is open, and with a first one.
   const collageFile = join(outside, "Lake days.quilto");
@@ -257,6 +287,56 @@ try {
   await open(collageFile);
   await until(hasSix, "starting with a collage file doesn't open it");
   await until(isKeptWhole, "the collage from the file is not kept whole after a start");
+  await expectOriginals("a start with the file");
+  for (const how of ["choosing the file", "dropping it"]) {
+    await ask("DELETE", session);
+    await hasEnded();
+    for (const name of await readdir(folder)) await rm(join(folder, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await open();
+    if (how === "choosing the file") await giveFiles("#choose-collage-file", [collageFile]);
+    else {
+      // The driver can't drag a file. The page gets it from a field of its own, so it is one on the disk, too.
+      await inPage(() => document.body.append(Object.assign(document.createElement("input"), { type: "file", id: "to-drop" })));
+      await giveFiles("#to-drop", [collageFile]);
+      await inPage(() => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(document.querySelector<HTMLInputElement>("#to-drop")!.files![0]!);
+        document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+      });
+    }
+    await until(hasSix, `${how} doesn't open it`);
+    await until(isKeptWhole, `the collage is not kept whole after ${how}`);
+    await expectOriginals(how);
+  }
+
+  /** Each photo is kept with its own bytes. WebKit tells what it really stored only after a restart. */
+  async function expectOriginals(how: string): Promise<void> {
+    await ask("DELETE", session);
+    await open();
+    await until(hasSix, `after ${how}, the collage was not kept`);
+    const originals = await inPage(async () => {
+      const files = await new Promise<Blob[]>((tell, fail) => {
+        const opening = indexedDB.open("quilto");
+        opening.onerror = () => fail(opening.error);
+        opening.onsuccess = () => {
+          const all = opening.result.transaction("originals").objectStore("originals").getAll();
+          all.onsuccess = () => {
+            opening.result.close();
+            tell(all.result);
+          };
+        };
+      });
+      return Promise.all(files.map(async (file) => {
+        let text = "";
+        for (const byte of new Uint8Array(await file.arrayBuffer())) text += String.fromCharCode(byte);
+        return btoa(text);
+      }));
+    });
+    const kept = originals.map((base64) => Buffer.from(base64, "base64"));
+    const given = [...photos, image]; // It is behind the collage.
+    const wrong = given.filter((file) => !kept.some((original) => original.equals(file)));
+    expect(wrong.length === 0 && kept.length === given.length, `after ${how}, ${wrong.length} files are not kept as they are: they have ${kept.map(({ length }) => length)} bytes instead of ${given.map(({ length }) => length)}`);
+  }
 
   // With graphics from before WebGL2, a message comes instead of the start screen.
   await ask("DELETE", session);
