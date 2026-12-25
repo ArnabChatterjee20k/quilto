@@ -6282,8 +6282,10 @@ async function drop(page: Page, paths: string[]): Promise<void> {
 async function watchPictures(page: Page, { processorCores = 4, copyTakesMs = 0 } = {}): Promise<void> {
   await page.unrouteAll();
   await page.route(/photo-worker/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: `(${countInWorker})();\n${await response.text()}` });
+    try {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: `(${countInWorker})();\n${await response.text()}` });
+    } catch {} // The test has left the page meanwhile.
   });
   await page.addInitScript(countInPage, { processorCores, copyTakesMs });
   await page.goto("/?stats");

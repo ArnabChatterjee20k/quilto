@@ -93,7 +93,9 @@ for (const moment of ["before the scripts are there", "between two turns of gett
       const given = new DataTransfer();
       given.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type: "image/jpeg" }));
       const init = { bubbles: true, cancelable: true };
-      return document.body.dispatchEvent(type === "drop" ? new DragEvent("drop", { dataTransfer: given, ...init }) : new ClipboardEvent("paste", { clipboardData: given, ...init }));
+      if (type === "drop") return document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: given, ...init }));
+      // Firefox leaves the files out of one that a page makes.
+      return document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", init), "clipboardData", { value: given }));
     }, { type, bytes: photo.buffer.toString("base64"), name: photo.name });
     expect(await give("drop", all[5]!)).toBe(false); // The browser doesn't open it itself.
     expect(await give("paste", all[6]!)).toBe(false);
@@ -147,7 +149,8 @@ test("a collage file can be chosen before the scripts are there", async ({ page 
   await chooser.setFiles({ name: "Holiday.quilto", mimeType: "", buffer: Buffer.from("no collage") });
   await expect(page.locator("#before-start")).toBeVisible();
   letGo();
-  await expect(page.getByRole("dialog").filter({ hasText: "Holiday" })).toBeVisible();
+  // "Opening Holiday…" can be gone at once, but the answer stays.
+  await expect(page.getByRole("dialog").filter({ hasText: "It is no collage that was saved with Quilto." })).toBeVisible();
 });
 
 test("the start screen doesn't flash before the last collage", async ({ page }) => {
