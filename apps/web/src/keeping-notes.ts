@@ -2,6 +2,7 @@ import type { CollageKeeping } from "./collage-keeping.ts";
 import { LATER_CHANGES } from "./exporting.ts";
 import type { KeepingState, OpenedCollage, OpenedPicture } from "./keeping-worker.ts";
 import { isShown } from "./shown.ts";
+import { isInWebKit, restartIt } from "./stored-files.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
@@ -107,7 +108,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     const sentences = choices && !isReload ? [`Your last collage is back. It stays on this device.${otherCount > 0 ? " “New” leads to the others." : ""}`] : [];
     if (choices && isNewCopy) sentences.push("This is the copy. The first one stays in “Your collages”.");
     const allIsWell = sentences.length;
-    if (hasFailed) sentences.push(otherCount > 0 ? `${cause} It is still kept on this device.` : "The storage on this device doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Close Quilto and open it again to try once more.");
+    if (hasFailed) sentences.push(otherCount > 0 ? `${cause} It is still kept on this device.${isInWebKit() ? ` ${restartIt()} to try once more.` : ""}` : "The storage on this device doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Close Quilto and open it again to try once more.");
     if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
     if (partly.length > 0) sentences.push(partly.length === 1 ? "Of 1 photo only a small copy is here. Add the photo again to have it whole." : `Of ${photos(partly.length)} only small copies are here. Add the photos again to have them whole.`);
     if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
@@ -176,7 +177,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
     },
     showFailed: (otherCount, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount, hasFailed: true }, problem),
     showUnreadable(names) {
-      const text = `${photos(names.length)} can’t be shown now. ${names.length === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
+      const text = `${photos(names.length)} can’t be shown now. ${names.length === 1 ? "It stays" : "They stay"} kept${isInWebKit() ? `. ${restartIt()}. That usually brings ${names.length === 1 ? "it" : "them"} back.` : ", and the next visit tries again."}`;
       isAboutOpening = true;
       say(note.hidden ? text : `${element("kept-note-text").textContent} ${text}`, note.hidden ? names : [...shownNames, ...names]);
       return text;
@@ -216,7 +217,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
 function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>): string {
   if (state.kind === "not kept" && state.waiting) {
     const { wasUsed, isLong, quittingHelps } = state.waiting;
-    if (isLong) return `The storage on this device still doesn’t answer.${wasUsed ? " Your last collage can’t be opened right now, but nothing of it was overwritten." : ""} What you make now is only in this window, so save the picture before you close it.${quittingHelps ? " Quit your browser completely and open it again. That usually helps." : ""}`;
+    if (isLong) return `The storage on this device still doesn’t answer.${wasUsed ? " Your last collage can’t be opened right now, but nothing of it was overwritten." : ""} What you make now is only in this window, so save the picture before you close it.${quittingHelps ? ` ${restartIt()}. That usually helps.` : ""}`;
     return wasUsed
       ? "The storage on this device doesn’t answer, so your last collage can’t be shown yet. Quilto goes on waiting, and overwrites nothing. Photos you add are kept once it answers. Until then they are only in this window."
       : "The storage on this device doesn’t answer yet. Photos you add are kept once it does. Until then they are only in this window, so save the picture before you close it.";

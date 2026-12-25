@@ -725,6 +725,16 @@ async function copyOther(id: string): Promise<void> {
   tellState();
 }
 
+/**
+ * For a file that is stored once more. In WebKit, the second one can't be read any more once the first is deleted, until the browser is
+ * started anew. Looking at it before doesn't tell. The file is in memory as a whole, so large ones come one after another.
+ */
+async function withOwnBytes(file: Blob): Promise<Blob> {
+  if (!isWebKit) return file;
+  const bytes = await file.arrayBuffer();
+  return file instanceof File ? new File([bytes], file.name, { type: file.type, lastModified: file.lastModified }) : new Blob([bytes], { type: file.type });
+}
+
 /** The collage comes last. Before that, the next start deletes what is there. */
 async function copyTo(copyId: string, id: string): Promise<CopiedCollage> {
   const collage = await lookAt(id);
@@ -746,12 +756,13 @@ async function copyTo(copyId: string, id: string): Promise<CopiedCollage> {
   const copy = async (name: "pictures" | "originals", files: typeof pictures) => {
     if (isClosing) throw new Error("Quilto is closing");
     last = files.at(-1)![1];
-    await keep(name, files.map(([fileId, file]) => [[copyId, fileId], file]));
+    await keep(name, await Promise.all(files.map(async ([fileId, file]) => [[copyId, fileId], await withOwnBytes(file)] as const)));
   };
   try {
     for (let i = 0; i < pictures.length; i += SMALL_COPIES_PER_WRITE) await copy("pictures", pictures.slice(i, i + SMALL_COPIES_PER_WRITE));
     for (const original of originals) await copy("originals", [original]);
-    const picture = await stored<Blob | undefined>("pictures", (files) => files.get([COLLAGE_PICTURE, id]));
+    const small = await stored<Blob | undefined>("pictures", (files) => files.get([COLLAGE_PICTURE, id]));
+    const picture = small && (await withOwnBytes(small));
     // As it is stored, with its places, so it looks the same.
     const packed = pack({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "", inFileAt: undefined });
     await keep("collages", [[copyId, packed]], (stores) => picture && stores("pictures").put(picture, [COLLAGE_PICTURE, copyId]));

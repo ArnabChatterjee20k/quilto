@@ -2,9 +2,10 @@ import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } f
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart } from "./background-worker.ts";
-import { standInFor } from "./missing-originals.ts";
+import { isStandIn, standInFor } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
+import { noteStored } from "./stored-files.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
 import type { Swatch, SwatchDrawing, SwatchPicture } from "./swatch-drawing.ts";
 
@@ -210,6 +211,7 @@ export function createBackgroundPictures(
     },
     countFrom: (number) => void (everAdded = Math.max(everAdded, number)),
     restore({ id, name, file = standInFor(name), width, height, sample }) {
+      if (!isStandIn(file)) noteStored(file);
       images.set(id, { file, width: width!, height: height!, sample: sample! });
     },
     originalOf(background) {

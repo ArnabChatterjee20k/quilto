@@ -1178,6 +1178,62 @@ const SLOW_DISK = `{
   };
 }`;
 
+test.describe("a copy whose first one was deleted for good", () => {
+  /** What Quilto once stored: the file from the database itself. In WebKit it can't be read any more once the first one is gone. */
+  const WITHOUT_OWN_BYTES = `{
+    const { arrayBuffer } = Blob.prototype;
+    const files = new WeakMap();
+    Blob.prototype.arrayBuffer = async function () {
+      const bytes = await arrayBuffer.call(this);
+      files.set(bytes, this);
+      return bytes;
+    };
+    self.File = class extends File {
+      constructor(parts, ...rest) { super(parts.map((part) => files.get(part) ?? part), ...rest); }
+    };
+  }`;
+  async function openCopy(page: Page): Promise<void> {
+    test.slow();
+    await choose(page, await photos(page, 2));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await copyButton(page).click();
+    await expect(page.locator("#kept-note")).toContainText("This is the copy.", { timeout: 15_000 });
+    await page.locator("#new-collage").click();
+    const rows = page.locator("#kept-collages li");
+    await expect(rows).toHaveCount(2);
+    await rows.last().getByRole("button", { name: /^Delete/ }).click();
+    await expect.poll(() => storedIds(page), { timeout: 25_000 }).toEqual({ collages: 1, pictures: 2, originals: 2 });
+    await page.waitForTimeout(5000);
+    await page.reload();
+    await rows.first().getByRole("button").first().click();
+    await expectPhotos(page, 2);
+  }
+  async function saveCollageFile(page: Page): Promise<void> {
+    await page.locator("#export").click();
+    await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#save-collage-file").click()]);
+  }
+
+  test("is whole in the same visit to the browser: its picture and its file can be saved", async ({ page }) => {
+    await page.addInitScript(() => delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+    await openCopy(page);
+    await exportPicture(page);
+    await expect(page.locator("#saving-result-text")).toContainText("Your picture is now in Downloads");
+    await saveCollageFile(page);
+    await expect(page.locator("#saving-result-text")).toContainText("Your collage file is now in Downloads. Later changes");
+  });
+
+  test("from an older Quilto isn't called lost in WebKit, and nobody is told to remove photos", async ({ page, browserName }) => {
+    test.skip(browserName !== "webkit", "Other browsers can read it.");
+    await beforeKeepingWorker(page, WITHOUT_OWN_BYTES);
+    await openCopy(page);
+    await startExport(page);
+    await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The files of 2 photos can’t be read right now, but nothing is lost. Quit your browser completely and open it again, then export again.", { timeout: 20_000 });
+    await saveCollageFile(page);
+    await expect(page.locator("#saving-result-text")).toContainText("Of 2 photos it has only a small copy, because the files can’t be read right now. Nothing is lost. Quit your browser completely and open it again, then save the file again.");
+  });
+});
+
 test("while a copy is made, another tab leaves it alone, and new photos keep the page", async ({ page, context }) => {
   test.slow();
   await beforeKeepingWorker(page, SLOW_DISK);
