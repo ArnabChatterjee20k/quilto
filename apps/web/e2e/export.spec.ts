@@ -1573,6 +1573,19 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator("#share-saved")).toBeHidden();
   });
 
+  test("a picture that the browser refuses once it is finished can be saved from its message", async ({ page }) => {
+    await page.evaluate(() => {
+      const { canShare } = navigator;
+      navigator.canShare = (shown) => canShare.call(navigator, shown) && shown!.files!.every(({ size }) => size <= 1000);
+    });
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
+    await expect(page.locator("#share-saved")).toBeHidden();
+    await saveInstead(page);
+    await expect(page.locator("#share-saved")).toBeHidden();
+    expect(await sheets(page)).toBe(0);
+  });
+
   const unanswered = "If it wasn’t shared, share it again or save it.";
   const SECOND_LOOK_MS = 2500;
 

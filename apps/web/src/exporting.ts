@@ -390,12 +390,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const problem = place === "canceled" || (place && place.kind !== "saved") ? place : undefined;
     const folder = place !== "canceled" && place?.kind === "saved" ? place.folder : undefined;
     const isShareable = !problem && canShare(drawn.file);
-    if (hasChanged || !isShareable) drawn.release();
+    const isRefused = forSharing && !isShareable; // Such as for its size. Before, it was asked about a tiny one.
+    if (hasChanged || (!isShareable && !isRefused)) drawn.release();
     stop();
     if (problem === "canceled") announce("Export canceled");
     else if (problem) showResult(problem);
     else if (hasChanged && isShareable) showResult({ kind: "outdated", folder });
-    else showResult({ kind: "ready", picture: drawn, folder, sharing: "none", hasFonts });
+    else showResult({ kind: "ready", picture: drawn, folder, sharing: isRefused ? "failed" : "none", hasFonts });
   }
 
   function begin(cancel: () => void): void {
