@@ -2739,12 +2739,15 @@ body[data-keyboard] {
   }
 }
 
-/* On the smallest ones, the settings leave more room for the collage, and the presets go below both, so that some are in sight beside Shuffle. */
+/* On the smallest ones, the settings leave more room for the collage. */
 @media (480px <= width < 620px) and (height <= 520px) {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
   }
+}
 
+/* The presets go below both, so that some are in sight beside Shuffle. */
+@media (480px <= width < 660px) and (height <= 520px) {
   #presets {
     grid-column: 1 / -1;
   }
