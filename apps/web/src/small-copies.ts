@@ -1,3 +1,4 @@
+import { markOf } from "./file-mark.ts";
 import { likenessOf } from "./missing-originals.ts";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 
@@ -32,13 +33,16 @@ const SHOW_AFTER_MS = 1000;
 const megabytes = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const numbers = new Intl.NumberFormat("en");
 
+/** WebKit gives the date in whole seconds, so another photo can have the same name, size and date. */
+const keyOf = async (file: File) => `${await markOf(file)} ${likenessOf(file)}`;
+
 export async function readSmallCopy(file: File): Promise<KeptCopy | undefined> {
   // The photo waits for this, so it always gets an answer.
-  return window.smallCopies?.read(likenessOf(file)).then(unpackCopy).catch(() => undefined);
+  return window.smallCopies && keyOf(file).then((key) => window.smallCopies!.read(key)).then(unpackCopy).catch(() => undefined);
 }
 
 export function keepSmallCopy(file: File, copy: KeptCopy, onKept: () => void): void {
-  void window.smallCopies?.keep(likenessOf(file), packCopy(copy)).then(onKept, () => {}); // It is only slower without.
+  if (window.smallCopies) void keyOf(file).then((key) => window.smallCopies!.keep(key, packCopy(copy))).then(onKept, () => {}); // It is only slower without.
 }
 
 export function packCopy({ small, width, height }: KeptCopy): Uint8Array<ArrayBuffer> {
