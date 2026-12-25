@@ -49,7 +49,7 @@ afterEach(() => {
 /** The files answer at once, unless a test says something else. */
 let answerOf: FileChecks["check"];
 let onNews = () => {};
-vi.mock("../src/silent-files.ts", () => ({ createFileChecks: (tell: () => void) => (onNews = tell, { check: (file: Blob) => answerOf(file) }) }));
+vi.mock("../src/silent-files.ts", () => ({ createFileChecks: (tell: () => void) => (onNews = tell, { check: (file: Blob) => answerOf(file), isHeldUp: () => false }) }));
 const tellNews = () => (onNews(), vi.advanceTimersByTime(1));
 
 function answerFirst(): void {
