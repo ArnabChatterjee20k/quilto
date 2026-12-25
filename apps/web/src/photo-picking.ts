@@ -164,7 +164,9 @@ export function createPhotoPicking(
     picked = nextPicked;
     if (!picked) isSwapping = false;
     if (!isSwapping && !isCarrying) swapTarget = undefined;
+    const hadFocus = toolbar.contains(document.activeElement);
     toolbar.hidden = picked === undefined || isCarrying || cropping.photoId !== undefined;
+    if (hadFocus && toolbar.hidden) canvas.focus({ preventScroll: true }); // By the next frame, the browser can have taken it from the hidden button.
     if (isAnother) toolbar.scrollLeft = 0; // Its row can be wider than a small phone.
     if (!picked) canvas.style.cursor = "";
     toolbarChoices = undefined;

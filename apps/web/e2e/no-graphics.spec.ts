@@ -178,6 +178,7 @@ test("a large photo and the own colors of one photo are there again after the gr
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Make large" }).click();
   await page.locator("#photo-toolbar [data-photo=colors]").click();
+  await page.locator("#filter-groups").getByRole("radio", { name: "Black and white" }).click({ timeout: 20_000 });
   await page.locator("#photo-looks").getByRole("radio", { name: "Black and white", exact: true }).click();
   await page.locator("#collage").focus();
   await page.keyboard.press("Escape");
