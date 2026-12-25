@@ -151,6 +151,9 @@ let titleRoom: TitleRoom | undefined;
 let allPlacesAreNew = false;
 /** The photomosaic is still being made. Until then the collage from before stays, or a mosaic that is like the last one. */
 let isMosaicDue = false;
+let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
+/** Before that is said aloud, in milliseconds. Most are made sooner. */
+const SAY_MOSAIC_DUE_AFTER = 1000;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -1664,11 +1667,23 @@ function showScreen(): void {
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
   keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting && !isMosaicDue, isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
+  showMosaicDue(count);
   const { undoSteps, redoSteps, gesture } = editing.history;
   if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
   else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();
+}
+
+/** The collage from before stays meanwhile, so nothing else shows that a click was taken. */
+function showMosaicDue(count: number): void {
+  const isDue = isMosaicDue && !library.isImporting && count > 0;
+  const note = element("mosaic-note");
+  if (note.hidden !== isDue) return;
+  note.hidden = !isDue;
+  clearTimeout(sayMosaicDue);
+  // Not after photos were added or removed: that was said just before, as with a finished one.
+  if (isDue && drawn.photoCount === count) sayMosaicDue = setTimeout(() => announce(note.textContent!), SAY_MOSAIC_DUE_AFTER);
 }
 
 /** Nothing can be changed or undone after this, so the removed photos go at once. */
