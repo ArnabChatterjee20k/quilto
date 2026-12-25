@@ -30,6 +30,8 @@ pub const PNG_MAX_SIDE: u32 = i32::MAX as u32;
 pub const MAX_DPI: u32 = u16::MAX as u32;
 
 const BYTES_PER_PIXEL: usize = 4;
+/// In the public domain (CC0), see `README.md`.
+const SRGB_PROFILE: &[u8] = include_bytes!("sRGB-v2-magic.icc");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {

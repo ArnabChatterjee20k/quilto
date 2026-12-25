@@ -7,10 +7,11 @@ use gtk::glib;
 use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType, Window};
-use tauri::{DragDropEvent, WebviewWindow, WindowEvent};
+use tauri::{DragDropEvent, Manager, WebviewWindow, WindowEvent};
 use webkit2gtk::{FileChooserRequest, FileChooserRequestExt, Settings, WebView, WebViewExt};
 
 use crate::collage_file;
+use crate::starting::PageIsShown;
 
 /// The private storage of the page, which is still off by default in WebKitGTK. WebGL in workers is off too and has to
 /// stay so: in 2.52 it can empty the page's own canvas.
@@ -51,9 +52,10 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
             let _ = window.eval(format!("{hint}; {script}"));
         }
     });
+    let page_is_shown = window.state::<PageIsShown>().inner().clone();
     window.with_webview(move |webview| {
         let webview = webview.inner();
-        crate::starting::say_so(&webview);
+        crate::starting::say_so(&webview, page_is_shown);
         if let Some(settings) = WebViewExt::settings(&webview) {
             turn_on_needed(&settings);
         }

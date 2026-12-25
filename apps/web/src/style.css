@@ -112,6 +112,7 @@ button.icon svg,
 #show-all-photos svg,
 #back-to-all-photos svg,
 #look-back svg,
+#photo-size svg,
 [data-photo="remove"] svg {
   display: block;
   width: 20px;
@@ -842,7 +843,10 @@ button.kept-collage:hover {
     font-size: 16px;
   }
 
-  & #all-photos-done {
+  & #photo-size {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-left: auto;
   }
 
@@ -909,6 +913,35 @@ button.kept-collage:hover {
   #ticked-actions :is(span, small) {
     display: block;
     line-height: 17px;
+  }
+}
+
+@container (width < 440px) {
+  #all-photos-bar .more {
+    display: none;
+  }
+
+  #all-photos-bar .more + span {
+    display: inline-block;
+  }
+
+  #all-photos-bar .more + span::first-letter {
+    text-transform: uppercase;
+  }
+}
+
+@container (width < 360px) {
+  #all-photos-bar {
+    gap: 4px;
+
+    & > button,
+    & #ticked-photos > button {
+      padding-inline: 8px;
+    }
+  }
+
+  #ticked-photos {
+    gap: 2px;
   }
 }
 
@@ -1087,8 +1120,15 @@ button.kept-collage:hover {
   bottom: 72px;
 }
 
+#photo-order {
+  flex: none;
+}
+
 #photo-order-note {
+  overflow: hidden;
   color: var(--quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
 }
 
@@ -1097,9 +1137,15 @@ button.kept-collage:hover {
   min-height: 0;
   overflow-y: scroll;
   overscroll-behavior: contain;
+  touch-action: pan-y; /* Two fingers change the size of the photos, not of the page. */
   scrollbar-width: thin;
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+#photo-list[data-page-enlarged] {
+  overscroll-behavior: auto; /* Else the page couldn't be moved on it. */
+  touch-action: auto;
 }
 
 #photo-list:focus-visible {
@@ -3419,8 +3465,16 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2 {
+    & h2,
+    & #photo-size span {
       display: none;
+    }
+
+    & #photo-size {
+      flex: none;
+      justify-content: center;
+      width: 44px;
+      padding: 0;
     }
   }
 
