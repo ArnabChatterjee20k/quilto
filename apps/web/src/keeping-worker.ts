@@ -1,7 +1,7 @@
 import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withoutPhotos } from "./collage-choices.ts";
-import { KEPT_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
+import { KEPT_FORMAT, NEWEST_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
@@ -400,7 +400,7 @@ const keptCollages = async () => (await allCollages()).filter(({ isDeleted }) =>
 /** Of a stored collage, without its data. */
 function headOf(packed: Partial<PackedCollage> | undefined): { isNewer: boolean; changedAt: number } {
   const { format, changedAt } = packed ?? {};
-  return { isNewer: typeof format === "number" && format > KEPT_FORMAT, changedAt: Number.isFinite(changedAt) ? changedAt! : 0 };
+  return { isNewer: typeof format === "number" && format > NEWEST_FORMAT, changedAt: Number.isFinite(changedAt) ? changedAt! : 0 };
 }
 
 /** Of the deleted collages that can still be brought back. */
