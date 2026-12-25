@@ -1088,7 +1088,7 @@
       // With a slow connection the rest takes many seconds, and someone can choose photos meanwhile. The inputs hold them until it is there.
       (function () {
         if (!document.getElementById("too-old").hidden) return;
-        var body = document.body;
+        var body = document.body, coming;
         var say = function (text) {
           document.getElementById("before-start").textContent = document.getElementById("status").textContent = text;
         };
@@ -1105,11 +1105,22 @@
         // A module that doesn't arrive says so here, also one that the main one needs.
         addEventListener("error", function (event) {
           if (event.target.tagName !== "SCRIPT") return;
+          clearTimeout(coming);
+          document.getElementById("opening").hidden = true;
           body.setAttribute("data-first-visit", "");
           say("Quilto couldn’t be loaded completely. Check your connection, then load the page again.");
         }, true);
         try {
-          if (localStorage.getItem("last-open-collage") || sessionStorage.getItem("collage")) return;
+          var id = sessionStorage.getItem("collage") || localStorage.getItem("last-open-collage");
+          // As the scripts say it, only that those can take seconds to come. Not when another tab has that collage open.
+          if (id && id === localStorage.getItem("last-collage-with-photos")) coming = setTimeout(function () {
+            navigator.locks.query().then(function (locks) {
+              if (!body.hasAttribute("data-opening") || body.hasAttribute("data-first-visit") || locks.held.some(function (lock) { return lock.name === "quilto-collage-" + id; })) return;
+              document.getElementById("opening").hidden = false;
+              document.getElementById("status").textContent = "Opening your collage…";
+            });
+          }, Math.max(0, 500 - performance.now()));
+          if (id) return;
         } catch (error) {} // Turned off, so there is no collage to come back either.
         body.setAttribute("data-first-visit", "");
       })();

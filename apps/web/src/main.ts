@@ -881,16 +881,16 @@ const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => 
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
-  let hasSaidSo = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const opened = await keeping.open(() => {
     timer = setTimeout(() => {
+      if (!element("opening").hidden) return; // The page said so before the scripts were there.
       element("opening").hidden = false;
       announce("Opening your collage…");
-      hasSaidSo = true;
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
   }, openLate);
   clearTimeout(timer);
+  const hasSaidSo = !element("opening").hidden;
   element("opening").hidden = true;
   if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
