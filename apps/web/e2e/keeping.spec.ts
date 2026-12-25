@@ -1213,6 +1213,21 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await page.getByRole("button", { name: "Leave anyway" }).click();
     await expectPhotos(page, 3);
   });
+
+  test("photos added meanwhile are never written over the last collage, also when the page is busy as the storage answers", async ({ page }) => {
+    await openSlowly(page);
+    await choose(page, await photos(page, 2, "other"));
+    await page.evaluate(() => {
+      new BroadcastChannel("storage answers").postMessage("");
+      const until = Date.now() + 3000; // So the worker goes on alone for a while.
+      while (Date.now() < until);
+    });
+    await page.unroute(/keeping-worker/);
+    await openButton(page).click();
+    await page.getByRole("button", { name: "Leave anyway" }).click();
+    await expectPhotos(page, 3);
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  });
 });
 
 test("the first collage is kept once storage answers that had taken too long", async ({ page }) => {
