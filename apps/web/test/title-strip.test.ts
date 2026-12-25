@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
@@ -150,6 +151,24 @@ it("keeps the room at both edges that a kept collage had, and gives new room onl
   expect(placeTitles([{ ...title }, { ...details, words: "Saturday" }], story, 60).room.height).toBe(room.height);
   expect(placeTitles([{ ...title, words: "Mira" + "\nand all" }, { ...details }], story, 60).room.other!.height).toBe(room.other.height);
   noteOpenedTitles([], story, 60, undefined);
+});
+
+it("gives up the kept room at the bottom when the text at the top grew so much that both would leave too little for photos", () => {
+  const inner = story.height - 120;
+  const room = { side: "top", height: 200, keepsCornersOut: true, other: { height: inner * 0.38, keepsCornersOut: true } } as const;
+  noteOpenedTitles([title, details], story, 60, room);
+  expect(placeTitles([{ ...title }, { ...details }], story, 60).room).toEqual(room);
+  const { height, other } = placeTitles([{ ...title, words: "All of us by the sea\n".repeat(9) }, { ...details }], story, 60).room;
+  expect(height).toBeGreaterThan(inner * 0.3);
+  expect(height + other!.height).toBeLessThanOrEqual(inner * 0.6 + 0.01);
+  noteOpenedTitles([], story, 60, undefined);
+});
+
+it("draws one text alone never smaller than a person can choose, as before there could be several", () => {
+  const banner = { width: 4000, height: 1000 };
+  const long = { ...title, words: "All of us by the sea\n".repeat(20) };
+  expect(placeTitle(long, banner, 40).text.size).toBe(textLimits.minSize);
+  expect(placeTitles([long, details], banner, 40).texts[0]!.size).toBeLessThan(textLimits.minSize);
 });
 
 it("lays photos out with the first places until they are forgotten, also with two texts", () => {
