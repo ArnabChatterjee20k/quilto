@@ -24,10 +24,16 @@ export interface CaptionCanvases {
   readonly upperCanvas: HTMLCanvasElement;
 }
 
+/** While a slider is dragged, `staysInPlace` keeps them where they are on their photos. The photos must be the same as before then. */
+export type ShownCaptions = CaptionsOfPhotos & { readonly staysInPlace: boolean };
+
 /** The captions over the photos on screen. */
 export interface CaptionLayer {
-  /** While a photo is dragged, only its own caption moves, and the others stay as they were before. Call it in every frame. `shown` is the same object until something about it changes. Undefined when there are none, or while they would be in the way. */
-  show(shown: CaptionsOfPhotos | undefined, view: View, dragged?: DraggedPhoto): void;
+  /**
+   * While a photo is dragged, only its own caption moves, and the others stay as they were before. Call it in every frame. `shown` is the
+   * same object until something about it changes. Undefined when there are none, or while they would be in the way.
+   */
+  show(shown: ShownCaptions | undefined, view: View, dragged?: DraggedPhoto): void;
   /** Whether the photo has a caption, but no place where all of it can be seen. */
   isHidden(index: number): boolean;
   /** The window has another size or pixel ratio. */
@@ -162,7 +168,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
       }
       const isOtherDragged = dragged?.index !== draggedIndex;
       draggedIndex = dragged?.index;
-      if (isOther) placed = placeCaptions(next);
+      if (isOther) placed = placeCaptions(next, next.staysInPlace ? placed : []);
       drawnFor = fileCount;
       if (isOther || isOtherDragged || !room) draw(view);
       else moveAlong(view);
