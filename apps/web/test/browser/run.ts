@@ -1,15 +1,25 @@
-// Draws pictures for saving in Chromium, and checks them against the preview and the saved files.
+// Draws pictures for saving, and checks them against the preview and the saved files. In Chromium, or in the browser that
+// QUILTO_BROWSER names: firefox or webkit.
 // Usage: npm run check:pictures -w @quilto/web -- [part of a check's name]
-import { readFile } from "node:fs/promises";
-import { chromium } from "@playwright/test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, firefox, webkit } from "@playwright/test";
+import type { BrowserContext, BrowserType } from "@playwright/test";
 import { createServer } from "vite";
 import type { PictureChoices } from "../../src/picture.ts";
 
 const server = await createServer({ root: `${import.meta.dirname}/../..`, logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
 await server.listen();
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const { QUILTO_BROWSER } = process.env;
+const kind: BrowserType = QUILTO_BROWSER ? { firefox, webkit }[QUILTO_BROWSER as "firefox" | "webkit"] : chromium;
+const browser = await kind.launch(QUILTO_BROWSER ? {} : { args: ["--enable-unsafe-swiftshader"] });
+const profile = await mkdtemp(join(tmpdir(), "quilto-pictures-"));
+let ownWindow: BrowserContext | undefined;
 try {
-  const page = await browser.newPage();
+  // An ordinary window: WebKit stores no files in a private one.
+  ownWindow = QUILTO_BROWSER ? await kind.launchPersistentContext(profile) : undefined;
+  const page = await (ownWindow ?? browser).newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
@@ -56,9 +66,12 @@ try {
   });
   results.push({ name: "three more pictures don't replace a saved one", problem: kept ? "" : "it is gone or cut off" });
   // Last, because the browser may refuse to draw with the graphics card afterwards.
-  const browserSession = await browser.newBrowserCDPSession();
-  await page.exposeFunction("stopGraphics", () => browserSession.send("Browser.crashGpuProcess").catch(() => {}));
-  for (const isStyled of [false, true]) {
+  // Only Chromium can be told to stop them.
+  if (!QUILTO_BROWSER) {
+    const browserSession = await browser.newBrowserCDPSession();
+    await page.exposeFunction("stopGraphics", () => browserSession.send("Browser.crashGpuProcess").catch(() => {}));
+  }
+  for (const isStyled of QUILTO_BROWSER ? [] : [false, true]) {
     const said = await page.evaluate((styled) => window.drawWithoutGraphics(styled), isStyled);
     results.push({ name: `says so when the graphics card stops while ${isStyled ? "shadows are" : "the background is"} drawn`, problem: said.includes("graphics card stopped") ? "" : said });
   }
@@ -66,6 +79,8 @@ try {
   for (const { name, problem } of results) console.log(problem ? `FAIL ${name}\n     ${problem}` : `ok   ${name}`);
   if (results.some(({ problem }) => problem)) process.exitCode = 1;
 } finally {
+  await ownWindow?.close();
   await browser.close();
   await server.close();
+  await rm(profile, { recursive: true, force: true });
 }
