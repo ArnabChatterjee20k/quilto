@@ -13,6 +13,8 @@ export interface CaptionedPhotos {
   readonly ids: readonly string[];
   /** No captions are shown in a photomosaic. */
   readonly isMosaic: boolean;
+  /** Whether the photo's caption is on a strip under it. */
+  isUnder(photoId: string): boolean;
   /** Whether the photo has a caption, but no place where all of it can be seen. */
   isHidden(photoId: string): boolean;
   pick(photoId: string): void;
@@ -106,7 +108,7 @@ export function createCaptionField(editing: Editing, photos: CaptionedPhotos, st
     // While someone types, a space at the end stays.
     if (document.activeElement === field ? usableCaption(field.value) !== caption : field.value !== caption) field.value = caption;
     nextButton.textContent = nextId() === undefined ? "Done" : "Next photo";
-    side.hidden = caption === "" || isMosaic;
+    side.hidden = caption === "" || isMosaic || photos.isUnder(pickedId);
     side.value = editing.choices.captions[pickedId]?.side ?? "auto";
   }
 

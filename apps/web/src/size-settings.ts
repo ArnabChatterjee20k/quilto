@@ -5,8 +5,8 @@ import type { ChosenSize, CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import { inUnit, NARROWEST_SHAPE, sideLimits, turned, unitsFor, withSide } from "./own-size.ts";
 import type { OwnSize, SizeUnit } from "./own-size.ts";
+import type { OtherCanvas } from "./other-canvas.ts";
 import type { JoinDrags } from "./settings.ts";
-import { onOtherCanvas } from "./text-fitting.ts";
 import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
 import { writtenNumber } from "./written-number.ts";
@@ -22,7 +22,7 @@ const phone = matchMedia("(width < 480px), (width < 600px) and (height > 520px)"
 const SHAPE_PX = 40;
 
 /** The Size section. The two numbers are of the size in use, also one from the list. Changing them makes it the person's own. */
-export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): SizeSettings {
+export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, otherCanvas: OtherCanvas): SizeSettings {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [tiles, unit] = ["size", "size-unit"].map((id) => element<HTMLElementTagNameMap["ui-segmented-control"]>(id)) as [HTMLElementTagNameMap["ui-segmented-control"], HTMLElementTagNameMap["ui-segmented-control"]];
   const fields = { width: element<NumberField>("size-width"), height: element<NumberField>("size-height") };
@@ -161,8 +161,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   }
 
   function resize(label: string, size: ChosenSize): void {
-    const { size: before, texts } = editing.choices;
-    editing.change(label, { size, texts: onOtherCanvas(texts, canvasOf(before), canvasOf(size)) });
+    editing.change(label, { size, ...otherCanvas.move(editing.choices, size) });
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {

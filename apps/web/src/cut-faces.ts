@@ -1,4 +1,4 @@
-import { coverCrop, cornerRadiusOf, isInOutline, outlineOf, photoArea, tilesOverlap, turned, visiblePhotoStyle } from "@quilto/engine";
+import { coverCrop, cornerRadiusOf, isInOutline, outlineOf, photoArea, stripUnder, tilesOverlap, turned, visiblePhotoStyle } from "@quilto/engine";
 import type { Collage, FaceBox, Outline, PhotoCrop, Placements, Point, Tile } from "@quilto/engine";
 import type { PictureSize } from "./picture.ts";
 
@@ -113,7 +113,7 @@ function swapsInPlaces({ collage, ids, photos, placements, angles, crops }: Phot
   /** For each place, the first one that shows just the same part of a photo. */
   const alike = new Map<string, number>();
   const likeAt = photos.map((_, i) => {
-    const key = !isApart(i) ? `${i}` : [2, 3].map((side) => placements[i * 4 + side]!.toFixed(1)).join(" ");
+    const key = !isApart(i) ? `${i}` : [placements[i * 4 + 2]!, placements[i * 4 + 3]!, stripUnder(collage, i)].map((side) => side.toFixed(1)).join(" ");
     if (!alike.has(key)) alike.set(key, i);
     return alike.get(key)!;
   });
@@ -158,7 +158,7 @@ function faceLooker(collage: Collage, placements: Placements, angles: Float32Arr
     const faces = crop?.faces;
     if (!faces?.length) return false;
     const tile = tileOf(place);
-    const { x: left, y: top, width, height, cornerRadius } = photoArea(tile.width, tile.height, tileRadius, frame, outline);
+    const { x: left, y: top, width, height, cornerRadius } = photoArea(tile.width, tile.height, tileRadius, frame, outline, stripUnder(collage, place));
     const [x, y, partWidth, partHeight] = coverCrop(photo.width, photo.height, width, height, crop, outline);
     const scale = width / partWidth;
     const lengthOf = (face: FaceBox) => Math.max(face.width * photo.width, face.height * photo.height);

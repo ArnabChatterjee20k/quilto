@@ -1,4 +1,4 @@
-import type { CanvasSize, Collage, CollageText, PhotoAdjustments, PhotoCrop, Placements, TextFont } from "@quilto/engine";
+import type { CanvasSize, Collage, CollageSticker, CollageText, PhotoAdjustments, PhotoCrop, Placements, TextFont } from "@quilto/engine";
 import type { CaptionSide } from "./captions.ts";
 import type { Area } from "./text-place.ts";
 import { CM_PER_INCH, MOST_PIXELS, PRINT_DPI } from "./own-size.ts";
@@ -27,9 +27,12 @@ export interface Picture {
   /** Those of a photomosaic, as in `TilePlacements`. */
   readonly tints?: Float32Array | undefined;
   readonly texts: readonly CollageText[];
+  /** Below the texts. */
+  readonly stickers: readonly CollageSticker[];
   /** By index, as `photos`. Undefined for a photo without one. */
   readonly captions: readonly (string | undefined)[];
   readonly captionFont: TextFont;
+  readonly hasOneSize: boolean;
   readonly captionSides: readonly (CaptionSide | undefined)[];
   readonly faces: readonly (readonly Area[] | undefined)[];
 }
