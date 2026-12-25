@@ -13,6 +13,7 @@ export type * from "./photo-adjustments.ts";
 export { adjustmentAmounts, adjustmentLimits, adjustPixels, noAdjustments, photoLooks } from "./photo-adjustments.ts";
 export { parsePhotoAdjustments } from "./parse-photo-adjustments.ts";
 export { averageColor, cellColors, cellTint, FLOATS_PER_TINT, matchPhotomosaic, photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
+export { oklabFromSrgb } from "./oklab.ts";
 export type { Rgb } from "./oklab.ts";
 export type { Area, CellTint, PhotomosaicGrid, PhotomosaicMatch } from "./photomosaic.ts";
 export { stackLevels } from "./stack-levels.ts";

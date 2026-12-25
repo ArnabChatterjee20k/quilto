@@ -219,7 +219,7 @@
           <p id="kept-collages-hint" class="note" hidden>Your earlier collages stay here, on this device. “New” always leads back to this list.</p>
           <ul></ul>
         </section>
-        <p class="small-copies" data-small-copies hidden><span></span> <button type="button" class="quiet accent">Remove them</button></p>
+        <p class="small-copies" data-small-copies tabindex="-1" hidden><span></span> <button type="button" class="quiet accent">Remove the thumbnails</button></p>
       </section>
 
       <ui-progress id="import-progress" class="message" aria-label="Adding photos" value="0" max="1" hidden>
@@ -351,7 +351,6 @@
         <button type="button" class="quiet" data-zoom="in" aria-label="Zoom in">+</button>
         <button type="button" class="quiet" data-zoom="fit">Fit</button>
       </div>
-      <p id="status" role="status" class="visually-hidden"></p>
     </main>
 
     <ui-segmented-control id="panel-choice" aria-label="Show" default-value="presets">
@@ -1020,10 +1019,11 @@
         </div>
       </details>
       <p id="keeping-where"></p>
-      <p class="small-copies" data-small-copies hidden><span></span> <button type="button" class="quiet accent">Remove them</button></p>
+      <p class="small-copies" data-small-copies tabindex="-1" hidden><span></span> <button type="button" class="quiet accent">Remove the thumbnails</button></p>
       <p id="credits">Faces are found on this device only. <a href="./licenses/yunet.txt" target="_blank" rel="noopener">License of the face finder</a></p>
     </aside>
 
+    <p id="status" role="status" class="visually-hidden"></p>
     <div id="drop-hint" aria-hidden="true"><span class="add">Drop to add photos</span><span class="on-photos">Drop on a photo to replace it, or beside them to add</span><span class="collage">Drop to open this collage</span><span class="unknown">Drop to add photos or to open a collage<span>. A photo replaces the one you drop it on</span></span></div>
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
     <input type="file" id="choose-replacement" accept="image/*" hidden />
