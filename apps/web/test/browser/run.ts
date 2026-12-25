@@ -17,7 +17,7 @@ try {
   const results = await page.evaluate((only) => window.runChecks(only), process.argv[2] ?? "");
   // Firefox takes no notice of the smoothing that is asked for, and skips pixels.
   const skipping = await browser.newPage();
-  await skipping.addInitScript(() => Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, "imageSmoothingQuality", { set() {} }));
+  await skipping.addInitScript(() => Reflect.deleteProperty(OffscreenCanvasRenderingContext2D.prototype, "imageSmoothingQuality"));
   await skipping.goto(page.url());
   await skipping.waitForFunction(() => "compareSaved" in window);
   if ("shrinks".includes(process.argv[2] ?? ""))

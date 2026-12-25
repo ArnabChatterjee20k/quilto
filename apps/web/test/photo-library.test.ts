@@ -285,3 +285,30 @@ test("photos whose date was once stored as 0 are recognized by name and size, bu
   const [b, larger, dated, a, again] = [photo("b.jpg", 5, 80), photo("a.jpg", 6, 90), photo("a.jpg", 5, 70), photo("a.jpg", 5, 90), photo("a.jpg", 5, 91)];
   expect(library.complete([b, larger, dated, a, again], ids)).toEqual({ completedIds: ["photo-1", "photo-0"], others: [larger, again] });
 });
+
+test("a photo that somebody waits for is searched next, also while the page is in use, and its faces count at once", async () => {
+  let isInUse = false;
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => isInUse);
+  const ids = library.add(files(5));
+  vi.runAllTimers();
+  const find = (faces: FacesOfPhoto["faces"]) => answer({ photoId: searched.at(-1)!, faces });
+  const face = { x: 0, y: 0, width: 1, height: 1 };
+  for (const id of ids.slice(0, 4)) library.findFacesIn(id, new Blob());
+  isInUse = true;
+  const later = library.findFacesFirst(ids[3]!);
+  find([face]); // The one before has to be done.
+  expect(searched).toEqual([ids[0], ids[3]]);
+  find([face]);
+  await later;
+  expect(library.facesOf(ids[3]!)).toEqual([face]);
+  expect(library.findFacesFirst(ids[3]!)).toBeUndefined();
+  expect(library.findFacesFirst(ids[0]!)).toBeUndefined(); // Found, but not taken yet.
+  expect(library.facesOf(ids[0]!)).toEqual([face]);
+  expect(library.takeFaces()).toEqual([ids[0], ids[3]]);
+  const copyIsMissing = library.findFacesFirst(ids[4]!);
+  expect(searched).toHaveLength(2);
+  library.findFacesIn(ids[4]!, new Blob());
+  find(undefined);
+  await copyIsMissing;
+  expect(library.findFacesFirst(ids[4]!)).toBeUndefined(); // It would fail again.
+});

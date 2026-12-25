@@ -1,5 +1,9 @@
-/** Whether this browser skips pixels when it draws a picture much smaller, also with "high" smoothing. Firefox does. */
-let skipsPixels: boolean | undefined;
+/** Firefox doesn't know "high" smoothing, and skips pixels when it draws a picture much smaller. */
+const skipsPixels = () => !("imageSmoothingQuality" in OffscreenCanvasRenderingContext2D.prototype);
+
+/** A photomosaic draws one photo many times in the same small size. */
+const MOST_KEPT_PIXELS = 1_000_000;
+let kept: { readonly picture: ImageBitmap; readonly source: OffscreenCanvas; readonly scale: number } | undefined;
 
 /**
  * Gives `draw` the picture to draw from: itself, or a copy that is `scale` times its size. Where the browser skips pixels,
@@ -7,7 +11,9 @@ let skipsPixels: boolean | undefined;
  * `isQuick` is for the many photos of an import: the first step skips some pixels, and only the last ones are halved.
  */
 export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (source: ImageBitmap | OffscreenCanvas, scale: number) => void, isQuick = false): void {
-  if (timesSmaller <= 2 || !(skipsPixels ??= doesSkipPixels())) return draw(picture, 1);
+  if (timesSmaller <= 2 || !skipsPixels()) return draw(picture, 1);
+  const needed = timesSmaller * (kept?.scale ?? 0);
+  if (kept?.picture === picture && needed > 1 && needed <= 2) return draw(kept.source, kept.scale);
   let source: ImageBitmap | OffscreenCanvas = picture;
   let scale = 1;
   while (timesSmaller * scale > 2) {
@@ -18,7 +24,10 @@ export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (so
     scale *= by;
   }
   draw(source, scale);
-  free(source);
+  if (kept) free(kept.source);
+  kept = undefined;
+  if (!isQuick && source instanceof OffscreenCanvas && source.width * source.height <= MOST_KEPT_PIXELS) kept = { picture, source, scale };
+  else free(source);
 }
 
 /** At exactly half, each pixel is the middle of four. */
@@ -42,20 +51,4 @@ function shrunk(source: ImageBitmap | OffscreenCanvas, width: number, height: nu
 /** At once instead of at some later moment. */
 function free(source: ImageBitmap | OffscreenCanvas): void {
   if (source instanceof OffscreenCanvas) source.width = source.height = 0;
-}
-
-function doesSkipPixels(): boolean {
-  const lines = new OffscreenCanvas(400, 32);
-  const context = lines.getContext("2d", { willReadFrequently: true })!;
-  context.fillRect(0, 0, 400, 32);
-  context.fillStyle = "#fff";
-  for (let x = 0; x < 400; x += 8) context.fillRect(x, 0, 4, 32);
-  const small = new OffscreenCanvas(23, 2).getContext("2d", { willReadFrequently: true })!;
-  small.imageSmoothingQuality = "high";
-  // WebKit skips some of a canvas, but none of a photo.
-  const picture = lines.transferToImageBitmap();
-  small.drawImage(picture, 0, 0, 23, 2);
-  picture.close();
-  const greys = small.getImageData(0, 0, 23, 1).data.filter((_, i) => i % 4 === 0);
-  return Math.max(...greys) - Math.min(...greys) > 60; // An even grey when all pixels count.
 }
