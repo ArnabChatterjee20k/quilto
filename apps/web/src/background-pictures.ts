@@ -1,7 +1,7 @@
 import type { Background, CanvasSize, ImageBackground, PhotoColor, Thumbnail } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
-import type { BackgroundAnswers, BackgroundRequest, DecodedPicture } from "./background-worker.ts";
+import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart } from "./background-worker.ts";
 import { standInFor } from "./missing-originals.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
@@ -33,6 +33,8 @@ export interface BackgroundPictures {
   showAgain(): void;
   /** Gives what arrived while the renderer drew something else than the collage. */
   showMissed(): void;
+  /** Builds ahead of time, in the worker, what `drawWhole` and `drawSwatch` need. */
+  prepare(part: PreparedPart): Promise<unknown>;
   findColors(samples: readonly Thumbnail[]): Promise<readonly PhotoColor[]>;
   /** The background alone on the whole canvas, with the small copy when it is a picture. Null when it can't be drawn. */
   drawWhole(background: Background, canvas: CanvasSize, size: CanvasSize): Promise<ImageBitmap | null>;
@@ -240,6 +242,7 @@ export function createBackgroundPictures(
       if (isMissed) void load(shown);
       isMissed = false;
     },
+    prepare: (part) => ask<"prepare">({ task: "prepare", part }),
     findColors: async (samples) => (await ask<"find colors">({ task: "find colors", samples })) ?? [],
     drawWhole: (background, canvas, size) => draw({ background, canvas, size, picture: pictureOf(background) }),
     drawSwatch,

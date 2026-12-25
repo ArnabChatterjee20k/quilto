@@ -65,7 +65,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   await previewsDrawn(page); // Until then, the first picture can take long.
   await expectPhotoColors(page, colors, {}, sizes);
   for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["Large photos", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
-    await page.getByRole("radio", { name }).click();
+    await page.getByRole("radio", { name, exact: true }).click();
     await expectPhotoColors(page, colors, { layout }, sizes);
   }
 });
@@ -120,8 +120,8 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 
   });
 }
 
-test("the first photos don't wait for shadows and frames, and the first preset that has them is ready", async ({ page }) => {
-  test.slow(); // All previews are drawn first.
+/** Counts in `data-styles` when the program for shadows and frames is made, one for each half of it. */
+async function countStylePrograms(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const { shaderSource } = WebGL2RenderingContext.prototype;
     WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
@@ -130,17 +130,46 @@ test("the first photos don't wait for shadows and frames, and the first preset t
       shaderSource.call(this, shader, source);
     };
   });
+}
+
+test("the empty page gets ready for shadows and frames, and the first photos and presets then have nothing to wait for", async ({ page }) => {
+  test.slow(); // All previews are drawn first.
+  await countStylePrograms(page);
   await page.reload();
   const html = page.locator("html");
-  await page.waitForTimeout(1500);
-  await expect(html).not.toHaveAttribute("data-styles");
+  await expect(html).toHaveAttribute("data-styles", "made made ", { timeout: 15_000 });
   await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
   await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
-  await expect(html).toHaveAttribute("data-styles", "made made "); // By the previews, one for each half of the program.
   await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots" }).click();
   await page.waitForTimeout(300);
   await expect(html).toHaveAttribute("data-styles", "made made ");
 });
+
+for (const isLost of [false, true]) {
+  test(`a collage that opens again is there before anything else is prepared, and then all previews come${isLost ? ", also when the graphics stop meanwhile" : ""}`, async ({ page }) => {
+    test.slow();
+    await choose(page, await generatePhotos(page, [{ name: "a.png", width: 400, height: 300, color: "#a33" }, { name: "b.png", width: 300, height: 400, color: "#33a" }]));
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+    await countStylePrograms(page);
+    await page.reload();
+    const html = page.locator("html");
+    await expect(html).toHaveAttribute("data-styles", /made/, { timeout: 15_000 });
+    expect(await page.evaluate(() => ["collage-back", "first-thumbnail"].map((name) => performance.getEntriesByName(name).length > 0))).toEqual([true, true]);
+    if (isLost) {
+      await page.evaluate(async () => {
+        const lost = document.querySelector<HTMLCanvasElement>("#collage")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+        lost.loseContext();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        lost.restoreContext();
+      });
+    }
+    await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+    const isDrawn = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).map((canvas) =>
+      canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value > 0)));
+    expect(isDrawn.length).toBeGreaterThan(10);
+    expect(isDrawn).not.toContain(false);
+  });
+}
 
 test("a photo with EXIF rotation is shown upright", async ({ page }) => {
   await choose(page, await generatePhotos(page, [
@@ -1382,7 +1411,7 @@ test("the rows and columns sliders show the number drawn", async ({ page }) => {
   await columns.press("End");
   await expect(page.locator("#count ui-slider-value")).toHaveText("5");
   await expectPhotoColors(page, colors.slice(0, 11), { layout: { kind: "grid", columns: 5 } });
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await expect(columns).toBeHidden();
 });
 
@@ -1504,7 +1533,7 @@ test("in Columns, exactly the two swapped photos trade places, and stay so", asy
   const swapped = colors.slice(0, 9).with(6, colors[7]!).with(7, colors[6]!);
   await expectPhotoColors(page, swapped, inColumns, sizes);
 
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await page.getByRole("radio", { name: "Columns" }).click();
   await expectPhotoColors(page, swapped, inColumns, sizes);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
@@ -2696,6 +2725,21 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
       return [left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
     });
     await expect.poll(isOnTop, `${width} x ${height}`).toBe(true); // The settings can lie over it.
+  }
+});
+
+test("on the smallest phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [659, 360]] as const) {
+    await page.setViewportSize({ width, height });
+    const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
+      const { left, right, top, bottom } = choice.getBoundingClientRect();
+      return ![left + 2, right - 2].every((x) => [top + 6, bottom - 6].every((y) => choice.contains(document.elementFromPoint(x, y))));
+    }).map(({ textContent }) => textContent));
+    await expect.poll(covered, `${width} x ${height}`).toEqual([]);
+    for (const preset of await page.locator("#preset-strip canvas").all().then((all) => all.slice(0, 2))) await expect(preset).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("radio", { name: "Large photos" })).toBeInViewport({ ratio: 1 });
   }
 });
 

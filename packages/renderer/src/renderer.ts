@@ -1,10 +1,11 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, visiblePhotoStyle,
+  adjustmentAmounts, cornerRadiusOf, FLOATS_PER_TINT, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, visiblePhotoStyle,
   type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
 import { premultiplied, startProgram } from "./program.ts";
 import { fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
+import type { ShaderParts } from "./shaders.ts";
 import {
   copyToMake, isSharpEnough, squareFor, LARGEST_TEXTURE_SIZE, photosNeedingMore, placeInTexture, shareTexture, SHARPER_MIP_LEVELS,
   type PhotoSize, type SharperCopy, type ShownPhoto, type Square,
@@ -46,11 +47,12 @@ export interface Renderer {
    * `angles[i]` turns it around its center, in clockwise degrees. The placement is where it is before turning.
    * `crops[i]` is that photo's `crop`, and `adjustments[i]` its own `adjustments`. Changing these or the collage's needs no
    * new thumbnail, so this can follow a drag or a slider.
+   * `tints` are those of `TilePlacements`. They come before the adjustments.
    * `whole` shows one photo beyond its tile and the canvas, for choosing its crop.
    */
   setCollage(
     collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
-    crops?: readonly (PhotoCrop | undefined)[], whole?: WholePhoto, adjustments?: readonly (PhotoAdjustments | undefined)[],
+    crops?: readonly (PhotoCrop | undefined)[], whole?: WholePhoto, adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array,
   ): void;
   /**
    * Changes only the background of the last `setCollage`. The photos are not touched, so it can follow a slider.
@@ -81,6 +83,10 @@ export interface Renderer {
    */
   updateSharperCopies(): readonly SharperCopy[];
   /**
+   * Gets ready for sharper copies, without holding anything up. The graphics compile a part when the first one arrives.
+   */
+  prepareSharperCopies(): Promise<void>;
+  /**
    * Copies a bitmap made as `copy` asks to the GPU, one per frame at most. Make it by drawing the part onto an
    * OffscreenCanvas with high smoothing quality: cropping and shrinking in one createImageBitmap call skips pixels in
    * Chromium. The caller still owns the bitmap and closes it. Ignored unless it is the latest
@@ -94,6 +100,10 @@ export interface Renderer {
    * first used, which can take a second. Call it when the controls for the colors come in sight. Again does nothing.
    */
   prepareAdjustments(): Promise<void>;
+  /** The same for shadows and frames. */
+  prepareStyles(): Promise<void>;
+  /** The same for the tints of a photomosaic. */
+  prepareTints(): Promise<void>;
   /** Draws now. The caller decides when, once per animation frame at most. */
   draw(): void;
   /**
@@ -103,7 +113,7 @@ export interface Renderer {
    */
   drawApart(
     width: number, height: number, collage: Collage, photoIds: readonly string[], placements: Placements, angles?: Float32Array,
-    crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[],
+    crops?: readonly (PhotoCrop | undefined)[], adjustments?: readonly (PhotoAdjustments | undefined)[], tints?: Float32Array,
   ): Promise<ImageData | undefined>;
   /**
    * For a saved picture, whose photos are drawn from their originals by other code. Draws everything that lies directly
@@ -155,6 +165,8 @@ const FLOATS_PER_CROP = 16;
 const FLOATS_PER_STYLING = 7;
 /** Warmth, brightness, contrast, saturation and fade. */
 const FLOATS_PER_ADJUSTMENT = 5;
+/** Multiplied by 1, and nothing added. */
+const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
 /** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
 const BACKGROUND_UNIT = SHARPER_UNIT + 1;
@@ -197,6 +209,7 @@ export function createRenderer(
   let photoStyle: PhotoStyle = {};
   /** Undefined when no photo is adjusted. */
   let adjustments: Float32Array | undefined;
+  let tints: Float32Array | undefined;
   /** The size of each photo without its frame, at the places of `placements`. */
   let photoPlacements: Placements = placements;
   /** Set while only what lies under the photos of this level is drawn. */
@@ -219,8 +232,8 @@ export function createRenderer(
   warmUp(gl, plainResources);
   /** Each is built when it is first drawn. Plain photos are always first. */
   let resources = new Map<PhotoProgram, Resources>([["plain", plainResources]]);
-  /** Linked ahead of time by `prepareAdjustments`, until something is drawn with it. */
-  let startedAdjusted: StartedProgram | undefined;
+  /** Linked ahead of time by `prepare`, until something is drawn with it. */
+  const started = new Map<PhotoProgram, StartedProgram>();
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
@@ -285,6 +298,24 @@ export function createRenderer(
       copyLevel(target, square, level - 1, level, width >> (level - 1), height >> (level - 1));
     }
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+  }
+
+  /** Makes mipmaps once, in a texture of its own. */
+  async function prepareCopies(): Promise<void> {
+    if (disposed || gl!.isContextLost()) return;
+    const texture = gl!.createTexture();
+    gl!.activeTexture(gl!.TEXTURE0 + SHARPER_UNIT);
+    const before = gl!.getParameter(gl!.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    gl!.bindTexture(gl!.TEXTURE_2D, texture);
+    const size = 2 ** (SHARPER_MIP_LEVELS - 1);
+    gl!.texStorage2D(gl!.TEXTURE_2D, SHARPER_MIP_LEVELS, gl!.RGBA8, size, size);
+    const target = { texture, from: gl!.createFramebuffer(), to: gl!.createFramebuffer() };
+    makeSharperMipmaps(target, { x: 0, y: 0, side: size }, size, size);
+    gl!.deleteFramebuffer(target.from);
+    gl!.deleteFramebuffer(target.to);
+    gl!.deleteTexture(texture);
+    gl!.bindTexture(gl!.TEXTURE_2D, before);
+    await finished();
   }
 
   /** Moves a smaller mipmap level to the top of the square, so the copy takes less room without a new decode. */
@@ -425,12 +456,13 @@ export function createRenderer(
     return levelToDraw === undefined ? whole?.index : undefined;
   }
 
-  function uploadInstances({ placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer }: Resources, instances: readonly Instance[]): void {
+  function uploadInstances({ placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer }: Resources, instances: readonly Instance[]): void {
     const { shadow, frame } = photoStyle;
     const tiles = new Float32Array(instances.length * 4);
     const crops = new Float32Array(instances.length * FLOATS_PER_CROP);
     const stylings = new Float32Array(instances.length * FLOATS_PER_STYLING);
     const adjusting = new Float32Array(adjustmentBuffer ? instances.length * FLOATS_PER_ADJUSTMENT : 0);
+    const tinting = new Float32Array(tintBuffer ? instances.length * FLOATS_PER_TINT : 0);
     const photoCropValues = cropsOfPhotos();
     instances.forEach(({ photo, part }, i) => {
       const tile = part === "whole" ? whole!.placement : placements.subarray(photo * 4, photo * 4 + 4);
@@ -438,7 +470,8 @@ export function createRenderer(
       tiles.set(tile, i * 4);
       if (part === "whole") writeCrop(crops, i * FLOATS_PER_CROP, photo, width, height, undefined);
       else crops.set(photoCropValues.subarray(photo * FLOATS_PER_CROP, (photo + 1) * FLOATS_PER_CROP), i * FLOATS_PER_CROP);
-      if (adjustmentBuffer) adjusting.set(adjustments!.subarray(photo * FLOATS_PER_ADJUSTMENT, (photo + 1) * FLOATS_PER_ADJUSTMENT), i * FLOATS_PER_ADJUSTMENT);
+      if (tintBuffer) tinting.set(tints?.subarray(photo * FLOATS_PER_TINT, (photo + 1) * FLOATS_PER_TINT) ?? NO_TINT, i * FLOATS_PER_TINT);
+      if (adjustmentBuffer && adjustments) adjusting.set(adjustments.subarray(photo * FLOATS_PER_ADJUSTMENT, (photo + 1) * FLOATS_PER_ADJUSTMENT), i * FLOATS_PER_ADJUSTMENT);
       if (!stylingBuffer) return;
       const area = part === "whole"
         ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline);
@@ -449,6 +482,7 @@ export function createRenderer(
     upload(cropBuffer, crops);
     if (stylingBuffer) upload(stylingBuffer, stylings);
     if (adjustmentBuffer) upload(adjustmentBuffer, adjusting);
+    if (tintBuffer) upload(tintBuffer, tinting);
     instanceCount = instances.length;
   }
 
@@ -528,20 +562,21 @@ export function createRenderer(
   function resourcesFor(kind: PhotoProgram): Resources {
     let found = resources.get(kind);
     if (found) return found;
-    found = createResources(gl!, kind, kind === "adjusted" ? startedAdjusted : undefined);
-    if (kind === "adjusted") startedAdjusted = undefined;
+    found = createResources(gl!, kind, started.get(kind));
+    started.delete(kind);
     resources.set(kind, found);
     return found;
   }
 
   /** Outside the element: the browser then has nothing to put on the screen, and doesn't wait for the graphics. */
-  async function prepareAdjustments(): Promise<void> {
-    if (disposed || gl!.isContextLost() || resources.has("adjusted") || startedAdjusted) return;
-    const started = (startedAdjusted = startPhotoProgram(gl!, "adjusted"));
+  async function prepare(kind: PhotoProgram): Promise<void> {
+    if (disposed || gl!.isContextLost() || resources.has(kind) || started.has(kind)) return;
+    const starting = startPhotoProgram(gl!, kind);
+    started.set(kind, starting);
     const parallel = gl!.getExtension("KHR_parallel_shader_compile");
     // A change that comes first takes it over, and a lost context ends it.
-    const isStillNeeded = () => startedAdjusted === started && !disposed && !gl!.isContextLost();
-    while (parallel && isStillNeeded() && !gl!.getProgramParameter(started.program, parallel.COMPLETION_STATUS_KHR)) await pause();
+    const isStillNeeded = () => started.get(kind) === starting && !disposed && !gl!.isContextLost();
+    while (parallel && isStillNeeded() && !gl!.getProgramParameter(starting.program, parallel.COMPLETION_STATUS_KHR)) await pause();
     if (!isStillNeeded()) return;
     const [framebuffer, pixels] = [gl!.createFramebuffer(), gl!.createRenderbuffer()];
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, framebuffer);
@@ -550,7 +585,7 @@ export function createRenderer(
     gl!.framebufferRenderbuffer(gl!.FRAMEBUFFER, gl!.COLOR_ATTACHMENT0, gl!.RENDERBUFFER, pixels);
     gl!.viewport(0, 0, WARM_UP_SIZE, WARM_UP_SIZE);
     gl!.disable(gl!.SCISSOR_TEST);
-    warmUp(gl!, resourcesFor("adjusted"));
+    warmUp(gl!, resourcesFor(kind));
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.deleteFramebuffer(framebuffer);
     gl!.deleteRenderbuffer(pixels);
@@ -574,8 +609,9 @@ export function createRenderer(
     const hasStyle = shadow !== undefined || frame !== undefined;
     if (!hasStyle && levelToDraw !== undefined) return undefined;
     // Without the photos themselves there is nothing to adjust.
-    const used = resourcesFor(adjustments && levelToDraw === undefined ? "adjusted" : hasStyle ? "styled" : "plain");
-    const { program, uniforms, placementBuffer, cropBuffer, stylingBuffer } = used;
+    const colored = levelToDraw === undefined && (adjustments || (tints && hasStyle)) ? "adjusted" : levelToDraw === undefined && tints ? "tinted" : undefined;
+    const used = resourcesFor(colored ?? (hasStyle ? "styled" : "plain"));
+    const { program, uniforms, placementBuffer, cropBuffer, stylingBuffer, tintBuffer } = used;
     if (stylingBuffer || whole) {
       if (placementsChanged || cropsChanged || levelToDraw !== uploadedLevel) uploadInstances(used, instancesToDraw(photoCount, hasStyle));
       uploadedLevel = levelToDraw;
@@ -583,6 +619,7 @@ export function createRenderer(
     } else {
       if (placementsChanged) upload(placementBuffer, placements);
       if (cropsChanged) upload(cropBuffer, cropsOfPhotos());
+      if (tintBuffer && placementsChanged) upload(tintBuffer, tints!);
       tileInstanceCount = instanceCount = photoCount;
     }
     placementsChanged = cropsChanged = false;
@@ -625,7 +662,7 @@ export function createRenderer(
     drawCalls++;
   }
 
-  function setCollage(...[nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops, nextWhole, nextAdjustments]: Parameters<Renderer["setCollage"]>): void {
+  function setCollage(...[nextCollage, nextPhotoIds, nextPlacements, nextAngles, nextCrops, nextWhole, nextAdjustments, nextTints]: Parameters<Renderer["setCollage"]>): void {
     if (disposed) return;
     collage = nextCollage;
     background = asBackground(nextCollage.background);
@@ -638,6 +675,7 @@ export function createRenderer(
     whole = nextWhole;
     photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
     adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments);
+    tints = nextTints;
     photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, outline);
     placementsChanged = cropsChanged = true;
   }
@@ -664,7 +702,7 @@ export function createRenderer(
 
   function onContextRestored(): void {
     resources = new Map([["plain", createResources(gl!, "plain")]]);
-    startedAdjusted = undefined;
+    started.clear();
     backgroundDrawing = createBackgroundDrawing(gl!, BACKGROUND_UNIT);
     chunks = [];
     isFull = false;
@@ -779,6 +817,8 @@ export function createRenderer(
         .sort((a, b) => b.copyWidth * b.copyHeight - a.copyWidth * a.copyHeight);
     },
 
+    prepareSharperCopies: prepareCopies,
+
     setSharperCopy(copy, bitmap) {
       const { photoId, copyWidth, copyHeight } = copy;
       if (disposed || gl.isContextLost()) return;
@@ -813,7 +853,9 @@ export function createRenderer(
       if (element.height !== heightPx) element.height = heightPx;
     },
 
-    prepareAdjustments,
+    prepareAdjustments: () => prepare("adjusted"),
+    prepareStyles: () => prepare("styled"),
+    prepareTints: () => prepare("tinted"),
 
     draw,
 
@@ -823,20 +865,20 @@ export function createRenderer(
       levelToDraw = undefined;
     },
 
-    drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments) {
+    drawApart(width, height, nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, nextAdjustments, nextTints) {
       if (disposed || gl.isContextLost()) return Promise.resolve(undefined);
-      const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, photoPlacements, view, drawCalls, drawMs };
+      const before = { collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs };
       const [framebuffer, pixels] = [gl.createFramebuffer(), gl.createRenderbuffer()];
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
       gl.bindRenderbuffer(gl.RENDERBUFFER, pixels);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixels);
-      setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments);
+      setCollage(nextCollage, nextPhotoIds, nextPlacements, nextAngles, crops, undefined, nextAdjustments, nextTints);
       view = { scale: width / nextCollage.canvas.width / pixelRatio, offsetX: 0, offsetY: 0 };
       apart = { framebuffer, width, height };
       draw();
       apart = undefined;
-      ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, photoPlacements, view, drawCalls, drawMs } = before);
+      ({ collage, background, outline, cornerRadius, photoIds, placements, angles, photoCrops, whole, photoStyle, adjustments, tints, photoPlacements, view, drawCalls, drawMs } = before);
       placementsChanged = cropsChanged = true; // The buffers hold the other collage.
       const image = readPixels(width, height);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -864,8 +906,8 @@ export function createRenderer(
       for (const chunk of chunks) if (chunk) gl.deleteTexture(chunk.texture);
       releaseSharperTexture();
       backgroundDrawing.dispose();
-      for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, vertexArray, program } of resources.values()) {
-        for (const buffer of [placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer]) if (buffer) gl.deleteBuffer(buffer);
+      for (const { placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, vertexArray, program } of resources.values()) {
+        for (const buffer of [placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer]) if (buffer) gl.deleteBuffer(buffer);
         gl.deleteVertexArray(vertexArray);
         gl.deleteProgram(program);
       }
@@ -875,7 +917,7 @@ export function createRenderer(
       photoIds = [];
       placements = photoPlacements = new Float32Array();
       photoStyle = {};
-      adjustments = undefined;
+      adjustments = tints = undefined;
       angles = undefined;
       photoCrops = undefined;
       whole = undefined;
@@ -955,12 +997,13 @@ const WARM_UP_SIZE = 8;
  * Draws one small placeholder and clears it. Graphics drivers finish compiling at the first draw, and the first frame
  * that needs it would wait for that.
  */
-function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer }: Resources): void {
+function warmUp(gl: WebGL2RenderingContext, { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer }: Resources): void {
   const crop = new Float32Array(FLOATS_PER_CROP);
   crop[4] = -1; // No chunk, so it is a placeholder.
   const values: [WebGLBuffer, Float32Array][] = [[placementBuffer, new Float32Array([0, 0, WARM_UP_SIZE, WARM_UP_SIZE])], [cropBuffer, crop]];
   if (stylingBuffer) values.push([stylingBuffer, new Float32Array(FLOATS_PER_STYLING)]);
   if (adjustmentBuffer) values.push([adjustmentBuffer, new Float32Array(FLOATS_PER_ADJUSTMENT)]);
+  if (tintBuffer) values.push([tintBuffer, new Float32Array(FLOATS_PER_TINT)]);
   for (const [buffer, floats] of values) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, floats, gl.DYNAMIC_DRAW);
@@ -983,12 +1026,19 @@ type StartedProgram = ReturnType<typeof startProgram>;
 
 /**
  * Compiling a program can take a second, so there is only one for adjusted photos. It can draw shadows and frames too,
- * which makes it slower than one without them would be.
+ * and tints, which makes it slower than one without them would be. The one for a photomosaic's tiles has nothing but tints.
  */
-type PhotoProgram = "plain" | "styled" | "adjusted";
+type PhotoProgram = "plain" | "styled" | "adjusted" | "tinted";
+
+const partsOf: Record<PhotoProgram, ShaderParts> = {
+  plain: { isStyled: false, isAdjusted: false, isTinted: false },
+  styled: { isStyled: true, isAdjusted: false, isTinted: false },
+  adjusted: { isStyled: true, isAdjusted: true, isTinted: true },
+  tinted: { isStyled: false, isAdjusted: false, isTinted: true },
+};
 
 const startPhotoProgram = (gl: WebGL2RenderingContext, kind: PhotoProgram): StartedProgram =>
-  startProgram(gl, vertexShader(kind !== "plain", kind === "adjusted"), fragmentShader(kind !== "plain", kind === "adjusted"));
+  startProgram(gl, vertexShader(partsOf[kind]), fragmentShader(partsOf[kind]));
 
 /** Everything on the GPU except the thumbnails. */
 type Resources = ReturnType<typeof createResources>;
@@ -1036,16 +1086,22 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
   perPhotoAttribute(cropBuffer, 5, 2, FLOATS_PER_CROP, 14);
 
   let stylingBuffer: WebGLBuffer | undefined;
-  if (kind !== "plain") {
+  if (partsOf[kind].isStyled) {
     stylingBuffer = gl.createBuffer();
     perPhotoAttribute(stylingBuffer, 6, 4, FLOATS_PER_STYLING, 0);
     perPhotoAttribute(stylingBuffer, 7, 3, FLOATS_PER_STYLING, 4);
   }
   let adjustmentBuffer: WebGLBuffer | undefined;
-  if (kind === "adjusted") {
+  if (partsOf[kind].isAdjusted) {
     adjustmentBuffer = gl.createBuffer();
     perPhotoAttribute(adjustmentBuffer, 8, 4, FLOATS_PER_ADJUSTMENT, 0);
     perPhotoAttribute(adjustmentBuffer, 9, 1, FLOATS_PER_ADJUSTMENT, 4);
+  }
+  let tintBuffer: WebGLBuffer | undefined;
+  if (partsOf[kind].isTinted) {
+    tintBuffer = gl.createBuffer();
+    perPhotoAttribute(tintBuffer, 10, 3, FLOATS_PER_TINT, 0);
+    perPhotoAttribute(tintBuffer, 11, 3, FLOATS_PER_TINT, 3);
   }
   attributes.forEach((pointToBuffer) => pointToBuffer());
 
@@ -1056,5 +1112,5 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     attributes.forEach((pointToBuffer) => pointToBuffer());
   }
 
-  return { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, startAt };
+  return { program, uniforms, vertexArray, placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer, startAt };
 }
