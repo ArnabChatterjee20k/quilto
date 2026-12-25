@@ -256,14 +256,43 @@ test("in Freeform a caption goes along with its photo, up when another covers it
   await expect(page.getByText("This caption is hidden")).toBeVisible();
 });
 
-test("a caption that has to go up goes past a face", async ({ page }) => {
-  const face = { x: 0.3, y: 0.3, width: 0.4, height: 0.4 };
+test("a caption that has to go up goes past a face that is as wide as its photo", async ({ page }) => {
+  const face = { x: 0, y: 0.3, width: 1, height: 0.6 };
   await openWithCaption(page, 2, "Mia", face);
   await page.getByRole("radio", { name: "Freeform", exact: true }).click();
   await expectOnPhoto(page, colors[2]!);
   const photo = await middleOf(page, colors[2]!);
   await drag(page, await middleOf(page, colors[5]!), { x: photo.x, y: photo.y + photo.height * 0.8 });
   await expect.poll(async () => { const at = (await ink(page))!; return (at.y + at.height / 2 - (photo.y - photo.height / 2)) / photo.height; }).toBeLessThan(face.y + 0.02);
+});
+
+test("a caption stays where it is on its photo while a slider is dragged, and finds a better place after that", async ({ page }) => {
+  test.slow();
+  await page.getByRole("radio", { name: "Grid", exact: true }).click();
+  await openWithCaption(page, 2, "Mia", { x: 0.25, y: 0.55, width: 0.5, height: 0.4 });
+  const placeOnPhoto = async () => {
+    const [caption, photo] = [(await ink(page))!, await middleOf(page, colors[2]!)];
+    return { across: (caption.x - photo.x) / photo.height, down: (caption.y - photo.y) / photo.height };
+  };
+  await expectOnPhoto(page, colors[2]!);
+  const before = await placeOnPhoto();
+  const slider = page.getByRole("slider", { name: "Columns" });
+  const thumb = (await slider.boundingBox())!;
+  const [x, y] = [thumb.x + thumb.width / 2, thumb.y + thumb.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 90, y, { steps: 5 });
+  await expect(slider).toHaveValue("1");
+  const during = await placeOnPhoto();
+  expect(Math.hypot(during.across - before.across, during.down - before.down)).toBeLessThan(0.05);
+  await page.mouse.up();
+  await expect.poll(async () => { const { across, down } = await placeOnPhoto(); return Math.hypot(across - during.across, down - during.down); }).toBeGreaterThan(0.2);
+  const after = await placeOnPhoto();
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.reload();
+  await expect(page.locator("#captions")).toBeVisible();
+  await expect.poll(async () => { const { across, down } = await placeOnPhoto(); return Math.hypot(across - after.across, down - after.down); }).toBeLessThan(0.05);
 });
 
 test("the picture in Your collages shows captions as well", async ({ page }) => {

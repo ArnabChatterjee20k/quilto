@@ -37,10 +37,12 @@ class HeldWorker {
   }
 }
 
-function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined, findFacesFirst: (id: string) => Promise<void> | undefined = () => undefined) {
+type Known = Partial<Pick<Parameters<typeof createPhotomosaics>[0], "findFacesFirst"> & { alikeTo: (id: string) => ReadonlySet<string> | undefined }>;
+
+function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined, { findFacesFirst = () => undefined, alikeTo = () => undefined }: Known = {}) {
   const onMade = vi.fn();
   const files = new Map(library.map(({ id }) => [id, new File([], id)]));
-  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }), findFacesFirst }, cropOf, onMade);
+  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }), findFacesFirst }, cropOf, alikeTo, onMade);
   const make = (now: CollageChoices) => mosaics.make(photosIn(now), now);
   return { mosaics, onMade, make, place: (now: CollageChoices) => mosaics.place(photosIn(now), now), worker: () => HeldWorker.all.at(-1)! };
 }
@@ -134,6 +136,18 @@ describe("photomosaics", () => {
     }
   });
 
+  it("know which photos look alike when they are made, and don't change when more is known", () => {
+    const alike = new Map([["photo-4", new Set(["photo-5", "photo-gone"])], ["photo-5", new Set(["photo-4"])]]);
+    const { make, worker } = open(undefined, { alikeTo: (id) => alike.get(id) });
+    make(choices);
+    const { photoIds, alike: sent } = worker().requests[0]!;
+    expect(sent.flatMap((others, i) => (others ? [[photoIds[i], [...others].map((other) => photoIds[other])]] : []))).toEqual([["photo-4", ["photo-5"]], ["photo-5", ["photo-4"]]]);
+    worker().answer();
+    alike.set("photo-8", new Set(["photo-9"]));
+    expect(make(choices)).toBe(true);
+    expect(worker().requests).toHaveLength(1);
+  });
+
   it("have their photos in their order when the worker fails, and can still be used", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { make, place, worker } = open();
@@ -193,7 +207,7 @@ describe("photomosaics", () => {
     let faces: FaceBox[] = [];
     let noteSearched = () => {};
     const findFacesFirst = vi.fn(() => new Promise<void>((resolve) => (noteSearched = resolve)));
-    const { make, worker } = open(() => (faces.length ? { zoom: 1, faces } : undefined), findFacesFirst);
+    const { make, worker } = open(() => (faces.length ? { zoom: 1, faces } : undefined), { findFacesFirst });
     make(choices);
     make(choices);
     expect(findFacesFirst.mock.calls).toEqual([["photo-3"]]);

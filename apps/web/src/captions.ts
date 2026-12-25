@@ -1,4 +1,4 @@
-import { breakLines, captionPlace, captionPlacesOnPhoto, cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "@quilto/engine";
+import { breakLines, captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "@quilto/engine";
 import type { CanvasSize, CaptionPlace, Collage, CollageText, Outline, PlacedTile, Placements, TextFont, TextLine, View } from "@quilto/engine";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -30,6 +30,14 @@ interface CaptionLine extends TextLine {
   readonly reach: number;
 }
 
+/** A place on a photo, whatever its size. */
+interface Spot {
+  /** As in `captionPlaceOnPhoto`. */
+  readonly up: number;
+  /** To the left or right edge, or in the middle. */
+  readonly toSide: -1 | 0 | 1;
+}
+
 /** A caption in its photo, in canvas pixels, turned around its middle. */
 export interface PlacedCaption extends CaptionPlace {
   readonly angle: number;
@@ -39,7 +47,7 @@ export interface PlacedCaption extends CaptionPlace {
   /** The index of its photo. */
   readonly index: number;
   /** Not where it usually is, but off another photo or a face, or because the person wants it there. */
-  readonly isMoved: boolean;
+  readonly movedTo: Spot | undefined;
 }
 
 /** Smaller letters can't be read on a screen. In CSS pixels. */
@@ -50,6 +58,8 @@ const EM = 100;
 const PADDING = 0.45 * EM;
 /** A side is taken when no more than this part of what is hidden in the middle is hidden there. */
 const WORTH_A_SIDE = 0.7;
+/** In heights of the box. A free place at a side is taken when the one in the middle is higher than that above it, where it would float over a small person. */
+const ABOUT_AS_LOW = 1;
 /** Above or below letters that reach further than usual, which make the box higher. */
 const LEAST_ABOVE = 0.08 * EM;
 const RADIUS = 0.24 * EM;
@@ -76,20 +86,24 @@ export function captionsAsText({ captions, captionFont }: Pick<CaptionsOfPhotos,
 }
 
 /**
- * Where all of a caption can be seen, the lowest place in the middle without a face, or else the lowest one at a side, or else where it hides least of them. A caption
- * without such a place isn't there. Its font should be there, see `loadTextFonts`: until then, letters are measured as the
+ * Where all of a caption can be seen, the lowest place without a face, in the middle if one there is about as low, or else at a side. Or
+ * where it hides least of the faces. A caption without such a place isn't there. Its font should be there, see `loadTextFonts`: until then, letters are measured as the
  * device draws them.
+ *
+ * Those that are in `before` stay where they are on their photos as long as all of them can be seen. Two places can be nearly as good,
+ * and while something is dragged a caption would jump between them. The photos must be the same ones.
  */
-export function placeCaptions(photos: CaptionsOfPhotos): readonly PlacedCaption[] {
+export function placeCaptions(photos: CaptionsOfPhotos, before: readonly PlacedCaption[] = []): readonly PlacedCaption[] {
+  const placedBefore = new Map(before.map((caption) => [caption.index, caption]));
   let photosAt: PhotosAt | undefined;
   return photos.captions.flatMap((words, i) => {
     if (!words) return [];
     photosAt ??= createLookup(photos.placements, photos.angles, photos.collage.canvas);
-    return placeCaption(photos, i, words, photosAt) ?? [];
+    return placeCaption(photos, i, words, photosAt, placedBefore.get(i)) ?? [];
   });
 }
 
-function placeCaption({ collage, placements, angles, captionFont, captionSides, faces }: CaptionsOfPhotos, index: number, words: string, photosAt: PhotosAt): PlacedCaption | undefined {
+function placeCaption({ collage, placements, angles, captionFont, captionSides, faces }: CaptionsOfPhotos, index: number, words: string, photosAt: PhotosAt, before?: PlacedCaption): PlacedCaption | undefined {
   const angle = angles?.[index] || 0;
   const outline = outlineOf(collage);
   const tile = tileOf(placements, angles, index);
@@ -97,36 +111,48 @@ function placeCaption({ collage, placements, angles, captionFont, captionSides, 
   const usual = captionPlace(...where);
   if (!usual) return undefined;
   const inPlace = (place: CaptionPlace, { line, size }: Fitted): PlacedCaption =>
-    ({ ...place, width: Math.min(place.width, widthOf(line, size)), height: Math.max((place.height * size) / place.size, ((line.reach + LEAST_ABOVE) * 2 * size) / EM), angle, line, size, index, isMoved: false });
+    ({ ...place, width: Math.min(place.width, widthOf(line, size)), height: Math.max((place.height * size) / place.size, ((line.reach + LEAST_ABOVE) * 2 * size) / EM), angle, line, size, index, movedTo: undefined });
   const canBeSeen = (caption: PlacedCaption, others: readonly number[]) => isInside(caption, collage.canvas) && !others.some((other) => other > index && liesOn(tileOf(placements, angles, other), caption, outline));
   const side = captionSides[index];
   const facesUnder = (caption: PlacedCaption) => (side || caption.isOnPaper || !faces[index] ? 0 : hiddenBy(caption, faces[index]));
 
+  const atSpot = (place: CaptionPlace, fit: Fitted, movedTo: Spot): PlacedCaption => {
+    const caption = inPlace(place, fit);
+    const [right, below] = turned((movedTo.toSide * (place.width - caption.width)) / 2, 0, angle);
+    return { ...caption, x: caption.x + right, y: caption.y + below, movedTo };
+  };
+  const staysAt = before?.movedTo && captionPlaceOnPhoto(before.movedTo.up, ...where);
+  if (staysAt) {
+    const caption = atSpot(staysAt, fitted(words, captionFont, staysAt), before.movedTo!);
+    if (canBeSeen(caption, photosAt(caption))) return caption;
+  }
+
   const caption = inPlace(usual, fitted(words, captionFont, usual));
-  if (side !== "top" && facesUnder(caption) === 0 && canBeSeen(caption, photosAt(caption))) return caption;
+  const stays = before && !before.movedTo && before.isOnPaper === caption.isOnPaper;
+  if ((stays || (side !== "top" && facesUnder(caption) === 0)) && canBeSeen(caption, photosAt(caption))) return caption;
   const places = captionPlacesOnPhoto(...where);
   const fit = fitted(words, captionFont, places[0]!);
   const others = photosAt(tile);
-  const upwards = (side === "top" ? places.toReversed() : places).map((place) => ({ ...inPlace(place, fit), isMoved: place !== places[0] }));
+  const spots = places.map((place, i): readonly [CaptionPlace, number] => [place, i / Math.max(1, places.length - 1)]);
+  const upwards = (side === "top" ? spots.toReversed() : spots).map(([place, up]) => (up === 0 && !usual.isOnPaper ? inPlace(place, fit) : atSpot(place, fit, { up, toSide: 0 })));
+  const heightOfStep = places.length < 2 ? 0 : Math.hypot(places[1]!.x - places[0]!.x, places[1]!.y - places[0]!.y) / places[0]!.height;
   /** The first one without a face, or else the one that hides least of them, near the lower or upper edge. `columns` is how many are at each height. */
   const bestOf = (captions: readonly PlacedCaption[], columns: number) => {
-    let best: { readonly caption: PlacedCaption; readonly hidden: number; readonly fromEdge: number } | undefined;
+    let best: { readonly caption: PlacedCaption; readonly hidden: number; readonly fromEdge: number; readonly up: number } | undefined;
     for (const [i, caption] of captions.entries()) {
       const hidden = facesUnder(caption);
       const fromEdge = Math.min(Math.floor(i / columns), Math.floor((captions.length - 1 - i) / columns));
       const isBetter = !best || hidden < best.hidden - 1 || (hidden < best.hidden + 1 && fromEdge < best.fromEdge); // Sums differ by less than a pixel for the same.
       if (!isBetter || !canBeSeen(caption, others)) continue;
-      best = { caption, hidden, fromEdge };
+      best = { caption, hidden, fromEdge, up: Math.floor(i / columns) * heightOfStep };
       if (hidden < 1) break;
     }
     return best;
   };
   const inMiddle = bestOf(upwards, 1);
-  if (side || !faces[index]?.length || (inMiddle && inMiddle.hidden < 1)) return inMiddle?.caption;
-  const beside = bestOf(upwards.flatMap((caption, i) => [-1, 1].map((toSide) => {
-    const [right, below] = turned((toSide * (places[i]!.width - caption.width)) / 2, 0, angle);
-    return { ...caption, x: caption.x + right, y: caption.y + below, isMoved: true };
-  })), 2);
+  if (side || !faces[index]?.length || (inMiddle && inMiddle.hidden < 1 && inMiddle.up <= ABOUT_AS_LOW)) return inMiddle?.caption;
+  const beside = bestOf(spots.flatMap(([place, up]) => ([-1, 1] as const).map((toSide) => atSpot(place, fit, { up, toSide }))), 2);
+  if (inMiddle && inMiddle.hidden < 1) return beside && beside.hidden < 1 && beside.up < inMiddle.up - ABOUT_AS_LOW ? beside.caption : inMiddle.caption;
   // At a side it looks chosen only where that shows clearly more of the face.
   return (beside && (!inMiddle || beside.hidden < inMiddle.hidden * WORTH_A_SIDE) ? beside : inMiddle)?.caption;
 }
@@ -158,7 +184,7 @@ function hiddenBy({ x, y, width, height, angle }: PlacedCaption, faces: readonly
 /** Where a caption goes along with its photo in a drag, whatever else is there. */
 export function captionInDrag(photos: CaptionsOfPhotos, start: PlacedCaption, tile: PlacedTile): PlacedCaption | undefined {
   const { placements, angles, captions } = photos;
-  if (!start.isMoved) {
+  if (!start.movedTo) {
     const alone = { ...photos, placements: Float32Array.of(tile.x - tile.width / 2, tile.y - tile.height / 2, tile.width, tile.height), angles: Float32Array.of(tile.angle), captionSides: [], faces: [] };
     return placeCaption(alone, 0, captions[start.index]!, () => []);
   }
