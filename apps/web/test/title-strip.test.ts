@@ -3,7 +3,7 @@ import type { CollageText } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coveredByApps, placeTitle, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coveredByApps, noteOpenedTitle, placeTitle, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -72,4 +72,30 @@ it("keeps letters that are higher than their line below what apps cover, and off
 it("counts as new when a text becomes the title, until it is a text again", () => {
   expect(asTitle(older, "bottom", solid("#ffffff"))).toEqual({ titleAt: "bottom", clearOfApps: true });
   expect(withoutStrip(title)).not.toHaveProperty("clearOfApps");
+});
+
+it("keeps the room that a kept title had, in whatever font it is drawn now", () => {
+  for (const [canvas, titleAt] of [[story, "top"], [story, "bottom"], [{ width: 1600, height: 1600 }, "top"]] as const) {
+    const opened = { ...title, titleAt };
+    const natural = placeTitle({ ...opened }, canvas, 60);
+    for (const height of [natural.room.height * 0.7, natural.room.height, natural.room.height + 90]) {
+      const room = { ...natural.room, height };
+      noteOpenedTitle(opened, canvas, 60, room);
+      for (const same of [{ ...opened }, { ...opened, color: [1, 0, 0, 1] as const, align: "left" as const }]) {
+        const { text, room: now } = placeTitle(same, canvas, 60);
+        expect(now).toEqual(room);
+        const frame = textFrame(text, canvas);
+        const [near, far] = titleAt === "top" ? [frame.y - frame.height / 2, frame.y + frame.height / 2] : [canvas.height - frame.y - frame.height / 2, canvas.height - frame.y + frame.height / 2];
+        expect(near).toBeGreaterThanOrEqual(coveredByApps(canvas) - 0.01);
+        expect(far).toBeLessThan(height + 60);
+        if (height >= natural.room.height) expect(text.size).toBe(opened.size);
+        if (height === natural.room.height) expect(text.y).toBeCloseTo(natural.text.y);
+      }
+      for (const changed of [{ ...opened, id: "other" }, { ...opened, words: "Mia and all of us" }, { ...opened, size: 0.06 }])
+        expect(placeTitle(changed, canvas, 60).room).toEqual(placeTitle({ ...changed, id: "never kept" }, canvas, 60).room);
+      expect(placeTitle({ ...opened }, canvas, 80).room.height).toBeCloseTo(placeTitle({ ...opened, id: "never kept" }, canvas, 80).room.height);
+    }
+  }
+  noteOpenedTitle(title, story, 60, { side: "bottom", height: 5, keepsCornersOut: true });
+  expect(placeTitle({ ...title }, story, 60).room.side).toBe("top");
 });
