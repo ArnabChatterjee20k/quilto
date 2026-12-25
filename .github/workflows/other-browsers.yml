@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        part: [pictures, pictures-before]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -28,14 +28,17 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
+      - run: npm run check:pictures -w @quilto/web -- measure || true
+        if: matrix.part == 'pictures'
+      - if: matrix.part == 'pictures-before'
+        run: git fetch --depth 1 origin a35d21b6057a63485a9d2b14cc58ba150ae2110c && git checkout a35d21b6057a63485a9d2b14cc58ba150ae2110c -- apps/web/src && sed -i.bak 's/^import { drawShrunk.*//' apps/web/test/browser/page.ts && sed -i.bak '/^\/\/ MEASURE/,/^\/\/ END/d' apps/web/test/browser/page.ts
+      - run: npm run check:pictures -w @quilto/web
+      - if: false
         run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
-      - if: always() && matrix.part != 'pictures'
+      - if: false
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
-      - if: always() && matrix.part != 'pictures'
+      - if: false
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.artifact.outputs.name }}

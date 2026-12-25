@@ -7,6 +7,7 @@ import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
 import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
 import type { OpenTiles } from "../../src/picture-tiles.ts";
+import { drawShrunk } from "../../src/picture-shrinking.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
@@ -715,6 +716,42 @@ checks["shrinks a large photo to the same place"] = async () => {
   const seen = [at(157, 200), at(162, 200), at(300, 107), at(300, 112), at(308, 208)];
   expect(seen.every((value, i) => Math.abs(value - [0, 255, 0, 255, 255][i]!) < 12), `it has ${seen}`);
 };
+
+// MEASURE
+checks["measure"] = async () => {
+  const said: string[] = [];
+  const photoOf = async (width: number, height: number) => {
+    const canvas = new OffscreenCanvas(width, height), context = canvas.getContext("2d")!;
+    for (let i = 0; i < 4000; i++) { context.fillStyle = `hsl(${Math.random() * 360} 60% ${Math.random() * 100}%)`; context.beginPath(); context.ellipse(Math.random() * width, Math.random() * height, Math.random() * width / 20, Math.random() * height / 40, i, 0, 7); context.fill(); }
+    return canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+  };
+  for (const [width, height] of [[4000, 3000], [4001, 3001], [1600, 1200]] as const) {
+    const file = await photoOf(width, height);
+    const times: Record<string, number[]> = { "before, all": [], "now, all": [], "before, shrinking": [], "now, shrinking": [] };
+    for (let round = 0; round < 24; round++) {
+      const name = round % 2 ? "now" : "before";
+      const start = performance.now();
+      const photo = await createImageBitmap(file);
+      const decoded = performance.now();
+      const small = new OffscreenCanvas(256, Math.round((256 * height) / width)), context = small.getContext("2d", { willReadFrequently: true })!;
+      context.imageSmoothingQuality = "high";
+      if (name === "before") context.drawImage(photo, 0, 0, small.width, small.height);
+      else drawShrunk(photo, width / 256, (source, scale) => context.drawImage(source, 0, 0, width * scale, height * scale, 0, 0, small.width, small.height));
+      context.getImageData(0, 0, 1, 1);
+      times[`${name}, shrinking`]!.push(performance.now() - decoded);
+      const thumbnail = await createImageBitmap(small, { resizeWidth: 128, resizeHeight: Math.round(small.height / 2), resizeQuality: "high" });
+      const copy = new OffscreenCanvas(thumbnail.width, thumbnail.height);
+      copy.getContext("2d", { willReadFrequently: true })!.drawImage(thumbnail, 0, 0);
+      await copy.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+      await small.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+      photo.close();
+      times[`${name}, all`]!.push(performance.now() - start);
+    }
+    for (const [name, all] of Object.entries(times)) { all.shift(); all.sort((a, b) => a - b); said.push(`MEASURED ${width}x${height}, ${Math.round(file.size / 1000)} kB, ${name}: median ${all[all.length >> 1]!.toFixed(1)} ms, ${all[0]!.toFixed(1)} to ${all.at(-1)!.toFixed(1)}`); }
+  }
+  throw new Error(said.join("\n"));
+};
+// END
 
 window.drawWithoutGraphics = async (isStyled) => {
   const picture = await (isStyled ? styledPicture() : onlyBackground(backgrounds.mesh!));
