@@ -1,4 +1,4 @@
-import type { Background, Color, PatternBackground } from "./background.ts";
+import type { Background, Color, ColorStop, PatternBackground } from "./background.ts";
 import { gradientPresets, meshPresets } from "./background-presets.ts";
 import type { BackgroundGroup } from "./background-presets.ts";
 import type { Layout } from "./collage.ts";
@@ -23,10 +23,15 @@ export interface CollageLook {
 /** Backgrounds that Shuffle treats alike. */
 export type Backdrop = BackgroundGroup | "Pattern" | "Wood" | "From photos";
 
+/** To find one among many. In the order they are shown. */
+export const presetGroups = ["Occasions", "Calm", "Colorful", "Dark", "Paper"] as const;
+export type PresetGroup = (typeof presetGroups)[number];
+
 /** `gap`, `margin` and `corners` are for up to 24 photos. `spacesOf` has them for more. */
 export interface CollagePreset extends Omit<CollageLook, "background" | "spacesFrom" | "cornersFrom"> {
   readonly id: string;
   readonly name: string;
+  readonly group: PresetGroup;
   /** Some are made from the photos. */
   readonly background: Background | PhotoBackdrop;
   /** The backgrounds that Shuffle may put behind this arrangement. None when hardly any background shows. */
@@ -59,6 +64,7 @@ export const presetPatterns = {
   dots: pattern("dots", 30, 0.3, 45, "#d8b99a", "#f6ede1"),
   harlequin: pattern("checks", 56, 1, 45, "#e7b04a", "#2f5a60"),
   shell: pattern("lines", 36, 0.5, 90, "#f0cfc2", "#fbeee8"),
+  carousel: pattern("lines", 70, 0.5, 45, "#e9707b", "#fff4e6"),
 };
 
 /** The top of a table. Quieter than the patterns, so it also goes with gaps and turned photos. */
@@ -68,73 +74,73 @@ const border = (width: number, hex: string): PhotoStyle["frame"] => ({ kind: "bo
 const shadow = (strength: number, softness: number, distance: number): PhotoStyle["shadow"] => ({ strength, softness, distance });
 
 /**
- * In the order they are shown: the first few already differ in every way.
+ * In the order they are shown: the first few already differ in every way. Kept collages have their ids.
  */
 export const collagePresets: readonly CollagePreset[] = [
-  preset("gallery", "Gallery", rows, 14, 56, 0, solid("#ffffff"), ["Neutral", "Dark", "From photos"]),
-  preset("snapshots", "Snapshots", scatter, 14, 40, 0, planks, ["Wood", "Neutral", "Dark"], {
+  preset("gallery", "Gallery", "Calm", rows, 14, 56, 0, solid("#ffffff"), ["Neutral", "Dark", "From photos"]),
+  preset("snapshots", "Snapshots", "Paper", scatter, 14, 40, 0, planks, ["Wood", "Neutral", "Dark"], {
     shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "paper", width: 14 },
   }),
-  preset("classic", "Classic", grid, 8, 0, 0, solid("#ffffff"), ["Neutral", "Dark"]),
-  preset("daydream", "Daydream", mosaic(11), 16, 76, 22, "photo-blur", ["Soft", "Vivid", "From photos"], {
+  preset("classic", "Classic", "Calm", grid, 8, 0, 0, solid("#ffffff"), ["Neutral", "Dark"]),
+  preset("daydream", "Daydream", "Colorful", mosaic(11), 16, 76, 22, "photo-blur", ["Soft", "Vivid", "From photos"], {
     shadow: { strength: 0.4, softness: 40, distance: 8 },
   }),
-  preset("spotlight", "Spotlight", oneLarge("corner"), 14, 44, 0, solid("#22252b", 0.2), ["Dark", "From photos"], {
+  preset("spotlight", "Spotlight", "Dark", oneLarge("corner"), 14, 44, 0, solid("#22252b", 0.2), ["Dark", "From photos"], {
     frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
-  preset("blush", "Blush", columns, 16, 44, 26, builtIn("blush"), ["Soft", "From photos"]),
-  preset("edge-to-edge", "Edge to edge", mosaic(3), 0, 0, 0, solid("#000000"), []),
-  preset("prints", "Prints", rows, 28, 70, 0, solid("#e9e4da", 0.25), ["Neutral", "Soft", "Wood"], {
+  preset("blush", "Blush", "Calm", columns, 16, 44, 26, builtIn("blush"), ["Soft", "From photos"]),
+  preset("edge-to-edge", "Edge to edge", "Dark", mosaic(3), 0, 0, 0, solid("#000000"), []),
+  preset("prints", "Prints", "Paper", rows, 28, 70, 0, solid("#e9e4da", 0.25), ["Neutral", "Soft", "Wood"], {
     shadow: { strength: 0.35, softness: 36, distance: 9 }, frame: { kind: "print", width: 12 },
   }),
-  preset("centerpiece", "Centerpiece", oneLarge("center"), 14, 50, 18, "photo-mesh", ["Soft", "Vivid", "From photos"], {
+  preset("centerpiece", "Centerpiece", "Colorful", oneLarge("center"), 14, 50, 18, "photo-mesh", ["Soft", "Vivid", "From photos"], {
     shadow: { strength: 0.4, softness: 40, distance: 10 },
   }),
-  preset("sunshine", "Sunshine", mosaic(5), 26, 40, 0, solid("#ffd447"), ["Vivid", "Warm"]),
-  preset("aurora", "Aurora", mosaic(7), 12, 52, 16, builtIn("aurora"), ["Dark", "Cool"]),
-  preset("photo-pile", "Photo pile", scatter, 14, 0, 0, solid("#2b2724", 0.2), [], {
+  preset("sunshine", "Sunshine", "Colorful", mosaic(5), 26, 40, 0, solid("#ffd447"), ["Vivid", "Warm"]),
+  preset("aurora", "Aurora", "Dark", mosaic(7), 12, 52, 16, builtIn("aurora"), ["Dark", "Cool"]),
+  preset("photo-pile", "Photo pile", "Paper", scatter, 14, 0, 0, solid("#2b2724", 0.2), [], {
     shadow: { strength: 0.6, softness: 30, distance: 6 }, frame: { kind: "print", width: 8 },
   }),
-  preset("beehive", "Beehive", { kind: "honeycomb" }, 12, 40, 0, solid("#f3dfae", 0.2), ["Neutral", "Dark", "Soft", "From photos"]),
-  preset("pebbles", "Pebbles", mosaic(9), 18, 48, 80, builtIn("sea-glass"), ["Soft", "Cool"], {
+  preset("beehive", "Beehive", "Calm", { kind: "honeycomb" }, 12, 40, 0, solid("#f3dfae", 0.2), ["Neutral", "Dark", "Soft", "From photos"]),
+  preset("pebbles", "Pebbles", "Calm", mosaic(9), 18, 48, 80, builtIn("sea-glass"), ["Soft", "Cool"], {
     shadow: { strength: 0.3, softness: 24, distance: 8 },
   }),
-  preset("exhibition", "Exhibition", columns, 34, 76, 0, solid("#6b2433", 0.2), ["Neutral", "Dark"], {
+  preset("exhibition", "Exhibition", "Dark", columns, 34, 76, 0, solid("#6b2433", 0.2), ["Neutral", "Dark"], {
     shadow: { strength: 0.5, softness: 28, distance: 9 }, frame: { kind: "border", width: 6, color: colorFromHex("#d6b271") },
   }),
-  preset("backdrop", "Backdrop", mosaic(6), 10, 88, 0, "photo-blur", ["From photos", "Dark"], {
+  preset("backdrop", "Backdrop", "Colorful", mosaic(6), 10, 88, 0, "photo-blur", ["From photos", "Dark"], {
     shadow: { strength: 0.45, softness: 40, distance: 8 }, frame: { kind: "border", width: 3, color: colorFromHex("#ffffff") },
   }),
-  preset("darkroom", "Darkroom", columns, 5, 22, 0, solid("#1b1b1c", 0.2), ["Dark"]),
-  preset("picnic", "Picnic", mosaic(2), 0, 84, 0, presetPatterns.picnic, ["Pattern"]),
-  preset("deckchair", "Deckchair", oneLarge("corner"), 0, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
+  preset("darkroom", "Darkroom", "Dark", columns, 5, 22, 0, solid("#1b1b1c", 0.2), ["Dark"]),
+  preset("picnic", "Picnic", "Colorful", mosaic(2), 0, 84, 0, presetPatterns.picnic, ["Pattern"]),
+  preset("deckchair", "Deckchair", "Colorful", oneLarge("corner"), 0, 108, 0, presetPatterns.deckchair, ["Pattern", "Vivid", "Warm"]),
 
-  preset("party", "Party", oneLarge("center", 60), 16, 60, 44, pattern("dots", 64, 0.36, 30, "#ffd65c", "#f0587c"), ["Vivid", "Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.3, 22, 6) }),
-  preset("vows", "Vows", columns, 24, 92, 0, radial("#fffdf8", "#e6dccb"), ["Neutral"], { frame: border(2, "#b99a5f") }),
-  preset("postcards", "Postcards", rows, 22, 66, 0, down("#86c5dd", "#d9eeea", "#f5dfb4"), ["Soft", "Cool", "Neutral"], { frame: { kind: "print", width: 9 }, shadow: shadow(0.35, 26, 8) }),
-  preset("lullaby", "Lullaby", { kind: "circles" }, 14, 46, 0, pattern("dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"), ["Soft", "Neutral"]),
-  preset("winter-lights", "Winter lights", mosaic(4), 16, 72, 8, pattern("dots", 46, 0.1, 27, "#dfe9d8", "#17483a"), ["Dark", "Cool"], { frame: border(4, "#e3cf9b"), shadow: shadow(0.45, 24, 6) }),
-  preset("the-year", "The year", grid, 12, 34, 14, down("#4a36a8", "#c0508f", "#ffb765"), ["Vivid", "Dark"]),
-  preset("garden", "Garden", columns, 20, 60, 60, builtIn("pistachio"), ["Soft", "Neutral"], { shadow: shadow(0.25, 26, 8) }),
-  preset("sweetheart", "Sweetheart", oneLarge("center", 30), 22, 54, 80, builtIn("petals"), ["Soft"], { frame: border(4, "#ffffff") }),
+  preset("birthday", "Birthday", "Occasions", oneLarge("center", -40), 16, 60, 26, pattern("dots", 64, 0.36, 30, "#ffd65c", "#f0587c"), ["Vivid", "Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.3, 22, 6) }),
+  preset("wedding", "Wedding", "Occasions", columns, 18, 92, 0, radial("#fffdf8", "#e6dccb"), ["Neutral"], { frame: border(2, "#b99a5f") }),
+  preset("travel", "Travel", "Occasions", rows, 22, 66, 0, down("#86c5dd", "#d9eeea", "#f5dfb4"), ["Soft", "Cool", "Neutral"], { frame: { kind: "paper", width: 8 }, shadow: shadow(0.35, 26, 8) }),
+  preset("baby", "Baby", "Occasions", { kind: "circles" }, 14, 46, 0, pattern("dots", 40, 0.14, 45, "#ffffff", "#bcd8ec"), ["Soft", "Neutral"]),
+  preset("holidays", "Holidays", "Occasions", mosaic(4), 16, 72, 8, pattern("dots", 46, 0.1, 27, "#dfe9d8", "#17483a"), ["Dark", "Cool"], { frame: border(4, "#e3cf9b"), shadow: shadow(0.45, 24, 6) }),
+  preset("year-in-review", "Year in review", "Occasions", grid, 12, 34, 8, down("#4a36a8", "#c0508f", "#ffb765"), ["Vivid", "Dark"]),
+  preset("garden", "Garden", "Occasions", columns, 26, 60, 60, builtIn("pistachio"), ["Soft", "Neutral"], { shadow: shadow(0.25, 26, 8) }),
+  preset("love", "Love", "Occasions", oneLarge("corner", -20), 20, 56, 44, builtIn("petals"), ["Soft"], { frame: border(5, "#ffffff"), shadow: shadow(0.22, 26, 7) }),
 
-  preset("contact-sheet", "Contact sheet", rows, 14, 34, 0, solid("#0f0f10"), ["Dark"], { frame: border(2, "#f1ede2") }),
-  preset("magazine", "Magazine", oneLarge("corner", 80), 5, 0, 0, solid("#ffffff"), []),
-  preset("quiet", "Quiet", rows, 42, 130, 0, solid("#f4f2ed"), ["Neutral", "Soft"]),
-  preset("scrapbook", "Scrapbook", mosaic(8), 20, 46, 0, solid("#b88d5f", 0.6), ["Wood", "Neutral"], { frame: { kind: "print", width: 8 }, shadow: shadow(0.45, 14, 5) }),
-  preset("neon", "Neon", columns, 18, 52, 18, solid("#0b0814"), ["Dark"], { frame: border(4, "#ff3ea5") }),
-  preset("sherbet", "Sherbet", { kind: "honeycomb" }, 16, 40, 0, builtIn("sorbet"), ["Soft", "Warm"]),
-  preset("chalkboard", "Chalkboard", rows, 20, 58, 6, solid("#2f3f39", 0.5), ["Dark"], { frame: border(4, "#e9ece4") }),
-  preset("carousel", "Carousel", columns, 0, 98, 0, pattern("lines", 70, 0.5, 45, "#e9707b", "#fff4e6"), ["Pattern"]),
-  preset("pop", "Pop", mosaic(12), 24, 26, 30, solid("#2f55e8"), ["Vivid"]),
-  preset("theatre", "Theatre", oneLarge("center", -40), 14, 96, 0, builtIn("velvet"), ["Dark"], { frame: border(3, "#d6b271"), shadow: shadow(0.6, 40, 10) }),
-  preset("front-page", "Front page", oneLarge("corner", 40), 9, 50, 0, solid("#ebe8e0", 0.35), ["Neutral"]),
-  preset("notebook", "Notebook", rows, 30, 84, 0, pattern("lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"), ["Neutral", "Pattern"], { frame: { kind: "paper", width: 10 }, shadow: shadow(0.3, 16, 5) }),
-  preset("citrus", "Citrus", { kind: "circles" }, 20, 30, 0, builtIn("honey"), ["Warm", "Vivid"], { frame: border(5, "#fffbe9") }),
+  preset("contact-sheet", "Contact sheet", "Dark", rows, 8, 34, 0, solid("#0f0f10"), ["Dark"], { frame: border(2, "#f1ede2") }),
+  preset("magazine", "Magazine", "Calm", oneLarge("corner", 35), 10, 0, 0, solid("#ffffff"), []),
+  preset("quiet", "Quiet", "Calm", rows, 30, 94, 0, solid("#f4f2ed"), ["Neutral", "Soft"]),
+  preset("scrapbook", "Scrapbook", "Paper", mosaic(8), 20, 46, 0, solid("#b88d5f", 0.6), ["Wood", "Neutral"], { frame: { kind: "print", width: 8 }, shadow: shadow(0.45, 14, 5) }),
+  preset("neon", "Neon", "Dark", columns, 20, 52, 20, mesh([[-0.1, 0, "#5a1056"], [1.1, 0.1, "#0b0814"], [0.5, 0.5, "#0b0814"], [1.05, 1.05, "#123f6b"], [0, 1.1, "#0b0814"]]), ["Dark"], { frame: border(5, "#ff3ea5") }),
+  preset("sherbet", "Sherbet", "Colorful", { kind: "honeycomb" }, 16, 40, 0, builtIn("sorbet"), ["Soft", "Warm"], { frame: border(5, "#ffffff") }),
+  preset("chalkboard", "Chalkboard", "Dark", mosaic(13), 26, 62, 10, solid("#2f3f39", 0.5), ["Dark"], { frame: border(5, "#e9ece4") }),
+  preset("carousel", "Carousel", "Colorful", columns, 0, 98, 0, presetPatterns.carousel, ["Pattern"], { frame: border(4, "#ffffff") }),
+  preset("pop", "Pop", "Colorful", mosaic(12), 18, 26, 30, solid("#2f55e8"), ["Vivid"]),
+  preset("theatre", "Theatre", "Dark", oneLarge("center", -40), 14, 96, 0, builtIn("velvet"), ["Dark"], { frame: border(3, "#d6b271"), shadow: shadow(0.6, 40, 10) }),
+  preset("afterglow", "Afterglow", "Colorful", rows, 12, 74, 16, "photo-mesh", ["From photos", "Soft"], { shadow: shadow(0.35, 34, 9) }),
+  preset("notebook", "Notebook", "Paper", scatter, 14, 62, 0, pattern("lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"), ["Neutral", "Wood"], { frame: { kind: "print", width: 10 }, shadow: shadow(0.35, 16, 5) }),
+  preset("citrus", "Citrus", "Colorful", { kind: "circles" }, 20, 50, 0, builtIn("honey"), ["Warm", "Vivid"], { frame: border(5, "#fffbe9") }),
 ];
 
-function preset(id: string, name: string, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {
-  return { id, name, layout, gap, margin, corners, background, suits, photoStyle };
+function preset(id: string, name: string, group: PresetGroup, layout: Layout, gap: number, margin: number, corners: number, background: CollagePreset["background"], suits: readonly Backdrop[], photoStyle: PhotoStyle = {}): CollagePreset {
+  return { id, name, group, layout, gap, margin, corners, background, suits, photoStyle };
 }
 
 function builtIn(id: string, grain = 0): Background {
@@ -150,11 +156,17 @@ function radial(...hexes: string[]): Background {
   return { kind: "radial-gradient", x: 0.5, y: 0.4, radius: 1, stops: evenStops(hexes), grain: 0 };
 }
 
+function mesh(points: readonly (readonly [x: number, y: number, hex: string])[]): Background {
+  return { kind: "mesh", points: points.map(([x, y, hex]) => ({ x, y, color: colorFromHex(hex) })), grain: 0 };
+}
+
 function down(...hexes: string[]): Background {
   return { kind: "linear-gradient", angle: 180, stops: evenStops(hexes), grain: 0 };
 }
 
-const evenStops = (hexes: readonly string[]) => hexes.map((hex, i) => ({ position: i / (hexes.length - 1), color: colorFromHex(hex) }));
+function evenStops(hexes: readonly string[]): ColorStop[] {
+  return hexes.map((hex, i) => ({ position: i / (hexes.length - 1), color: colorFromHex(hex) }));
+}
 
 function pattern(shape: PatternBackground["shape"], spacing: number, size: number, angle: number, shapeHex: string, hex: string, grain = 0): Background {
   return { kind: "pattern", shape, spacing, size, angle, shapeColor: colorFromHex(shapeHex), color: colorFromHex(hex), grain };
@@ -170,7 +182,7 @@ function colorFromHex(hex: string): Color {
   return [channel(1), channel(3), channel(5), 1];
 }
 
-export function lookOf(preset: Omit<CollagePreset, "name">, photos: PhotosToSuit): CollageLook {
+export function lookOf(preset: Omit<CollagePreset, "name" | "group">, photos: PhotosToSuit): CollageLook {
   const { id, layout, photoStyle, background } = preset;
   return { layout, ...spacesOf(preset, photos.count ?? photos.ids.length), spacesFrom: id, cornersFrom: id, photoStyle, background: backgroundOf(background, photos) };
 }
