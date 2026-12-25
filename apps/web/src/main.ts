@@ -145,8 +145,8 @@ let cropsChanged = false;
 let viewBeforeCropping: { view: View; isFitted: boolean } | undefined;
 let stageResized = true;
 let savingRowHeight = 0;
-/** Of the message about the kept collage. */
-let keptNoteHeight = 0;
+/** How far the message about the kept collage reaches up from the bottom. */
+let keptNoteTop = 0;
 let roundNoteHeight = 0;
 let savingRoomChanged = false;
 let isPressed = false;
@@ -248,7 +248,10 @@ const preparation = createGraphicsPreparation([
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
-  if (!looksTheSame(editing.choices, before)) exporting.noteChange();
+  if (!looksTheSame(editing.choices, before)) {
+    exporting.noteChange();
+    keepingNotes.noteChange();
+  }
   showChange(before);
   noteChange();
 });
@@ -743,7 +746,7 @@ const makeRoomForMessages = () => {
   savingRoomChanged ||= height !== savingRowHeight || roundHeight !== roundNoteHeight;
   savingRowHeight = height;
   roundNoteHeight = roundHeight;
-  keptNoteHeight = Math.max(element("kept-note").offsetHeight, element("added-twice").offsetHeight, element("everybody-note").offsetHeight);
+  keptNoteTop = Math.max(...["kept-note", "added-twice", "everybody-note"].map((id) => (isShown(element(id)) ? stage.clientHeight - element(id).offsetTop : 0)));
   stage.style.setProperty("--room-for-saving", `${savingRowHeight > 0 ? savingRowHeight + 10 : 0}px`);
   requestFrame();
 };
@@ -1161,7 +1164,7 @@ function roomForMessages(): number {
   if (document.body.hasAttribute("data-keyboard")) return 16; // There are none.
   const { clientWidth: width, clientHeight: height } = stage;
   // On a phone some messages take several lines.
-  return width < 600 ? Math.max(72, Math.min(keptNoteHeight + 16, height / 2)) : 88;
+  return width < 600 ? Math.max(72, Math.min(keptNoteTop + 8, height / 2)) : 88;
 }
 
 /** Shows a small photo larger and one outside the window in it, until `goBack`. */

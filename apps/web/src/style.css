@@ -2911,7 +2911,7 @@ body[data-keyboard] {
     color: var(--quiet);
   }
 
-  body:is([data-all-photos], :has(.message:not([hidden]))) #collage-facts {
+  body:is([data-all-photos], :has(.message:not([hidden], #kept-note))) #collage-facts {
     display: none;
   }
 
@@ -3345,6 +3345,11 @@ body[data-keyboard] {
     margin: 0 auto;
   }
 
+  /* It can stay for long, so it is above the buttons. */
+  body:not([data-all-photos]) #kept-note {
+    bottom: 64px;
+  }
+
   #show-all-photos span,
   #zoom-level {
     display: none;
@@ -3425,7 +3430,7 @@ body[data-keyboard] {
   }
 
   .hint,
-  .message:not([hidden]) ~ #zoom {
+  .message:not([hidden], #kept-note) ~ #zoom {
     display: none;
   }
 }
