@@ -416,6 +416,7 @@ const cropping = createPhotoCropping(editing, {
   changed() {
     cropsChanged = true;
     requestFrame();
+    noteOpened();
   },
 }, settings.changesInDrags, announce);
 const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
@@ -724,6 +725,7 @@ const noteOpened = listenForBack([
   { get isOpen() { return phone.matches && !document.body.hasAttribute("data-empty") && (document.body.dataset.panel ?? "presets") !== "presets"; }, close: () => showPanel("presets") },
   { get isOpen() { return allPhotos.isOpen; }, close: allPhotos.close },
   { get isOpen() { return allPhotos.isLooking; }, close: allPhotos.stepBack },
+  { get isOpen() { return picking.isCropping; }, close: () => void picking.stepBack() },
   dialogClosedBy("export-dialog", "ui-dialog-close button"),
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
