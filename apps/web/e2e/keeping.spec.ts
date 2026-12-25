@@ -522,6 +522,32 @@ for (const vendor of ["Apple Computer, Inc.", "Google Inc."])
     await expectPhotos(later, 3);
   });
 
+for (const vendor of ["Apple Computer, Inc.", "Google Inc."])
+  test(`leaving asks as soon as photos are there, although the storage hasn't answered, ${vendor}`, async ({ page }) => {
+    await page.addInitScript((vendor) => {
+      Object.defineProperty(Navigator.prototype, "vendor", { get: () => vendor });
+      const asks = () => !dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      const wasAsked: boolean[] = [];
+      Object.assign(window, { wasAsked });
+      addEventListener("DOMContentLoaded", () => {
+        const count = document.getElementById("photo-count")!;
+        const look = () => {
+          if (count.textContent !== "3 photos") return void requestAnimationFrame(look);
+          const until = performance.now() + 1500; // Then the originals are copied, and after that it doesn't ask.
+          const again = () => { wasAsked.push(asks()); if (performance.now() < until && document.getElementById("keeping")!.textContent !== "Kept on this device") requestAnimationFrame(again); };
+          again();
+        };
+        look();
+      });
+    }, vendor);
+    await page.reload();
+    await choose(page, await photos(page, 3));
+    await kept(page);
+    const wasAsked = await page.evaluate(() => (window as unknown as { wasAsked: boolean[] }).wasAsked);
+    expect(wasAsked.length).toBeGreaterThan(1);
+    expect(wasAsked.slice(0, -1)).not.toContain(false); // The last one can be just after it was kept.
+  });
+
 test("leaving asks while the originals are still being copied", async ({ page }) => {
   await choose(page, await photos(page, 3));
   const asked = page.waitForEvent("dialog");
