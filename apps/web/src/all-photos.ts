@@ -1,6 +1,7 @@
 import "@ui-sdk/web/segmented-control";
 import type { Collage, Color, Photo, Placements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
+import { writeOnButton } from "./button-words.ts";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
@@ -322,7 +323,8 @@ export function createAllPhotos(
     element("keep-ticked").hidden = goneIds.length === 0;
     element("keep-ticked").querySelector("small")!.textContent = `${numbers.format(goneIds.length)} ${goneIds.length === 1 ? "goes" : "go"}${lockedCount > 0 ? `, ${numbers.format(lockedCount)} locked` : ""}`;
     element("show-ticked").ariaPressed = `${onlyIds !== undefined}`;
-    element("remove-ticked").ariaLabel = element("remove-ticked").querySelector("span")!.textContent = `Remove ${photoCountText(ticked.size)}`;
+    element("remove-ticked").ariaLabel = `Remove ${photoCountText(ticked.size)}`;
+    writeOnButton(element("remove-ticked").querySelector("span")!, element("remove-ticked").ariaLabel!);
     element("ticked-locks").textContent = locksText();
   }
 
@@ -377,7 +379,8 @@ export function createAllPhotos(
   function showSize(): void {
     const button = element("photo-size");
     const text = isSmall ? "Larger photos" : "Smaller photos";
-    button.ariaLabel = button.title = button.querySelector("span")!.textContent = text;
+    button.ariaLabel = button.title = text;
+    writeOnButton(button.querySelector("span")!, text);
     button.querySelector("path")!.setAttribute("d", SIZE_ICONS[isSmall ? "large" : "small"]);
   }
   showSize();

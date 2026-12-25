@@ -1837,7 +1837,8 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     for (let i = 0; i < shown.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(shown[i + channel]! - written[i + channel]!) > 40)) different++;
     return different / (width * height);
   }, { screen, saved, place });
-  expect(share).toBeLessThan(edges);
+  const isWebKit = page.context().browser()!.browserType().name() === "webkit"; // It shrinks edges a little differently.
+  expect(share).toBeLessThan(isWebKit ? edges * 1.25 : edges);
 }
 
 async function nextFrames(page: Page): Promise<void> {

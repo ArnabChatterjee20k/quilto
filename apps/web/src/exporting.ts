@@ -1,6 +1,7 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
 import "@ui-sdk/web/segmented-control";
+import { writeOnButton } from "./button-words.ts";
 import { sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
@@ -216,7 +217,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     isPrintSoft = soft.length > 0 || hasSoftBackground;
     blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
-    showSoftButton.textContent = softCount === 1 ? "Show the photo" : "Show the first";
+    writeOnButton(showSoftButton, softCount === 1 ? "Show the photo" : "Show the first");
     showNoteButton(); // The new text can take the same room.
   };
   const showTextNote = () => {
@@ -229,7 +230,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     [firstTextToMend] = found;
     element("text-note").textContent = textNote(cut.map(({ text }) => text.words), lost.map(({ text }) => text.words));
     showTextButton.hidden = found.size === 0;
-    showTextButton.textContent = found.size === 1 ? "Show the text" : "Show the first text";
+    writeOnButton(showTextButton, found.size === 1 ? "Show the text" : "Show the first text");
   };
   const showFacesNote = () => {
     const count = collage.countCutPhotos();
@@ -527,7 +528,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const sharing = "sharing" in outcome ? outcome.sharing : undefined;
     const file = shareableOf(outcome)?.file;
     shareButton.hidden = !sharing || sharing === "failed" || !file || !canShare(file);
-    shareButton.textContent = sharing === "unanswered" ? "Share again" : "Share";
+    writeOnButton(shareButton, sharing === "unanswered" ? "Share again" : "Share");
     saveInsteadButton.hidden = !sharing || sharing === "none" || outcome.kind !== "ready" || outcome.folder !== undefined;
     remakeButton.hidden = !["outdated", "graphics stopped"].includes(outcome.kind) || isOfEarlierCollage;
     const unreadable = !isOfEarlierCollage && "names" in outcome ? outcome.names : [];
