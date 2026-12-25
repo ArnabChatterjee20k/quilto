@@ -78,7 +78,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     const chosen = detail.value as SizeUnit;
     if (justTyped?.choices === editing.choices && fits(justTyped.numbers, chosen)) {
       const { numbers, before } = justTyped;
-      resizeTo(numbers, inUnit(canvasOf(before), sheetOf(before), chosen));
+      resizeTo(numbers, inUnit(canvasOf(before), sheetOf(before), chosen), "Size", inOwnNumbers(editing.choices.size));
       justTyped = { numbers, before, choices: editing.choices };
       return;
     }
@@ -108,7 +108,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
       goOn() {
         const isFirst = side === "width" && !typed.some(({ side }) => side === "height");
         if (isFirst) goToHeight();
-        else takeTyped();
+        else {
+          takeTyped();
+          showHint();
+        }
         return isFirst;
       },
     });
@@ -133,7 +136,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     fields[side].value = asSeen(editing.choices.size)[side];
   });
   sides.addEventListener("focusout", ({ relatedTarget }) => {
-    if (!Object.values(fields).some((field) => field.contains(relatedTarget as Node | null))) takeTyped();
+    if (Object.values(fields).some((field) => field.contains(relatedTarget as Node | null))) return;
+    takeTyped();
+    if (relatedTarget) showHint();
+    else addEventListener("click", showHint, { once: true }); // What is being pressed must not move away before.
   });
 
   /** The numbers and their unit. Undo never hides them, because it can be pressed while typing there. */
@@ -146,6 +152,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     const input = fields.height.querySelector("input")!;
     input.focus();
     input.select();
+  }
+
+  function showHint(): void {
+    if (hint.textContent) hint.scrollIntoView({ block: "nearest" });
   }
 
   /** Both numbers are one undo step. */
@@ -166,19 +176,19 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     justTyped = label ? undefined : { numbers, before: size, choices: editing.choices };
   }
 
-  /** `before` with these numbers, as far as the limits allow, and why not where they don't. */
-  function resizeTo(numbers: TypedNumbers, before: OwnSize, label?: string): void {
+  /** `before` with these numbers, as far as the limits allow, and why not where they don't. `now` is the size in use, if that is another one. */
+  function resizeTo(numbers: TypedNumbers, before: OwnSize, label?: string, now = before): void {
     const changed = numbers.filter(({ side, value }) => value !== before[side]);
     const after = changed.reduce((size, { side, value }) => withSide(size, side, value), before);
-    if (after.width !== before.width || after.height !== before.height) {
+    if (after.width !== now.width || after.height !== now.height || after.unit !== now.unit) {
       resize(label ?? (changed.length > 1 ? "Size" : changed[0]!.side === "width" ? "Width" : "Height"), after);
       shown = undefined; // Before the next frame, Undo can be back at the size that was shown.
     }
-    const asked = changed.reduce((size, { side, value }) => ({ ...size, [side]: value }), before);
+    const { steps } = sideLimits[before.unit];
+    const asked = changed.reduce((size, { side, value }) => ({ ...size, [side]: Math.round(value * steps) / steps }), before);
     hint.textContent = changed.length === 0 ? "" : whyNot(asked, after, changed);
     explained = editing.choices;
     showNumbers(after);
-    if (hint.textContent) hint.scrollIntoView({ block: "nearest" });
   }
 
   function resize(label: string, size: ChosenSize): void {
@@ -187,7 +197,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   }
 
   function setStep(field: NumberField, isWhole: boolean): void {
-    field.step = isWhole ? 1 : 1 / sideLimits[asSeen(editing.choices.size).unit].steps;
+    field.step = isWhole ? 1 : 0.01; // Also in pixels: 29.7 can be meant in cm, which is chosen after it.
   }
 
   /** Doesn't write a number that is already there: the next one may be typed or selected in that field by now. Text that is half typed stays. */

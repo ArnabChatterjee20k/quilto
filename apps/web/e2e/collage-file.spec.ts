@@ -202,7 +202,8 @@ test("the open collage is kept whole before a file opens, also right after a cha
   await kept(page);
   const file = await saveFile(page);
   await page.addInitScript(() => {
-    window.roomToKeep = () => new Promise((resolve) => setTimeout(resolve, 2000, 1e9)); // So the photos are kept one after another, slowly.
+    const isAnswered = new Promise((resolve) => Object.assign(window, { tellRoom: resolve }));
+    window.roomToKeep = () => isAnswered.then(() => 1e9); // Until then, no photo is kept whole.
   });
   await deleteAll(page);
   await addPhotos(page, 3, "mine");
@@ -210,7 +211,11 @@ test("the open collage is kept whole before a file opens, also right after a cha
   await page.getByRole("slider", { name: "Space around the edge" }).press("End");
   expect(await margin()).toBe(140);
   await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#leave-title")).toHaveText("Keeping your photos…");
+  await expect(page.locator("#open-file-title")).toBeHidden(); // Nothing of the file is copied yet.
+  await page.evaluate(() => (window as unknown as { tellRoom(): void }).tellRoom());
   await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 20_000 });
+  await page.evaluate(() => (window as unknown as { tellRoom(): void }).tellRoom()); // The page started again.
   await page.getByRole("button", { name: "New collage" }).click();
   await page.locator("#kept-collages button", { hasText: "3 photos" }).click();
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });

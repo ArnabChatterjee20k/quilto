@@ -61,6 +61,7 @@ import { createCaptionField } from "./caption-field.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { captionFont, captionsAsText } from "./captions.ts";
+import { isShown } from "./shown.ts";
 import { listenForFontFiles } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
@@ -98,6 +99,7 @@ declare global {
 }
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+if (!element("too-old").hidden) throw new Error("This browser is too old");
 const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
 const progress = document.querySelector<HTMLElementTagNameMap["ui-progress"]>("#import-progress")!;
@@ -146,6 +148,9 @@ let titleRoom: TitleRoom | undefined;
 let allPlacesAreNew = false;
 /** The photomosaic is still being made. Until then the collage from before stays, or a mosaic that is like the last one. */
 let isMosaicDue = false;
+let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
+/** Before that is said aloud, in milliseconds. Most are made sooner. */
+const SAY_MOSAIC_DUE_AFTER = 1000;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -229,7 +234,7 @@ const preparation = createGraphicsPreparation([
   () => backgroundPictures.prepare("blur"),
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
-() => isPressed || !searchPause.isQuiet);
+() => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -485,6 +490,7 @@ const allPhotos = createAllPhotos(renderer, {
     return editing.choices.lockedPhotoIds;
   },
   fileOf: library.fileOf,
+  hasThumbnail: library.hasThumbnail,
   pageColor,
   get roomBelow() {
     return roomForMessages();
@@ -1064,7 +1070,7 @@ function afterStep(text: string): void {
 function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
-  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !focused.checkVisibility()) || focused.matches(":disabled")))
+  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !isShown(focused)) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
@@ -1647,11 +1653,23 @@ function showScreen(): void {
   canvas.ariaLabel = `Collage of ${photoCountText(count)}. Press Enter to pick a photo.${editing.choices.isFreeform ? " Then arrow keys move it, Shift and arrow keys resize it, and Enter picks the next one." : ""}`;
   keepingNotes.follow(count > 0);
   exporting.follow(editing.choices.photoIds, count > 0 && !library.isImporting && !isMosaicDue, isMosaicDue && !library.isImporting ? "The photomosaic is still being made." : !library.isImporting ? "" : isComingBack ? "Your photos are still being opened." : "Photos are still being added.");
+  showMosaicDue(count);
   const { undoSteps, redoSteps, gesture } = editing.history;
   if (textPanel.awaitsFont) showStep(undoButton, "Undo", true, "Font");
   else showStep(undoButton, "Undo", canUndo(editing.history), gesture && gesture.state !== editing.choices ? gesture.label : undoSteps.at(-1)?.label);
   showStep(redoButton, "Redo", canRedo(editing.history), redoSteps.at(-1)?.label);
   askBeforeLosing();
+}
+
+/** The collage from before stays meanwhile, so nothing else shows that a click was taken. */
+function showMosaicDue(count: number): void {
+  const isDue = isMosaicDue && !library.isImporting && count > 0;
+  const note = element("mosaic-note");
+  if (note.hidden !== isDue) return;
+  note.hidden = !isDue;
+  clearTimeout(sayMosaicDue);
+  // Not after photos were added or removed: that was said just before, as with a finished one.
+  if (isDue && drawn.photoCount === count) sayMosaicDue = setTimeout(() => announce(note.textContent!), SAY_MOSAIC_DUE_AFTER);
 }
 
 /** Nothing can be changed or undone after this, so the removed photos go at once. */
