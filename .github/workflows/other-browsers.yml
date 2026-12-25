@@ -21,4 +21,4 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps webkit
-      - run: npm run e2e -w @quilto/web -- e2e/background.spec.ts -g "one Tab passes a whole group" --repeat-each=3
+      - run: npm run e2e -w @quilto/web -- e2e/background.spec.ts -g "held key reads one file" --repeat-each=15
