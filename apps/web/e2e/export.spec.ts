@@ -40,6 +40,7 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     const collage = collageFrom({ ...startingChoices, corners: 30 }, photos.length);
     const saved = await openSaved(page, await exportPicture(page, type, scaleName));
     expect([saved.width, saved.height, saved.dpi]).toEqual([2400 * scale, 1600 * scale, 300]);
+    expect(saved.hasColorProfile).toBe(true);
 
     const cells = cellsOf(collage).map((cell) => cell.map((length) => length * scale) as [number, number, number, number]);
     const expected: [number, number, string][] = [[2, 2, "#ffffff"], [saved.width - 2, saved.height - 2, "#ffffff"]];
@@ -1262,7 +1263,8 @@ test.describe("on a phone that can share files", () => {
       const [file, ...others] = await shared(page);
       expect(others).toEqual([]);
       expect([file!.name, file!.type]).toEqual([expect.stringMatching(type === "PNG" ? /^Quilto .+\.png$/ : /^Quilto .+\.jpg$/), type === "PNG" ? "image/png" : "image/jpeg"]);
-      expect((await openSaved(page, Buffer.from(file!.base64, "base64"))).width).toBe(1620);
+      const opened = await openSaved(page, Buffer.from(file!.base64, "base64"));
+      expect([opened.width, opened.hasColorProfile]).toEqual([1620, true]);
       expect(downloads).toEqual([]);
     });
 
@@ -1738,6 +1740,8 @@ async function openSaved(page: Page, file: Buffer) {
   const { width, height } = await look([]);
   return {
     width, height,
+    /** Some print shops look for nothing else to know the colors. */
+    hasColorProfile: file.includes(density > 0 ? "iCCP" : "ICC_PROFILE\0"),
     dpi: density > 0 ? Math.round(file.readUInt32BE(density + 4) * 0.0254) : file.readUInt16BE(14),
     colorsAt: async (points: readonly (readonly [number, number])[]) => (await look(points.map(([x, y]) => [x, y, ""]))).colors,
     async wrongColors(expected: readonly (readonly [number, number, string])[], leastOpacity = 255) {
