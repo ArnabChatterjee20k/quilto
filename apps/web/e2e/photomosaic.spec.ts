@@ -87,8 +87,9 @@ async function halves(page: Page): Promise<[upper: number, lower: number]> {
 
 test("many small photos form one of them, more so with the slider, and undo brings each step back", async ({ page }) => {
   test.slow();
+  await holdFaceSearch(page); // A face that is found meanwhile moves the picture a little.
   await open(page, 70);
-  await expect(formed(page, "formed.jpg")).toBeChecked(); // The one with a face.
+  await expect(formed(page, "formed.jpg")).toBeChecked(); // Its middle stands out most.
   await expect(page.locator("#photomosaic-note")).toBeHidden();
   await expect(page.locator("#photomosaic-preview")).toBeVisible();
   const [upper, lower] = await halves(page);
