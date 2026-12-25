@@ -44,6 +44,7 @@ import { createPhotoPicking } from "./photo-picking.ts";
 import type { ScreenBox } from "./photo-picking.ts";
 import { createPhotoRounds } from "./photo-rounds.ts";
 import { createPhotosAddedTwice } from "./photos-added-twice.ts";
+import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales } from "./picture.ts";
@@ -76,6 +77,10 @@ const SAY_OPENING_AFTER_MS = 500;
 /** The same for its photos, once the collage is there. */
 const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
+/** So long after the page can be used. */
+const PREPARE_AFTER_MS = 100;
+/** So long after the collage was drawn, it is on the screen, and probably not drawn again soon. */
+const STILL_FOR_MS = 300;
 /** CSS pixels that a press may miss a photo by. */
 const NEAR_PHOTO = 6;
 /** Part of the canvas area's width and height that the collage always covers, so it can't get lost. */
@@ -208,6 +213,21 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
 }, (background) => backgroundPanel.sayUnreadable(background), (id, { file, ...picture }) => keeping.addPicture(id, picture, file));
+/**
+ * Photos that arrive are drawn all the time, and would wait for whatever is built meanwhile. So it is built before, while
+ * the page is empty, or once nothing happens any more.
+ */
+const preparation = createGraphicsPreparation([
+  () => {
+    void backgroundPictures.prepare("worker"); // It loads meanwhile, without the graphics.
+    return renderer.prepareStyles();
+  },
+  () => renderer.prepareSharperCopies(),
+  () => backgroundPictures.prepare("backgrounds"),
+  () => backgroundPictures.prepare("blur"),
+], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
+() => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
+() => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -701,6 +721,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   askBeforeLosing();
 });
 const comeBack = bringBack();
+void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 
 /** Opens the collage of the last visit. */
@@ -844,6 +865,7 @@ function startRenderer(): Renderer {
         library.bringBackThumbnails();
         isBringingBack = true;
         backgroundPictures.showAgain();
+        preparation.startAgain();
         textPicking.drawAgain();
         presetStrip.drawAllAgain();
         sharperPhotos.postpone();
@@ -1346,6 +1368,7 @@ function drawCollageFrame(): void {
     isBringingBack = false;
     performance.mark("thumbnails-back"); // For the benchmark.
     sharperPhotos.postpone();
+    preparation.goOn();
   }
   showWithoutRoom();
   finishReplacing();
@@ -1470,6 +1493,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   }
   if (setAsideHidden("Your collage couldn’t be opened.")) return;
   isComingBack = false;
+  preparation.goOn();
   keepFocus(showScreen);
   if (news.length > 0) announce(news.join(". "));
   photosAddedTwice.noteImported(news.join(". "));
