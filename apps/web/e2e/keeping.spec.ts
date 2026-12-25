@@ -2352,6 +2352,78 @@ test.describe("storage that doesn't answer at all", () => {
     await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
     expect((await inBoth(page))[1]).toBe("0,0,0");
   });
+  const say = async (page: Page, what: string) => console.log(`## ${what}: keeping=[${await page.locator("#keeping").innerText()}] note=[${((await note(page).isVisible()) ? await note(page).innerText() : "").replaceAll("\n", " ")}] count=${await page.locator("#photo-count").innerText()} both=${JSON.stringify(await inBoth(page))}`);
+  const listed = async (page: Page) => { await page.locator("#new-collage").click(); await page.waitForTimeout(9000); console.log("## list:", JSON.stringify(await page.locator("#kept-collages li").allInnerTexts())); };
+  const later = async (page: Page, count: number) => { await expect(page.locator("#photo-count")).toHaveText(count === 1000 ? /1,000 photos/ : `${count} photos`, { timeout: 200_000 }); };
+  test("PROBE thousand, closed halfway", async ({ page, context }) => {
+    test.setTimeout(900_000);
+    await openHanging(page);
+    const one = await photos(page, 8, "many");
+    const folder = test.info().outputPath("many");
+    await writeFiles(Array.from({ length: 1000 }, (_, i) => ({ ...one[i % 8]!, name: `m${i}.jpg` })), folder);
+    await page.locator("#choose-photos").setInputFiles(Array.from({ length: 1000 }, (_, i) => join(folder, `m${i}.jpg`)));
+    await later(page, 1000);
+    await expect(note(page)).toContainText(SECOND, { timeout: 200_000 });
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 300_000 });
+    await say(page, "1000 in the second");
+    const url = page.url();
+    const next = await context.newPage();
+    await page.close();
+    await next.goto(url);
+    await expect.poll(async () => Number((await inBoth(next))[0]!.split(",")[2]), { timeout: 200_000, intervals: [100] }).toBeGreaterThan(150);
+    console.log("## when closed", JSON.stringify(await inBoth(next)));
+    await next.close();
+    const last = await context.newPage();
+    await last.addInitScript(() => { const w = window as any; w.long = []; new PerformanceObserver((l) => w.long.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ type: "longtask" }); });
+    await last.goto(url); const at = Date.now();
+    await expectPhotos(last, 3);
+    await expect(note(last)).toContainText("The collage you made meanwhile is in", { timeout: 300_000 });
+    console.log("## taken in after ms", Date.now() - at, "long tasks", await last.evaluate(() => (window as any).long.filter((n: number) => n > 200)));
+    await say(last, "after");
+    await last.locator("#new-collage").click(); await last.waitForTimeout(5000);
+    await last.locator("#kept-collages li").filter({ hasText: "1,000 photos" }).getByRole("button").first().click();
+    await later(last, 1000); await last.waitForTimeout(5000); await say(last, "opened");
+  });
+  test("PROBE edited in both", async ({ page }) => {
+    test.setTimeout(400_000);
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND); await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `{ const { delete: remove } = IDBObjectStore.prototype; IDBObjectStore.prototype.delete = function (...a) { if (this.transaction.db.name === "quilto-second") throw new Error("closed here"); return remove.apply(this, a); }; }`);
+    await page.reload(); await expectPhotos(page, 3); await expect(note(page)).toContainText("is in “Your collages”");
+    await page.locator("#new-collage").click(); await page.waitForTimeout(5000);
+    await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click(); await expectPhotos(page, 2);
+    await choose(page, await photos(page, 3, "first")); await expectPhotos(page, 5); await kept(page, 2000); await say(page, "3 more in the first");
+    await page.unroute(/keeping-worker/); await beforeKeepingWorker(page, HANGS);
+    await page.reload(); await expect(note(page)).toContainText(SECOND); await page.waitForTimeout(3000); await say(page, "hangs");
+    if (!(await page.locator("#photo-count").innerText()).startsWith("2")) { await page.locator("#kept-collages li").getByRole("button").first().click(); await expectPhotos(page, 2); await expect(note(page)).toContainText(SECOND); }
+    await choose(page, await photos(page, 4, "later")); await expectPhotos(page, 6); await kept(page, 2000); await say(page, "4 more in the second");
+    await page.unroute(/keeping-worker/); await page.reload(); await page.waitForTimeout(9000); await say(page, "answers"); await page.reload(); await page.waitForTimeout(9000); await say(page, "once more"); await listed(page);
+  });
+
+  test("PROBE emptied while taken in", async ({ page }) => {
+    test.setTimeout(400_000);
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND); await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `{ const { delete: remove } = IDBObjectStore.prototype; IDBObjectStore.prototype.delete = function (...a) { if (this.transaction.db.name === "quilto-second") throw new Error("closed here"); return remove.apply(this, a); }; }`);
+    await page.reload(); await expectPhotos(page, 3); await expect(note(page)).toContainText("is in “Your collages”");
+    await page.locator("#new-collage").click(); await page.waitForTimeout(5000);
+    await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click(); await expectPhotos(page, 2); await kept(page, 2000);
+    await page.unroute(/keeping-worker/); await beforeKeepingWorker(page, HANGS);
+    await page.reload(); await expect(note(page)).toContainText(SECOND); await page.waitForTimeout(3000);
+    await choose(page, await photos(page, 4, "later")); await kept(page, 2000); await say(page, "second changed");
+    await page.unroute(/keeping-worker/);
+    // The copying waits until the person has emptied the open one.
+    await beforeKeepingWorker(page, `{ const { arrayBuffer } = Blob.prototype; const go = new Promise((r) => (new BroadcastChannel("go").onmessage = r)); const { getAll } = IDBObjectStore.prototype; let is = false; IDBObjectStore.prototype.getAll = function (...a) { if (this.transaction.db.name === "quilto-second") is = true; return getAll.apply(this, a); }; const { get } = IDBObjectStore.prototype; Blob.prototype.arrayBuffer = async function () { if (is) await go; return arrayBuffer.call(this); }; }`);
+    await page.reload(); await expectPhotos(page, 2); await page.waitForTimeout(3000); await say(page, "copying waits");
+    await page.locator("#collage").focus(); await page.keyboard.press("Control+a"); await page.keyboard.press("Delete"); await page.waitForTimeout(3000); await say(page, "emptied");
+    await page.evaluate(() => new BroadcastChannel("go").postMessage("")); await page.waitForTimeout(6000); await say(page, "copied");
+    await choose(page, await photos(page, 1, "new")); await page.waitForTimeout(4000); await say(page, "one new");
+    await page.unroute(/keeping-worker/); page.on("dialog", (d) => void d.accept()); await page.reload(); await page.waitForTimeout(9000); await say(page, "next start"); await listed(page);
+  });
 });
 
 test("photos added on a first visit are kept once the storage answers", async ({ page }) => {
