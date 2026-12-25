@@ -14,6 +14,8 @@ import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms } from "./title-strip.ts";
 
+const numbers = new Intl.NumberFormat("en");
+
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
@@ -295,7 +297,7 @@ export function createTextPanel(
     }
     [shownText, shownChoices] = [text, choices];
     const count = choices.texts.length;
-    summarize("text", count === 0 ? "None" : count === 1 ? choices.texts[0]!.words.split("\n")[0]! : `${count} texts`);
+    summarize("text", textsInWords(choices));
     controls.hidden = text === undefined;
     addButton.hidden = text !== undefined && !choices.texts.some(({ id }) => id === text.id);
     addButton.textContent = count === 0 ? "Add text" : "Add another text";
@@ -384,6 +386,14 @@ export function showInFont({ style }: HTMLElement, font: TextFont): void {
 /** Until then, and if it fails, the buttons show the device's fonts. */
 export function loadShownFonts(retries: boolean): void {
   void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+}
+
+/** The value next to the closed section's title. */
+function textsInWords({ texts, captions }: Pick<CollageChoices, "texts" | "captions">): string {
+  const captionCount = Object.keys(captions).length;
+  if (texts.length === 1 && captionCount === 0) return texts[0]!.words.split("\n")[0]!;
+  const parts = [[texts.length, "text"], [captionCount, "caption"]] as const;
+  return parts.flatMap(([count, name]) => (count > 0 ? [`${numbers.format(count)} ${name}${count === 1 ? "" : "s"}`] : [])).join(", ") || "None";
 }
 
 /** Whether this names a gesture that lasts as long as the field for words is used. */
