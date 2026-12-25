@@ -1,0 +1,87 @@
+import { adjustmentAmounts, adjustPixels, coverCrop, isSame } from "@quilto/engine";
+import type { Collage, PhotoAdjustments, PhotoCrop } from "@quilto/engine";
+import type { Renderer } from "@quilto/renderer";
+import type { PhotoDecoder } from "./photo-decoder.ts";
+
+/** What the collage shows of a photo. */
+export interface ShownPart {
+  readonly file: File;
+  /** Of the original. */
+  readonly width: number;
+  readonly height: number;
+  readonly crop: PhotoCrop | undefined;
+  /** Of its frame in the collage. */
+  readonly frameWidth: number;
+  readonly frameHeight: number;
+  /** Its own, or those of all photos. */
+  readonly adjustments: PhotoAdjustments | undefined;
+}
+
+/** Going past a photo faster than this doesn't decode it. */
+const SHARPER_AFTER_MS = 250;
+
+/** The picked photo beside the field above a phone's keyboard, where the one in the collage is too small to tell who is in it. */
+export interface CaptionPhoto {
+  /** Undefined while it isn't in sight. */
+  show(photoId: string | undefined): void;
+}
+
+export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, partOf: (photoId: string) => ShownPart | undefined): CaptionPhoto {
+  const canvas = document.querySelector<HTMLCanvasElement>("#caption-photo")!;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!; // Not on the graphics card, which can lose it.
+  let shown: readonly unknown[] | undefined;
+  let drawnId: string | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastRequest = 0;
+
+  async function draw(photoId: string, part: ShownPart): Promise<void> {
+    const now = shown;
+    const scale = (Math.max(canvas.clientWidth, canvas.clientHeight) * devicePixelRatio) / Math.max(part.frameWidth, part.frameHeight);
+    const [width, height] = [part.frameWidth, part.frameHeight].map((side) => Math.max(1, Math.round(side * scale))) as [number, number];
+    const collage: Collage = {
+      canvas: { width, height }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: { kind: "transparent" },
+      ...(part.adjustments && { adjustments: part.adjustments }),
+    };
+    timer = setTimeout(() => sharpen(photoId, part, width, height), SHARPER_AFTER_MS);
+    // The small copy is there at once, though too coarse for a face.
+    const image = await renderer.drawApart(width, height, collage, [photoId], Float32Array.of(0, 0, width, height), undefined, [part.crop]);
+    if (shown === now && image && drawnId !== photoId) put(image, photoId);
+  }
+
+  /** From the original, one at a time, because each takes a lot of memory. */
+  function sharpen(photoId: string, part: ShownPart, width: number, height: number): void {
+    if (decoder.unfinishedCopyCount > 0) return void (timer = setTimeout(sharpen, SHARPER_AFTER_MS, photoId, part, width, height));
+    const now = shown;
+    const [x, y, partWidth, partHeight] = coverCrop(part.width, part.height, width, height, part.crop, "rectangle");
+    const copy = { request: ++lastRequest, photoId, x, y, width: partWidth, height: partHeight, copyWidth: width, copyHeight: height };
+    decoder.makeSharperCopies([{ photoId, file: part.file, copy }], (_, bitmap) => {
+      if (bitmap && shown === now) {
+        const drawing = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
+        drawing.drawImage(bitmap, 0, 0);
+        const image = drawing.getImageData(0, 0, width, height);
+        const amounts = adjustmentAmounts(part.adjustments);
+        if (amounts) adjustPixels(image.data, width, 0, 0, amounts);
+        put(image, photoId);
+      }
+      bitmap?.close();
+    });
+  }
+
+  function put(image: ImageData, photoId: string): void {
+    [canvas.width, canvas.height] = [image.width, image.height];
+    context.putImageData(image, 0, 0);
+    drawnId = photoId;
+  }
+
+  return {
+    show(photoId) {
+      const part = photoId === undefined ? undefined : partOf(photoId);
+      const next = part && [photoId, ...Object.values(part)];
+      if (isSame(next, shown)) return;
+      clearTimeout(timer);
+      shown = next;
+      drawnId = undefined;
+      if (part) void draw(photoId!, part);
+    },
+  };
+}

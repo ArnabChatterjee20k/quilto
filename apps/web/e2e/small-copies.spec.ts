@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { utimes, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
@@ -65,6 +65,18 @@ test("photos that were added before come from their small copies, and a broken c
   await expect(page.locator("#status")).toContainText("Added 3 photos");
   expect(await page.evaluate(() => window.found.length)).toBe(3);
   await expect.poll(() => page.evaluate((key) => window.copies.get(key)!.length, broken)).toBeGreaterThan(100);
+});
+
+test("another photo with the same name, size and second gets a small copy of its own", async ({ page }) => {
+  await withStore(page);
+  const [path] = await photosOnDisk(page);
+  for (const [i, seconds] of [1_700_000_000.25, 1_700_000_000.75].entries()) {
+    await utimes(path!, seconds, seconds);
+    await choose(page, [path!]);
+    await expect(page.locator("#photo-count")).toHaveText(i === 0 ? "1 photo" : "2 photos");
+    await expect.poll(() => page.evaluate(() => window.copies.size)).toBe(i + 1);
+  }
+  expect(await page.evaluate(() => window.found)).toEqual([]);
 });
 
 test("faces are also found in a photo that comes from its small copy", async ({ page }) => {

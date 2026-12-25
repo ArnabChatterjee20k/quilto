@@ -1,6 +1,10 @@
+import { createHash, randomFillSync } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
+import { KEPT_FORMAT } from "../src/kept-collage.ts";
+import { packPicture, unpackPicture } from "../src/kept-files.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
@@ -92,6 +96,58 @@ test("a collage file opens when it is dropped, and when the program was started 
     window.openCollageFile!();
   });
   await expect(page.locator("#open-file-text")).toHaveText("It can’t be read now. It may have been moved, deleted or changed.");
+});
+
+test("every photo of a file that is read in several parts is kept whole, also at the edges of a part", async ({ page }) => {
+  test.slow();
+  const PART_BYTES = 4 * 1024 * 1024; // As in `keeping-worker.ts`.
+  /** With what is known about each photo. The first pair fills a part exactly, and the second is a byte too large for one. */
+  const sizes = [PART_BYTES, PART_BYTES + 1, 1e6, PART_BYTES - 1e6, 1e6, PART_BYTES - 1e6 + 1, 9e6, 3e5, 4e5, 5e5, 2 * PART_BYTES, 1e5];
+  const files = await generatePhotos(page, sizes.map((_, i) => ({ name: `photo-${i}.jpg`, width: 300, height: 200, color: `hsl(${i * 30} 60% 50%)` })));
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#photo-count")).toHaveText("12 photos");
+  await kept(page);
+  const saved = await readFile(await saveFile(page));
+  const read = async (start: number, end: number) => new Uint8Array(saved.subarray(start, end)).buffer;
+  const { collage, pictures } = await readCollageFile(saved.length, read);
+  const enlarged = await Promise.all(pictures.map(async ({ id, start, pictureBytes, originalBytes }, i) => {
+    const known = (await unpackPicture(new Blob([await read(start, start + pictureBytes)])))!;
+    const pack = (fileSize: number) => packPicture({ ...known, fileSize });
+    let size = sizes[i]! - pack(sizes[i]!).size;
+    while (pack(size).size + size !== sizes[i]) size += Math.sign(sizes[i]! - pack(size).size - size);
+    const bytes = randomFillSync(new Uint8Array(size)); // What comes after the end of a JPEG doesn't matter.
+    bytes.set(saved.subarray(start + pictureBytes, start + pictureBytes + originalBytes));
+    return { id, picture: pack(size), original: new File([bytes], "", { type: "image/jpeg", lastModified: 1000 + i }), hash: createHash("sha256").update(bytes).digest("hex") };
+  }));
+  const file = test.info().outputPath("parts.quilto");
+  await writeFile(file, new Uint8Array(await packCollageFile({ ...collage, format: KEPT_FORMAT, changedAt: 5 }, enlarged).arrayBuffer()));
+
+  await deleteAll(page);
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 30_000 });
+  await expect(page.locator("#kept-note")).toBeHidden();
+  for (const isReloaded of [false, true]) {
+    if (isReloaded) await page.reload();
+    const found = await page.evaluate(async () => {
+      const database = await new Promise<IDBDatabase>((resolve) => {
+        const opening = indexedDB.open("quilto");
+        opening.onsuccess = () => resolve(opening.result);
+      });
+      const all = <T,>(name: "getAll" | "getAllKeys") => new Promise<T[]>((resolve) => {
+        const asking = database.transaction("originals").objectStore("originals")[name as "getAll"]();
+        asking.onsuccess = () => resolve(asking.result);
+      });
+      const [keys, originals] = [await all<string[]>("getAllKeys"), await all<File>("getAll")];
+      database.close();
+      const hashes: Record<string, string> = {};
+      for (const [i, original] of originals.entries()) {
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await original.arrayBuffer()));
+        hashes[keys[i]![1]!] = [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      }
+      return hashes;
+    });
+    expect(found).toEqual(Object.fromEntries(enlarged.map(({ id, hash }) => [id, hash])));
+  }
 });
 
 test("a damaged, foreign or too large file gets one sentence, and the open collage stays", async ({ page }) => {
@@ -369,7 +425,7 @@ test("once a collage was saved as a file, it says when the file has an earlier s
   const later = /Later changes stay on this device until you save the file again\./;
   await addPhotos(page, 2);
   await kept(page);
-  await expect(page.locator("#keeping-where")).not.toContainText(later);
+  await expect(page.locator("#keeping-where")).toHaveText("Quilto keeps the collage, only on this device. A private window forgets it when you close it.");
   await inDialog("Save as a file…");
   const file = await saveFile(page);
   await kept(page);
@@ -381,7 +437,7 @@ test("once a collage was saved as a file, it says when the file has an earlier s
   await expect(keeping).toHaveText("Kept on this device, not in your file", { timeout: 20_000 });
   await inDialog("Save the changes to a file…");
   await page.getByRole("button", { name: "Export" }).click();
-  await Promise.all([page.waitForEvent("download"), saveButton.click()]);
+  await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), saveButton.click()]);
   await kept(page);
   await page.reload();
   await kept(page);
@@ -801,7 +857,7 @@ test.describe("in a browser", () => {
     });
     await addPhotos(page, 2);
     await kept(page);
-    const [download] = await Promise.all([page.waitForEvent("download"), save()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     const { length } = await readFile(await download.path());
     await expect(news()).toHaveText("Your collage file is now in Downloads. Later changes stay on this device until you save the file again.");
     expect((await chosenFiles()).map(({ bytes }) => bytes.length)).toEqual([length]);
@@ -810,7 +866,7 @@ test.describe("in a browser", () => {
     await expect(news()).toHaveText("Sharing didn’t work, but it is now in Downloads.");
     await expect(share).toBeHidden();
 
-    await Promise.all([page.waitForEvent("download"), save()]);
+    await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     await share.click();
     await expect(page.locator("#status")).toHaveText("Shared");
     expect(await page.evaluate(() => (window as unknown as { shared: unknown }).shared)).toEqual([download.suggestedFilename(), length]);
@@ -832,7 +888,7 @@ test.describe("in a browser", () => {
       await route.fulfill({ response: answer, body: `StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));\n${await answer.text()}` });
     });
     await addPhotos(page, 2);
-    const [download] = await Promise.all([page.waitForEvent("download"), save()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     const path = `${await download.path()}.quilto`;
     await download.saveAs(path);
     await deleteAll(page);
@@ -877,7 +933,7 @@ async function kept(page: Page): Promise<void> {
 /** Gives the path of the file. */
 async function saveFile(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Export" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save as a file…" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save as a file…" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^Quilto \d{4}-\d\d-\d\d\.quilto$/);
   const path = `${await download.path()}.quilto`;
   await download.saveAs(path);

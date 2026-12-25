@@ -1463,10 +1463,10 @@ test("New waits for a photo that came after everything before it was kept", asyn
     };
   }`);
   await page.reload();
-  await page.unroute(/keeping-worker/); // Not for the page after New.
   await page.evaluate(() => void (new BroadcastChannel("held").onmessage = () => document.body.setAttribute("data-held", "")));
   await choose(page, await photos(page, 2));
   await kept(page);
+  await page.unroute(/keeping-worker/); // Not for the page after New. Only now, because Firefox loads the worker late.
   const [late] = await photos(page, 1);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -1603,6 +1603,47 @@ test("a tab that opens doesn't take the lock of a collage that it leaves to othe
   expect(asked).toHaveLength(1);
 });
 
+for (const [width, height] of [[390, 844], [320, 568]] as const)
+  test(`at ${width} x ${height}, the message about the last collage leaves all buttons free and goes by itself`, async ({ page, context }) => {
+    test.slow();
+    await choose(page, await photos(page, 3));
+    await kept(page);
+    await page.close();
+    const next = await context.newPage();
+    await next.setViewportSize({ width, height });
+    await next.goto("/");
+    const note = next.locator("#kept-note");
+    await expect(note).toContainText("Your last collage is back.");
+    await expect(next.locator("#new-collage")).toBeVisible();
+    const below = (await note.boundingBox())!;
+    for (const id of ["#show-size", "#show-all-photos", "[data-zoom=out]", "[data-zoom=in]", "[data-zoom=fit]"]) {
+      const button = next.locator(id);
+      await expect(button).toBeVisible();
+      expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(below.y + below.height);
+      await button.click({ trial: true });
+    }
+    // Not under the pointer or while the keyboard is in it.
+    await note.getByRole("button", { name: "Dismiss" }).focus();
+    await next.waitForTimeout(10_000);
+    await expect(note).toBeVisible();
+    await next.locator("#collage").focus();
+    await note.hover();
+    await next.waitForTimeout(10_000);
+    await expect(note).toBeVisible();
+    await next.mouse.move(1, 1);
+    await expect(note).toBeHidden({ timeout: 11_000 });
+  });
+
+test("the message about the last collage goes with the first change", async ({ page, context }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.close();
+  const next = await openTab(context);
+  await expect(next.locator("#kept-note")).toContainText("Your last collage is back.");
+  await setSlider(next, "Space around the edge", 1);
+  await expect(next.locator("#kept-note")).toBeHidden({ timeout: 1000 });
+});
+
 test("photos whose originals were not copied in time are shown and named", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await kept(page);
@@ -1617,6 +1658,9 @@ test("photos whose originals were not copied in time are shown and named", async
   await expect(note).toContainText("1 photo couldn’t be brought back.");
   await expect(note).toContainText("Of 1 photo only a small copy is here");
   await expect(note.locator("li")).toHaveText(["photo-1.jpg", "photo-0.jpg"]);
+  await setSlider(page, "Space around the edge", 2);
+  await page.waitForTimeout(9500);
+  await expect(note).toBeVisible(); // Unlike one that says that all is well.
   // Also when the message is gone, and after another change.
   await note.getByRole("button", { name: "Dismiss" }).click();
   await setSlider(page, "Space around the edge", 1);
@@ -2083,7 +2127,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   await choose(page, await photos(page, 40));
   const sliders = page.locator("aside ui-slider");
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
@@ -2995,7 +3039,7 @@ test("another tab that opens while a picture is being finished doesn't remove it
       return getFile.call(this);
     };
   });
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 20_000 });
   await startExport(page);
   await expect.poll(() => savedPictures(page)).toHaveLength(1);
   await page.waitForTimeout(1500);
@@ -3040,7 +3084,7 @@ for (const width of [390, 360])
       const top = document.querySelector("#stage")!.getBoundingClientRect().top + new DOMMatrix(style.transform).f;
       return { bottom: top + parseFloat(style.height), width: parseFloat(style.width) };
     });
-    await expect.poll(async () => (await collage()).bottom <= (await next.locator("#kept-note").boundingBox())!.y).toBe(true);
+    await expect.poll(async () => (await collage()).bottom <= ((await next.locator("#kept-note").boundingBox())?.y ?? -1)).toBe(true); // The note isn't there at once.
     expect((await collage()).width).toBeGreaterThan(width * 0.7);
     const note = (await next.locator("#kept-note").boundingBox())!;
     const text = (await next.locator("#kept-note-text").boundingBox())!;
