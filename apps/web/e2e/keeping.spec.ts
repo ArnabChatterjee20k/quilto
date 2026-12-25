@@ -2155,6 +2155,46 @@ test.describe("storage that doesn't answer at all", () => {
     await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["3,8,8", "0,0,0"]);
   });
 
+  test("a collage that was changed in both is there twice, also when the page opens with it", async ({ page }) => {
+    const list = page.locator("#kept-collages li");
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `{
+      const { delete: remove } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.delete = function (...args) {
+        if (this.transaction.db.name === "quilto-second") throw new Error("It ends here");
+        return remove.apply(this, args);
+      };
+    }`);
+    await page.reload();
+    await expect(note(page)).toContainText("is in “Your collages” now", { timeout: 15_000 });
+    await page.locator("#new-collage").click();
+    await list.filter({ hasText: "2 photos" }).getByRole("button").first().click();
+    await expectPhotos(page, 2);
+    await choose(page, await photos(page, 3, "first"));
+    await expectPhotos(page, 5);
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, HANGS);
+    await page.reload();
+    await expect(note(page)).toContainText(SECOND, { timeout: 30_000 });
+    await expectPhotos(page, 2);
+    await choose(page, await photos(page, 4, "later"));
+    await expectPhotos(page, 6);
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 5);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    await expect.poll(() => inBoth(page)).toEqual(["3,14,14", "0,0,0"]);
+    await page.locator("#new-collage").click();
+    await expect(list).toHaveCount(3);
+    await expect(list.filter({ hasText: "6 photos" })).toHaveCount(1);
+  });
+
   test("a collage that can't be copied stays in the second one, that is said, and nothing of it is left in the first", async ({ page }) => {
     await openHanging(page);
     await choose(page, await photos(page, 2, "other"));

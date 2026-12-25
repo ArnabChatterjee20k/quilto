@@ -410,8 +410,7 @@ async function takeInSecond(): Promise<void> {
   const allIds = async () => new Set([...(await collageIds()), ...(await ownersIn("pictures")), ...(await ownersIn("originals"))].filter((id) => !MARKS.has(id)));
   const deletedIds = new Set((await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(DELETED)), second)).map(([, id]) => id));
   const counts = { count: 0, leftOutCount: 0, failedCount: 0 };
-  // One that is open in another tab stays until a later start.
-  for (const id of await allIds()) await whileFree(id, async () => {
+  const takeInOne = async (id: string) => {
     const packed = await stored<PackedCollage | undefined>("collages", (collages) => collages.get(id), second);
     if (packed && !deletedIds.has(id)) {
       const result = await takeIn(second, id, packed).catch((error): "failedCount" => {
@@ -423,7 +422,9 @@ async function takeInSecond(): Promise<void> {
     }
     await removeCollage(id, second);
     await write(["pictures"], (stores) => stores("pictures").delete([TAKEN_IN, id]));
-  }).catch(noteProblem);
+  };
+  // One that is open in another tab stays until a later start. This tab holds its own, so nobody can have the lock.
+  for (const id of await allIds()) await (id === collageId ? takeInOne(id) : whileFree(id, () => takeInOne(id))).catch(noteProblem);
   if (isClosing) return;
   tell({ takenIn: { ...counts, isSecondEmpty: (await allIds()).size === 0 } });
   second.close();
