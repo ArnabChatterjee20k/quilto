@@ -7,6 +7,7 @@ import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
 import { drawStickers, drawStickerWords, stickerFrame, wordsOnStickers } from "./sticker-drawing.ts";
 import { EDGE_MARGIN, movedText, resizedSticker, resizedText, SMALLEST_TEXT, turnedText } from "./text-dragging.ts";
 import type { Place } from "./text-dragging.ts";
+import { isUnderText } from "./covered-sticker.ts";
 import { drawTexts, textFit, textFrame } from "./text-drawing.ts";
 import type { TextFrame } from "./text-drawing.ts";
 import { textsOf } from "./collage-choices.ts";
@@ -74,6 +75,8 @@ export interface TextPicking extends PhotoCommands {
   /** Also a new one without words, which is not in the collage yet. */
   readonly picked: CollageText | undefined;
   readonly pickedSticker: CollageSticker | undefined;
+  /** A text covers a part of the picked sticker. */
+  readonly isStickerUnderText: boolean;
   /** A new title without words, as it is shown. The photos make room for it already. */
   readonly waitingTitle: CollageText | undefined;
   readonly isCarrying: boolean;
@@ -551,6 +554,10 @@ export function createTextPicking(
     },
     get pickedSticker() {
       return pickedSticker();
+    },
+    get isStickerUnderText() {
+      const sticker = pickedSticker();
+      return sticker !== undefined && isUnderText(sticker, textsOf(editing.choices), shown.canvas);
     },
     get isCarrying() {
       return drag !== undefined;

@@ -230,6 +230,46 @@ test("a sticker goes to the front and to the back", async ({ page }) => {
   await expect.poll(() => count(page, RED)).toBe(covered);
 });
 
+test("a line says why a sticker stays behind a text, only while one covers it", async ({ page }) => {
+  const note = page.getByText("Texts are always in front of stickers.");
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-text").click();
+  await page.locator("#text-words").fill("Hello");
+  const text = await ring(page);
+  await page.keyboard.press("Escape");
+  await add(page, "Star");
+  await expect(page.locator("#sticker-controls")).toBeVisible();
+  await expect(note).toBeHidden();
+  const free = await ring(page);
+  await drag(page, free, text);
+  await expect(note).toBeVisible(); // Also with a single sticker, which has no buttons for its place.
+  await page.locator("#undo").click();
+  await expect(note).toBeHidden();
+  // The corner of its frame is empty, and the text is only there.
+  const { width, height } = await ring(page);
+  await drag(page, free, { x: text.x + text.width / 2 + width / 2 - 8, y: text.y + text.height / 2 + height / 2 - 8 });
+  await expect(note).toBeHidden();
+});
+
+test("the previews of the presets show texts in front of stickers, as the collage does", async ({ page }) => {
+  await add(page, "Heart");
+  const heart = await ring(page);
+  const redInPreview = () => page.locator("#presets canvas").nth(2).evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i]! > 200 && data[i + 1]! < 120) count++;
+    return count;
+  });
+  await expect.poll(redInPreview).toBeGreaterThan(20);
+  const uncovered = await redInPreview();
+  await page.keyboard.press("Escape");
+  await page.locator("#text-section > summary").click();
+  await page.locator("#add-text").click();
+  await page.locator("#text-words").fill("Hello");
+  await drag(page, await ring(page), heart);
+  await expect.poll(redInPreview).toBeLessThan(uncovered * 0.8);
+});
+
 test("the keys bring a sticker to the front and back, and stay on the button that has nothing left to do", async ({ page }) => {
   await add(page, "Heart");
   await add(page, "Star");
