@@ -579,7 +579,9 @@ const exporting = createExporting({
     return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
   },
   get smallCopyCount() {
-    return editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id))).length;
+    const { background, photoIds } = editing.choices;
+    const behind = background.kind === "photo" && photoIds.includes(background.photoId) ? undefined : backgroundPictures.originalOf(background)?.file;
+    return photoIds.filter((id) => isStandIn(library.fileOf(id))).length + (behind && isStandIn(behind) ? 1 : 0);
   },
   get graphicsStops() {
     return graphicsStops;
@@ -902,7 +904,8 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, places, pictures }: OpenedWithPictures): void {
+function showOpened({ choices, places, pictures, numbersUsed = 0 }: OpenedWithPictures): void {
+  for (const each of [library, backgroundPictures]) each.countFrom(numbersUsed);
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));

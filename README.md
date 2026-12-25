@@ -23,6 +23,13 @@ The apps are on the [releases page](https://github.com/ArnabChatterjee20k/quilto
 | Mac | `.dmg` | Not yet, only built |
 | Windows | `.exe` | Not yet, only built |
 
+**How to start it**
+
+- **Linux, `.deb`:** the better choice of the two, because a double click on a collage file opens it, too. In a terminal, in the folder with the file, type `sudo apt install ./` and the name of the file, for example `sudo apt install ./Quilto_0.1.0_amd64.deb`. Then Quilto is among your programs.
+- **Linux, `.AppImage`:** runs without installing, but a downloaded file isn’t allowed to run at first. Type `chmod +x` and the name of the file, then open it.
+- **Mac:** open the `.dmg` and pull Quilto into Applications.
+- **Windows:** open the `.exe` and follow it.
+
 The apps aren’t signed. Windows and macOS warn about that, and macOS may refuse to open the app. If you try one on a Mac or Windows, [tell us how it went](https://github.com/ArnabChatterjee20k/quilto/issues).
 
 ## Use it in the browser
@@ -36,11 +43,15 @@ npm install
 npm run dev -w @quilto/web
 ```
 
-Open the address that it shows. The browser has to be Safari 16.4, Firefox 125, Chrome 111, Edge 111, or a newer one.
+Open the address that it shows, and leave the terminal open as long as you use Quilto. The next time, type only the last line again, in the `quilto` folder, and your collages are back.
+
+The browser has to be Safari 16.4, Firefox 125, Chrome 111, Edge 111, or a newer one.
 
 ## Where your photos stay
 
-The browser keeps your collages, so they are there again next time: the photos, small copies of them, your settings, and where in each photo the faces are, so nobody's head is cut off. That is a box around each face and nothing else, not who it is. All of it stays on your device, and it is deleted along with the photo. “New” starts another collage and lists the earlier ones, where you can open or delete them.
+The browser keeps your collages, so they are there again next time: the photos, small copies of them, your settings, and where in each photo the faces are, so nobody's head is cut off. That is a box around each face and nothing else, not who it is. All of it stays on your device, and in the browser it is deleted along with the photo. In the apps, small copies stay after you delete a collage, at most 100 MB, so that the same photos open faster. “Remove them” on the start page or at the end of the settings deletes them.
+
+“New” starts another collage and lists the earlier ones, where you can open or delete them.
 
 A private window forgets the collage when you close it. To be safe, keep your original photos, and save a collage that matters to you as a file: “Export”, then “Save as a file…”.
 

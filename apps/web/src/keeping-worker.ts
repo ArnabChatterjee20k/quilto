@@ -3,9 +3,9 @@ import { MOST_ORIGINAL_BYTES, packCollageFile, readCollageFile, UnusableFile } f
 import type { CollageInFile, FileProblem } from "./collage-file.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { textsForName, withoutPhotos } from "./collage-choices.ts";
-import { isDate, KEPT_FORMAT, NEWEST_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
+import { isDate, KEPT_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
-import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
+import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
 import type { LeftChoices } from "./left-choices.ts";
 import { openCopy } from "./small-copies.ts";
@@ -131,6 +131,8 @@ export interface OpenedCollage {
   /** Undefined when there is nothing to bring back. */
   readonly choices?: CollageChoices;
   readonly places?: KeptPlaces | undefined;
+  /** New photos and images count from here. */
+  readonly numbersUsed?: number;
   /** What the last collage file has of it. */
   readonly inFile?: "nothing" | "this" | "earlier";
   /** Names of photos of which nothing is left. An empty name is one that isn't known. */
@@ -239,6 +241,8 @@ let isChanged = false;
 const heldBack = new Set<string>();
 let areHeldBack = true;
 let hasRemovedEmptied = false;
+/** New photos and images of this collage count from here. */
+let numbersUsed = 0;
 /** The collage as it was opened or last changed. */
 let latest: KeptCollage | undefined;
 /** Of the collage with its last choices. */
@@ -287,8 +291,6 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "prepare to close": return prepareToClose();
     case "keep picture": {
       lost.delete(data.id);
-      // The page doesn't know of these, so it can give a new photo the same id.
-      if (heldBack.delete(data.id)) forget([data.id]);
       // Reading these from the disk can wait for it, so the page doesn't do it.
       const faces = known.get(data.id)?.picture.faces;
       known.set(data.id, { picture: { ...(faces && { faces }), ...data.picture, fileSize: data.file.size, fileDate: data.file.lastModified }, file: data.file });
@@ -458,12 +460,12 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   for (const id of originalIds) storedOriginals.add(id);
   const pictureOf = new Map<string, KeptPicture | undefined>();
   /** They stay stored, because the next visit may be able to read them. */
-  const unreadable = new Set<string>();
+  const unreadable = new Map<string, ReturnType<typeof fileOfPacked>>();
   await Promise.all(pictureIds.map(async (id, i) => {
     try {
       pictureOf.set(id, await unpackPicture(pictures[i]));
     } catch {
-      unreadable.add(id);
+      unreadable.set(id, fileOfPacked(pictures[i] as Blob));
     }
   }));
   const fileOf = new Map(originalIds.map((id, i) => [id, originals[i]]));
@@ -476,10 +478,12 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   if (behind?.startsWith("image-") && unreadable.has(behind)) throw new Error("The image behind it can’t be read now");
   const { nameOf } = read;
   ({ copiedWords, inFileAt } = read);
+  // Files can still be there that the collage doesn't need any more.
+  numbersUsed = Math.max(read.numbersUsed, numbersUsedBy([...pictureIdsOf(read.choices), ...storedPictures, ...storedOriginals]));
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
   const places = placesWithout(read.places, read.choices, choices);
-  latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords, inFileAt };
+  latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords, inFileAt, numbersUsed };
   needed = pictureIdsOf(choices);
   const unneeded = [...storedPictures, ...storedOriginals].filter((id) => !needed.has(id));
   if ((await notedCollages()).has(collageId)) for (const id of unneeded) heldBack.add(id);
@@ -492,19 +496,19 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
     if (!original) storedOriginals.delete(id); // Its file can be added again.
     const name = picture?.name ?? (nameOf.get(id) || "photo");
     // Its own date, also when the picture can't be read now, or the photo would be another one from then on.
-    const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
+    const lastModified = original instanceof File ? original.lastModified : ((picture ?? unreadable.get(id))?.fileDate ?? 0);
     const file = original ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     if (file) onlyStored.add(id);
     const { small, ...rest } = picture ?? {};
-    return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
+    return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { ...unreadable.get(id), isUnreadable: true }) };
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
   if (missing.length > 0 || read.isRepaired) waitingChoices = latest;
   const missingNames = missing.map((id) => nameOf.get(id) ?? "");
-  if (choices.photoIds.length === 0) return { ...found, missing: missingNames, isRepaired: false };
-  return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired, inFile: inFileAt === undefined ? "nothing" : inFileAt === read.changedAt && waitingChoices === undefined ? "this" : "earlier" };
+  if (choices.photoIds.length === 0) return { ...found, numbersUsed, missing: missingNames, isRepaired: false };
+  return { ...found, numbersUsed, choices, places, missing: missingNames, isRepaired: read.isRepaired, inFile: inFileAt === undefined ? "nothing" : inFileAt === read.changedAt && waitingChoices === undefined ? "this" : "earlier" };
 }
 
 /** The last changed first. Without reading what is in them, because there can be many. */
@@ -800,6 +804,7 @@ async function startAnew(): Promise<void> {
   const lettingGo = letGo();
   collageId = crypto.randomUUID();
   copiedWords = inFileAt = undefined;
+  numbersUsed = 0;
   needed = new Set();
   waitingChoices = latest = waitingPicture = undefined;
   isFailing = !database;
@@ -830,7 +835,8 @@ function removeCollage(id: string): Promise<void> {
 function keepChoices({ choices, photoNames, places, number, isChange }: Extract<KeepingRequest, { task: "keep choices" }>): void {
   const before = needed;
   needed = pictureIdsOf(choices);
-  waitingChoices = latest = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords, inFileAt };
+  numbersUsed = Math.max(numbersUsed, numbersUsedBy(needed));
+  waitingChoices = latest = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords, inFileAt, numbersUsed };
   choicesNumber = number;
   if (isChange) {
     isChanged = true;
@@ -1175,7 +1181,13 @@ async function checkFile(size: number): Promise<{ keptId: string | undefined }> 
     const ids = (await stored<[string, string][]>("originals", (all) => all.getAllKeys(ofCollage(id)))).map(([, fileId]) => fileId);
     const originals = await stored<unknown[]>("originals", (all) => all.getAll(ofCollage(id)));
     const sizeOf = new Map(ids.map((fileId, i) => [fileId, originals[i] instanceof Blob ? originals[i].size : 0]));
-    if (inFile.pictures.every((each) => each.originalBytes === 0 || sizeOf.get(each.id) === each.originalBytes)) return { keptId: id };
+    const missing = inFile.pictures.filter(({ id: fileId, originalBytes }) => originalBytes > 0 && sizeOf.get(fileId) !== originalBytes);
+    // `keepFile` leaves out an original with a wrong length.
+    const wasLeftOut = await Promise.all(missing.map(async ({ id: fileId, originalBytes }) => {
+      const picture = await unpackPicture(await stored<unknown>("pictures", (pictures) => pictures.get([id, fileId])));
+      return !isWhole(originalBytes, picture?.fileSize);
+    }));
+    if (wasLeftOut.every(Boolean)) return { keptId: id };
   }
   return { keptId: undefined };
 }
@@ -1189,22 +1201,27 @@ async function keepFile(): Promise<{ keptId: string }> {
   const id = crypto.randomUUID();
   if (!(await hasRoomFor(pictures.reduce((sum, { pictureBytes, originalBytes }) => sum + pictureBytes + originalBytes, 0)))) throw new UnusableFile("no room");
   await whileFree(id, async () => {
+    let reading: ReturnType<typeof readPictures> | undefined;
     try {
       let hasPhoto = false;
-      for (const { id: pictureId, start, pictureBytes, originalBytes, type, lastModified } of pictures) {
-        const { picture, hasSmall, fileSize } = await pictureFrom(await partOf(start, start + pictureBytes));
-        const originalStart = start + pictureBytes;
-        const original = originalBytes > 0 && isWhole(originalBytes, fileSize) ? new File([await partOf(originalStart, originalStart + originalBytes)], "", { type, lastModified }) : undefined;
-        await original?.slice(-1).arrayBuffer(); // Chromium can crash when it keeps a file whose parts it is still putting together.
-        if (!hasPhoto && pictureId.startsWith("photo-")) hasPhoto = hasSmall || (original !== undefined && (await canShow(original)));
+      const groups = groupsOf(pictures);
+      reading = groups[0] && readPictures(groups[0]);
+      for (let i = 0; i < groups.length; i++) {
+        const read = await reading!;
+        reading = groups[i + 1] && readPictures(groups[i + 1]!); // Beside the writing.
+        reading?.catch(() => {});
+        for (const { id: pictureId, hasSmall, original } of read) if (!hasPhoto && pictureId.startsWith("photo-")) hasPhoto = hasSmall || (original !== undefined && (await canShow(original)));
         await write(["pictures", "originals"], (stores) => {
-          if (picture) stores("pictures").put(picture, [id, pictureId]);
-          if (original) stores("originals").put(original, [id, pictureId]);
+          for (const { id: pictureId, picture, original } of read) {
+            if (picture) stores("pictures").put(picture, [id, pictureId]);
+            if (original) stores("originals").put(original, [id, pictureId]);
+          }
         });
       }
       if (!hasPhoto) throw new UnusableFile("damaged");
       await write(["collages"], (stores) => stores("collages").put(pack({ ...collage, format: KEPT_FORMAT, changedAt, inFileAt: changedAt }), id));
     } catch (error) {
+      await reading?.catch(() => {}); // The page answers one question at a time.
       await removeCollage(id);
       if (error instanceof UnusableFile) throw error;
       const isUnreadable = await partOf(0, 1).then((part) => part.arrayBuffer()).then(() => false, () => true);
@@ -1212,6 +1229,37 @@ async function keepFile(): Promise<{ keptId: string }> {
     }
   });
   return { keptId: id };
+}
+
+/** Pictures that are read and written together, because each round trip takes a while. A large one is alone. */
+function groupsOf(pictures: CollageInFile["pictures"]): CollageInFile["pictures"][] {
+  const groups: CollageInFile["pictures"][number][][] = [];
+  let bytes = Infinity;
+  for (const picture of pictures) {
+    const size = picture.pictureBytes + picture.originalBytes;
+    if (bytes + size > PART_BYTES) {
+      groups.push([]);
+      bytes = 0;
+    }
+    groups.at(-1)!.push(picture);
+    bytes += size;
+  }
+  return groups;
+}
+
+async function readPictures(group: CollageInFile["pictures"]) {
+  const from = group[0]!.start;
+  const last = group.at(-1)!;
+  const end = last.start + last.pictureBytes + last.originalBytes;
+  const bytes = end - from <= PART_BYTES ? await bytesOf(from, end) : undefined;
+  // Never a slice of a blob: WebKit stores the whole one for it.
+  const part = async (start: number, size: number) => (bytes ? new Blob([new Uint8Array(bytes, start - from, size)]) : partOf(start, start + size));
+  return Promise.all(group.map(async ({ id, start, pictureBytes, originalBytes, type, lastModified }) => {
+    const { picture, hasSmall, fileSize } = await pictureFrom(await part(start, pictureBytes));
+    const original = originalBytes > 0 && isWhole(originalBytes, fileSize) ? new File([await part(start + pictureBytes, originalBytes)], "", { type, lastModified }) : undefined;
+    if (!isWebKit) await original?.slice(-1).arrayBuffer(); // Chromium can crash when it keeps a file whose parts it is still putting together.
+    return { id, picture, hasSmall, original };
+  }));
 }
 
 /** No picture when it is broken. A small copy that isn't one would be opened with many others at each start, so it is left out. */
@@ -1229,16 +1277,18 @@ const canShow = (original: File) => createImageBitmap(original).then((bitmap) =>
 /** Throws when it can't be read. */
 async function partOf(start: number, end: number): Promise<Blob> {
   const parts: Blob[] = []; // The browser can put these on the disk, so a large photo is never whole in memory.
-  for (let from = start; from < end; from += PART_BYTES) {
-    const to = Math.min(end, from + PART_BYTES);
-    const part = await new Promise<ArrayBuffer | undefined>((resolve) => {
-      onPart = resolve;
-      tell({ needsPart: { start: from, end: to } });
-    });
-    if (part?.byteLength !== to - from) throw new UnusableFile("unreadable");
-    parts.push(new Blob([part]));
-  }
+  for (let from = start; from < end; from += PART_BYTES) parts.push(new Blob([await bytesOf(from, Math.min(end, from + PART_BYTES))]));
   return new Blob(parts);
+}
+
+/** Only one question at a time. */
+async function bytesOf(start: number, end: number): Promise<ArrayBuffer> {
+  const part = await new Promise<ArrayBuffer | undefined>((resolve) => {
+    onPart = resolve;
+    tell({ needsPart: { start, end } });
+  });
+  if (part?.byteLength !== end - start) throw new UnusableFile("unreadable");
+  return part;
 }
 
 // The database

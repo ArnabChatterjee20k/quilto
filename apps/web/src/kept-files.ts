@@ -35,7 +35,14 @@ export async function unpackCollage(value: unknown): Promise<unknown> {
 /** One file for each picture, because browsers are slow with many: the length of the text, the text, the sample's pixels and the small copy. */
 export function packPicture({ sample, small, ...rest }: KeptPicture): Blob {
   const text = new TextEncoder().encode(JSON.stringify({ ...rest, across: sample.width, down: sample.height, hasSmall: small !== undefined }));
-  return new Blob([new Uint32Array([text.length]), text, sample.pixels as Uint8ClampedArray<ArrayBuffer>, ...(small ? [small] : [])]);
+  // The database has the type itself, so it is known even while the file can't be read.
+  return new Blob([new Uint32Array([text.length]), text, sample.pixels as Uint8ClampedArray<ArrayBuffer>, ...(small ? [small] : [])], { type: `${rest.fileSize} ${rest.fileDate}` });
+}
+
+/** Of a packed picture that can't be read now. Undefined for one from before this was noted. */
+export function fileOfPacked({ type }: Blob): Pick<KeptPicture, "fileSize" | "fileDate"> | undefined {
+  const [fileSize, fileDate] = type.split(" ").map(Number);
+  return type !== "" && Number.isFinite(fileSize) && Number.isFinite(fileDate) ? { fileSize: fileSize!, fileDate: fileDate! } : undefined;
 }
 
 /** Undefined when it is broken. Throws when the file can't be read now, which can be over next time. */
