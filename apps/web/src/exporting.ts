@@ -96,7 +96,7 @@ interface CollageFileSaved extends Pick<SavedCollageFile, "where" | "copy"> {
   readonly kind: "collage file";
   readonly sharing: SharingSoFar;
   readonly names: readonly string[];
-  readonly areAllAsked: boolean;
+  readonly areStillComing: boolean;
 }
 
 export type PictureScale = keyof typeof pictureScales;
@@ -467,7 +467,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       packed!.noteSaved();
       const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
       if (!isShareable) saved.copy?.release();
-      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: packed!.incomplete, areAllAsked: packed!.areAllAsked });
+      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharing: "none", names: packed!.incomplete, areStillComing: packed!.areStillComing });
     }
   }
 
@@ -574,12 +574,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
   }
 
-  function fileNewsOf({ where, sharing, names, areAllAsked }: CollageFileSaved): string {
+  function fileNewsOf({ where, sharing, names, areStillComing }: CollageFileSaved): string {
     if (sharing === "unanswered") return `It is ${where}. If it wasn’t shared, share it again.`;
     if (sharing === "failed") return `Sharing didn’t work, but it is ${where}.`;
     const text = `${isOfEarlierCollage ? "The file of the earlier collage" : "Your collage file"} is ${where}`;
     if (names.length === 0) return isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
-    if (!areAllAsked) return `${text}. Of ${names.length} photos it has only a small copy, because too many files don’t answer now.`;
+    if (areStillComing) return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy, because ${names.length === 1 ? "the file hasn’t" : "not all files have"} arrived yet, for example from a cloud.`;
     return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy, because the ${names.length === 1 ? "file" : "files"} can’t be read now.`;
   }
 
