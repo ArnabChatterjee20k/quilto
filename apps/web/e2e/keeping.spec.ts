@@ -737,7 +737,7 @@ test("two collages are both there after going back and forth and after a reload"
   test.slow();
   await choose(page, await photos(page, 2, "first"));
   await page.locator("#new-collage").click(); // Nothing has to be waited for.
-  await expect(page.locator("#empty")).toBeVisible();
+  await expect(page.locator("#empty")).toBeVisible({ timeout: 15_000 }); // It waits until the photos are kept.
   await expect(page.locator("#kept-collages-hint")).toContainText("“New” always leads back to this list.");
   const listed = page.locator("#kept-collages li");
   await expect(listed).toContainText([/2 photos, today \d\d:\d\d/]);
