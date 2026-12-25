@@ -85,6 +85,8 @@ export type KeepingNews =
   | { readonly checked: { readonly problem: FileProblem } | { readonly keptId: string | undefined } }
   | { readonly keptFile: { readonly problem: FileProblem } | { readonly keptId: string } }
   | { readonly isReadyToClose: true }
+  /** This tab started empty beside others, but those were only just closing. */
+  | { readonly othersHaveClosed: true }
   | { readonly state: KeepingState };
 
 /** Without a `file`, the original was not kept in time. */
@@ -194,6 +196,8 @@ const LISTED_PHOTOS = 4;
 const PART_BYTES = 4 * 1024 * 1024;
 /** After a reload, the page before can hold on to its collage for a moment. */
 const WAIT_FOR_LAST_MS = 3000;
+/** How long after an empty start the last collage may still be opened by itself. Later, nobody expects it any more. */
+const WAIT_FOR_CLOSING_MS = 1500;
 /** Handing over 1,000 files at once would hold up the page. */
 const PICTURES_PER_MESSAGE = 50;
 const SMALL_COPIES_PER_WRITE = 50;
@@ -271,6 +275,8 @@ let toldState = "";
 let isAskedWhenSettled = false;
 /** Open in another tab when they were listed. */
 const watched = new Set<string>();
+/** The collages that other tabs had, which is why this one started without the last one. */
+let startedBeside: readonly string[] = [];
 let deleteTimer: ReturnType<typeof setTimeout> | undefined;
 let asksForRoom = false;
 let isWebKit = false;
@@ -361,10 +367,20 @@ async function open(wantedId: string | undefined, lastOpenId: string | undefined
     isFailing = true;
   }
   tell({ opened });
+  if (!opened.choices && startedBeside.length > 0) void tellWhenClosed(startedBeside);
   await sendThumbnails([...needed].filter((id) => known.get(id)?.picture.small)); // In the order of the collage.
   void removeDeleted().catch(noteProblem);
   void removeUnneededOfOthers().catch(noteProblem);
   void work();
+}
+
+/** A tab that is on its way out has its collage a little longer. */
+async function tellWhenClosed(ids: readonly string[]): Promise<void> {
+  const signal = AbortSignal.timeout(WAIT_FOR_CLOSING_MS);
+  try {
+    await Promise.all(ids.map((id) => navigator.locks.request(lockName(id), { signal }, () => {})));
+    tell({ othersHaveClosed: true });
+  } catch {} // One of them stays.
 }
 
 async function sendThumbnails(ids: readonly string[]): Promise<void> {
@@ -433,7 +449,8 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   if (openElsewhere.size === 0) await removeDeleted(0).catch(noteProblem);
   const collages = await keptCollages();
   // A new tab beside another one is for a new collage, or one of the list.
-  const opensLast = wantedId === undefined && !collages.some(({ id }) => openElsewhere.has(id));
+  startedBeside = wantedId === undefined ? collages.map(({ id }) => id).filter((id) => openElsewhere.has(id)) : [];
+  const opensLast = wantedId === undefined && startedBeside.length === 0;
   const candidates = opensLast && lastOpenId === undefined ? collages : collages.filter(({ id }) => id === (opensLast ? lastOpenId : wantedId));
   let mine: StoredCollage | undefined;
   for (const { id, isNewer } of candidates) {

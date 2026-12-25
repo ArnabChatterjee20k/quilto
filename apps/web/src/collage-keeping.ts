@@ -31,6 +31,8 @@ const LAST_IN_FRONT = "last-in-front";
 const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
 /** The copy that was just made. Only the page that starts for it says so. */
 const NEW_COPY_ID = "new-copy";
+/** With one of these, somebody has begun to use the page. */
+const SIGNS_OF_USE = ["pointerdown", "keydown", "click", "dragenter", "change"];
 
 declare global {
   interface Window {
@@ -149,6 +151,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let areSentStored = true;
   /** Every photo and image that this page had in the collage of now. Another collage has photos with the same ids. */
   let had = new Set<string>();
+  let isUsed = false;
+  for (const sign of SIGNS_OF_USE) addEventListener(sign, () => (isUsed = true), { capture: true, once: true });
   const ownName = crypto.randomUUID();
   /** It counts once each time the tab comes to the front. */
   let hasCome = false;
@@ -291,6 +295,15 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     } catch {} // Turned off. Then a reload opens the latest collage.
   }
 
+  /** Like the next visit, which opens the last collage. Not when somebody would lose what they are doing. */
+  function startAgainIfUnused(): void {
+    if (isUsed || isLettingGo || (unwritten ?? written)?.photoIds.length) return;
+    try {
+      sessionStorage.removeItem(WANTED_ID);
+    } catch {}
+    location.reload();
+  }
+
   function noteOpened({ collageId: id, choices, inFile }: OpenedCollage): void {
     if (id) rememberId(ownId = id);
     written = opened = choices;
@@ -420,6 +433,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("copied" in data) onCopied(data.copied);
         else if ("settled" in data) onKept();
         else if ("isReadyToClose" in data) onReadyToClose();
+        else if ("othersHaveClosed" in data) startAgainIfUnused();
         else if (!isLettingGo) show(data.state);
       };
       worker.onerror = breakDown;

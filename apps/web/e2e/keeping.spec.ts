@@ -1318,6 +1318,38 @@ test("a collage that was deleted before Quilto was closed is gone at the next st
   await expect(next.locator("#kept-collages")).toBeHidden();
 });
 
+for (const isUsed of [false, true]) test(`a tab opened while the last one is still closing ${isUsed ? "stays empty when somebody already uses it" : "brings the last collage back by itself"}`, async ({ page, context }) => {
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  // Has the collage right after the tab, like one that takes long to close.
+  const closing = await context.newPage();
+  await closing.route("**/closing", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await closing.goto("/closing");
+  await closing.evaluate(async () => {
+    const { name } = (await navigator.locks.query()).held!.find(({ name }) => name!.startsWith("quilto-collage-"))!;
+    void navigator.locks.request(name!, () => new Promise((resolve) => ((window as { letGo?: unknown }).letGo = resolve)));
+  });
+  await page.close();
+
+  const next = await context.newPage();
+  // The time to wait for it is meant for a computer that isn't busy.
+  await beforeKeepingWorker(next, `{ const { timeout } = AbortSignal; AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms * 10); }`);
+  await next.goto("/");
+  const listed = next.locator("#kept-collages li");
+  await expect(listed).toContainText(["Open in another tab"]);
+  await expect(next.locator("#empty")).toBeVisible();
+  if (isUsed) await next.keyboard.press("Tab");
+  await closing.evaluate(() => (window as { letGo?: () => void }).letGo!());
+  if (isUsed) {
+    await expect(listed).toContainText(["2 photos"]);
+    await next.waitForTimeout(1000);
+    await expect(next.locator("#empty")).toBeVisible();
+  } else {
+    await expectPhotos(next, 2);
+    await expect(next.locator("#kept-note")).toContainText("Your last collage is back.");
+  }
+});
+
 test("two tabs keep a collage each, and neither opens or deletes the other's", async ({ page, context }) => {
   test.setTimeout(120_000); // It opens nine pages.
   await choose(page, await photos(page, 2));
@@ -1356,6 +1388,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   const fourth = await openTab(context);
   await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"], starting);
   await expect(fourth.locator("#collage")).toBeHidden();
+  await fourth.keyboard.press("Tab"); // Otherwise it could take the other one for a tab that was just closing.
 
   // The next visit gets the one that was open last, although the other one was changed later. A tab that is still closing would count as open.
   await page.close();
