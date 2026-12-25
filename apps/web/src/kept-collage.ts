@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -11,7 +11,20 @@ import type { KeptCells } from "./photomosaics.ts";
 export const KEPT_FORMAT = 1;
 /** The same, stored as bytes. Older versions can't read those, and would start over with the usual settings. */
 export const KEPT_AS_BYTES_FORMAT = 2;
-export const NEWEST_FORMAT = KEPT_AS_BYTES_FORMAT;
+/** Has filters or changes of colors that older versions don't know, stored either way. They would show other colors without a word. */
+export const NEW_COLORS_FORMAT = 3;
+/** Also has a vignette or grain. */
+export const VIGNETTE_FORMAT = 4;
+export const NEWEST_FORMAT = VIGNETTE_FORMAT;
+
+/** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments } = choices ?? {};
+  const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
+  if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0)) return VIGNETTE_FORMAT;
+  const isNew = all.some(({ brightness, contrast, saturation, warmth, fade, ...others }) => !isSame({ ...noAdjustments, ...others }, noAdjustments));
+  return isNew ? NEW_COLORS_FORMAT : isAsBytes ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT;
+}
 
 /** The collage as it is stored. */
 export interface KeptCollage {

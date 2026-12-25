@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, clearlyLargest, placeForSticker, placeForText } from "../src/text-place.ts";
+import { areaOf, clearlyLargest, isApart, placeForSticker, placeForText } from "../src/text-place.ts";
 
 const canvas = { width: 1000, height: 1000 };
 const nothing = { texts: [], faces: [], largePhoto: undefined, captions: [] };
@@ -23,6 +23,15 @@ describe("where a new text goes", () => {
     const everywhere = Array.from({ length: 20 }, (_, i) => across(i * 50, i * 50 + 50));
     expect(place({ faces: [...everywhere.filter((_, i) => i < 3 || i > 5), across(700, 990)] }) / 50).toBeCloseTo(4.7, 0);
     expect(place({ texts: [across(0, 800)], faces: [across(800, 1000)] })).toBeGreaterThanOrEqual(850);
+  });
+
+  it("goes no farther than it has to when it has to make room", () => {
+    const from = (y: number) => placeForText(900, 100, canvas, { ...nothing, texts: [across(400, 500)] }, 15, y / 1000) * 1000;
+    expect(from(700)).toBeCloseTo(700, 0);
+    expect(from(520)).toBeGreaterThanOrEqual(550);
+    expect(from(520)).toBeLessThan(570);
+    expect(from(390)).toBeLessThanOrEqual(350);
+    expect(from(390)).toBeGreaterThan(330);
   });
 
   it("is the middle on a canvas that is flatter than the text", () => {
@@ -62,4 +71,10 @@ describe("a new sticker", () => {
   it("has a place when there is no room", () => {
     expect(placeForSticker(2000, 200, seen, { texts: [seen], faces: [seen], captions: [seen] }, 10)).toEqual({ x: 500, y: 500 });
   });
+});
+
+it("areas that only touch are apart", () => {
+  expect(isApart(across(0, 100), [across(100, 200), { left: 900, right: 950, top: 0, bottom: 100 }])).toBe(true);
+  expect(isApart(across(0, 100), [across(200, 300), across(99, 200)])).toBe(false);
+  expect(isApart(across(0, 100), [])).toBe(true);
 });

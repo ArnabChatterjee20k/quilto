@@ -115,7 +115,7 @@ const MOST_SHARE_SPREAD = 0.65;
 
 /** At the ends of the slider, swapped photos are fitted this much less closely than at the usual size. The larger one is, the farther it would push small ones away. */
 const LESS_FIT_AT_ENDS = 0.3;
-/** What is tried for a size that is out of order with these. */
+/** What is tried for a size that is out of order with these, and between two that are far apart. */
 const OTHER_FITS = [FIT, 0.6, 0.45, 0.3, 0.15];
 
 /** What `cropCost` gives for a photo that loses a third of its height. */
@@ -176,23 +176,40 @@ function fitSizes(photos: readonly Photo[], sizes: readonly PlacedSize[], count:
     const [before, after] = [fitted.slice(0, i).findLast(Boolean), fitted.slice(i).find(Boolean)];
     put(i, OTHER_FITS.map((each) => fit(slice, each)), before ? partOf(before.slice) * LEAST_GROWTH : 0, after ? partOf(after.slice) / LEAST_GROWTH : 1);
   });
-  return fitted.filter((size) => size !== undefined);
+  let shown = fitted.filter((size) => size !== undefined);
+  for (let i = 1; i < shown.length; i++) {
+    const [before, after] = [shown[i - 1]!, shown[i]!];
+    const [small, large] = [partOf(before.slice), partOf(after.slice)];
+    if (large / small <= LARGE_JUMP) continue;
+    const offMiddle = ({ part }: { readonly part: number }) => Math.abs(Math.log(part / Math.sqrt(small * large)));
+    const [size] = sizes.filter(({ place }) => place >= before.place && place <= after.place)
+      .flatMap(({ slice }) => OTHER_FITS.map((each) => fit(slice, each))).map((slice) => ({ slice, part: partOf(slice) }))
+      .filter(({ part }) => part >= small * LEAST_GROWTH && part <= large / LEAST_GROWTH).sort((one, other) => offMiddle(one) - offMiddle(other));
+    if (size) shown = shown.toSpliced(i, 0, { slice: size.slice, place: (before.place + after.place) / 2 });
+  }
+  return shown;
 }
 
 /** What the sizes of a collage depend on. */
 const collageOf = (photos: readonly Photo[], layout: FeatureLayout, { shape, untitledShape }: Shapes): string =>
   [layout.at, largeCount(layout, photos.length), shape, untitledShape, ...photos.map(({ width, height }) => `${width}x${height}`)].join();
 
-/** From the smallest to the largest size that this collage has room for. Beyond them nothing would change. */
-export function* largeSizesIn(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): Generator<undefined, { readonly min: number; readonly max: number }> {
-  if (photos.length <= 1) return { min: 0, max: 0 };
+/** Every size that this collage has room for, from the smallest to the largest. Between and beyond them nothing would change. */
+export function* largeSizesIn(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): Generator<undefined, readonly number[]> {
+  if (photos.length <= 1) return [0];
   const search = searchFor(photosInPlaces(photos).inPlaces, layout, shapes);
   while (!search.found) {
     search.goOn();
     yield;
   }
-  const sizes = fittedSizes(photos, search.found, largeCount(layout, photos.length), shapes.shape);
-  return { min: Math.round(sizes[0]!.place) + 0, max: Math.round(sizes.at(-1)!.place) };
+  const count = largeCount(layout, photos.length);
+  const sizes = fittedSizes(photos, search.found, count, shapes.shape).map(({ slice, place }) => ({ place: Math.round(place) + 0, part: lookOf(slice, count, shapes.shape).part }));
+  // Fitting them to swapped photos can leave hardly any difference between two. Outwards from the usual size, which always counts.
+  const usual = sizes.findIndex(({ place }) => place === 0);
+  const seen = [sizes[usual]!];
+  for (const size of sizes.slice(0, usual).reverse()) if (size.part * LEAST_SEEN <= seen[0]!.part) seen.unshift(size);
+  for (const size of sizes.slice(usual + 1)) if (size.part >= seen.at(-1)!.part * LEAST_SEEN) seen.push(size);
+  return seen.map(({ place }) => place);
 }
 
 /** How far the slider goes for this many sizes on one side of the usual one, so that every fifth of it changes something. */
@@ -244,6 +261,8 @@ interface Look {
 /** From one size to the next, the area of the large photos grows by about this much, and never by less than what can be seen. */
 const GROWTH = 1.18;
 const LEAST_GROWTH = 1.05;
+/** With less than this from one to the next, a step on the slider would seem to do nothing. */
+const LEAST_SEEN = 1.03;
 /** A large photo that gets smaller by less than this is not seen to. */
 const NEARLY_SAME = 0.99;
 /** Among spread ones, no other photo has less than this part of their average length, or a whole row of them would be tiny. Few others are not in rows. */

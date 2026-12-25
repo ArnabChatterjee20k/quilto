@@ -65,6 +65,8 @@ const SMALL_PHOTOS = "small-photos-in-list";
 const SIZE_ICONS = { large: "M3.5 3.5h5.5v5.5H3.5zM11 3.5h5.5v5.5H11zM3.5 11h5.5v5.5H3.5zM11 11h5.5v5.5H11z", small: "M3 3h3.4v3.4H3zM8.3 3h3.4v3.4H8.3zM13.6 3h3.4v3.4h-3.4zM3 8.3h3.4v3.4H3zM8.3 8.3h3.4v3.4H8.3zM13.6 8.3h3.4v3.4h-3.4zM3 13.6h3.4v3.4H3zM8.3 13.6h3.4v3.4H8.3zM13.6 13.6h3.4v3.4h-3.4z" };
 /** How much farther from each other or closer two fingers have to be for the other size. */
 const PINCHED = 1.3;
+/** What isn't in the middle is left out on a phone. */
+const DATES_FAILED = ["", "No dates", " could be read. Switch the order to try again."];
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
   renderer: Renderer, listed: ListedPhotos, onOpened: () => void, onClosed: (picked: string | undefined) => void, announce: (text: string) => void, requestFrame: () => void,
@@ -80,7 +82,9 @@ export function createAllPhotos(
     if (!isOpen) return;
     // At once, so that the number that is said is the new one.
     if (isByDate() && !placePhotos()) return;
-    if (saidWithoutDate !== undefined && saidWithoutDate === currentId) {
+    if (dates.hasFailed) {
+      if (isByDate()) announce(DATES_FAILED.join(""));
+    } else if (saidWithoutDate !== undefined && saidWithoutDate === currentId) {
       if (!look.isOpen) bringIntoSight(indexOf(currentId));
       say(currentId, saidBefore); // It may still be read out.
     } else if (isByDate()) announce("Photos are in the order of their dates");
@@ -138,9 +142,10 @@ export function createAllPhotos(
   let lastTicked: string | undefined;
   let isSmall = wantsSmall();
   /** Stays at its height when the size changes or the phone is turned, also back and forth until the list is scrolled. */
-  let steady: { readonly id: string; readonly height: number; readonly scrollTop: number } | undefined;
-  /** Of the window, when photos were placed. */
+  let steady: { readonly id: string; readonly partOfWindow: number; readonly scrollTop: number } | undefined;
+  /** The height of the list and of the window, when photos were placed. */
   let placedIn = 0;
+  let windowPlacedIn = innerHeight;
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
   let shortNames = new Map<string, string>();
@@ -165,7 +170,10 @@ export function createAllPhotos(
     const photosBefore = allInOrder;
     const goneFrom = photosBefore.findIndex(({ id }) => id === currentId);
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
-    element("photo-order-note").hidden = !isByDate() || !dates.isReading;
+    const orderNote = element("photo-order-note");
+    orderNote.hidden = !isByDate() || !(dates.isReading || dates.hasFailed);
+    const [start, middle, end] = dates.hasFailed ? DATES_FAILED : ["Reading ", "dates…", ""];
+    if (orderNote.children[1]!.textContent !== middle) [start, middle, end].forEach((text, i) => (orderNote.children[i]!.textContent = text!));
     allInOrder = isByDate() ? dates.sorted(listed.photos) : listed.photos;
     noteWhatIsThere();
     const isListed = ({ id }: Photo) => onlyIds!.has(id);
@@ -199,6 +207,7 @@ export function createAllPhotos(
       scrollOfAll = scrollToShow(placed(allInOrder.length), first, heightInWindow(before, first, scrollOfAll), scroller.clientHeight);
     }
     placedIn = scroller.clientHeight;
+    windowPlacedIn = innerHeight;
     shortNames = new Map();
     inScroller.style.height = `${list.height}px`;
     const asCollage = listAsCollage(list, photos, width, listed.pageColor);
@@ -388,12 +397,12 @@ export function createAllPhotos(
     if (steady && indexOf(steady.id) >= 0 && Math.abs(scrollTop - Math.min(steady.scrollTop, scroller.scrollHeight - scroller.clientHeight)) < 1) return steady; // A higher window can have moved the end.
     const kept = indexOf(keptId);
     const index = isInWindow(list, kept, scrollTop, placedIn) ? kept : Math.min(photos.length - 1, shownBetween(list, scrollTop + placedIn / 2, 0)[0] + (list.columns >> 1));
-    return { id: photos[index]!.id, height: heightInWindow(list, index, scrollTop), scrollTop };
+    return { id: photos[index]!.id, partOfWindow: placedIn > 0 ? heightInWindow(list, index, scrollTop) / placedIn : 0.5, scrollTop };
   }
 
   /**
-   * At the start and at the end the list stays there, unless `keptId` would be out of sight. Turning a phone can change the
-   * height first and the width later. Then the photo is remembered, and the list only moves if it would be out of sight.
+   * At the start and at the end the list stays there, unless `keptId` would be out of sight. If only a bar beside the list
+   * came or went, no photo moves under the finger, as long as the remembered one is in sight.
    */
   function scrollToKeep(kept: NonNullable<typeof steady>, keptId: string | undefined, before: PhotoList): number | undefined {
     const [index, windowHeight] = [indexOf(kept.id), scroller.clientHeight];
@@ -404,10 +413,10 @@ export function createAllPhotos(
       steady = undefined;
       return edge;
     }
-    steady = { ...kept, height: kept.height * windowHeight / placedIn };
+    steady = kept;
     const isWhereItWas = before.columns === list.columns && before.rowHeight === list.rowHeight;
-    if (isWhereItWas && isInWindow(list, index, kept.scrollTop, windowHeight)) return undefined;
-    return scrollToShow(list, index, steady.height, windowHeight);
+    if (isWhereItWas && innerHeight === windowPlacedIn && isInWindow(list, index, kept.scrollTop, windowHeight)) return undefined;
+    return scrollToShow(list, index, kept.partOfWindow * windowHeight, windowHeight);
   }
 
   function changeSize(keptId?: string): void {

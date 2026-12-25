@@ -1,4 +1,5 @@
 import type { AlikeAnswer, AlikeRequest } from "./alike-worker.ts";
+import { noteFailures } from "./new-version.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 
 /** Which photos show the same thing. Only that is kept, and only until the page closes. */
@@ -55,7 +56,7 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
     const request = isUnderway ? null : nextRequest();
     if (request === undefined) return;
     if (!worker) {
-      worker = new Worker(new URL("./alike-worker.ts", import.meta.url), { type: "module" });
+      worker = noteFailures(new Worker(new URL("./alike-worker.ts", import.meta.url), { type: "module" }));
       worker.onmessage = note;
     }
     [isComparing, isUnderway] = [true, true];

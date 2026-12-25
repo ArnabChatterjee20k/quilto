@@ -3,6 +3,7 @@ import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, Photomosai
 import { collageFrom, photomosaicIn, turnedSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { AlikePhotos } from "./alike-photos.ts";
+import { noteFailures } from "./new-version.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest, ShownPart } from "./photomosaic-worker.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 
@@ -17,6 +18,8 @@ export interface KeptCells extends PhotomosaicGrid {
 export interface Photomosaics {
   /** Whether the mosaic of these photos is ready. If not, it is made, and `onMade` runs then. Only the latest one asked for is. */
   make(photos: readonly Photo[], choices: CollageChoices): boolean;
+  /** Whether the worker failed. Then its photos have no colors of the picture. For one that `make` called ready. */
+  hasFailed(photos: readonly Photo[], choices: CollageChoices): boolean;
   /** The mosaic, or until it is made one that looks like the last one. Undefined when there was none. */
   place(photos: readonly Photo[], choices: CollageChoices): TilePlacements | undefined;
   /** The cell of a locked photo. Undefined when it was locked elsewhere, or two were in one cell on another canvas. */
@@ -44,7 +47,7 @@ interface Mosaic extends PhotomosaicGrid {
   readonly picture: string;
   /** As in the layout. */
   readonly known: number;
-  /** How much was known when it was matched, in the same number as `known`. */
+  /** How much was known when it was matched, in the same number as `known`, or `FAILED`. */
   readonly knew: number;
   /** The part of the formed photo that it shows. Missing in one that an older Quilto kept. */
   readonly shown?: ShownPart | undefined;
@@ -53,10 +56,14 @@ interface Mosaic extends PhotomosaicGrid {
   readonly photoIds: readonly string[];
   /** The place in `photoIds` of the photo in each. */
   readonly cells: Int32Array;
+  /** It couldn't be made, and the photos are in their order. */
+  readonly isInOrder?: boolean;
   /** Missing when it couldn't be made. */
   readonly colors?: Pick<PhotomosaicAnswer, "photoColors" | "cellColors">;
 }
 
+/** Less than anything known, so choosing the photo again makes another. */
+const FAILED = -1;
 /** Undo and redo bring them back at once. Each takes under 100 KB. Of earlier ones only the photos in their cells are kept, about 10 KB, and their colors are found again. */
 const MOST_WITH_COLORS = 20;
 /** If more of the photos are new or gone than this part, all are matched anew. */
@@ -244,7 +251,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   }
 
   function startWorker(): Worker {
-    const started = new Worker(new URL("./photomosaic-worker.ts", import.meta.url), { type: "module" });
+    const started = noteFailures(new Worker(new URL("./photomosaic-worker.ts", import.meta.url), { type: "module" }));
     const finish = ({ cells, ...colors }: Partial<PhotomosaicAnswer>) => {
       const { photoIds, columns, rows, cells: before } = underway!;
       // A face was found just now. Nobody has seen this one yet, so the one with the face can take its place.
@@ -255,7 +262,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       }
       // Without an answer the photos are in their order, which is no mosaic but can still be used and saved.
       lastPlan = undefined; // It didn't know of this one.
-      remember({ ...underway!, ...(!cells && { knew: -1 }), cells: before.length > 0 ? before : cells ?? inOrder(photoIds.length, { columns, rows }), ...(cells && { colors: colors as PhotomosaicAnswer }) });
+      remember({ ...underway!, ...(!cells && { knew: FAILED, isInOrder: before.length === 0 }), cells: before.length > 0 ? before : cells ?? inOrder(photoIds.length, { columns, rows }), ...(cells && { colors: colors as PhotomosaicAnswer }) });
       underway = undefined;
       madeCount++;
       start();
@@ -290,6 +297,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       start();
       return false;
     },
+    hasFailed: (photos, choices) => find(planFor(photos, choices))?.colors === undefined,
     place(photos, choices) {
       const plan = planFor(photos, choices);
       const { area, grid, layout, collage } = plan;
@@ -309,12 +317,16 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       const { photoIds, picture, formedId } = makePlan(photos, choices);
       const now = knownNow(photoIds, formedId);
       const mosaics = [openedMosaic(photoIds), ...earlier, ...made];
-      return mosaics.findLast((one) => one && one.picture === picture && one.knew >= now)?.known ?? now;
+      const same = mosaics.filter((one) => one?.picture === picture) as Mosaic[];
+      let another = now;
+      while (same.some(({ known, knew }) => known === another && knew === FAILED)) another++;
+      return same.findLast(({ knew }) => knew >= now)?.known ?? another;
     },
     open: (choices, kept) => (opened = { choices, kept }),
     toKeep(photos, choices) {
       const plan = planFor(photos, choices);
-      const mosaic = find(plan) ?? keptFor(plan);
+      const found = find(plan);
+      const mosaic = found?.isInOrder ? keptFor(plan) : found ?? keptFor(plan); // The next visit tries again.
       if (!mosaic || !isSame(mosaic.photoIds, plan.photoIds)) return undefined;
       const places = new Map(choices.photoIds.map((id, i) => [id, i]));
       return { ...plan.grid, cells: Array.from(mosaic.cells, (photo) => places.get(mosaic.photoIds[photo]!) ?? -1), ...(mosaic.shown && { shown: mosaic.shown }) };

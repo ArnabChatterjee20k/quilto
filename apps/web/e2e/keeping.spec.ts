@@ -548,6 +548,62 @@ for (const vendor of ["Apple Computer, Inc.", "Google Inc."])
     expect(wasAsked.slice(0, -1)).not.toContain(false); // The last one can be just after it was kept.
   });
 
+test("leaving asks from the moment photos are chosen until they are kept, also when the storage says late that there were none", async ({ page }) => {
+  await page.addInitScript(() => {
+    // "There are no photos", from before they were chosen, arrives right after the page has sent them, and what follows it later still.
+    const { postMessage } = Worker.prototype;
+    const { get, set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
+    let keeper: Worker | undefined;
+    let held: (() => void)[] | undefined;
+    let [isSent, isDone] = [false, false];
+    const letGo = () => {
+      isDone = true;
+      setTimeout(held!.shift()!);
+      setTimeout(() => {
+        for (const tell of held!) tell();
+        held = undefined;
+      }, 700);
+    };
+    Object.defineProperty(Worker.prototype, "onmessage", { get, set(this: Worker, take: (event: MessageEvent) => void) {
+      set!.call(this, (event: MessageEvent) => {
+        if (this === keeper && event.data.state?.kind === "empty" && !held && !isDone) {
+          held = [() => take.call(this, event)];
+          if (isSent) letGo();
+        } else if (this === keeper && held) held.push(() => take.call(this, event));
+        else take.call(this, event);
+      });
+    } });
+    Worker.prototype.postMessage = function (this: Worker, message: { task?: string; choices?: { photoIds: readonly string[] } }, ...rest: never[]) {
+      if (message.task === "open") keeper = this;
+      if (message.task === "keep choices" && message.choices!.photoIds.length > 0 && !isSent) {
+        isSent = true;
+        if (held) letGo();
+      }
+      postMessage.call(this, message, ...rest);
+    };
+    const wasAsked: string[] = [];
+    Object.assign(window, { wasAsked });
+    addEventListener("change", ({ target }) => {
+      if ((target as Element).id !== "choose-photos") return;
+      const keeping = document.getElementById("keeping")!;
+      const look = () => {
+        if (keeping.textContent === "Kept on this device") return;
+        const asks = !dispatchEvent(new Event("beforeunload", { cancelable: true }));
+        const seen = `${document.getElementById("photo-count")!.textContent!.trim()}, ${keeping.textContent || "nothing said"}: ${asks ? "asks" : "doesn't ask"}`;
+        if (wasAsked.at(-1) !== seen) wasAsked.push(seen);
+        setTimeout(look);
+      };
+      setTimeout(look);
+    });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  const wasAsked = await page.evaluate(() => (window as unknown as { wasAsked: string[] }).wasAsked);
+  expect(wasAsked).toContain("3 photos, nothing said: asks");
+  expect(wasAsked.filter((seen) => seen.endsWith("doesn't ask"))).toEqual([]);
+});
+
 test("leaving asks while the originals are still being copied", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await page.locator("#collage").focus();
@@ -601,15 +657,12 @@ test("before a program closes, removed photos and saved pictures are deleted at 
 /** Three photos, while the first original is being copied until `goOn`. */
 async function chooseWhileCopying(page: Page): Promise<{ goOn: () => Promise<void> }> {
   await beforeKeepingWorker(page, `{
-    const { slice } = Blob.prototype;
+    const { estimate } = StorageManager.prototype;
     const goesOn = new Promise((resolve) => (new BroadcastChannel("go on").onmessage = resolve));
-    Blob.prototype.slice = function (...args) {
-      const part = slice.apply(this, args);
-      if (args[1] === 1) part.arrayBuffer = () => {
-        new BroadcastChannel("copying").postMessage("");
-        return goesOn;
-      };
-      return part;
+    StorageManager.prototype.estimate = async function () { // Asked before each original.
+      new BroadcastChannel("copying").postMessage("");
+      await goesOn;
+      return estimate.call(this);
     };
   }`);
   await page.reload();
@@ -1473,7 +1526,7 @@ test("New waits for a folder that is still being read", async ({ page }) => {
     const bytes = Uint8Array.from(atob(base64!), (letter) => letter.charCodeAt(0));
     const slow = { name: "slow.jpg", isFile: true, file: (resolve: (file: File) => void) => Object.assign(window, { finishReading: () => resolve(new File([bytes], "slow.jpg", { type: "image/jpeg" })) }) };
     const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow, getAsFile: () => null }] } });
     (window as unknown as { dropSlowly(): void }).dropSlowly = () => document.body.dispatchEvent(drop);
   }, [file!.buffer.toString("base64")]);
   await choose(page, await photos(page, 1, "first"));
@@ -1537,7 +1590,7 @@ test("New pressed once more while it waits goes on when everything is kept", asy
     let finishReading = () => {};
     const slow = { name: "slow", isDirectory: true, createReader: () => ({ readEntries: (resolve: (entries: []) => void) => (finishReading = () => resolve([])) }) };
     const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow, getAsFile: () => null }] } });
     document.body.dispatchEvent(drop);
     const pressNew = () => document.querySelector<HTMLElement>("#new-collage")!.click();
     pressNew();
@@ -2070,6 +2123,71 @@ for (const [where, breakIt] of [
     await expectPhotos(later, 1);
     await expect(later.locator("#kept-note")).toContainText("“New” leads to the others.");
   });
+
+test("a photo whose file never answers holds up nothing else, and is kept once it answers", async ({ page }) => {
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    const script = `{
+      const { slice } = Blob.prototype;
+      let isFirst = true;
+      Blob.prototype.slice = function (start, end) {
+        const part = slice.call(this, start, end);
+        if (isFirst && start === 0 && end === 1) { // Its first byte is read before the photo is kept.
+          isFirst = false;
+          const isBack = new Promise((resolve) => (new BroadcastChannel("the drive is back").onmessage = resolve));
+          part.arrayBuffer = () => isBack.then(() => Blob.prototype.arrayBuffer.call(part));
+        }
+        return part;
+      };
+    }`;
+    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replaceAll(/3e4|30000|30_000/g, "1000")}` });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#kept-note")).toContainText("1 photo couldn’t be kept in full, because the files can’t be read now.");
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 2 });
+  await page.evaluate(() => new BroadcastChannel("the drive is back").postMessage(""));
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+});
+
+test("while the files of several photos don't answer, the others and new changes are kept, and a collage file names those that it doesn't have in full", async ({ page }) => {
+  test.setTimeout(60_000); // The files get 15 seconds to answer.
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    const script = `{
+      const { slice } = Blob.prototype;
+      const silent = new Set();
+      Blob.prototype.slice = function (start, end) {
+        const part = slice.call(this, start, end);
+        if (start !== 0 || end !== 1) return part;
+        if (silent.size < 3) silent.add(this);
+        if (silent.has(this)) part.arrayBuffer = () => new Promise(() => {});
+        return part;
+      };
+    }`;
+    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replaceAll(/3e4|30000|30_000/g, "15000")}` });
+  });
+  await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
+  await page.reload();
+  await choose(page, await photos(page, 5));
+  await expect.poll(() => storedIds(page), { timeout: 10_000 }).toEqual({ collages: 1, pictures: 5, originals: 2 });
+  await setSlider(page, "Space between photos", 3);
+  const gap = Number(await page.getByRole("slider", { name: "Space between photos" }).inputValue());
+  await expect.poll(() => read(page, `JSON.parse(await (await ask(stores("collages").getAll()))[0].data.text()).choices.gap`)).toBe(gap);
+  await expect(page.locator("#keeping")).toHaveText("Keeping a copy…"); // They still have time.
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("3 photos couldn’t be kept in full, because the files can’t be read now.", { timeout: 20_000 });
+
+  await page.getByRole("button", { name: "Export" }).click();
+  const download = page.waitForEvent("download", { timeout: 15_000 }); // The person waited for them already.
+  await page.getByRole("button", { name: "Save as a file…" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because the files can’t be read now.");
+  await page.locator("#saving-result summary").click();
+  await expect(page.locator("#saving-result li")).toHaveCount(3);
+});
 
 test("a list with ids of another kind opens with the photos that are there", async ({ page }) => {
   await choose(page, await photos(page, 2));
@@ -3159,8 +3277,9 @@ for (const [width, height] of [[390, 844], [844, 390]] as const)
     await expect(next.locator("#kept-note")).toContainText("Your last collage is back.");
     await expect(next.locator("#photo-count")).toHaveText("12 photos", { timeout: 15_000 });
     await next.waitForTimeout(500);
-    const places = await next.evaluate(() => (window as unknown as { places: string[] }).places);
-    expect(places.length).toBeGreaterThan(3);
+    const placesSoFar = () => next.evaluate(() => (window as unknown as { places: string[] }).places);
+    await expect.poll(async () => (await placesSoFar()).length).toBeGreaterThan(3); // A Mac without a graphics card draws a few a second.
+    const places = await placesSoFar();
     expect([...new Set(places)]).toHaveLength(1);
   });
 
@@ -3866,8 +3985,9 @@ async function setSlider(page: Page, name: string, presses: number): Promise<voi
   for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowRight");
 }
 
+/** Without the messages that lie over the collage. */
 async function screenshotOf(page: Page): Promise<Buffer> {
-  return page.locator("#collage").screenshot();
+  return page.locator("#collage").screenshot({ style: "body * { visibility: hidden !important; } :is(#collage, #texts, #captions, #upper-captions) { visibility: visible !important; }" });
 }
 
 /** Part of the pixels that differ by more than 40 of 255. */
@@ -3952,7 +4072,7 @@ function storedNames(page: Page): Promise<string[]> {
 async function withShortMinute(page: Page, script = ""): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replace(/3e4|30000|30_000/, "1000")}` });
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replaceAll(/3e4|30000|30_000/g, "1000")}` });
   });
 }
 

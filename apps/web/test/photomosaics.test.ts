@@ -17,6 +17,7 @@ const photosIn = ({ photoIds }: CollageChoices) => photoIds.map((id) => library.
 
 /** Answers when told to. Without a mosaic from before, each request gets the photos one place further on. */
 class HeldWorker {
+  addEventListener() {}
   static all: HeldWorker[] = [];
   requests: PhotomosaicRequest[] = [];
   onmessage: ((event: { data: PhotomosaicAnswer | null }) => void) | undefined;
@@ -212,10 +213,24 @@ describe("photomosaics", () => {
 
   it("have their photos in their order when the worker fails, and can still be used", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { make, place, worker } = open();
+    const { mosaics, make, place, worker } = open();
     make(choices);
     worker().onerror!({ message: "no memory" });
     expect(make(choices)).toBe(true);
+    expect(mosaics.hasFailed(photosIn(choices), choices)).toBe(true);
+    expect(mosaics.toKeep(photosIn(choices), choices)).toBeUndefined(); // Else the next visit would only mend that order.
+    // Each time the person chooses the photo again, another is tried.
+    let next = choices;
+    for (let i = 0; i < 3; i++) {
+      next = { ...next, layout: { ...layout, known: mosaics.knownFor(photosIn(next), next) } };
+      expect(make(next)).toBe(false);
+      worker().onerror!({ message: "no memory" });
+    }
+    const last = { ...next, layout: { ...layout, known: mosaics.knownFor(photosIn(next), next) } };
+    expect(make(last)).toBe(false);
+    worker().answer();
+    expect(mosaics.hasFailed(photosIn(last), last)).toBe(false);
+    expect(mosaics.knownFor(photosIn(last), last)).toBe(last.layout.known);
     expect(new Set(place(choices)!.photoIds.slice(0, 40))).toEqual(new Set(choices.photoIds));
     expect(place(choices)!.tints).toBeUndefined();
   });
@@ -320,7 +335,7 @@ describe("photomosaics", () => {
   });
 
   it("are in their order when matching failed once, and the next change tries again", () => {
-    const { make, place, worker } = open();
+    const { mosaics, make, place, worker } = open();
     make(choices);
     worker().onmessage!({ data: null });
     expect(make(choices)).toBe(true);
@@ -329,6 +344,7 @@ describe("photomosaics", () => {
     expect(make(other)).toBe(false);
     worker().answer();
     expect(place(other)!.tints).toBeDefined();
+    expect(mosaics.hasFailed(photosIn(other), other)).toBe(false);
   });
 
   it("keep the cells of the others when photos can't be brought back", () => {

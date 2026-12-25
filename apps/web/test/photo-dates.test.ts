@@ -5,14 +5,20 @@ import { createPhotoDates } from "../src/photo-dates.ts";
 
 let asked: DateRequest[] = [];
 let answer: (answer: DateAnswer) => void;
+let fail: () => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
   asked = [];
   vi.stubGlobal("Worker", class {
+    addEventListener() {}
     set onmessage(listen: (event: { data: DateAnswer }) => void) {
       answer = (data) => listen({ data });
     }
+    set onerror(listen: () => void) {
+      fail = listen;
+    }
+    terminate(): void {}
     postMessage(request: DateRequest): void {
       asked.push(request);
     }
@@ -59,4 +65,32 @@ test("after a stop only what is underway is read, and the rest when it is wanted
   }
   expect(asked.map(({ photoId }) => photoId)).toEqual(ids);
   expect(onDates).toHaveBeenCalledOnce();
+});
+
+test("when they can't be read it ends, keeps what is known, and tries again only after a stop", () => {
+  const ids = Array.from({ length: 40 }, (_, i) => `${i}`);
+  const files = new Map(ids.map((id) => [id, new File([], id)]));
+  const onDates = vi.fn(() => dates.find(ids)); // As the list does, which must not go round and round.
+  const dates = createPhotoDates((id) => files.get(id)!, onDates);
+  dates.find(ids);
+  vi.runAllTimers();
+  answer({ photoId: "0", at: 5, isOfFile: false });
+  fail();
+  vi.runAllTimers();
+  expect(onDates).toHaveBeenCalledOnce();
+  expect([dates.isReading, dates.hasFailed]).toEqual([false, true]);
+  expect(dates.of("0")).toEqual({ at: 5, isOfFile: false });
+  expect(dates.of("1")).toBeUndefined();
+
+  dates.stop();
+  asked = [];
+  dates.find(ids);
+  vi.runAllTimers();
+  expect(dates.hasFailed).toBe(false);
+  for (let i = 0; i < 39; i++) {
+    answer({ photoId: asked[i]!.photoId, at: i, isOfFile: false });
+    vi.runAllTimers();
+  }
+  expect(asked.map(({ photoId }) => photoId)).toEqual(ids.slice(1));
+  expect(dates.isReading).toBe(false);
 });

@@ -1,13 +1,21 @@
 import type { SharperCopy } from "@quilto/renderer";
+import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
+import { noteFailures } from "./new-version.ts";
 import type { KeptCopy } from "./small-copies.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
 /** Each worker decodes one photo at a time and a 12 MP photo takes about 48 MB, so this caps memory too. */
 const MOST_WORKERS = 6;
+const MOST_WITH_LITTLE_MEMORY = 2;
 
 export interface CopyRequest extends PhotoRequest {
   readonly copy: SharperCopy;
 }
+
+/** The small copy comes right after the thumbnail. Without it, the photo would wait to be kept for good (#934). */
+const SMALL_COPY_WITHIN_MS = 30_000;
+/** After the page was about to go. Reading isn't refused in the very moment when that begins. */
+const LOOK_AFTER_MS = 300;
 
 /** Decodes photos off the main thread, for thumbnails and for sharper copies. Results come in any order. */
 export interface PhotoDecoder {
@@ -24,9 +32,12 @@ interface Waiting<Request> {
   onDecoded(decoded: DecodedPhoto): void;
 }
 
-/** `readKept` finds the small copy from an earlier import. Without it, all are made from the photos. */
-export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}, readKept?: (file: File) => Promise<KeptCopy | undefined>): PhotoDecoder {
-  const workerCount = Math.min(MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
+/**
+ * `readKept` finds the small copy from an earlier import. Without it, all are made from the photos. With `isLean`, few photos are decoded at once, and
+ * no larger than needed where the browser can.
+ */
+export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () => {}, readKept?: (file: File) => Promise<KeptCopy | undefined>, isLean = false): PhotoDecoder {
+  const workerCount = Math.min(isLean ? MOST_WITH_LITTLE_MEMORY : MOST_WORKERS, Math.max(1, navigator.hardwareConcurrency - 1));
   /** One worker stays free, so photos that are added now don't wait for a copy. */
   const mostCopiesAtOnce = Math.max(1, workerCount - 1);
   let waitingThumbnails: Waiting<PhotoRequest>[] = [];
@@ -36,9 +47,43 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   /** Request numbers. */
   const copiesUnderway = new Set<number>();
   const idleWorkers: Worker[] = [];
+  /** By photo id. */
+  const smallCopyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** What the workers are doing now. */
+  const requestsUnderway = new Set<PhotoRequest>();
+  /** Those of them that had begun when reading was refused, or could have been. When one fails, that says nothing about its file. */
+  const cutOff = new Set<PhotoRequest>();
+  /** What was cut off, to begin again. */
+  let toRepeat: (() => void)[] = [];
+  /** From when the page is about to go until its files can be read again. Nothing is begun meanwhile. */
+  let isPaused = false;
+  let pauseCount = 0;
+  let lookTimer: ReturnType<typeof setTimeout> | undefined;
+  function pause(): void {
+    clearTimeout(lookTimer);
+    isPaused = true;
+    pauseCount++;
+    for (const request of requestsUnderway) cutOff.add(request);
+  }
+  async function goOnWhenReadable(): Promise<void> {
+    const pauseNumber = pauseCount;
+    await untilFilesCanBeRead();
+    if (pauseNumber !== pauseCount || !isPaused) return; // Meanwhile it was about to go once more.
+    isPaused = false;
+    const repeated = toRepeat;
+    toRepeat = [];
+    for (const decode of repeated) decode();
+    decodeWaiting();
+  }
+  function pauseForNow(): void {
+    pause();
+    lookTimer = setTimeout(goOnWhenReadable, LOOK_AFTER_MS);
+  }
+  addEventListener("pagehide", pause);
+  addEventListener("pageshow", () => isPaused && void goOnWhenReadable());
 
   function decodeWaiting(): void {
-    while (thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
+    while (!isPaused && thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
       const thumbnail = waitingThumbnails.shift();
       const copy = thumbnail || copiesUnderway.size === mostCopiesAtOnce ? undefined : waitingCopies.shift();
       if (thumbnail) {
@@ -60,23 +105,50 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   }
 
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
-    const worker = idleWorkers.pop() ?? new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" });
-    const finish = (decoded: DecodedPhoto) => {
+    const worker = idleWorkers.pop() ?? noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" }));
+    requestsUnderway.add(request);
+    addEventListener("beforeunload", pauseForNow); // Only now, because Firefox may keep no page for Back that has one.
+    const finish = async (decoded: DecodedPhoto) => {
+      // Before that is known, its place stays taken.
+      if (!decoded.bitmap && !cutOff.has(request) && (await isReadingRefused())) pauseForNow();
+      requestsUnderway.delete(request);
+      if (requestsUnderway.size === 0) removeEventListener("beforeunload", pauseForNow);
+      if (cutOff.delete(request) && !decoded.bitmap) {
+        const again = () => decodeNow(request, onDecoded);
+        if (isPaused) toRepeat.push(again);
+        else again();
+        return;
+      }
       onDecoded(decoded);
       decodeWaiting();
     };
+    let hasSmallCopy = false; // One from an earlier import comes before the thumbnail.
     worker.onmessage = ({ data }: MessageEvent<DecodedPhoto | SmallCopy>) => {
-      if ("small" in data) return onSmallCopy(data);
+      const { photoId } = data;
+      if ("small" in data) {
+        clearTimeout(smallCopyTimers.get(photoId));
+        smallCopyTimers.delete(photoId);
+        hasSmallCopy ||= photoId === request.photoId; // It can be of the photo before.
+        return onSmallCopy(data);
+      }
       idleWorkers.push(worker);
-      finish(data);
+      if (data.bitmap && data.sample && !hasSmallCopy) {
+        const { width, height, sample } = data;
+        clearTimeout(smallCopyTimers.get(photoId));
+        smallCopyTimers.set(photoId, setTimeout(() => {
+          smallCopyTimers.delete(photoId);
+          onSmallCopy({ photoId, small: undefined, width, height, sample, facePicture: undefined, wasKept: false });
+        }, SMALL_COPY_WITHIN_MS));
+      }
+      void finish(data);
     };
     // A worker that crashed or failed to start never answers again, so it isn't reused.
     worker.onerror = () => {
       worker.terminate();
-      finish({ photoId: request.photoId, bitmap: null });
+      void finish({ photoId: request.photoId, bitmap: null });
     };
-    if (request.copy || !readKept) worker.postMessage(request);
-    else void readKept(request.file).then((kept) => worker.postMessage({ ...request, kept } satisfies PhotoRequest));
+    if (request.copy || !readKept) worker.postMessage({ ...request, isLean } satisfies PhotoRequest);
+    else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept, isLean } satisfies PhotoRequest));
   }
 
   return {

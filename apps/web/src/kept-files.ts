@@ -1,4 +1,4 @@
-import { KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, readPicture } from "./kept-collage.ts";
+import { formatFor, readPicture } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
 
 // Everything about a collage goes into the database as files. Values that are removed from a database can stay readable in
@@ -18,7 +18,7 @@ export interface PackedCollage {
 
 export function packCollage({ format: _, changedAt, ...data }: KeptCollage, isWebKit: boolean): PackedCollage {
   const text = JSON.stringify(data);
-  return { format: isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT, changedAt, data: (isWebKit ? new TextEncoder().encode(text) : new Blob([text])) as PackedCollage["data"] };
+  return { format: formatFor(data.choices, isWebKit), changedAt, data: (isWebKit ? new TextEncoder().encode(text) : new Blob([text])) as PackedCollage["data"] };
 }
 
 /** For `readCollage`. What is broken is left out. Throws when the file can't be read now, which can be over next time. */

@@ -1,11 +1,15 @@
+import { noteFailures } from "./new-version.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
+import { pictureSize } from "./picture.ts";
 import type { Picture, PictureChoices, PictureFormat } from "./picture.ts";
 import { problemOf } from "./picture-problem.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
+import { hasLittleMemory } from "./saving-memory.ts";
+import type { savingMemory } from "./saving-memory.ts";
 import { captionsAsText } from "./captions.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadedFontFiles } from "./text-fonts.ts";
@@ -24,13 +28,39 @@ export interface FinishedPicture extends TakenPicture {
 /** Then the private files of this page are safe from other tabs. */
 export const areFilesHeld = holdPictureFiles();
 
-/** Draws the picture in a worker, for a file with this name. Call `release` when nobody needs its file any more. */
-export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, name: string, onProgress: (part: number) => void): PictureSaving {
+/** Once a save here ends for an unknown reason, the next ones take the least. */
+let memory: keyof typeof savingMemory = hasLittleMemory() ? "little" : "usual";
+
+/**
+ * Draws the picture in a worker, for a file with this name. Call `release` when nobody needs its file any more. When that ends for an unknown
+ * reason, it is tried once more with the least memory, after `onTryAgain`.
+ */
+export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, name: string, onProgress: (part: number) => void, onTryAgain = () => {}): PictureSaving {
+  let saving = drawInWorker(picture, choices, dpi, name, onProgress);
+  const result = saving.result.then(async (first) => {
+    if (first.kind !== "unknown" || !first.hasStarted || memory === "least") return first;
+    memory = "least";
+    onTryAgain();
+    saving = drawInWorker(picture, choices, dpi, name, onProgress);
+    const second = await saving.result;
+    return second.kind === "unknown" ? { ...second, reason: `${first.reason}\n${second.reason}` } : second;
+  });
+  return { result, cancel: () => saving.cancel() };
+}
+
+function drawInWorker(picture: Picture, choices: PictureChoices, dpi: number, name: string, onProgress: (part: number) => void): PictureSaving {
   /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
   const stopping = new AbortController();
   const fileName = newPictureName();
-  const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
+  const worker = noteFailures(new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" }));
   let stopTiles = () => {};
+  let progress: number | undefined;
+  const { width, height } = pictureSize(picture.collage, choices.scale);
+  const what = `${width} × ${height} ${choices.format}, ${picture.photos.length} photos, ${memory} memory`;
+  const unknown = (reason: string): PictureProblem => ({
+    kind: "unknown", hasStarted: progress !== undefined, reason: `${what}, ${progress === undefined ? "before it started" : `at ${Math.floor(progress * 100)}%`}: ${reason}`,
+  });
+  const problemHere = (problem: PictureProblem) => (problem.kind === "unknown" ? unknown(problem.reason) : problem);
   const stopWorker = () => {
     worker.terminate();
     stopTiles();
@@ -43,15 +73,15 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     };
     worker.onmessage = ({ data }: MessageEvent<PictureNews>) => {
       if (stopping.signal.aborted) return;
-      if ("progress" in data) onProgress(data.progress);
+      if ("progress" in data) onProgress((progress = data.progress));
       else if ("tilesPort" in data) stopTiles = drawTilesFor(data.tilesPort);
       else if ("file" in data) {
         stopWorker();
-        void take(data.file).then(finish, () => finish({ kind: "unknown" }));
-      } else finish(data.problem);
+        void take(data.file).then(finish, (error: unknown) => finish(problemHere(problemOf(error))));
+      } else finish(problemHere(data.problem));
     };
-    worker.onerror = () => { // It crashed or did not start.
-      finish({ kind: "unknown" });
+    worker.onerror = ({ message }) => { // It crashed or did not start.
+      finish(unknown(message || "The worker stopped"));
       stopping.abort();
       void removePicture(fileName);
     };
@@ -60,7 +90,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
     return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
-  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
+  const request: PictureRequest = { picture, ...choices, dpi, memory, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
   void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
   return {
     result,
