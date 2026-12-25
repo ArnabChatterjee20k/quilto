@@ -18,6 +18,7 @@ import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
 import { isLostOnBackground } from "./unreadable-texts.ts";
 import { captionsAsText } from "./captions.ts";
+import { wordsOnStickers } from "./sticker-drawing.ts";
 import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 
@@ -304,7 +305,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       return;
     }
     const factor = pictureScales[choices.scale](picture.collage.canvas);
-    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture)]);
+    const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
     const stopsBefore = collage.graphicsStops;
     const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), pictureName(collage.size, choices.scale, factor, picture.texts, new Date()), showPart);
     const writing = new AbortController();

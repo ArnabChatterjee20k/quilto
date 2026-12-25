@@ -263,14 +263,14 @@ const roomOf = ({ width, size }: CollageText) => Math.round(((width / size) * EM
 /** Everything that decides where its letters are. Loaded fonts change it too. */
 const shapeOf = (text: CollageText) => JSON.stringify([text.words, text.font, roomOf(text), loadedFileCount()]);
 
-function kept<T>(all: Map<string, T>, key: string, make: () => T): T {
+export function kept<T>(all: Map<string, T>, key: string, make: () => T, most = MOST_KEPT): T {
   const known = all.get(key);
   if (known) {
     all.delete(key); // Moves to the end, so what is still used isn't the oldest.
     all.set(key, known);
     return known;
   }
-  if (all.size >= MOST_KEPT) all.delete(all.keys().next().value!);
+  if (all.size >= most) all.delete(all.keys().next().value!);
   const made = make();
   all.set(key, made);
   return made;

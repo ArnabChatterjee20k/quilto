@@ -355,6 +355,7 @@
       <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
       <ui-segmented-control-item value="settings">Settings</ui-segmented-control-item>
       <ui-segmented-control-item value="text">Text</ui-segmented-control-item>
+      <ui-segmented-control-item value="stickers">Stickers</ui-segmented-control-item>
     </ui-segmented-control>
 
     <section id="presets" aria-labelledby="presets-title">
@@ -885,6 +886,14 @@
             </ui-segmented-control>
             <p id="caption-hidden" class="note" hidden></p>
           </div>
+          <details id="caption-look" hidden>
+            <summary>Look of all captions</summary>
+            <ui-segmented-control id="caption-place" class="tabs" aria-label="Place of all captions" default-value="photo">
+              <ui-segmented-control-item value="photo">On the photo</ui-segmented-control-item>
+              <ui-segmented-control-item value="under">Under the photo</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-segmented-control id="caption-font" class="tiles" aria-label="Font of all captions" default-value="montserrat"></ui-segmented-control>
+          </details>
           <div id="text-list" role="group" aria-label="Texts on the collage" hidden></div>
           <div id="text-controls" hidden>
             <div id="text-typing">
@@ -939,9 +948,67 @@
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
+            <div class="row" id="text-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
+            </div>
           </div>
           <button type="button" id="add-title">Add title</button>
           <button type="button" id="add-text">Add text</button>
+        </div>
+      </details>
+      <details name="settings" id="sticker-section">
+        <summary><span>Stickers</span><span class="summary"><span id="sticker-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="sticker-group" class="tabs" aria-label="Kind of stickers"></ui-segmented-control>
+          <p id="stickers-full" class="note" hidden>There is no room for more: 100 stickers are on this collage.</p>
+          <div id="sticker-drawings" role="group" aria-label="Stickers to add"></div>
+          <div id="sticker-controls" role="group" aria-label="Selected sticker" hidden>
+            <div id="sticker-writing" hidden>
+              <label for="sticker-words">Words on it</label>
+              <div id="sticker-typing">
+                <input type="text" id="sticker-words" dir="auto" autocomplete="off" enterkeyhint="done" placeholder="Your words">
+                <button type="button" id="stop-writing" class="primary">Done</button>
+              </div>
+              <ui-segmented-control id="sticker-font" class="tiles" aria-label="Font of the words" hidden></ui-segmented-control>
+            </div>
+            <div class="swatch-group">
+              <h2>Color</h2>
+              <div id="sticker-colors" class="swatches" role="radiogroup" aria-label="Sticker colors">
+                <label title="Your own color"><input type="color" aria-label="Your own color" /><i></i></label>
+              </div>
+            </div>
+            <div class="row">
+              <label><ui-checkbox id="sticker-edge"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>White edge</label>
+              <button type="button" id="mirror-sticker" aria-pressed="false">Mirror</button>
+            </div>
+            <div class="row" id="sticker-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
+            </div>
+            <ui-slider id="sticker-size" min="2" max="60" step="0.5" default-value="20">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Sticker size"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="sticker-angle" min="-180" max="180" default-value="0">
+              <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Sticker angle"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+          </div>
+          <div id="sticker-list" hidden>
+            <h2>On the collage</h2>
+            <div role="group" aria-label="Stickers on the collage"></div>
+          </div>
         </div>
       </details>
       <p id="keeping-where"></p>

@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TextFont, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
@@ -13,6 +13,14 @@ export interface PhotoCaption {
   readonly words: string;
   /** Only when the person chose one, which then wins over faces. */
   readonly side?: CaptionSide;
+}
+
+/** How all captions look. */
+export interface CaptionLook {
+  /** Until the person chooses, they are under photos with a frame of paper, and on the others. */
+  readonly place?: "photo" | "under";
+  /** Until the person chooses, it is that of the title. */
+  readonly font?: TextFont;
 }
 
 /** Everything the person decided about the collage: what undo and redo step through. */
@@ -64,10 +72,14 @@ export interface CollageChoices {
   readonly ownAdjustments: Readonly<Record<string, PhotoAdjustments>>;
   /** One line of words by photo id, for photos that have one. Its place follows from the photo's, so it goes along to every layout, size and look. */
   readonly captions: Readonly<Record<string, PhotoCaption>>;
+  /** Presets and Shuffle leave it alone. Null in a collage with captions from before there was this choice, whose captions stay as they were. */
+  readonly captionLook: CaptionLook | null;
   /** Whole, also when it was made from the photos, so it stays the same when they change. */
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
   readonly texts: readonly CollageText[];
+  /** Between the photos and the texts, the last one over the others. Layouts, presets and Shuffle leave them alone, too. */
+  readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
 }
@@ -172,8 +184,10 @@ export const startingChoices: CollageChoices = {
   adjustments: noAdjustments,
   ownAdjustments: {},
   captions: {},
+  captionLook: {},
   background: solid("#ffffff"),
   texts: [],
+  stickers: [],
   presetId: "gallery",
 };
 
@@ -183,9 +197,9 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
 
 const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout, isFreeform, gap, margin, corners, photoStyle, background];
 
-/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text on it. */
-export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts"> {
-  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts };
+/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
+export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
+  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
 }
 
 /** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
@@ -320,6 +334,11 @@ function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSi
   return [title, canvas, (marginFor(choices) * canvas.width) / 1000];
 }
 
+/** The texts in the order in which a collage is named after them: its title, then the largest, and of equal ones the upper. Which one is in front doesn't count. */
+export function textsForName(texts: readonly CollageText[]): readonly CollageText[] {
+  return texts.toSorted((a, b) => Number(b.titleAt !== undefined) - Number(a.titleAt !== undefined) || b.size - a.size || a.y - b.y || (a.id < b.id ? -1 : 1));
+}
+
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 
 /** The texts as they are drawn: a title follows the size, the margin and the background, and words are whole. The same list until one looks different. */
@@ -423,6 +442,11 @@ export function withCrop(crops: CollageChoices["crops"], photoId: string, crop: 
   if (isUsual ? !before : before?.zoom === crop.zoom && before.x === crop.x && before.y === crop.y) return crops;
   const { [photoId]: _, ...others } = crops;
   return isUsual ? others : { ...others, [photoId]: crop };
+}
+
+/** Whether captions go under photos that have the shape for it. */
+export function captionsGoUnder({ captionLook, photoStyle }: Pick<CollageChoices, "captionLook" | "photoStyle">): boolean {
+  return captionLook !== null && (captionLook.place ?? (photoStyle.frame?.kind === "paper" ? "under" : "photo")) === "under";
 }
 
 /** The captions with this one, or without the photo's own when there is nothing to read in it. The same object if nothing changes. */

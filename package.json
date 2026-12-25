@@ -4,6 +4,6 @@
   "type": "module",
   "workspaces": ["packages/*", "apps/*"],
   "engines": { "node": ">=22.18" },
-  "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "vitest run", "build:imaging": "node crates/build-wasm.ts imaging", "build:faces": "node crates/build-wasm.ts faces" },
-  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^5.9.0", "vitest": "^5.1.2" }
+  "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "vitest run", "build:imaging": "node crates/build-wasm.ts imaging", "build:faces": "node crates/build-wasm.ts faces", "build:stickers": "node packages/engine/drawings/build.ts" },
+  "devDependencies": { "@types/node": "^24.0.0", "paper": "0.12.18", "typescript": "^5.9.0", "vitest": "^5.1.2" }
 }

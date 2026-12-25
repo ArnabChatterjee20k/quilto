@@ -1,6 +1,7 @@
 import type { Background, CollageText, Point } from "@quilto/engine";
 import { clearestOn, colorsOf, contrast, INK, READABLE_CONTRAST, WHITE } from "./background-choices.ts";
 import type { Picture } from "./picture.ts";
+import { stickerFrame } from "./sticker-drawing.ts";
 import type { TextFrame, WordFrame } from "./text-drawing.ts";
 
 /** Points across and down a frame that are looked at. */
@@ -10,25 +11,31 @@ const MOST_ON_BACKGROUND = 0.25;
 
 /**
  * Whether letters have nearly the color of the background that they are on. `words` is where each word is.
- * Only what is certain counts: not on a photo, not on a background that is a photo, and only when no color of a gradient makes them clear.
+ * Only what is certain counts: not on a photo or a sticker, not on a background that is a photo, and only when no color of a gradient makes them clear.
  */
-export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles }: Pick<Picture, "collage" | "placements" | "angles">): boolean {
+export function isLostOnBackground({ color, backing }: CollageText, words: readonly WordFrame[], { collage, placements, angles, stickers }: Pick<Picture, "collage" | "placements" | "angles" | "stickers">): boolean {
   const { background, canvas } = collage;
   const behind = "kind" in background ? knownColors(background) : [background];
   if (backing.kind !== "none" || behind.length === 0 || behind.some((one) => contrast(color, one) >= READABLE_CONTRAST)) return false;
+  const onStickers = stickers.map((sticker) => stickerFrame(sticker, canvas));
   let [seen, beside] = [0, 0];
   for (const word of words)
     for (const { x, y } of word.hasEmoji ? [] : pointsOn(word)) {
       if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) continue; // Cut off, which is said by itself.
       seen += word.width;
-      if (!isOnPhoto(x, y, placements, angles)) beside += word.width;
+      if (!isOnPhoto(x, y, placements, angles) && !onStickers.some((frame) => isIn(frame, x, y))) beside += word.width;
     }
   return beside > seen * MOST_ON_BACKGROUND;
 }
 
 /** Which part of a frame has no photo behind it, from 0 to 1. */
-export function partBesidePhotos(frame: TextFrame, placements: Picture["placements"], angles: Picture["angles"]): number {
-  return pointsOn(frame).filter(({ x, y }) => !isOnPhoto(x, y, placements, angles)).length / (ACROSS * DOWN);
+export function partBesidePhotos(frame: TextFrame, placements: ArrayLike<number>, angles: ArrayLike<number> | undefined): number {
+  return partWhere(frame, ({ x, y }) => !isOnPhoto(x, y, placements, angles));
+}
+
+/** Which part of a frame is on places like this, from 0 to 1. */
+export function partWhere(frame: TextFrame, isThere: (point: Point) => boolean): number {
+  return pointsOn(frame).filter(isThere).length / (ACROSS * DOWN);
 }
 
 function pointsOn(frame: TextFrame): readonly Point[] {
@@ -55,13 +62,20 @@ export function lookWhereItLands(last: Pick<CollageText, "color" | "backing">, i
 }
 
 /** The corners that an outline cuts off count as the photo's. */
-function isOnPhoto(x: number, y: number, placements: Picture["placements"], angles: Picture["angles"]): boolean {
+export function isOnPhoto(x: number, y: number, placements: ArrayLike<number>, angles: ArrayLike<number> | undefined): boolean {
   for (let i = 0; i * 4 < placements.length; i++) {
     const [left, top, width, height] = [placements[i * 4]!, placements[i * 4 + 1]!, placements[i * 4 + 2]!, placements[i * 4 + 3]!];
-    const from = turned(x - left - width / 2, y - top - height / 2, -(angles?.[i] ?? 0));
-    if (Math.abs(from.x) <= width / 2 && Math.abs(from.y) <= height / 2) return true;
+    // Most of a thousand photos are far away, whatever their angle.
+    const reach = (width + height) / 2;
+    if (Math.abs(x - left - width / 2) > reach || Math.abs(y - top - height / 2) > reach) continue;
+    if (isIn({ x: left + width / 2, y: top + height / 2, width, height, angle: angles?.[i] ?? 0 }, x, y)) return true;
   }
   return false;
+}
+
+export function isIn(frame: TextFrame, x: number, y: number): boolean {
+  const from = turned(x - frame.x, y - frame.y, -frame.angle);
+  return Math.abs(from.x) <= frame.width / 2 && Math.abs(from.y) <= frame.height / 2;
 }
 
 function turned(x: number, y: number, degrees: number): { x: number; y: number } {
