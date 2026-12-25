@@ -131,12 +131,12 @@ test("nothing of a collage is left when opening it is canceled", async ({ page }
   const file = await saveFile(page);
   await deleteAll(page);
   await page.evaluate(() => {
-    const slice = Blob.prototype.slice;
+    const { postMessage } = Worker.prototype;
     let count = 0;
-    Blob.prototype.slice = function (...range) { // The third photo takes its time.
-      const part = slice.apply(this, range);
-      if (++count > 5) part.arrayBuffer = () => new Promise((resolve) => Object.assign(window, { goOn: () => resolve(slice.apply(this, range).arrayBuffer()) }));
-      return part;
+    Worker.prototype.postMessage = function (message: { task: string; part?: Blob }, ...others: []) { // The third photo takes its time.
+      const send = () => postMessage.call(this, message, ...others);
+      if (message.task === "tell part" && message.part && ++count > 5) Object.assign(window, { goOn: send });
+      else send();
     };
   });
   await page.locator("#choose-collage-file").setInputFiles(file);
@@ -158,13 +158,11 @@ test("nothing of a collage is left when Cancel is pressed while its last photo i
   await page.evaluate(() => {
     const slice = Blob.prototype.slice;
     Blob.prototype.slice = function (start, end) {
-      const part = slice.call(this, start, end);
-      if (this instanceof File && end === this.size) part.arrayBuffer = () => {
+      if (this instanceof File && end === this.size) {
         document.querySelector<HTMLElement>("#stop-opening-file")!.click();
         Object.assign(window, { wasCanceled: true });
-        return slice.call(this, start, end).arrayBuffer();
-      };
-      return part;
+      }
+      return slice.call(this, start, end);
     };
   });
   await page.locator("#choose-collage-file").setInputFiles(file);
