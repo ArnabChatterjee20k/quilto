@@ -1,6 +1,6 @@
 import { isSame, placeLayout } from "@quilto/engine";
 import type { Photo, TilePlacements, TitleRoom } from "@quilto/engine";
-import { canvasOf, collageFrom, drawnLayout, gapFor, photomosaicIn, titleIn } from "./collage-choices.ts";
+import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titleIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 import type { Photomosaics } from "./photomosaics.ts";
@@ -45,6 +45,7 @@ export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open"
       };
     },
     open(choices, places) {
+      noteOpened(choices, places?.titleRoom);
       if (places?.mosaic) mosaics?.open(choices, places.mosaic);
       opened = places && !places.mosaic ? { choices, photoIds: new Set(choices.photoIds), places, isOlder: false } : undefined;
     },

@@ -1,11 +1,11 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
-import { coloredTitle, placeTitle } from "./title-strip.ts";
+import { coloredTitle, noteOpenedTitle, placeTitle } from "./title-strip.ts";
 import type { PlacedTitle } from "./title-strip.ts";
 
 export interface PhotoCaption {
@@ -302,10 +302,21 @@ function withFirst(photoIds: readonly string[], first: readonly string[]): reado
 
 /** The title in its strip, if there is one. */
 export function titleIn(choices: CollageChoices): PlacedTitle | undefined {
+  const strip = stripOf(choices);
+  return strip && placeTitle(...strip);
+}
+
+/** Call it with a collage that was kept, before its title is placed. `titleRoom` is what its photos left free, if that is known. */
+export function noteOpened(choices: CollageChoices, titleRoom: TitleRoom | undefined): void {
+  const strip = stripOf(choices);
+  if (strip) noteOpenedTitle(...strip, titleRoom);
+}
+
+function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSize, margin: number] | undefined {
   const title = choices.texts.find(({ titleAt }) => titleAt);
   if (!title) return undefined;
   const canvas = canvasOf(choices.size);
-  return placeTitle(title, canvas, (marginFor(choices) * canvas.width) / 1000);
+  return [title, canvas, (marginFor(choices) * canvas.width) / 1000];
 }
 
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
