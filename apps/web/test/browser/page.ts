@@ -831,6 +831,21 @@ checks["zz at 2"] = async () => {
   }
   throw new Error(out.join("\n     "));
 };
+checks["yy tiles"] = async () => {
+  const out: string[] = [];
+  const named = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+    let [l, t, r, m, n, most] = [1e9, 1e9, -1, -1, 0, 0]; let first = -1;
+    for (let i = 0; i < a.length; i += 4) { const d = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(a[i + c]! - b[i + c]!))); if (d <= 8) continue; const x = (i / 4) % 2400, y = Math.floor(i / 9600); if (x >= 2040) { n++; if (d > most) { most = d; first = i / 4; } l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); m = Math.max(m, y); } }
+    return `${n} over 8 right of 2040, most ${most}, in ${l},${t} to ${r},${m}${first < 0 ? "" : `, ${first % 2400},${Math.floor(first / 2400)}: ${lines4(a, 2400, first)} / ${lines4(b, 2400, first)}`}`;
+  };
+  for (const [name, free] of [["a print", false], ["a shadow", true]] as const) for (const cropped of [true, false]) {
+    const base = await (free ? freeformPicture : pictureOf)({ cornerRadius: 40, gap: 13.3, photoStyle: styles[name]!, ...(free ? {} : { layout: { kind: "grid", columns: 3 } }) } as Partial<Collage>);
+    const picture = { ...base, crops: cropped ? chosenCrops : [] };
+    const [whole, banded, again, shown] = [premultiplied(await drawn(picture, 2)), premultiplied(await drawn(picture, 2, 2400 * 700)), premultiplied(await drawn(picture, 2, 2400 * 700)), premultiplied(await preview(picture, 2))];
+    out.push(`${name} cropped ${cropped}: bands and whole ${named(banded, whole)}\n       bands twice ${named(banded, again)}\n       whole and screen ${named(whole, shown)}\n       bands and screen ${named(banded, shown)}`);
+  }
+  throw new Error(out.join("\n     "));
+};
 checks["zz borders"] = async () => {
   const out: string[] = [];
   const bordered = await borderedPhotos;
