@@ -1,28 +1,33 @@
+import { neededPart } from "./photo-zoom.ts";
+import type { NeededPart, Size, Zoom } from "./photo-zoom.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 
-/** Asks for a photo as large as fits in `width` by `height` pixels. */
+/** Asks for what shows of a photo in an area, sharp. */
 export interface LookRequest {
   readonly photoId: string;
   readonly file: File;
-  readonly width: number;
-  readonly height: number;
+  /** In pixels of the screen. */
+  readonly area: Size;
+  readonly zoom: Zoom;
 }
 
-/** Without a bitmap when the file can't be read. */
-export interface LargePhoto extends Omit<LookRequest, "file"> {
-  readonly bitmap: ImageBitmap | null;
+export interface LargePhoto {
+  readonly photoId: string;
+  /** Missing when the file can't be read. */
+  readonly read?: { readonly bitmap: ImageBitmap; readonly part: NeededPart; readonly original: Size };
 }
 
-addEventListener("message", async ({ data: { photoId, file, width, height } }: MessageEvent<LookRequest>) => {
+addEventListener("message", async ({ data: { photoId, file, area, zoom } }: MessageEvent<LookRequest>) => {
   let original: ImageBitmap | undefined;
   try {
     original = await createImageBitmap(file);
-    const scale = Math.min(1, width / original.width, height / original.height); // Never larger than it is.
-    const side = (length: number) => Math.max(1, Math.round(length * scale));
-    const bitmap = await copyForGraphicsCard(original, { x: 0, y: 0, width: original.width, height: original.height }, side(original.width), side(original.height));
-    postMessage({ photoId, width, height, bitmap } satisfies LargePhoto, { transfer: [bitmap] });
+    const size: Size = { width: original.width, height: original.height };
+    const part = neededPart(size, area, zoom);
+    const side = (length: number) => Math.max(1, Math.round(length * part.scale));
+    const bitmap = await copyForGraphicsCard(original, part, side(part.width), side(part.height));
+    postMessage({ photoId, read: { bitmap, part, original: size } } satisfies LargePhoto, { transfer: [bitmap] });
   } catch {
-    postMessage({ photoId, width, height, bitmap: null } satisfies LargePhoto);
+    postMessage({ photoId } satisfies LargePhoto);
   } finally {
     original?.close();
   }
