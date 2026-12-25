@@ -1333,6 +1333,75 @@ test("a text that nobody has moved makes room for other texts while it grows, an
   expect(covers(grown)).toBe(true);
 });
 
+test("a text that nobody has moved goes out of the way of one that is put below the photos or back on them", async ({ page }) => {
+  test.slow();
+  const letGo = async () => {
+    await page.keyboard.press("Escape"); // Ends the typing.
+    await page.keyboard.press("Escape");
+  };
+  await page.locator("#size-section > summary").click();
+  await page.getByRole("radio", { name: "Banner 2:1", exact: true }).click();
+  await startTitle(page);
+  await page.keyboard.type("Mira turns 40");
+  await addText(page, "With Lena and Jonas");
+  await page.getByRole("radio", { name: "On the photos" }).click();
+  await page.keyboard.press("Escape");
+  const other = await ringOf(page, "With Lena and Jonas");
+  await page.locator("#add-text").click();
+  for (const line of ["Saturday 14 March, 7 pm", "Garden house, Lime Road 4", "Bring an umbrella", "and a cake"]) {
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+  }
+  await page.keyboard.press("Backspace");
+  await letGo();
+  const covers = (one: Ring, two: Ring) => Math.abs(one.x - two.x) < (one.width + two.width) / 2 - 1 && Math.abs(one.y - two.y) < (one.height + two.height) / 2 - 1;
+  const both = async () => [await ringOf(page, "Saturday"), await ringOf(page, "With Lena and Jonas")] as const;
+  const choose = async (place: string) => {
+    await page.locator("#text-list button", { hasText: "Saturday" }).click();
+    await page.getByRole("radio", { name: place, exact: true }).click();
+    await nextFrame(page);
+    await page.keyboard.press("Escape");
+  };
+
+  for (const place of ["Bottom", "On the photos", "Top", "On the photos", "Bottom"]) {
+    await choose(place);
+    expect(covers(...(await both())), place).toBe(false);
+  }
+  for (let i = 0; i < 5; i++) await page.locator("#undo").click(); // Each was one step.
+  await nextFrame(page);
+  expect(await ringOf(page, "With Lena and Jonas")).toEqual(other);
+
+  // Also while the one below the photos grows, and it comes back with the lines gone.
+  await page.locator("#undo").click();
+  await page.locator("#add-text").click();
+  await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+  await page.locator("#text-words").focus();
+  await page.keyboard.type("7 pm");
+  await nextFrame(page);
+  await page.keyboard.type("\nGarden house\nBring an umbrella\nand a cake");
+  await nextFrame(page);
+  await letGo();
+  const [grown, away] = [await ringOf(page, "7 pm"), await ringOf(page, "With Lena and Jonas")];
+  expect(covers(grown, away)).toBe(false);
+  expect(away.y).toBeLessThan(other.y);
+  await page.locator("#undo").click();
+  await nextFrame(page);
+  expect(await ringOf(page, "With Lena and Jonas")).toEqual(other);
+
+  // One that a person put somewhere stays there.
+  await page.locator("#text-list button", { hasText: "With Lena" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  const put = await ring(page);
+  await page.keyboard.press("Escape");
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Saturday\n\n\n7 pm");
+  await letGo();
+  await choose("Bottom");
+  expect((await ringOf(page, "With Lena and Jonas")).y).toBeCloseTo(put.y, 0);
+});
+
 test("in Freeform, no title moves a photo", async ({ page }) => {
   await startTitle(page);
   await page.keyboard.type("Mira & Jonas");
