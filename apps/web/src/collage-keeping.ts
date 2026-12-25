@@ -119,9 +119,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let lastChangeAt = -Infinity;
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
-  let onCopied = (_copied: CopiedCollage) => {};
   /** Until the worker tells the next id, thumbnails are of the collage that was left. The photos of both can have the same ids. */
   let isLettingGo = false;
+  let onCopied = (_copied: CopiedCollage) => {};
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
