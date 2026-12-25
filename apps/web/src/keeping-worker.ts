@@ -3,12 +3,12 @@ import { MOST_ORIGINAL_BYTES, packCollageFile, readCollageFile, UnusableFile } f
 import type { CollageInFile, FileProblem } from "./collage-file.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { textsForName, withoutPhotos } from "./collage-choices.ts";
-import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
 import { isDate, KEPT_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
 import type { LeftChoices } from "./left-choices.ts";
+import { canRead, canReadSoon, createFileChecks } from "./silent-files.ts";
 import { openCopy } from "./small-copies.ts";
 
 export type KeepingRequest =
@@ -232,6 +232,8 @@ let writeFacesAt = 0;
 const onlyStored = new Set<string>();
 /** Originals that can't be read any more. */
 const lost = new Set<string>();
+/** For the originals that aren't stored yet. */
+const checks = createFileChecks(() => void work());
 /** Originals that could not be read back. They come last, so one of them doesn't hold up the others. */
 const notReadBack = new Set<string>();
 let needed: ReadonlySet<string> = new Set();
@@ -952,10 +954,13 @@ async function doNext(): Promise<boolean> {
     lookIn = hasNoRoom ? lookForRoomAt - Date.now() : 0;
   }
   if (nextId !== undefined && !hasNoRoom && quietIn <= 0) {
-    await keepOriginal(nextId);
-    return true;
+    const id = readableOriginal();
+    if (id !== undefined) {
+      await keepOriginal(id);
+      return true;
+    }
   }
-  const wakeIn = Math.min(lookIn, withoutFaces.size > 0 ? writeFacesAt - Date.now() : Infinity, nextId === undefined || hasNoRoom ? Infinity : quietIn, ...[...removeAt.values()].map((at) => at - Date.now()));
+  const wakeIn = Math.min(lookIn, withoutFaces.size > 0 ? writeFacesAt - Date.now() : Infinity, nextId === undefined || hasNoRoom || quietIn <= 0 ? Infinity : quietIn, ...[...removeAt.values()].map((at) => at - Date.now()));
   if (wakeIn < Infinity) wakeTimer = setTimeout(work, Math.max(0, wakeIn));
   return false;
 }
@@ -986,7 +991,23 @@ async function writeFaces(): Promise<void> {
 function* waitingOriginals(): Generator<string, undefined> {
   if (isClosing) return;
   for (const isAgain of [false, true])
-    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && !lost.has(id) && known.get(id)?.file) yield id;
+    for (const id of needed) if (notReadBack.has(id) === isAgain && !storedOriginals.has(id) && isExpected(id)) yield id;
+}
+
+/** Whether its original can be read, as far as anybody knows. */
+function isExpected(id: string): boolean {
+  const file = known.get(id)?.file;
+  return file !== undefined && !lost.has(id) && !checks.isSilent(file);
+}
+
+/** One that has answered. While all are awaited there is none, and `work` runs again when one answers. */
+function readableOriginal(): string | undefined {
+  for (const id of waitingOriginals()) {
+    const isReadable = checks.check(known.get(id)!.file!);
+    if (isReadable === true) return id;
+    if (isReadable === false) lost.add(id);
+  }
+  return undefined;
 }
 
 /**
@@ -1037,12 +1058,6 @@ async function removeEmptied(): Promise<void> {
 async function keepOriginal(id: string): Promise<void> {
   const file = known.get(id)!.file!;
   const owner = collageId;
-  const isReadable = await canRead(file);
-  if (owner !== collageId) return; // The page started another collage, which can have a photo with the same id.
-  if (!isReadable) {
-    lost.add(id);
-    return;
-  }
   const hasRoom = await hasRoomFor(file.size);
   if (owner !== collageId) return; // The page started another collage.
   if (!hasRoom) {
@@ -1061,7 +1076,7 @@ async function keepOriginal(id: string): Promise<void> {
       throw error;
     }
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
-    const isReadable = await canRead(file);
+    const isReadable = await canReadSoon(file);
     if (owner !== collageId) return;
     if (isReadable) {
       hasNoRoom = true;
@@ -1072,16 +1087,6 @@ async function keepOriginal(id: string): Promise<void> {
 
 /** WebKit once kept more than the photo. Then the length isn't the one its file had, which is 0 when nobody knows it. */
 const isWhole = (bytes: number, fileSize = 0) => fileSize === 0 || bytes === fileSize;
-const hasFirstByte = (file: Blob) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
-
-/** While the page is about to go, no file can be read. That says nothing about this one, so then it is tried again. */
-async function canRead(file: Blob): Promise<boolean> {
-  while (!(await hasFirstByte(file))) {
-    if (!(await isReadingRefused())) return false;
-    await untilFilesCanBeRead();
-  }
-  return true;
-}
 
 async function hasRoomFor(bytes: number): Promise<boolean> {
   if (asksForRoom) {
@@ -1132,7 +1137,7 @@ function deletePictures(stores: Stores, owner: string, ids: readonly string[]): 
   }
 }
 
-const hasNewPictures = () => [...needed].some((id) => !storedPictures.has(id) || (known.get(id)?.file && !storedOriginals.has(id) && !lost.has(id) && !hasNoRoom));
+const hasNewPictures = () => [...needed].some((id) => !storedPictures.has(id) || (isExpected(id) && !storedOriginals.has(id) && !hasNoRoom));
 const isWaitingToWrite = () => waitingChoices !== undefined || hasNewPictures();
 
 function tellState(): void {
@@ -1156,18 +1161,33 @@ async function packForFile(): Promise<{ file: Blob; incomplete: string[]; collag
   const collage = latest;
   if (!collage || collage.choices.photoIds.length === 0) return undefined;
   const owner = collageId;
-  const incomplete: string[] = [];
-  const pictures = [];
+  const found: { id: string; picture: KeptPicture | undefined; original: File | undefined }[] = [];
   for (const id of pictureIdsOf(collage.choices)) {
     // The kept one first, because the person can move or change the file it came from.
     const kept = storedOriginals.has(id) ? await stored<unknown>("originals", (originals) => originals.get([owner, id])).catch(() => undefined) : undefined;
     const { picture, file } = known.get(id) ?? {};
     const original = [kept, file].find((each): each is File => each instanceof File && isWhole(each.size, picture?.fileSize));
-    const isReadable = original !== undefined && original.size > 0 && original.size <= MOST_ORIGINAL_BYTES && (await canRead(original));
-    if (!isReadable) incomplete.push(picture?.name || collage.photoNames[collage.choices.photoIds.indexOf(id)] || "photo");
-    pictures.push({ id, picture: picture && packPicture(picture), original: isReadable ? original : undefined });
+    found.push({ id, picture, original: original && original.size > 0 && original.size <= MOST_ORIGINAL_BYTES ? original : undefined });
   }
+  const readable = await readableOnes(found.flatMap(({ original }) => original ?? []));
+  const incomplete: string[] = [];
+  const pictures = found.map(({ id, picture, original }) => {
+    const isReadable = original !== undefined && readable.has(original);
+    if (!isReadable) incomplete.push(picture?.name || collage.photoNames[collage.choices.photoIds.indexOf(id)] || "photo");
+    return { id, picture: picture && packPicture(picture), original: isReadable ? original : undefined };
+  });
   return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), incomplete, collageId: owner, changedAt: collage.changedAt };
+}
+
+/** Asks each now, because one that could be read before can be gone. */
+async function readableOnes(files: readonly File[]): Promise<ReadonlySet<File>> {
+  let onNews = () => {};
+  const checksNow = createFileChecks(() => onNews(), files.some((file) => checks.isSilent(file))); // The person waited for those already.
+  for (;;) {
+    const answers = files.map((file) => checksNow.check(file));
+    if (!answers.includes(undefined)) return new Set(files.filter((_, i) => answers[i] === true));
+    await new Promise<void>((resolve) => (onNews = resolve));
+  }
 }
 
 function noteFile(changedAt: number): void {

@@ -1931,7 +1931,7 @@ async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
     const [width, height] = [Math.floor(place.width), Math.floor(place.height)];
     const pixelsOf = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
       const context = new OffscreenCanvas(width, height).getContext("2d")!;
-      context.imageSmoothingQuality = "high";
+      context.imageSmoothingQuality = "medium"; // WebKit's "high" leaves out pixels.
       draw(context);
       return context.getImageData(0, 0, width, height).data;
     };
@@ -1987,7 +1987,8 @@ async function exportPicture(page: Page, type: "PNG" | "JPEG", scale: string): P
 async function beforePictureWorker(page: Page, script: string): Promise<void> {
   await page.route(/picture-worker/, async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: `${script}\n${await response.text()}` });
+    // WebKit would use this one again after `unroute`.
+    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `${script}\n${await response.text()}` });
   });
 }
 
