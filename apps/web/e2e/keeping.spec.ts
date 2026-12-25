@@ -1959,7 +1959,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
     .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
   const seen = new Set<string>();
-  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
+  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Color", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
     const names = page.locator("aside > details > summary");
     const openAll = async () => {
@@ -1987,6 +1987,19 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.keyboard.type("Summer");
       await page.keyboard.press("Escape");
     }
+    // The ends of this slider are only looked for while it is in sight, and again after each change.
+    const largeSizeSettled = async () => {
+      if (layout !== "Large photos") return;
+      const slider = page.locator("#large-size");
+      await slider.scrollIntoViewIfNeeded();
+      const read = () => slider.evaluate(({ min, max, value }: HTMLElement & Record<"min" | "max" | "value", number>) => `${min} ${max} ${value}`);
+      await expect.poll(async () => {
+        const before = await read();
+        await page.waitForTimeout(700);
+        return (await read()) === before;
+      }, { timeout: 20_000 }).toBe(true);
+    };
+    await largeSizeSettled();
     for (const end of ["End", "Home"]) {
       const all = await sliders.all();
       // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
@@ -1998,6 +2011,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await page.keyboard.press(end);
       }
       await nextFrame(page); // Only then -180° is shown as 180°.
+      await largeSizeSettled();
       const before = await values();
       for (const value of before) seen.add(value.split(" ")[0]!);
       await kept(page, 1000);
@@ -2013,6 +2027,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await page.locator("#text-list button").click();
         await expect(page.locator("#text-size")).toBeVisible();
       }
+      await largeSizeSettled();
       expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
     }
   }

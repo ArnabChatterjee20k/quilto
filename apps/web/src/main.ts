@@ -1,5 +1,5 @@
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -169,7 +169,7 @@ let hasAnnouncedComingBack = false;
  * in a photomosaic that of one of its copies: the one that was picked, or else the last.
  */
 let drawn: DrawnLayout & { indexes: Map<string, number>; tints?: Float32Array | undefined; placements: Placements; angles: Float32Array; outline: Outline } = {
-  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true,
+  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true, *largeSizes() { return { min: 0, max: 0 }; },
 };
 
 /** What the renderer was given last. */
@@ -1531,7 +1531,7 @@ function placeAll(): void {
   const pickedCopy = pickedId === undefined ? undefined : drawn.indexes.get(pickedId);
   if (pickedCopy !== undefined && ids[pickedCopy] === pickedId) indexes.set(pickedId!, pickedCopy);
   const isSameCount = drawn.photoCount === photos.length;
-  drawn = { ids, photoCount: photos.length, indexes, placements, angles, tints, outline, rowsOrColumns, startsInCorner };
+  drawn = { ids, photoCount: photos.length, indexes, placements, angles, tints, outline, rowsOrColumns, startsInCorner, largeSizes: () => largeSizesFor(photos, collage) };
   sendCollage();
   backgroundPictures.show(editing.choices.background);
   findEdge();

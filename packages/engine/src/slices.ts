@@ -48,9 +48,15 @@ function refitSlices(slice: Slice, from: readonly Photo[], to: readonly Photo[],
 
 /** Arranges swapped photos as if they had the shapes their places were made for, and then fits the cells to them. */
 export function arrangeInPlaces(photos: readonly Photo[], arrange: (photos: readonly Photo[]) => Slice, fit = FIT): Slice {
-  if (photos.every((photo) => photo.placeShape === undefined)) return arrange(photos);
+  const { inPlaces, fitted } = photosInPlaces(photos, fit);
+  return fitted(arrange(inPlaces));
+}
+
+/** Both halves of that: the photos with the shapes of their places, and what fits the cells to the photos themselves. */
+export function photosInPlaces(photos: readonly Photo[], fit = FIT): { readonly inPlaces: readonly Photo[]; readonly fitted: (slice: Slice) => Slice } {
+  if (photos.every((photo) => photo.placeShape === undefined)) return { inPlaces: photos, fitted: (slice) => slice };
   const inPlaces = photos.map((photo) => (photo.placeShape !== undefined ? { ...photo, width: photo.placeShape, height: 1 } : photo));
-  return refitSlices(arrange(inPlaces), inPlaces, photos, fit);
+  return { inPlaces, fitted: (slice) => refitSlices(slice, inPlaces, photos, fit) };
 }
 
 /** Fills the rectangle with the slices, with one gap between all neighbors. */
