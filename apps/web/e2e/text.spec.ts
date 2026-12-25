@@ -362,6 +362,30 @@ for (const missing of ["cyrillic", "latin"])
     expect(asked).toEqual({ latin: 2, cyrillic: 2 });
   });
 
+test("letters are drawn in their font as soon as its file is there, also when another file of it is missing", async ({ page }) => {
+  await page.route(/pacifico-latin-(?!ext)/, (route) => route.abort());
+  const letIn = await holdFont(page, /pacifico-cyrillic-(?!ext)/);
+  await addText(page, "ПУТЕШЕСТВИЕ Mira");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font"); // The Latin file is given up.
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  const drawn = () => page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const before = await drawn();
+  await page.waitForTimeout(1000);
+  expect(await drawn()).toBe(before);
+
+  letIn();
+  await expect.poll(drawn).not.toBe(before); // Nobody touches the page.
+  await nextFrame(page);
+  const arrived = await drawn();
+  // As it would be with the file there from the beginning, so the long word is whole.
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await page.keyboard.press("Backspace");
+  await nextFrame(page);
+  expect(await drawn()).toBe(arrived);
+});
+
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
   await addText(page, "");
   const framesIn = (ms: number) => page.evaluate(async (ms) => {

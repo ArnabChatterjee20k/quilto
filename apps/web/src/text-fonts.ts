@@ -107,6 +107,12 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
   }));
 }
 
+let onFontFile = (_font: TextFont) => {};
+/** `run` gets the font each time one of its files has arrived, also when others are missing or still on their way. */
+export function listenForFontFiles(run: (font: TextFont) => void): void {
+  onFontFile = run;
+}
+
 let comeBacks = 0;
 /** How often the person had come back when a file was asked for. */
 const askedAfter = new WeakMap<FontFace, number>();
@@ -127,6 +133,7 @@ function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
     if (added) known.delete(added); // It never tries again.
     const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
     known.add(face);
+    void face.loaded.then(() => onFontFile(font), () => undefined);
     askedAfter.set(face, comeBacks);
     faces.set(`${font} ${letters}`, face);
   }
