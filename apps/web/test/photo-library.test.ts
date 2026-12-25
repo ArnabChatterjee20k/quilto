@@ -1,5 +1,5 @@
 import type { Renderer } from "@quilto/renderer";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import type { FaceRequest, FacesOfPhoto } from "../src/face-worker.ts";
 import type { PhotoDecoder } from "../src/photo-decoder.ts";
 import type { DecodedPhoto } from "../src/photo-worker.ts";
@@ -314,12 +314,49 @@ test("photos whose date was once stored as 0 are recognized by name and size, bu
   const photo = (name: string, size: number, lastModified: number) => new File([new Uint8Array(size)], name, { lastModified });
   library.restore([
     { id: "photo-0", name: "a.jpg", fileSize: 5, fileDate: 0, small: false, width: 3, height: 2 }, // Only a small copy is left.
-    { id: "photo-1", name: "a.jpg", fileSize: 5, fileDate: 70, small: false, width: 3, height: 2 },
+    { id: "photo-1", name: "a.jpg", fileSize: 5, fileDate: 70_000, small: false, width: 3, height: 2 },
     { id: "photo-2", name: "b.jpg", file: photo("b.jpg", 5, 0), small: false, width: 3, height: 2 },
   ]);
   const ids = ["photo-0", "photo-1", "photo-2"];
-  const [b, larger, dated, a, again] = [photo("b.jpg", 5, 80), photo("a.jpg", 6, 90), photo("a.jpg", 5, 70), photo("a.jpg", 5, 90), photo("a.jpg", 5, 91)];
+  const [b, larger, dated, a, again] = [photo("b.jpg", 5, 80_000), photo("a.jpg", 6, 90_000), photo("a.jpg", 5, 70_000), photo("a.jpg", 5, 90_000), photo("a.jpg", 5, 91_000)];
   expect(library.complete([b, larger, dated, a, again], ids)).toEqual({ completedIds: ["photo-1", "photo-0"], others: [larger, again] });
+});
+
+describe("a photo whose file has another date", () => {
+  const photo = (lastModified: number, name = "a.jpg") => new File(["12345"], name, { lastModified });
+  /** Which of the files complete photos kept with these dates. The others go in as photos of their own. */
+  const completed = (kept: readonly number[], files: readonly File[]) => {
+    const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
+    const ids = kept.map((_, i) => `photo-${i}`);
+    library.restore(kept.map((fileDate, i) => ({ id: ids[i]!, name: "a.jpg", fileSize: 5, fileDate, small: false, width: 3, height: 2 })));
+    const { completedIds, others } = library.complete(files, ids);
+    expect(completedIds.length + others.length).toBe(files.length);
+    return Object.fromEntries(completedIds.map((id) => [id, files.indexOf(library.fileOf(id))]));
+  };
+
+  it("is recognized when one browser gives only whole seconds", () => {
+    expect(completed([7004.56], [photo(7000)])).toEqual({ "photo-0": 0 }); // Kept by Chromium, added in WebKit.
+    expect(completed([7000], [photo(7999)])).toEqual({ "photo-0": 0 }); // The other way round.
+    expect(completed([7000, 9000], [photo(9100), photo(7200)])).toEqual({ "photo-0": 1, "photo-1": 0 });
+  });
+
+  it("is another photo when both dates are exact or it is another second", () => {
+    expect(completed([7100], [photo(7900)])).toEqual({});
+    expect(completed([7000], [photo(8000)])).toEqual({});
+    expect(completed([7000], [photo(7100, "b.jpg")])).toEqual({});
+  });
+
+  it("goes to the exact match first, in any order", () => {
+    expect(completed([7000, 7800], [photo(7800)])).toEqual({ "photo-1": 0 });
+    expect(completed([7000], [photo(7800), photo(7000)])).toEqual({ "photo-0": 1 });
+    expect(completed([7000, 7800], [photo(7100), photo(7800)])).toEqual({ "photo-0": 0, "photo-1": 1 });
+  });
+
+  it("isn't guessed when more than one fits", () => {
+    expect(completed([7000], [photo(7100), photo(7800)])).toEqual({});
+    expect(completed([7100, 7800], [photo(7000)])).toEqual({});
+    expect(completed([7000, 7000], [photo(7000), photo(7000)])).toEqual({ "photo-0": 0, "photo-1": 1 }); // Two exact ones.
+  });
 });
 
 test("a photo that somebody waits for is searched next, also while the page is in use, and its faces count at once", async () => {

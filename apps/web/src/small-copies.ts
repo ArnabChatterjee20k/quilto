@@ -1,4 +1,5 @@
 import type { FaceBox } from "@quilto/engine";
+import { markOf } from "./file-mark.ts";
 import { likenessOf } from "./missing-originals.ts";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 
@@ -40,9 +41,12 @@ const SHOW_AFTER_MS = 1000;
 const megabytes = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const numbers = new Intl.NumberFormat("en");
 
+/** WebKit gives the date in whole seconds, so another photo can have the same name, size and date. */
+const keyOf = async (file: File) => `${await markOf(file)} ${likenessOf(file)}`;
+
 export async function readSmallCopy(file: File): Promise<KeptCopy | undefined> {
   // The photo waits for this, so it always gets an answer.
-  return window.smallCopies?.read(likenessOf(file)).then(unpackCopy).catch(() => undefined);
+  return window.smallCopies && keyOf(file).then((key) => window.smallCopies!.read(key)).then(unpackCopy).catch(() => undefined);
 }
 
 export function keepSmallCopy(file: File, copy: KeptCopy, onKept: () => void): void {
@@ -69,7 +73,7 @@ function write(file: File, pack: () => Promise<Uint8Array<ArrayBuffer> | undefin
   const key = likenessOf(file);
   const written = Promise.all([writes.get(key), isRemoved]).then(pack).then(async (packed) => {
     if (!packed) return;
-    await store.keep(key, packed);
+    await store.keep(await keyOf(file), packed);
     onKept();
   }).catch(() => {}).finally(() => { // It is only slower without.
     if (writes.get(key) === written) writes.delete(key);

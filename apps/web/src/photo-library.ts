@@ -3,7 +3,8 @@ import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
-import { isStandIn, likenessOf, standInFor, undated } from "./missing-originals.ts";
+import { isStandIn, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
+import type { FileTraits } from "./missing-originals.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
@@ -59,8 +60,8 @@ export interface PhotoLibrary {
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
   pictureOf(photoId: string): SwatchPicture | undefined;
-  /** The same for two photos that most likely come from one file. The browser may have to ask the disk. */
-  likenessOf(photoId: string): string;
+  /** Of its original, also when that is gone. The browser may have to ask the disk. */
+  traitsOf(photoId: string): FileTraits;
   /** Or it can't have one, because the graphics memory is full. */
   hasThumbnail(photoId: string): boolean;
   /** Call it when the renderer lost all thumbnails. They come again beside everything else, those of the shown photos first. */
@@ -92,8 +93,8 @@ export interface PhotoLibrary {
 
 interface LibraryPhoto {
   file: File;
-  /** For a photo without its original: what that was like. */
-  readonly likeness: string | undefined;
+  /** What its original was like, when that isn't here or may not be readable. WebKit asks the disk for the size of a file, which can be gone. */
+  traits: FileTraits | undefined;
   photo: Photo;
   unreadable: boolean;
   /** It is from an earlier visit. */
@@ -263,16 +264,16 @@ export function createPhotoLibrary(
     withThumbnail.delete(photoId);
   }
 
-  const likenessOfPhoto = (photoId: string) => {
-    const { file, likeness } = library.get(photoId)!;
-    return isStandIn(file) ? likeness! : likenessOf(file);
+  const traitsOf = (photoId: string) => {
+    const { file, traits } = library.get(photoId)!;
+    return traits ?? file;
   };
 
   return {
     add(files) {
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
-        library.set(id, { file, likeness: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
+        library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
       shapeless.push(...added);
       readNextShapes();
       return added.map(({ photoId }) => photoId);
@@ -283,7 +284,7 @@ export function createPhotoLibrary(
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, likeness: isStandIn(file) ? likenessOf({ name, size, lastModified }) : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample, faces });
+        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable) shapeless.push({ photoId: id, file });
       }
@@ -295,17 +296,30 @@ export function createPhotoLibrary(
       const waiting = new Map<string, string[]>();
       const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
       for (const id of photoIds) {
-        const key = likenessOfPhoto(id);
+        const key = likenessOf(traitsOf(id));
         waiting.set(key, [...(waiting.get(key) ?? []), id]);
       }
+      const idOf = new Map<File, string>();
+      const match = (file: File, id: string | undefined) => void (id !== undefined && idOf.set(file, id));
+      // The browser reads the size and date from the disk, which adds up with 1,000 files.
+      const named = files.filter((file) => names.has(file.name));
+      for (const file of named) match(file, waiting.get(likenessOf(file))?.shift());
+      const unmatched = () => named.filter((file) => !idOf.has(file));
+      const left = [...waiting.values()].flat().map((id) => [id, traitsOf(id)] as const);
+      for (const [file, id] of pairedBySecond(unmatched().map((file) => [file, file] as const), left)) {
+        match(file, id);
+        const same = waiting.get(likenessOf(traitsOf(id)))!;
+        same.splice(same.indexOf(id), 1);
+      }
+      for (const file of unmatched()) match(file, waiting.get(likenessOf(undated(file)))?.shift());
       const completedIds: string[] = [];
       const others = files.filter((file) => {
-        // The browser reads the size and date from the disk, which adds up with 1,000 files.
-        const id = names.has(file.name) ? (waiting.get(likenessOf(file)) ?? []).shift() ?? waiting.get(likenessOf(undated(file)))?.shift() : undefined;
+        const id = idOf.get(file);
         if (id === undefined) return true;
         const entry = library.get(id)!;
         if (isIncomplete(entry)) {
           entry.file = file;
+          entry.traits = undefined;
           entry.unreadable = entry.isNamed = false;
           listed = undefined;
           if (!entry.faces) unsearched.set(id, file);
@@ -373,7 +387,7 @@ export function createPhotoLibrary(
       const entry = library.get(photoId);
       return entry?.sample && { sample: entry.sample, width: entry.photo.width, height: entry.photo.height };
     },
-    likenessOf: likenessOfPhoto,
+    traitsOf,
     hasThumbnail: (photoId) => withThumbnail.has(photoId) || withoutRoom.has(photoId),
     bringBackThumbnails() {
       const lost = new Set([...withThumbnail, ...withoutRoom, ...bringingBack]);

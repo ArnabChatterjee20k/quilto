@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, utimes, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
@@ -64,6 +65,39 @@ test("photos that were added before come from their small copies, and a broken c
   await expect(page.locator("#status")).toContainText("Added 3 photos");
   expect(await page.evaluate(() => new Set(window.found).size)).toBe(3);
   await expect.poll(() => page.evaluate((key) => window.copies.get(key)!.length, broken)).toBeGreaterThan(100);
+});
+
+test("another photo with the same name, size and second gets a small copy of its own", async ({ page }) => {
+  await withStore(page);
+  const [path] = await photosOnDisk(page);
+  for (const [i, seconds] of [1_700_000_000.25, 1_700_000_000.75].entries()) {
+    await utimes(path!, seconds, seconds);
+    await choose(page, [path!]);
+    await expect(page.locator("#photo-count")).toHaveText(i === 0 ? "1 photo" : "2 photos");
+    await expect.poll(() => page.evaluate(() => window.copies.size)).toBe(i + 1);
+  }
+  expect(await page.evaluate(() => window.found)).toEqual([]);
+});
+
+test("two photos that only their bytes tell apart each get their own small copy, and neither is called the other", async ({ page }) => {
+  await withStore(page);
+  const paths = await Promise.all((await generatePhotos(page, photos.map((photo) => ({ ...photo, height: 800 })))).map(async ({ buffer }, i) => {
+    const path = test.info().outputPath(`${i}`, "a.jpg");
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, Buffer.concat([buffer, Buffer.alloc(90_000 - buffer.length)])); // They end alike.
+    await utimes(path, 1_700_000_000, 1_700_000_000);
+    return path;
+  }));
+  for (const [i, path] of paths.entries()) {
+    await choose(page, [path]);
+    await expect.poll(() => page.evaluate(() => window.copies.size)).toBe(i + 1);
+  }
+  expect(await page.evaluate(() => window.found)).toEqual([]);
+  await page.waitForTimeout(500); // It would be said by now.
+  await expect(page.locator("#added-twice")).toBeHidden();
+  await choose(page, [paths[1]!]);
+  await expect(page.locator("#added-twice")).toContainText("a.jpg was already in the collage");
+  expect(await page.evaluate(() => [window.found.length, window.copies.size])).toEqual([1, 3]);
 });
 
 test("a photo that comes from its small copy is at its faces at once, without looking for them again", async ({ page }) => {

@@ -2,12 +2,16 @@ import type { Tile } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { clearedIfEmpty, withoutPhotos } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
+import { markOf } from "./file-mark.ts";
+import { isWholeSecond, likenessOf, pairedBySecond } from "./missing-originals.ts";
 import type { PhotoLibrary } from "./photo-library.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
 /** For the first look at a file's size and date the page waits for the disk, up to some seconds for 1,000 files. */
 const COMPARE_BUDGET_MS = 4;
+/** So many files are read at once when their dates don't tell enough. */
+const READ_AT_ONCE = 8;
 /** The choices that say which copies can go. */
 const DECIDING = ["photoIds", "lockedPhotoIds", "largePhotoIds", "crops", "ownAdjustments", "captions", "arrangement", "background"] as const;
 
@@ -50,7 +54,7 @@ export function copiesToTakeOut(choices: CollageChoices, olderIds: ReadonlyMap<s
 }
 
 export function createPhotosAddedTwice(
-  editing: Editing, library: Pick<PhotoLibrary, "has" | "fileOf" | "likenessOf">, arrangementKept: () => CollageChoices["arrangement"],
+  editing: Editing, library: Pick<PhotoLibrary, "has" | "fileOf" | "traitsOf">, arrangementKept: () => CollageChoices["arrangement"],
   onTakenOut: () => void, keepFocus: (change: () => void) => void, announce: (text: string) => void,
 ): PhotosAddedTwice {
   const note = element("added-twice");
@@ -79,6 +83,8 @@ export function createPhotosAddedTwice(
       else byName.set(name, [id]);
     }
     const found = new Map<string, readonly string[]>();
+    /** Added ones without an exact match, older ones with the name of an added one, and older ones that match exactly. */
+    const [unmatched, earlier, matched] = [new Set<string>(), new Set<string>(), new Set<string>()];
     let started = performance.now();
     for (const [id, idsBefore] of lookedAt) {
       const sameName = library.has(id) ? byName.get(library.fileOf(id).name)! : [];
@@ -87,15 +93,43 @@ export function createPhotosAddedTwice(
       const older: string[] = [];
       for (const other of sameName) {
         if (!wereThere.has(other) || !library.has(other) || !library.has(id)) continue;
-        if (library.likenessOf(id) === library.likenessOf(other)) older.push(other);
+        earlier.add(other);
+        if (likenessOf(library.traitsOf(id)) === likenessOf(library.traitsOf(other))) older.push(other);
         if (performance.now() - started <= COMPARE_BUDGET_MS) continue;
         await goOn();
         if (added !== lookedAt) return undefined;
         started = performance.now();
       }
-      if (older.length > 0) found.set(id, older);
+      if (older.length === 0) {
+        unmatched.add(id);
+        continue;
+      }
+      found.set(id, older);
+      for (const other of older) matched.add(other);
     }
-    return found;
+    const traitsOf = (ids: ReadonlySet<string>) => [...ids].filter((id) => library.has(id) && !matched.has(id)).map((id) => [id, library.traitsOf(id)] as const);
+    for (const [id, other] of pairedBySecond(traitsOf(unmatched), traitsOf(earlier))) if (lookedAt.get(id)!.includes(other)) found.set(id, [other]);
+    await leaveOutOthers(found);
+    if (added !== lookedAt) return undefined;
+    return new Map([...lookedAt.keys()].flatMap((id) => (found.has(id) ? [[id, found.get(id)!] as const] : [])));
+  }
+
+  /** With a date in whole seconds, it can be another photo with the same name and size. Only the bytes tell. */
+  async function leaveOutOthers(found: Map<string, readonly string[]>): Promise<void> {
+    const lookedAt = added;
+    const isExact = (id: string) => !library.has(id) || !isWholeSecond(library.traitsOf(id));
+    const unsure = [...found].filter(([id, older]) => !isExact(id) || !older.every(isExact)).values();
+    const markOfPhoto = (id: string) => (library.has(id) ? markOf(library.fileOf(id)).catch(() => undefined) : undefined);
+    await Promise.all(Array.from({ length: READ_AT_ONCE }, async () => {
+      for (const [id, older] of unsure) {
+        const mark = await markOfPhoto(id);
+        const olderMarks = await Promise.all(older.map(markOfPhoto));
+        if (added !== lookedAt) return;
+        const same = older.filter((_, i) => mark !== undefined && olderMarks[i] === mark);
+        if (same.length > 0) found.set(id, same);
+        else found.delete(id);
+      }
+    }));
   }
 
   /** The message follows the collage, also through undo. Returns what it says. */
