@@ -207,13 +207,14 @@
       <section id="empty">
         <div id="sample-photos" aria-hidden="true"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <div>
-          <h1>Add your photos</h1>
+          <h1>Make a collage from your photos</h1>
           <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
+          <p id="before-start"></p>
         </div>
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
-          <button type="button" id="open-collage-file">Open a collage file</button>
+          <button type="button" id="open-collage-file" data-choose="collage-file">Open a collage file</button>
         </div>
         <section id="kept-collages" aria-labelledby="kept-collages-title" hidden>
           <h2 id="kept-collages-title">Your collages</h2>
@@ -1083,5 +1084,35 @@
     <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
     <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
+    <script>
+      // With a slow connection the rest takes many seconds, and someone can choose photos meanwhile. The inputs hold them until it is there.
+      (function () {
+        if (!document.getElementById("too-old").hidden) return;
+        var body = document.body;
+        var say = function (text) {
+          document.getElementById("before-start").textContent = document.getElementById("status").textContent = text;
+        };
+        // A phone doesn't know what kind of file a collage is, so it would offer none. And for photos alone it has a better way to pick them.
+        if (matchMedia("(pointer: coarse)").matches) document.getElementById("choose-collage-file").accept = "";
+        else document.getElementById("choose-photos").accept += ",.quilto";
+        document.addEventListener("click", function (event) {
+          var button = event.target.closest("[data-choose]");
+          if (button) document.getElementById("choose-" + button.getAttribute("data-choose")).click();
+        });
+        document.addEventListener("change", function (event) {
+          if (body.hasAttribute("data-opening") && /^choose-(photos|folder|collage-file)$/.test(event.target.id) && event.target.files.length > 0) say("Quilto is still loading. It opens what you chose right after that.");
+        });
+        // A module that doesn't arrive says so here, also one that the main one needs.
+        addEventListener("error", function (event) {
+          if (event.target.tagName !== "SCRIPT") return;
+          body.setAttribute("data-first-visit", "");
+          say("Quilto couldn’t be loaded completely. Check your connection, then load the page again.");
+        }, true);
+        try {
+          if (localStorage.getItem("last-open-collage") || sessionStorage.getItem("collage")) return;
+        } catch (error) {} // Turned off, so there is no collage to come back either.
+        body.setAttribute("data-first-visit", "");
+      })();
+    </script>
   </body>
 </html>

@@ -18,6 +18,8 @@ const LOOK_AFTER_MS = 300;
 
 /** Decodes photos off the main thread, for thumbnails and for sharper copies. Results come in any order. */
 export interface PhotoDecoder {
+  /** Loads what opens photos, so that the first one doesn't wait for the connection. */
+  prepare(): void;
   /** Makes these thumbnails next, instead of the ones that were still waiting. Photos already being decoded are finished. */
   makeThumbnails(requests: readonly PhotoRequest[], onDecoded: (decoded: DecodedPhoto) => void): void;
   /** The same for sharper copies. They wait until no thumbnail does. */
@@ -78,6 +80,8 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   addEventListener("pagehide", pause);
   addEventListener("pageshow", () => isPaused && void goOnWhenReadable());
 
+  const startWorker = () => noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" }));
+
   function decodeWaiting(): void {
     while (!isPaused && thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
       const thumbnail = waitingThumbnails.shift();
@@ -101,7 +105,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   }
 
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
-    const worker = idleWorkers.pop() ?? noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" }));
+    const worker = idleWorkers.pop() ?? startWorker();
     requestsUnderway.add(request);
     addEventListener("beforeunload", pauseForNow); // Only now, because Firefox may keep no page for Back that has one.
     const finish = async (decoded: DecodedPhoto) => {
@@ -148,6 +152,11 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   }
 
   return {
+    prepare() {
+      const worker = startWorker();
+      worker.onerror = () => idleWorkers.splice(0, Infinity, ...idleWorkers.filter((each) => each !== worker)); // The first photo starts another one.
+      idleWorkers.push(worker);
+    },
     makeThumbnails(requests, onDecoded) {
       waitingThumbnails = requests.filter(({ photoId }) => !thumbnailsUnderway.has(photoId)).map((request) => ({ request, onDecoded }));
       decodeWaiting();

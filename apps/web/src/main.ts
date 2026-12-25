@@ -875,6 +875,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   askBeforeLosing();
 });
 const comeBack = bringBack();
+decoder.prepare(); // It loads while the storage opens and the person chooses photos.
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
 const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
@@ -897,6 +898,7 @@ async function bringBack(): Promise<void> {
   element("opening").hidden = true;
   if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
+  element("before-start").textContent = "";
   if (opened.isStillOpening) for (const press of ["pointerdown", "keydown"]) addEventListener(press, () => (hasBegun = true), { capture: true, once: true });
   bringBackOpened(opened, hasSaidSo);
 }

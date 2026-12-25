@@ -26,6 +26,7 @@ function setUp() {
     },
   } as unknown as Renderer;
   const decoder = {
+    prepare() {},
     makeThumbnails() {},
     makeSharperCopies(requests: readonly CopyRequest[], onMade: (copy: SharperCopy, bitmap: ImageBitmap | null) => void) {
       waiting.splice(0, Infinity, ...requests.map((request) => ({ request, done: (bitmap: ImageBitmap | null) => onMade(request.copy, bitmap) })));
