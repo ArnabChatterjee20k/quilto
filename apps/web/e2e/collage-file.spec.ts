@@ -432,6 +432,21 @@ test("a start with a file names it at once, and a program is asked for the place
   expect(await page.evaluate(() => (window as unknown as { wasSavingWhenAsked: boolean }).wasSavingWhenAsked)).toBe(false);
 });
 
+test("a long file name stays inside the window that opens it, and Cancel in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
+      if (message[0].task !== "check file") postMessage.apply(this, message); // Never answered, so the window stays.
+    } as typeof postMessage;
+  });
+  const name = "Sommerferien_am_See_2026_mit_Oma_".repeat(6);
+  await page.locator("#choose-collage-file").setInputFiles({ name: `${name}.quilto`, mimeType: "", buffer: Buffer.alloc(1000) });
+  await expect(page.locator("#open-file-title")).toHaveText(`Opening ${name}…`);
+  expect(await page.locator("#open-file-title").evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
+  await expect(page.locator("#stop-opening-file")).toBeInViewport({ ratio: 1 });
+});
+
 test("a file with many photos opens in a browser that keeps them on the disk", async ({ page, browser, baseURL, launchOptions }, testInfo) => {
   // Chromium crashed while it kept photos that it was still putting together, and only with a profile on the disk.
   const COUNT = 200;
@@ -604,12 +619,50 @@ test.describe("in a browser", () => {
     await expect(page.locator("#saving")).toBeHidden();
     await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
     await expect.poll(chosenFiles).toEqual([]);
-    await expect(news()).toBeHidden();
+    // The browser empties a file as soon as it is chosen, and the page can't know whether there was one.
+    await expect(news()).toHaveText("Nothing was saved. If you chose an existing file, it is gone, so save again.");
 
     await givePlaces("is full");
     await save();
-    await expect(news()).toHaveText("Nothing was saved. There isn’t enough free space on this device: the file needs 1 MB. Free some space, then try again.");
+    await expect(news()).toHaveText("Nothing was saved. There isn’t enough free space on this device: the file needs 1 MB. Free some space, then try again. If you chose an existing file, it is gone.");
     await expect.poll(chosenFiles).toEqual([]);
+  });
+
+  test("saving again right after Cancel gives the collage as it is now, and leaves nothing of the first file", async () => {
+    // The answer to the first save comes only after the second save has asked.
+    await page.addInitScript(() => {
+      let held: (() => void) | undefined;
+      const { get, set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
+      Object.defineProperty(Worker.prototype, "onmessage", {
+        get,
+        set(this: Worker, listener: (event: MessageEvent) => void) {
+          set!.call(this, (event: MessageEvent) => {
+            if (event.data.packed && !held) held = () => listener.call(this, event);
+            else listener.call(this, event);
+          });
+        },
+      });
+      const { postMessage } = Worker.prototype;
+      Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
+        postMessage.apply(this, message);
+        if (message[0].task === "pack collage") setTimeout(() => held?.());
+      } as typeof postMessage;
+    });
+    await page.reload();
+    await addPhotos(page, 2);
+    await kept(page);
+    await givePlaces("works");
+    await save();
+    await expect(page.locator("#saving")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(chosenFiles).toEqual([]); // While the first file is still being put together.
+    await page.getByRole("slider", { name: "Space around the edge" }).press("End");
+    await save();
+    await expect(news()).toContainText("Your collage file is saved as");
+    const [file] = await chosenFiles();
+    const bytes = Buffer.from(file!.bytes);
+    const { collage } = JSON.parse(bytes.subarray(12, 12 + bytes.readUInt32LE(8)).toString()) as { collage: { choices: object } };
+    expect(JSON.stringify(collage.choices)).toMatch(/"margin":140\b/);
   });
 
   test("where no place can be chosen, it goes to Downloads through the private files, and can be shared", async () => {

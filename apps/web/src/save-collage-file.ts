@@ -24,7 +24,13 @@ export interface SavedCollageFile {
   readonly copy: { readonly file: File; release(): void } | undefined;
 }
 
-type Outcome = SavedCollageFile | "canceled" | PictureProblem;
+/** The browser empties a file as soon as it is chosen, and doesn't tell whether there was one before. */
+export interface EmptiedChosenFile {
+  readonly kind: "emptied chosen file";
+  readonly problem: PictureProblem | "canceled";
+}
+
+type Outcome = SavedCollageFile | EmptiedChosenFile | "canceled" | PictureProblem;
 
 const PART_BYTES = 16 * 1024 * 1024;
 
@@ -34,7 +40,7 @@ export const copiesFirst = () => !window.saveFile && !window.showSaveFilePicker;
 /**
  * First asks where the file should go, except in browsers that only know Downloads. Call it right after a press, or the browser doesn't ask. Then
  * `make` makes the file, and gives nothing when that was canceled. Never the whole file in memory: 1,000 photos can have several GB.
- * Aborting leaves nothing behind, and then the outcome has no meaning.
+ * Aborting leaves nothing behind. Then only "emptied chosen file" still has a meaning, and what was saved has to be released.
  */
 export async function saveCollageFile(name: string, make: () => Promise<File | undefined>, signal: AbortSignal, onProgress: (part: number) => void): Promise<Outcome> {
   try {
@@ -66,7 +72,7 @@ async function saveToChosen(handle: FileSystemFileHandle, make: () => Promise<Fi
   const isEmpty = (await handle.getFile()).size === 0;
   let writing: FileSystemWritableFileStream | undefined;
   try {
-    const file = await make();
+    const file = await Promise.race([make(), untilAborted(signal)]); // Making it can take long, and the empty file goes at once.
     signal.throwIfAborted();
     if (!file) throw new DOMException("Canceled", "AbortError");
     writing = await handle.createWritable();
@@ -83,10 +89,13 @@ async function saveToChosen(handle: FileSystemFileHandle, make: () => Promise<Fi
     return { kind: "saved", where: `saved as “${handle.name}”${advice}`, copy: undefined };
   } catch (error) {
     await writing?.abort().catch(() => {});
-    if (isEmpty) await handle.remove?.().catch(() => {});
-    throw error;
+    if (!isEmpty) throw error;
+    await handle.remove?.().catch(() => {});
+    return { kind: "emptied chosen file", problem: error instanceof DOMException && error.name === "AbortError" ? "canceled" : problemOf(error) };
   }
 }
+
+const untilAborted = (signal: AbortSignal) => new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true }));
 
 async function saveToDownloads(file: File, signal: AbortSignal, onProgress: (part: number) => void): Promise<Outcome> {
   if (!(await hasRoomToCopy(file.size))) return { kind: "no room" };

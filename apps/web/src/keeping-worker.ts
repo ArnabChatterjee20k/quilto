@@ -41,8 +41,8 @@ export type KeepingRequest =
   | { readonly task: "copy other collage"; readonly id: string }
   /** Answered with `settled` once everything is kept that can be. */
   | { readonly task: "tell when settled" }
-  /** Answered with `packed`. */
-  | { readonly task: "pack collage" }
+  /** Answered with `packed` and the same number, because another one can be asked for before the answer. */
+  | { readonly task: "pack collage"; readonly number: number }
   /** Answered with `checked`. Then `keep file` puts the collage in this file among the kept ones, and is answered with `keptFile`. */
   | { readonly task: "check file"; readonly size: number }
   | { readonly task: "keep file" }
@@ -73,7 +73,7 @@ export type KeepingNews =
   | { readonly collageId: string }
   | { readonly needsRoom: true }
   /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
-  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly collageId: string; readonly changedAt: number } | undefined }
+  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly collageId: string; readonly changedAt: number } | undefined; readonly number: number }
   | { readonly needsPart: { readonly start: number; readonly end: number } }
   /** With an id, a collage that was opened from this file before, or was saved to it, is still kept and hasn't changed since. */
   | { readonly checked: { readonly problem: FileProblem } | { readonly keptId: string | undefined } }
@@ -302,7 +302,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "tell when settled":
       isAskedWhenSettled = true;
       return tellState();
-    case "pack collage": return void packForFile().then((packed) => tell({ packed }));
+    case "pack collage": return void packForFile().then((packed) => tell({ packed, number: data.number }));
     case "check file": return void checkFile(data.size).catch(problemWithFile).then((checked) => tell({ checked }));
     case "note file": return noteFile(data.changedAt);
     case "keep file": return void keepFile().catch(problemWithFile).then((keptFile) => tell({ keptFile }));

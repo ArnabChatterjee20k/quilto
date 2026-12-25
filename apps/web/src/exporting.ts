@@ -14,7 +14,7 @@ import { collageFileName, pictureName } from "./picture-name.ts";
 import { textNote, printNote, purposeOf } from "./print-note.ts";
 import { copiesFirst, hasRoomToCopy, saveCollageFile } from "./save-collage-file.ts";
 import type { PackedCollageFile } from "./collage-keeping.ts";
-import type { SavedCollageFile } from "./save-collage-file.ts";
+import type { EmptiedChosenFile, SavedCollageFile } from "./save-collage-file.ts";
 import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
 import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
@@ -65,7 +65,7 @@ export interface Exporting {
   readonly hasPicture: boolean;
 }
 
-type Outcome = PictureReady | PictureOutdated | CollageFileSaved | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
+type Outcome = PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile | PictureProblem | { readonly kind: "only small copies"; readonly names: readonly string[] };
 
 interface PictureReady {
   readonly kind: "ready";
@@ -398,7 +398,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const saved = await saveCollageFile(name, make, writing.signal, (part) => !writing.signal.aborted && showPart(part));
     isChoosingPlace = false;
     const isSaved = saved !== "canceled" && saved.kind === "saved";
-    if (writing.signal.aborted) return isSaved ? saved.copy?.release() : undefined;
+    if (writing.signal.aborted) {
+      if (isSaved) saved.copy?.release();
+      else if (saved !== "canceled" && saved.kind === "emptied chosen file" && !current) showResult(saved);
+      return;
+    }
     if (hasBegun) stop();
     else if (saved === "canceled") return; // The dialog is as it was.
     else dialog.open = false;
@@ -459,7 +463,8 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const text = outcome.kind === "ready" ? newsOf(outcome)
       : outcome.kind === "outdated" ? changeOf(outcome)
       : outcome.kind === "collage file" ? fileNewsOf(outcome)
-      : isOfEarlierCollage ? "The earlier collage was not saved. To try again, bring it back with Undo or Redo." : `Nothing was saved. ${explanationOf(outcome, choices.isCollageFile ? collage.fileSize : undefined)}`;
+      : outcome.kind === "emptied chosen file" ? `${outcome.problem === "canceled" ? "Nothing was saved." : failureOf(outcome.problem)} If you chose an existing file, it is gone${outcome.problem !== "canceled" || isOfEarlierCollage ? "" : ", so save again"}.`
+      : failureOf(outcome);
     element("saving-result-text").textContent = text;
     shareButton.hidden = outcome.kind === "collage file" ? !outcome.copy || outcome.sharingFailed : outcome.kind !== "ready" || (outcome.sharingFailed ? outcome.folder !== undefined : !canShare(outcome.picture.file));
     shareButton.textContent = outcome.kind === "ready" && outcome.sharingFailed ? "Save" : "Share";
@@ -475,6 +480,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     result.hidden = false;
     announce(text);
     dismissLater(outcome);
+  }
+
+  function failureOf(problem: Parameters<typeof explanationOf>[0]): string {
+    if (isOfEarlierCollage) return "The earlier collage was not saved. To try again, bring it back with Undo or Redo.";
+    return `Nothing was saved. ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
   }
 
   function newsOf({ folder, sharingFailed, hasFonts }: PictureReady): string {
@@ -551,7 +561,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   };
 }
 
-function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated | CollageFileSaved>, fileSize: number | undefined): string {
+function explanationOf(problem: Exclude<Outcome, PictureReady | PictureOutdated | CollageFileSaved | EmptiedChosenFile>, fileSize: number | undefined): string {
   const isCollageFile = fileSize !== undefined;
   switch (problem.kind) {
     case "unreadable photos": {

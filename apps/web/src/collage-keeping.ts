@@ -148,7 +148,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
-  let onPacked = (_packed: Extract<KeepingNews, { packed: unknown }>["packed"]) => {};
+  /** By number. A save that was canceled can still wait for its file when the next one asks. */
+  const onPacked = new Map<number, (packed: Extract<KeepingNews, { packed: unknown }>["packed"]) => void>();
+  let packedCount = 0;
   /** What the last collage file has. "unknown" when it is an earlier state from another visit. */
   let choicesInFile: CollageChoices | "unknown" | undefined;
   let onChecked = (_checked: Awaited<ReturnType<CollageKeeping["checkFile"]>>) => {};
@@ -258,7 +260,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         onKept();
         onCopied({ hasNoRoom: false });
         onReadyToClose();
-        onPacked(undefined);
+        for (const settle of onPacked.values()) settle(undefined);
+        onPacked.clear();
         onChecked({ problem: "not kept" });
         onKeptFile({ problem: "not kept" });
       };
@@ -316,7 +319,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) isLettingGo ? bitmap?.close() : onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((part) => worker.postMessage({ task: "tell part", part } satisfies KeepingRequest, part instanceof ArrayBuffer ? [part] : []));
-        else if ("packed" in data) onPacked(data.packed);
+        else if ("packed" in data) {
+          onPacked.get(data.number)?.(data.packed);
+          onPacked.delete(data.number);
+        }
         else if ("checked" in data) onChecked(data.checked);
         else if ("keptFile" in data) onKeptFile(data.keptFile);
         else if ("others" in data) onOthers(data.others);
@@ -385,9 +391,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     packed() {
       write();
       const choices = written;
-      ask({ task: "pack collage" });
+      const number = packedCount++;
+      ask({ task: "pack collage", number });
       if (hasGivenUp) return Promise.resolve(undefined);
-      return new Promise<Awaited<ReturnType<CollageKeeping["packed"]>>>((resolve) => (onPacked = (packed) => resolve(packed && {
+      return new Promise<Awaited<ReturnType<CollageKeeping["packed"]>>>((resolve) => onPacked.set(number, (packed) => resolve(packed && {
         ...packed,
         noteSaved() {
           if (packed.collageId !== collageId) return;
