@@ -16,6 +16,7 @@ import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
+import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
@@ -59,8 +60,9 @@ import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
-import { captionFont } from "./captions.ts";
+import { captionFont, captionsAsText } from "./captions.ts";
 import { isShown } from "./shown.ts";
+import { listenForFontFiles } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
@@ -100,7 +102,7 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 if (!element("too-old").hidden) throw new Error("This browser is too old");
 const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
-const progress = document.querySelector("ui-progress")!;
+const progress = document.querySelector<HTMLElementTagNameMap["ui-progress"]>("#import-progress")!;
 const skipped = element("skipped");
 /** Several at once, or one in the list of all photos. */
 const removed = element("removed");
@@ -210,7 +212,7 @@ const searchPause = createQuietTime(500, () => {
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
 const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
-const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
+const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
@@ -410,9 +412,15 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.photoCount)}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id].words}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved(photoIds) {
+  get formedPhoto() {
+    const mosaic = photomosaicIn(editing.choices);
+    const id = mosaic && formedPhotoId(photosNow().map(({ id }) => id), mosaic);
+    return id === undefined ? undefined : { id, name: library.fileOf(id).name };
+  },
+  onRemoved(photoIds, formsAnother) {
     if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
     if (cameFromAllPhotos !== undefined && photoIds.includes(cameFromAllPhotos) && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
+    if (formsAnother) showRemoved(formsAnother);
   },
   onReplace: replacePhoto,
 }, layoutWithLarge, announce, requestFrame);
@@ -437,10 +445,18 @@ const textPicking = createTextPicking(canvas, editing, picking, {
     return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
-}, () => textPanel.startTyping(), announce, requestFrame, () => exporting.noteChange());
+}, () => textPanel.startTyping(), announce, requestFrame);
 const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () => collageNow().canvas, () => presetStrip.photoColors, showPanel, freeform.withPlacesFrom, showScreen);
 
-const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame, () => exporting.noteChange());
+const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame);
+
+listenForFontFiles((hasLettersIn) => {
+  const { choices } = editing;
+  const texts = textsOf(choices);
+  const captions = captionsAsText({ captions: Object.values(choices.captions).map(({ words }) => words), captionFont: captionFont(texts) });
+  if (hasLettersIn([...texts, ...captions])) exporting.noteChange();
+  requestFrame();
+});
 
 const captionField = createCaptionField(editing, {
   get pickedId() {
@@ -472,10 +488,8 @@ const allPhotos = createAllPhotos(renderer, {
     return roomForMessages();
   },
   remove(photoIds) {
-    picking.remove(photoIds);
-    const text = photoIds.length === 1 ? "Photo removed" : `${photoCountText(photoIds.length)} removed`;
-    removed.firstElementChild!.textContent = text;
-    removed.hidden = editing.choices.photoIds.length === 0; // On the start screen, Undo is at the top.
+    const text = picking.remove(photoIds);
+    showRemoved(text);
     return text;
   },
   hideRemoved,
@@ -515,6 +529,7 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  asFile: () => keeping.packed(),
   get graphicsStops() {
     return graphicsStops;
   },
@@ -618,6 +633,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
+  if (window.takeCollageFile && chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
@@ -728,6 +744,10 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
 const comeBack = bringBack();
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
+const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
+  opensCopy = false; // Like with another one from the list.
+  return leave(then);
+}, goTo, announce);
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -900,6 +920,11 @@ function addPhotos(files: readonly File[]): void {
   keepFocus(showScreen);
 }
 
+function showRemoved(text: string): void {
+  removed.firstElementChild!.textContent = text;
+  removed.hidden = editing.choices.photoIds.length === 0; // On the start screen, Undo is at the top.
+}
+
 /** Its Undo would be for something else then. */
 function hideRemoved(): void {
   keepFocus(() => (removed.hidden = true));
@@ -962,7 +987,7 @@ function isMoreComing(): boolean {
 }
 
 function whatIsLost(): string {
-  const picture = exporting.isSaving ? "Your picture is still being saved, and leaving stops that." : "";
+  const picture = exporting.isSaving ? "Your collage is still being saved as a file, and leaving stops that." : "";
   const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
   return [picture, photos].filter(Boolean).join(" ");
 }

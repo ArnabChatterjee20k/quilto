@@ -132,6 +132,41 @@ test("the photo that is picked last comes first in the row, but forms the mosaic
   await expect(row.first()).toBeChecked();
 });
 
+test("a small photo has no Move, and removing the photo that the others form says which one they form now", async ({ page }) => {
+  test.slow();
+  await open(page, 70);
+  const [note, undoButton] = [page.locator("#removed > span"), page.locator("#undo-removal")];
+  const toolbar = page.locator("#photo-toolbar");
+  const nameOfFormed = () => page.locator("#formed-photos input:checked").evaluate((input) => input.ariaLabel!);
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(toolbar.getByRole("button", { name: "Crop" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Move and resize" })).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: /all photos$/i }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Delete");
+  await expect(note).toHaveText("Photo removed"); // They still form the same one.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("#photo-count")).toHaveText("68 photos");
+  await expect.poll(nameOfFormed).not.toBe("formed.jpg");
+  await expect(note).toHaveText(`Photo removed. The others now form ${await nameOfFormed()}`);
+  await undoButton.click();
+  await expect.poll(nameOfFormed).toBe("formed.jpg");
+
+  // Also in the collage, where a photo is removed without a note otherwise.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#status")).toContainText("formed.jpg");
+  await page.keyboard.press("Delete");
+  await expect(note).toContainText("Photo removed. The others now form photo-");
+  await expect(note).toBeVisible();
+  await undoButton.click();
+  await expect.poll(nameOfFormed).toBe("formed.jpg");
+});
+
 test("a face that is found later leaves the small photos where they are, also after Undo", async ({ page }) => {
   test.slow();
   const findFaces = await holdFaceSearch(page);

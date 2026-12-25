@@ -43,7 +43,7 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
   await page.locator("#shuffle").click();
   await page.locator("summary", { hasText: "Layout" }).click();
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
@@ -243,6 +243,15 @@ test("a text whose font comes after typing gets the lines it would have had", as
   await context.close();
 });
 
+/** As they are written to the device. */
+const keptTexts = (page: Page) => page.evaluate(async () => {
+  const done = <Result>(request: IDBRequest<Result>) => new Promise<Result>((resolve, reject) => Object.assign(request, { onsuccess: () => resolve(request.result), onerror: () => reject(request.error) }));
+  const database = await done(indexedDB.open("quilto"));
+  const [kept] = (await done(database.transaction("collages").objectStore("collages").getAll())) as { data: Blob }[];
+  database.close();
+  return (JSON.parse(await kept!.data.text()) as { choices: { texts: unknown } }).choices.texts;
+});
+
 test("a word that was fitted to the device's font is whole when the font comes after a reload", async ({ page }) => {
   test.slow();
   await page.route(/montserrat-cyrillic/, (route) => route.abort());
@@ -251,6 +260,7 @@ test("a word that was fitted to the device's font is whole when the font comes a
   const before = (await ring(page)).width / (await edge(page)).width;
   await page.waitForTimeout(600); // It is written half a second after a change.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  const kept = await keptTexts(page);
   await page.unroute(/montserrat-cyrillic/);
   await page.reload();
   await expect(page.locator("#text-summary")).toHaveText("ПУТЕШЕСТВИЕ НА МОРЕ");
@@ -260,6 +270,12 @@ test("a word that was fitted to the device's font is whole when the font comes a
   // Our letters are wider, so a frame that kept its width cuts the word.
   expect((await ring(page)).width / (await edge(page)).width).toBeGreaterThan(before * 1.02);
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  // That is only how it is drawn.
+  await page.getByRole("radio", { name: "Red", exact: true }).click();
+  await page.locator("#undo").click();
+  await page.waitForTimeout(1200);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  expect(await keptTexts(page)).toEqual(kept);
 });
 
 test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
@@ -361,6 +377,60 @@ for (const missing of ["cyrillic", "latin"])
     await page.waitForTimeout(1000);
     expect(asked).toEqual({ latin: 2, cyrillic: 2 });
   });
+
+test("letters are drawn in their font as soon as its file is there, also when another file of it is missing", async ({ page }) => {
+  await page.route(/pacifico-latin-(?!ext)/, (route) => route.abort());
+  const letIn = await holdFont(page, /pacifico-cyrillic-(?!ext)/);
+  await addText(page, "ПУТЕШЕСТВИЕ Mira");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font"); // The Latin file is given up.
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  const drawn = () => page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const before = await drawn();
+  await page.waitForTimeout(1000);
+  expect(await drawn()).toBe(before);
+
+  const { width } = await ring(page);
+  letIn();
+  await expect.poll(drawn).not.toBe(before); // Nobody touches the page.
+  expect((await ring(page)).width).toBeCloseTo(width, 1); // That would be kept.
+});
+
+test("a kept text stays as it was made after a visit in which one of its font files is missing", async ({ page }) => {
+  test.slow();
+  await addText(page, "ПУТЕШЕСТВИЕ\nMira");
+  await page.getByRole("radio", { name: "Oswald" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  const size = page.locator("#text-size").getByRole("slider");
+  await size.focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+  const now = async () => {
+    const { width, height } = await ring(page);
+    return { size: await size.inputValue(), width: Math.round(width), height: Math.round(height) };
+  };
+  const keep = async () => {
+    await page.waitForTimeout(1200); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  };
+  const visit = async (missing: string) => {
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => [...document.fonts].filter(({ family }) => family.includes("oswald")).map(({ status }) => status).sort().join(" "))).toContain(missing);
+    await nextFrame(page);
+    await page.locator("#text-section > summary").click();
+    await page.locator("#text-list button").click();
+  };
+  const made = await now();
+  await keep();
+  const kept = await keptTexts(page);
+  await page.route(/oswald-cyrillic-(?!ext)/, (route) => route.abort());
+  await visit("error loaded");
+  expect(await size.inputValue()).toBe(made.size);
+  await keep();
+  expect(await keptTexts(page)).toEqual(kept);
+  await page.unroute(/oswald-cyrillic-(?!ext)/);
+  await visit("loaded loaded");
+  expect(await now()).toEqual(made);
+});
 
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
   await addText(page, "");
@@ -476,11 +546,12 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
     await expectWhole();
     // Also on the flattest that can be typed.
+    await page.getByRole("radio", { name: "Your own", exact: true }).click();
     await page.getByRole("textbox", { name: "Height", exact: true }).fill("750");
     await page.keyboard.press("Enter");
     await expect(page.locator("#size-summary")).toHaveText("3000 × 750 px");
     await expectWhole();
-    for (let i = 0; i < 2; i++) await page.locator("#undo").click();
+    for (let i = 0; i < 3; i++) await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
   });
 

@@ -1,5 +1,6 @@
 import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
+import type { FileProblem } from "./collage-file.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import keepingUrl from "./keeping-worker.ts?worker&url";
@@ -74,6 +75,16 @@ export interface CollageKeeping {
   bringBackOther(id: string): void;
   /** With originals of its own. Only one at a time, and `whenKept` waits for it. */
   copyOther(id: string): Promise<CopiedCollage>;
+  /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
+  packed(): Promise<{ readonly file: Blob; readonly incomplete: readonly string[] } | undefined>;
+  /** Undefined unless the storage hasn't answered yet. Ends when it does, or can't any more. */
+  readonly untilAnswered: Promise<void> | undefined;
+  /** Looks into a collage file, and gives the id of a kept collage that is the same. `read` gives nothing when it can't, or when it is canceled. */
+  checkFile(file: ReadableCollageFile): Promise<{ readonly problem: FileProblem } | { readonly keptId: string | undefined }>;
+  /** Puts the collage of the file that was checked last among the kept ones. */
+  keepFile(): Promise<{ readonly problem: FileProblem } | { readonly keptId: string }>;
+  /** Removes again what `keepFile` kept. */
+  removeKeptFile(id: string): void;
   /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns how many are kept. */
   startAnew(): Promise<number>;
   /** Ends when everything is kept that can be, also what `isMoreComing` tells of. */
@@ -83,10 +94,18 @@ export interface CollageKeeping {
   /** For the list of kept collages. `draw` draws the collage as it is now. */
   keepPicture(draw: () => Promise<Blob | undefined>): Promise<void>;
   readonly state: KeepingState;
+  /** Of the collage in this tab. */
+  readonly collageId: string;
   /** Removes at once what Undo could still bring back. Then the program can close. */
   prepareToClose(): Promise<void>;
   /** Whether closing the page now would lose something. */
   readonly isUnkept: boolean;
+}
+
+/** A collage file, wherever it is. */
+export interface ReadableCollageFile {
+  readonly size: number;
+  read(start: number, end: number): Promise<ArrayBuffer | undefined>;
 }
 
 export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void): CollageKeeping {
@@ -117,11 +136,18 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
+  let onPacked = (_packed: Awaited<ReturnType<CollageKeeping["packed"]>>) => {};
+  let onChecked = (_checked: Awaited<ReturnType<CollageKeeping["checkFile"]>>) => {};
+  let onKeptFile = (_keptFile: Awaited<ReturnType<CollageKeeping["keepFile"]>>) => {};
+  let openFile: ReadableCollageFile | undefined;
   let hasGivenUp = false;
   /** After giving up, the storage may still answer. */
   let canStillAnswer = false;
   /** Pictures from that time. The worker mustn't hear of them before, or they would become part of the collage that it opens. */
   let missed: KeepingRequest[] = [];
+  let onAnswered = () => {};
+  const answered = new Promise<void>((resolve) => (onAnswered = resolve));
+  let ownId = "";
 
   function show(news: KeepingState): void {
     state = news;
@@ -191,7 +217,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   function noteOpened({ collageId: id, choices }: OpenedCollage): void {
-    if (id) rememberId(id);
+    if (id) rememberId(ownId = id);
     written = opened = choices;
   }
 
@@ -217,6 +243,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         onKept();
         onCopied({ hasNoRoom: false });
         onReadyToClose();
+        onPacked(undefined);
+        onChecked({ problem: "not kept" });
+        onKeptFile({ problem: "not kept" });
       };
       const wait = () => {
         goOnWithout(true);
@@ -229,6 +258,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         worker.terminate();
         missed = [];
         goOnWithout(false);
+        onAnswered();
         show({ kind: "not kept" });
         resolve({ ...nothing, hasFailed: false });
       };
@@ -243,6 +273,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         showLate();
         for (const request of missed) ask(request);
         missed = [];
+        onAnswered();
       };
       let waiting = setTimeout(wait, ANSWER_MS);
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
@@ -260,7 +291,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("pictures" in data) pictures.push(...data.pictures);
         else if ("collageId" in data) {
           isLettingGo = false;
-          rememberId(data.collageId);
+          rememberId(ownId = data.collageId);
         }
         else if ("opened" in data) {
           clearTimeout(waiting);
@@ -269,6 +300,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
           resolve({ ...data.opened, pictures, isNewCopy: data.opened.collageId === newCopyId });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) isLettingGo ? bitmap?.close() : onThumbnail(id, bitmap);
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
+        else if ("needsPart" in data) void openFile!.read(data.needsPart.start, data.needsPart.end).catch(() => undefined).then((bytes) => worker.postMessage({ task: "tell part", bytes } satisfies KeepingRequest, bytes ? [bytes] : []));
+        else if ("packed" in data) onPacked(data.packed);
+        else if ("checked" in data) onChecked(data.checked);
+        else if ("keptFile" in data) onKeptFile(data.keptFile);
         else if ("others" in data) onOthers(data.others);
         else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
         else if ("copied" in data) onCopied(data.copied);
@@ -332,6 +367,27 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       ask({ task: "copy other collage", id });
       return hasGivenUp ? Promise.resolve({ hasNoRoom: false }) : new Promise((resolve) => (onCopied = resolve));
     },
+    packed() {
+      write();
+      ask({ task: "pack collage" });
+      return hasGivenUp ? Promise.resolve(undefined) : new Promise((resolve) => (onPacked = resolve));
+    },
+    get untilAnswered() {
+      return canStillAnswer ? answered : undefined;
+    },
+    checkFile(file) {
+      if (hasGivenUp) return Promise.resolve({ problem: "not kept" });
+      write(); // So that a file with this collage is known to be the same.
+      openFile = file;
+      ask({ task: "check file", size: file.size });
+      return new Promise((resolve) => (onChecked = resolve));
+    },
+    keepFile() {
+      if (hasGivenUp) return Promise.resolve({ problem: "not kept" });
+      ask({ task: "keep file" });
+      return new Promise((resolve) => (onKeptFile = resolve));
+    },
+    removeKeptFile: (id) => ask({ task: "remove kept file", id }),
     startAnew() {
       write();
       written = opened = undefined;
@@ -351,6 +407,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       } catch {} // Turned off. Then nothing says that it is the copy.
       noteOpen(true);
       location.reload();
+    },
+    get collageId() {
+      return ownId;
     },
     async keepPicture(draw) {
       write();
