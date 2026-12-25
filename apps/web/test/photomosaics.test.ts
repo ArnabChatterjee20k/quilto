@@ -37,10 +37,10 @@ class HeldWorker {
   }
 }
 
-function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined) {
+function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined, findFacesFirst: (id: string) => Promise<void> | undefined = () => undefined) {
   const onMade = vi.fn();
   const files = new Map(library.map(({ id }) => [id, new File([], id)]));
-  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }) }, cropOf, onMade);
+  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }), findFacesFirst }, cropOf, onMade);
   const make = (now: CollageChoices) => mosaics.make(photosIn(now), now);
   return { mosaics, onMade, make, place: (now: CollageChoices) => mosaics.place(photosIn(now), now), worker: () => HeldWorker.all.at(-1)! };
 }
@@ -144,7 +144,7 @@ describe("photomosaics", () => {
     expect(place(choices)!.tints).toBeUndefined();
   });
 
-  it("keep their cells when a face is found later and moves the picture, also after Undo and a visit, and are made anew by the next Shuffle", () => {
+  it("keep their cells when a face is found later and moves the picture a little, also after Undo and a visit, and are made anew by the next Shuffle", () => {
     let faces: FaceBox[] = [];
     const cropOf = () => (faces.length ? { zoom: 1, faces } : undefined);
     const first = open(cropOf);
@@ -155,7 +155,7 @@ describe("photomosaics", () => {
     const other = { ...choices, layout: { ...layout, photoId: "photo-9" } };
     first.make(other);
     first.worker().answer();
-    faces = [{ x: 0.4, y: 0, width: 0.2, height: 0.1 }];
+    faces = [{ x: 0.4, y: 0.8, width: 0.2, height: 0.1 }]; // By 16 pixels, and a cell shows 19.
     const next = open(cropOf);
     next.mosaics.open(choices, kept);
     for (const visit of [first, next]) { // The first one gets there with Undo.
@@ -167,6 +167,56 @@ describe("photomosaics", () => {
       expect(visit.make({ ...choices, layout: { ...layout, seed: 2 } })).toBe(false);
       expect(visit.worker().requests.at(-1)!.before).toBeUndefined();
     }
+  });
+
+  it("are matched anew once when a face that is found later moves the picture far, also after Undo", () => {
+    let faces: FaceBox[] = [];
+    const { make, place, worker } = open(() => (faces.length ? { zoom: 1, faces } : undefined));
+    make(choices);
+    worker().answer();
+    const wall = place(choices)!.photoIds;
+    faces = [{ x: 0.4, y: 0.9, width: 0.2, height: 0.1 }];
+    expect(make(choices)).toBe(false);
+    expect(worker().requests.at(-1)!.before).toBeUndefined();
+    worker().answer();
+    const person = place(choices)!.photoIds;
+    expect(person).not.toEqual(wall);
+    make({ ...choices, layout: { ...layout, photoId: "photo-9" } });
+    worker().answer();
+    expect(make(choices)).toBe(true);
+    expect(place(choices)!.photoIds).toEqual(person);
+    expect(worker().requests).toHaveLength(3);
+  });
+
+  it("wait for the faces in the photo that they form, but not for long, and not when the person cropped it", async () => {
+    vi.useFakeTimers();
+    let faces: FaceBox[] = [];
+    let noteSearched = () => {};
+    const findFacesFirst = vi.fn(() => new Promise<void>((resolve) => (noteSearched = resolve)));
+    const { make, worker } = open(() => (faces.length ? { zoom: 1, faces } : undefined), findFacesFirst);
+    make(choices);
+    make(choices);
+    expect(findFacesFirst.mock.calls).toEqual([["photo-3"]]);
+    expect(HeldWorker.all).toEqual([]);
+    faces = [{ x: 0.4, y: 0.9, width: 0.2, height: 0.1 }];
+    noteSearched();
+    findFacesFirst.mockReturnValueOnce(undefined as never);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker().requests[0]!.formed.crop).toEqual({ zoom: 1, faces });
+    worker().answer();
+    expect(make(choices)).toBe(true);
+
+    const formedBy = (photoId: string) => ({ ...choices, layout: { ...layout, photoId } });
+    make({ ...formedBy("photo-9"), crops: { "photo-9": { zoom: 2 } } });
+    expect(worker().requests).toHaveLength(2);
+    worker().answer();
+    make(formedBy("photo-5"));
+    await vi.advanceTimersByTimeAsync(1900);
+    make(formedBy("photo-5"));
+    expect(worker().requests).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(worker().requests[2]!.formed.photoId).toBe("photo-5");
+    vi.useRealTimers();
   });
 
   it("are in their order when matching failed once, and the next change tries again", () => {
