@@ -1,16 +1,20 @@
 import { expect, test } from "vitest";
-import { isEnough, largestFactor, neededPart, placeInArea, WHOLE, zoomed } from "../src/photo-zoom.ts";
+import { isBeyondDetail, isEnough, largestFactor, neededPart, placeInArea, WHOLE, zoomed } from "../src/photo-zoom.ts";
 
 const area = { width: 1200, height: 600 };
 const photo = { width: 4000, height: 3000 };
 
-test("a photo fits the area, and zooms up to its own pixels", () => {
+test("a photo fits the area, and zooms up to its own pixels, but at least three times", () => {
   expect(placeInArea(photo, area, WHOLE)).toEqual({ x: 200, y: 0, width: 800, height: 600 });
   expect(largestFactor(photo, area)).toBe(5);
   expect(placeInArea(photo, area, { factor: 99, x: 0.5, y: 0.5 }).width).toBe(4000);
   const tiny = { width: 300, height: 200 };
-  expect(largestFactor(tiny, area)).toBe(1);
-  expect(placeInArea(tiny, area, { factor: 3, x: 0, y: 0 })).toEqual({ x: 150, y: 0, width: 900, height: 600 });
+  expect(largestFactor(tiny, area)).toBe(3);
+  expect(placeInArea(tiny, area, { factor: 99, x: 0, y: 0 })).toEqual({ x: 0, y: 0, width: 2700, height: 1800 });
+  const beyond = (photo: { width: number; height: number }, factor: number) => isBeyondDetail(photo, area, { factor, x: 0.5, y: 0.5 });
+  expect([beyond(tiny, 1), beyond(photo, 99)]).toEqual([true, false]);
+  const messenger = { width: 1600, height: 1200 }; // Its own pixels at a factor of 2.
+  expect([beyond(messenger, 2), beyond(messenger, 2.1)]).toEqual([false, true]);
 });
 
 test("the point under the pointer stays under it, and the edges leave no room", () => {

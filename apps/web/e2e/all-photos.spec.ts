@@ -1366,6 +1366,48 @@ test.describe("on a phone without a mouse", () => {
   });
 });
 
+test.describe("on a phone with three pixels per point", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 }, deviceScaleFactor: 3 });
+  test("a photo from a messenger zooms three times as well, and a line says when there is no more detail", async ({ page }, testInfo) => {
+    const photos = await generatePhotos(page, [1000, 1600].map((width) => ({ name: `${width}.jpg`, width, height: width * 0.75, color: "#2050d0" })));
+    await page.locator("#choose-photos").setInputFiles(photos);
+    await expect(status(page)).toHaveText("Added 2 photos");
+    await page.getByRole("button", { name: "All photos" }).tap();
+    const { x, y, width } = (await list(page).boundingBox())!;
+    const cell = (width - 44) / 3;
+    await page.touchscreen.tap(x + 12 + cell - 19, y + 8 + (cell * 0.85 + cell * 2 / 3) / 2 - 19);
+    const [title, noMore] = [page.locator("#look-title"), page.locator("#look-no-more")];
+    if (!(await title.textContent())!.includes("1000")) await page.getByRole("button", { name: "Next photo" }).tap();
+    await expect(title).toContainText("1000");
+    await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(2);
+    const whole = await photoInSight(page);
+    const touch = await page.context().newCDPSession(page);
+    const spread = async (from: number, to: number) => {
+      const fingers = (span: number) => [{ x: 195 - span, y: 350, id: 1 }, { x: 195 + span, y: 350, id: 2 }];
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(from) });
+      for (let i = 1; i <= 5; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(from + (to - from) * i / 5) });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await spread(40, 80);
+    await expect.poll(async () => (await photoInSight(page)).width / whole.width).toBeCloseTo(2, 1);
+    await expect(noMore).toBeVisible();
+    await spread(20, 160);
+    await expect.poll(async () => (await photoInSight(page)).width / whole.width).toBeCloseTo(3, 1);
+    await page.screenshot({ path: testInfo.outputPath("no-more-detail.png") });
+
+    // Of a larger photo, only once its own pixels are used up.
+    const other = await page.locator("#look-before").isEnabled() ? "#look-before" : "#look-after";
+    await page.locator(other).tap();
+    await expect(title).toContainText("1600");
+    await expect(noMore).toBeVisible();
+    await spread(160, 20);
+    await expect(noMore).toBeHidden();
+    await spread(40, 48);
+    await expect.poll(async () => (await photoInSight(page)).width / whole.width).toBeCloseTo(1.2, 1);
+    await expect(noMore).toBeHidden();
+  });
+});
+
 for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, height: 780 }, true], ["on a phone held sideways", { width: 844, height: 390 }, true], ["on a computer", { width: 1440, height: 900 }, false]] as const)
   test.describe(name, () => {
     test.use({ viewport, hasTouch });

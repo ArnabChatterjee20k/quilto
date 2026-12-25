@@ -1,5 +1,5 @@
 import type { LargePhoto, LookRequest } from "./look-worker.ts";
-import { isEnough, largestFactor, neededPart, placeInArea, WHOLE, zoomed } from "./photo-zoom.ts";
+import { isBeyondDetail, isEnough, largestFactor, LEAST_LARGEST_FACTOR, neededPart, placeInArea, WHOLE, zoomed } from "./photo-zoom.ts";
 import type { NeededPart, Size, Zoom } from "./photo-zoom.ts";
 
 /** What it needs to know about the photos, and what people do there. */
@@ -16,7 +16,7 @@ export interface LookedAtPhotos {
 }
 
 /**
- * One photo, as large as its area allows, made from the original. It can be zoomed, up to the pixels of the original, and then only
+ * One photo, as large as its area allows, made from the original. It can be zoomed, and then only
  * the part that shows is made. The photos beside it are read ahead at the same zoom and place, so three pictures are in memory at most.
  */
 export interface PhotoLook {
@@ -57,8 +57,6 @@ const SEEN_MS = 300;
 const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_REACH = 40;
 const TAP_REACH = 10;
-/** Or up to the pixels of the original, if that is less. */
-const DOUBLE_TAP_FACTOR = 3;
 /** By a key or a button. */
 const ZOOM_STEP = 1.5;
 /** So much of the area a key moves the photo. */
@@ -139,13 +137,13 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
       slot.small.style.visibility = isCovered ? "hidden" : ""; // It would show through a photo that isn't opaque.
     }
     const inSight = slotInSight();
-    const canZoom = inSight !== undefined && largestFactor(sizeOf(inSight), room) > 1;
-    area.dataset.zoomed = zoomNow() > 1 ? "in" : canZoom ? "can" : "";
+    area.dataset.zoomed = zoomNow() > 1 ? "in" : inSight ? "can" : "";
     const focused = document.activeElement;
     zoomOutButton.disabled = zoomNow() <= 1;
     zoomInButton.disabled = !inSight || zoomNow() >= largestFactor(sizeOf(inSight), room);
     if ((focused === zoomOutButton && zoomOutButton.disabled) || (focused === zoomInButton && zoomInButton.disabled)) section.focus({ preventScroll: true }); // The keys go on.
-    if (canZoom && inSight.part) tellToPinch();
+    element("look-no-more").hidden = !inSight?.original || !isBeyondDetail(inSight.original, room, zoom);
+    if (inSight?.part) tellToPinch();
   }
 
   /** Not where `localStorage` is closed to the page, or it would come every time. */
@@ -166,7 +164,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     zoomTo(zoomNow() * (isIn ? ZOOM_STEP : 1 / ZOOM_STEP), middleOfArea());
   }
 
-  /** Of the photo in sight, which can have too few pixels for all of it. */
+  /** Of the photo in sight, which can have too few pixels for the zoom of the others. */
   function zoomNow(): number {
     const inSight = slotInSight();
     return inSight ? Math.min(zoom.factor, largestFactor(sizeOf(inSight), areaSize())) : 1;
@@ -290,7 +288,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     const { timeStamp } = event;
     const isSecond = tapped && timeStamp - tapped.at < DOUBLE_TAP_MS && Math.hypot(x - tapped.x, y - tapped.y) < DOUBLE_TAP_REACH;
     tapped = isSecond ? undefined : { at: timeStamp, x, y };
-    if (isSecond) zoomTo(zoomNow() > 1 ? 1 : DOUBLE_TAP_FACTOR, { x, y });
+    if (isSecond) zoomTo(zoomNow() > 1 ? 1 : LEAST_LARGEST_FACTOR, { x, y });
   }
 
   // Two fingers are no swipe, wherever the second one is.
