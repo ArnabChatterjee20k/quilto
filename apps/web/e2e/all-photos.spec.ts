@@ -795,9 +795,13 @@ test("a photo shown large is zoomed and moved, sharp, and the next one shows the
   for (let i = 0; i < 6; i++) await page.keyboard.press("-");
   await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
 
-  // The list starts anew.
+  // The list starts anew, also for keys that come faster than the page is drawn.
   await page.keyboard.press("+");
   await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width * 1.5, 0);
+  await page.evaluate(() => {
+    const draw = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => draw(callback), 3000);
+  });
   await page.keyboard.press("Escape");
   await expect(list(page)).toBeFocused();
   await page.keyboard.press("Tab");

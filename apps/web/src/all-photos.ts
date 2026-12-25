@@ -434,6 +434,7 @@ export function createAllPhotos(
     const showsAllAgain = wasOnlyTicked && !onlyIds; // At the place where that list was left.
     if (currentId !== undefined && !showsAllAgain) bringIntoSight(indexOf(currentId));
     scroller.focus({ preventScroll: true });
+    if (usesKeys) placeLookButton(currentId); // The next key can lead to it.
     hasScrolled = true;
     requestFrame();
   }
