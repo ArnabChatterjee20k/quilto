@@ -1166,7 +1166,8 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
-test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
+test("a worker that crashes halfway says so and leaves nothing behind", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   // While it decodes the photos.
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
@@ -1177,8 +1178,43 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   }`);
   await choose(page, await generatePhotos(page, photos));
   await startExport(page, "PNG", "Full quality");
-  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. This device couldn’t make the picture. Close other tabs and apps, then try again.");
   await expect.poll(() => storedPictures(page)).toBe(0);
+  // For a report: each try, and never a name.
+  await page.getByRole("button", { name: "Copy details" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  const details = await page.evaluate(() => navigator.clipboard.readText());
+  expect(details).toMatch(/^2400 × 1600 png, \d+ photos, usual memory, at \d+%: Uncaught Error: crash\n2400 × 1600 png, \d+ photos, least memory, .*crash\n(.*\n)+Mozilla/);
+  for (const { name } of photos) expect(details).not.toContain(name);
+});
+
+/** A device that has no memory for a canvas with more pixels than this. */
+const withoutRoomFor = (pixels: number) => `{
+  const { getContext } = OffscreenCanvas.prototype;
+  OffscreenCanvas.prototype.getContext = function (...asked) {
+    return this.width * this.height > ${pixels} ? null : getContext.apply(this, asked);
+  };
+}`;
+
+test("where there is no memory for the usual way, the same picture is made in smaller steps", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const usual = await exportPicture(page, "PNG", "Full quality");
+  await beforePictureWorker(page, withoutRoomFor(2_100_000));
+  const inSteps = await exportPicture(page, "PNG", "Full quality");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
+  expect(inSteps.subarray(16, 24)).toEqual(usual.subarray(16, 24)); // Width and height.
+});
+
+test("where a size can't be made, a smaller one is saved and the message says so", async ({ page }) => {
+  await beforePictureWorker(page, `Object.defineProperty(OffscreenCanvas.prototype, "getContext", { value: ((getContext) => function (...asked) {
+    return this.width > 2000 ? null : getContext.apply(this, asked);
+  })(OffscreenCanvas.prototype.getContext) });`);
+  await choose(page, await generatePhotos(page, photos));
+  const picture = await exportPicture(page, "PNG", "Full quality");
+  expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([1620, 1080]);
+  await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads, but smaller than you chose: 1620 × 1080 pixels. This device couldn’t make the larger one.");
+  await expect(page.getByRole("button", { name: "Copy details" })).toBeHidden();
+  expect(await storedPictures(page)).toBe(1); // Nothing is left of the tries before.
 });
 
 test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {

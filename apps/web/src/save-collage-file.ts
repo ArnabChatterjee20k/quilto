@@ -123,7 +123,7 @@ function copyToPrivateFiles(request: CopyRequest, signal: AbortSignal, onProgres
   const worker = new Worker(new URL("./collage-file-worker.ts", import.meta.url), { type: "module" });
   return new Promise<{ readonly isOnDisk: boolean } | { readonly problem: PictureProblem }>((resolve) => {
     signal.addEventListener("abort", () => resolve({ isOnDisk: false }), { once: true });
-    worker.onerror = () => resolve({ problem: { kind: "unknown" } });
+    worker.onerror = ({ message }) => resolve({ problem: { kind: "unknown", reason: message || "The worker for the file didn’t start" } });
     worker.onmessage = ({ data }: MessageEvent<CopyNews>) => ("progress" in data ? onProgress(data.progress) : resolve(data));
     worker.postMessage(request);
   }).finally(() => worker.terminate());
