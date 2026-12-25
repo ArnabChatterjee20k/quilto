@@ -15,6 +15,14 @@ try {
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);
   const results = await page.evaluate((only) => window.runChecks(only), process.argv[2] ?? "");
+  // Firefox takes no notice of the smoothing that is asked for, and skips pixels.
+  const skipping = await browser.newPage();
+  await skipping.addInitScript(() => Reflect.deleteProperty(OffscreenCanvasRenderingContext2D.prototype, "imageSmoothingQuality"));
+  await skipping.goto(page.url());
+  await skipping.waitForFunction(() => "compareSaved" in window);
+  if ("shrinks".includes(process.argv[2] ?? ""))
+    results.push(...(await skipping.evaluate(() => window.runChecks("shrinks"))).map(({ name, problem }) => ({ name: `${name}, without smoothing`, problem })));
+  await skipping.close();
   for (const { isStyled, ...choices } of [
     { format: "png", scale: 1 }, { format: "jpeg", scale: 2 }, { format: "png", scale: 0.5 }, { format: "png", scale: 1, isStyled: true }, { format: "jpeg", scale: 2, isStyled: true },
   ] as (PictureChoices & { isStyled?: boolean })[]) {
