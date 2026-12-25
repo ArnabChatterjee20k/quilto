@@ -13,8 +13,22 @@ export interface CutPhotos {
   readonly isChanging: boolean;
   /** Swaps photos as one step, if that helps. */
   showEverybody(): void;
+  /** Another layout that shows everybody, if there is one. It is one step too. */
+  betterLayout(): BetterLayout | undefined;
+  isLocked(photoId: string): boolean;
   /** Leads through them. */
   lookAtThem(): void;
+}
+
+interface BetterLayout {
+  readonly name: string;
+  use(): void;
+}
+
+/** What swapping photos left as it is. */
+interface Left {
+  readonly lockedCount: number;
+  readonly layoutName: string | undefined;
 }
 
 /** Says when somebody is missing from photos. */
@@ -32,10 +46,13 @@ export interface EverybodyNote {
 }
 
 /** What is said about so many photos. Nothing about none. */
-export function missingText(count: number, isAsGoodAsItGets = false): string {
+export function missingText(count: number, left?: Left): string {
   if (count === 0) return "";
   const text = count === 1 ? "1 photo doesn’t show everybody" : `${numbers.format(count)} photos don’t show everybody`;
-  return isAsGoodAsItGets ? `${text}. Another layout or size can have a better place.` : `${text}.`;
+  if (!left) return `${text}.`;
+  const { lockedCount, layoutName } = left;
+  const locked = lockedCount === 0 ? "" : count === 1 ? " It is locked." : lockedCount === count ? " They are locked." : ` ${numbers.format(lockedCount)} of them ${lockedCount === 1 ? "is" : "are"} locked.`;
+  return `${text}.${locked} ${layoutName ? `The ${layoutName} layout shows everybody.` : "Another layout or size can have a better place."}`;
 }
 
 /** `onFound` runs after each look at the photos. */
@@ -49,7 +66,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   /** They are fine as they are. One is asked about again after it has shown everybody. */
   let dismissedIds: ReadonlySet<string> = new Set();
   /** What was left after swapping, and the choices then. */
-  let tried: { readonly choices: object; readonly leftIds: ReadonlySet<string> } | undefined;
+  let tried: { readonly choices: object; readonly leftIds: ReadonlySet<string>; readonly layout: BetterLayout | undefined } | undefined;
   const isAsGoodAsItGets = () => tried?.choices === photos.choices && photoIds.every((id) => tried!.leftIds.has(id));
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -63,13 +80,15 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   }
 
   function show(): void {
-    const says = missingText(photoIds.length, isAsGoodAsItGets());
+    const layout = isAsGoodAsItGets() ? tried?.layout : undefined;
+    const says = missingText(photoIds.length, isAsGoodAsItGets() ? { lockedCount: photoIds.filter(photos.isLocked).length, layoutName: layout?.name } : undefined);
     const isShown = photoIds.some((id) => !dismissedIds.has(id));
     if (isShown && (note.hidden || text.textContent !== says)) announce(says);
     text.textContent = says;
     lookButton.textContent = photoIds.length === 1 ? "Look at it" : "Look at them";
     keepFocus(() => {
-      showButton.hidden = isAsGoodAsItGets();
+      showButton.hidden = isAsGoodAsItGets() && !layout;
+      showButton.textContent = layout ? `Use ${layout.name}` : "Show everybody";
       note.hidden = !isShown;
       // On low windows it takes the place of the presets, but not from somebody who goes through them with the arrow keys.
       note.toggleAttribute("data-beside-presets", presets.querySelector(":focus-visible") !== null);
@@ -83,14 +102,19 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
 
   function showEverybody(): void {
     photos.showEverybody();
-    tried = { choices: photos.choices, leftIds: new Set(photos.find()) };
+    const leftIds = new Set(photos.find());
+    tried = { choices: photos.choices, leftIds, layout: leftIds.size > 0 ? photos.betterLayout() : undefined };
     dismissedIds = new Set();
     look();
     if (photoIds.length === 0) announce("Everybody is shown now");
   }
 
   lookButton.addEventListener("click", () => photos.lookAtThem());
-  showButton.addEventListener("click", showEverybody);
+  showButton.addEventListener("click", () => {
+    if (!isAsGoodAsItGets() || !tried?.layout) return showEverybody();
+    tried.layout.use();
+    lookLater();
+  });
   element("dismiss-everybody-note").addEventListener("click", () => {
     dismissedIds = new Set(photoIds);
     show();

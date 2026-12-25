@@ -36,7 +36,7 @@ test.afterEach(() => expect(pageErrors).toEqual([]));
 for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Quick share", 1080 / 1600], ["JPEG", "Large print", 2]] as const)
   test(`the saved ${type} in ${scaleName} is the collage, drawn from the original photos`, async ({ page }) => {
     await choose(page, await generatePhotos(page, photos));
-    await setSlider(page, "Rounded corners", "Photo style", "ArrowRight", 30);
+    await setSlider(page, "Round corners", "Photo style", "ArrowRight", 30);
     const collage = collageFrom({ ...startingChoices, corners: 30 }, photos.length);
     const saved = await openSaved(page, await exportPicture(page, type, scaleName));
     expect([saved.width, saved.height, saved.dpi]).toEqual([2400 * scale, 1600 * scale, 300]);
@@ -170,7 +170,7 @@ test("a photo in a paper frame shows its face, on the screen and saved", async (
 
 test("a saved Freeform collage is what is on screen", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
-  await setSlider(page, "Rounded corners", "Photo style", "ArrowRight", 30);
+  await setSlider(page, "Round corners", "Photo style", "ArrowRight", 30);
   await page.locator("aside > details > summary", { hasText: "Layout" }).click();
   await page.getByRole("radio", { name: "Freeform" }).click();
   const canvas = page.locator("#collage");

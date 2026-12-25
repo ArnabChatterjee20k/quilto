@@ -143,6 +143,37 @@ test("Ctrl+Z takes back a number that waits for the other side first, and then t
   await expect(summary).toHaveText("Photo 3:2");
 });
 
+test("after several Ctrl+Z and Escape, both fields still say the size of the collage", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const width = page.getByRole("textbox", { name: "Width", exact: true });
+  await page.getByRole("radio", { name: "A4", exact: true }).click();
+  await chooseOwn(page);
+  await width.click();
+  for (const number of ["40", "30"]) {
+    await page.keyboard.type(number);
+    await page.keyboard.press("Enter");
+  }
+  await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "21", "29.7");
+
+  await width.click();
+  await page.keyboard.type("30");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("45");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "30", "29.7");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "21", "29.7");
+  await width.click();
+  await page.keyboard.press("Escape");
+  await expectSides(page, "21", "29.7");
+  await page.evaluate(() => navigator.clipboard.writeText("60\t40"));
+  await page.keyboard.press("Control+v");
+  await expect(page.locator("#size-summary")).toHaveText("60 × 40 cm");
+  await expectSides(page, "60", "40");
+});
+
 test("two cells from a table fill both sides, and never become one number", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const summary = page.locator("#size-summary");
@@ -475,6 +506,26 @@ for (const width of [390, 320])
     await button.click();
     await page.getByRole("radio", { name: "Your own" }).click();
     await expect(page.locator("#size-sides")).toBeInViewport({ ratio: 1 });
+  });
+
+for (const [width, height] of [[390, 844], [844, 390]] as const)
+  test(`on a phone of ${width} × ${height}, the unit is in sight before a number is typed, and why a number doesn't fit after it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.locator("#show-size").click();
+    await page.getByRole("radio", { name: "Your own" }).click();
+    const [unit, sides, hint] = ["#size-unit", "#size-sides", "#size-hint"].map((id) => page.locator(id)) as [Locator, Locator, Locator];
+    await expect(unit).toBeInViewport({ ratio: 1 });
+    await expect(sides).toBeInViewport({ ratio: 1 });
+    await page.getByRole("textbox", { name: "Width" }).click();
+    await page.keyboard.type("45");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Width" })).toHaveValue("45"); // It waits for the height.
+    await page.keyboard.type("30");
+    await page.keyboard.press("Enter");
+    await expect(hint).toHaveText("A side can have 100 to 10000 px. So the width is 100 px now.");
+    for (const part of [unit, sides, hint]) await expect(part).toBeInViewport({ ratio: 1 });
+    const [above, below] = [(await sides.boundingBox())!, (await hint.boundingBox())!];
+    expect(below.y - above.y - above.height).toBeLessThan(24);
   });
 
 test("on a phone, the Tab key gets to every section of the settings in the order in which they are seen", async ({ page }) => {
