@@ -1,17 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { canvasSizes, collageFrom, sheetOf, startingChoices } from "../src/collage-choices.ts";
+import { canvasOf, canvasSizes, collageFrom, sheetOf, startingChoices } from "../src/collage-choices.ts";
 import type { ChosenSize } from "../src/collage-choices.ts";
 import { MOST_PIXELS } from "../src/own-size.ts";
-import { pictureDpi, pictureScales, pictureSize } from "../src/picture.ts";
+import { paperScaleOf, pictureDpi, pictureScales, pictureSize } from "../src/picture.ts";
 import { printNote, purposeOf } from "../src/print-note.ts";
 
 describe("pictureScales", () => {
   it.each(Object.entries(canvasSizes))("gives a useful Quick share for %s", (_, canvas) => {
     const scale = pictureScales["quick-share"](canvas);
     const shortSide = Math.min(canvas.width, canvas.height);
-    expect(scale).toBeGreaterThanOrEqual(0.5);
+    const longSide = Math.max(canvas.width, canvas.height);
     expect(scale).toBeLessThanOrEqual(1);
-    expect(shortSide * scale).toBeGreaterThanOrEqual(Math.min(1080, shortSide) - 1e-9);
+    expect(longSide * scale).toBeLessThanOrEqual(2560 + 1e-9);
+    expect(shortSide * scale).toBeGreaterThanOrEqual(Math.min(1080, shortSide, (2560 * shortSide) / longSide) - 1e-9);
+  });
+
+  it("keeps a picture for messages small, however large the poster is, and offers half the print beside it", () => {
+    const sizesOf = (size: ChosenSize) => {
+      const collage = collageFrom({ ...startingChoices, size }, 1);
+      return (["quick-share", "smaller-print"] as const).map((choice) => Object.values(pictureSize(collage, pictureScales[choice](collage.canvas))));
+    };
+    expect(sizesOf("70 × 100 cm")).toEqual([[1792, 2560], [4134, 5906]]);
+    expect(sizesOf({ width: 10_000, height: 10_000, unit: "px" })).toEqual([[2560, 2560], [5000, 5000]]);
+    expect(sizesOf({ width: 300, height: 10_000, unit: "px" })).toEqual([[77, 2560], [150, 5000]]);
+  });
+
+  it("has no smaller print where the picture for messages has as many pixels", () => {
+    for (const size of ["A4 print", "A3 print", "Photo 3:2", "Square"] as const) expect(pictureScales["smaller-print"](canvasOf(size))).toBe(1);
   });
 
   it("never makes a small collage larger", () => {
@@ -30,6 +45,22 @@ it.each<[ChosenSize, string, string]>([
   const { canvas } = collageFrom({ ...startingChoices, size }, 1);
   expect(purposeOf(size, "full-quality", 1)).toBe(full);
   expect(purposeOf(size, "large-print", pictureScales["large-print"](canvas))).toBe(large);
+});
+
+it("half of the print is for paper of half the size, as sharp as the whole one", () => {
+  for (const [size, purpose, note] of [
+    ["70 × 100 cm", "For a smaller print, 35 × 50 cm", "Prints 35 × 50 cm at 300 dpi, enough to look sharp up close."],
+    [{ width: 32, height: 24, unit: "in" }, "For a smaller print, 16 × 12 in", "Prints 16 × 12 in at 300 dpi, enough to look sharp up close."],
+    [{ width: 10_000, height: 8000, unit: "px" }, "Smaller print", ""],
+  ] as const) {
+    const collage = collageFrom({ ...startingChoices, size }, 1);
+    const scale = pictureScales["smaller-print"](collage.canvas);
+    expect(purposeOf(size, "smaller-print", scale)).toBe(purpose);
+    expect(printNote(collage, scale, size, 0, false, paperScaleOf("smaller-print", scale))).toBe(note);
+    expect(pictureDpi(collage, scale, sheetOf(size), paperScaleOf("smaller-print", scale))).toBe(300);
+  }
+  // The one for messages is the same poster with fewer pixels.
+  expect(paperScaleOf("quick-share", 0.31)).toBe(1);
 });
 
 describe("pictureDpi", () => {

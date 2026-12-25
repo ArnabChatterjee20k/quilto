@@ -1,4 +1,4 @@
-import { cornerRadiusOf, outlineOf, photoArea, photoShadow, stackLevels } from "@quilto/engine";
+import { cornerRadiusOf, isInOutline, outlineOf, photoArea, photoShadow, stackLevels } from "@quilto/engine";
 import type { Background, Collage, Color, TilePlacements } from "@quilto/engine";
 import { colorsOf } from "./background-choices.ts";
 
@@ -18,21 +18,27 @@ const LEAST_DARKER = 0.06;
 const LEAST_COLOR = 0.15;
 /** Of the canvas. With less background in sight there is no room for a shadow. */
 const LEAST_ROOM = 0.02;
+/** Of the canvas, so that another background is noticed. Thin lines between photos count, but not corners that are hardly round. */
+const LEAST_BACKGROUND = 0.002;
+/** So many points are looked at along each side of the canvas. */
+const POINTS = 120;
 
-/** Whether a person who sees both pictures one after the other notices a change. A corner that is a little rounder is none, nor is a shadow on black. */
-export function looksDifferent(one: PlacedCollage, other: PlacedCollage): boolean {
+/** Whether a person who sees both pictures one after the other notices a change. A corner that is a little rounder is none, nor is a shadow on black, or another background behind photos that hide it. */
+export function looksDifferent(one: PlacedCollage, other: PlacedCollage, isSeeThrough: (photoId: string) => boolean = () => false): boolean {
   const { photoIds, placements, angles } = one.tiles;
   const { canvas, background } = one.collage;
   const outline = outlineOf(one.collage);
   if (canvas.width !== other.collage.canvas.width || canvas.height !== other.collage.canvas.height || outline !== outlineOf(other.collage)) return true;
-  if (JSON.stringify(background) !== JSON.stringify(other.collage.background)) return true;
   if (photoIds.length !== other.tiles.photoIds.length || photoIds.some((id, i) => id !== other.tiles.photoIds[i])) return true;
-  if (photoIds.length === 0) return false;
+  const isOtherBackground = JSON.stringify(background) !== JSON.stringify(other.collage.background);
+  if (photoIds.length === 0) return isOtherBackground;
 
   const side = medianSide(placements);
   const unit = Math.min(canvas.width / 1000, side / USUAL_SIDE);
   if (placements.some((length, i) => Math.abs(length - other.tiles.placements[i]!) >= LEAST.move * unit)) return true;
   if (angles.some((angle, i) => Math.abs(angle - other.tiles.angles[i]!) >= 1)) return true;
+
+  if (isOtherBackground && (showsBackground(one) || showsBackground(other) || photoIds.some(isSeeThrough))) return true;
 
   const behind = "kind" in background ? seenColors(background) : [background];
   const [before, after] = [edgesOf(one.collage, side), edgesOf(other.collage, side)];
@@ -74,10 +80,38 @@ function edgesOf(collage: Collage, side: number) {
   };
 }
 
+function showsBackground({ collage, tiles: { placements, angles } }: PlacedCollage): boolean {
+  const { width, height } = collage.canvas;
+  const outline = outlineOf(collage);
+  const radius = outline === "rectangle" ? cornerRadiusOf(collage) : 0;
+  let left = width * height * (1 - LEAST_BACKGROUND);
+  for (let i = 0; i < placements.length; i += 4) {
+    const round = Math.min(radius, placements[i + 2]! / 2, placements[i + 3]! / 2);
+    left -= placements[i + 2]! * placements[i + 3]! * shareOf(outline) - (4 - Math.PI) * round ** 2;
+  }
+  if (left > 0) return true;
+  // Photos can be on top of each other, or partly outside.
+  const isCovered = new Uint8Array(POINTS * POINTS);
+  for (let i = 0; i < placements.length; i += 4) {
+    const [across, down] = [placements[i + 2]!, placements[i + 3]!];
+    const [middleX, middleY, reach] = [placements[i]! + across / 2, placements[i + 1]! + down / 2, Math.hypot(across, down) / 2];
+    const turn = (-(angles[i / 4] ?? 0) * Math.PI) / 180, [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    const range = (middle: number, side: number) => [Math.max(0, Math.floor(((middle - reach) / side) * POINTS)), Math.min(POINTS, Math.ceil(((middle + reach) / side) * POINTS))] as const;
+    const [[left, right], [top, bottom]] = [range(middleX, width), range(middleY, height)];
+    for (let row = top; row < bottom; row++)
+      for (let column = left; column < right; column++) {
+        const [x, y] = [((column + 0.5) / POINTS) * width - middleX, ((row + 0.5) / POINTS) * height - middleY];
+        if (isInOutline(x * cos - y * sin, x * sin + y * cos, across, down, outline)) isCovered[row * POINTS + column] = 1;
+      }
+  }
+  return isCovered.reduce((sum, one) => sum + one, 0) < isCovered.length * (1 - LEAST_BACKGROUND);
+}
+
+const shareOf = (outline: string) => (outline === "hexagon" ? 3 / 4 : outline === "circle" ? Math.PI / 4 : 1);
+
 function hasRoom(placements: ArrayLike<number>, outline: string, canvasArea: number): boolean {
-  const share = outline === "hexagon" ? 3 / 4 : outline === "circle" ? Math.PI / 4 : 1;
   let covered = 0;
-  for (let i = 0; i < placements.length; i += 4) covered += placements[i + 2]! * placements[i + 3]! * share;
+  for (let i = 0; i < placements.length; i += 4) covered += placements[i + 2]! * placements[i + 3]! * shareOf(outline);
   return covered < canvasArea * (1 - LEAST_ROOM);
 }
 

@@ -42,8 +42,8 @@ try {
         let peakMb = beforeMb;
         const sampling = setInterval(() => (peakMb = Math.max(peakMb, memoryMb())), 100);
         await page.getByRole("button", { name: "Export" }).click();
+        await page.locator(`#export-scale [value=${scale}]`).click(); // Their names depend on the size. It can choose another type.
         await page.getByRole("radio", { name: type }).click();
-        await page.locator(`#export-scale [value=${scale}]`).click(); // Their names depend on the size.
         // The longest the page goes without drawing a frame.
         await page.evaluate(() => {
           let last = performance.now();

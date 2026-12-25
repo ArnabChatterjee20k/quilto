@@ -10,21 +10,21 @@ const numbers = new Intl.NumberFormat("en");
 /** What a file with this many pixels per canvas pixel is for. */
 export function purposeOf(size: ChosenSize, choice: keyof typeof pictureScales, scale: number): string {
   if (choice === "quick-share") return "Quick share, for messages";
-  if (!sheetOf(size)) return choice === "large-print" ? "Large print" : "Full quality, to post or keep";
-  return choice === "large-print" ? `For a larger print, ${paperOf(size, scale)}` : `For printing, ${typeof size === "string" ? sizeName(size) : paperOf(size, 1)}`;
+  if (!sheetOf(size)) return { "smaller-print": "Smaller print", "full-quality": "Full quality, to post or keep", "large-print": "Large print" }[choice];
+  return choice !== "full-quality" ? `For a ${choice === "large-print" ? "larger" : "smaller"} print, ${paperOf(size, scale)}` : `For printing, ${typeof size === "string" ? sizeName(size) : paperOf(size, 1)}`;
 }
 
-/** The paper that a size in cm or inches prints on. A file with more pixels is for larger paper. */
+/** The paper that a size in cm or inches prints on, `scale` times as wide. */
 export function paperOf(size: ChosenSize, scale: number): string {
   const { width, height, unit } = typeof size === "string" ? { ...sheetOf(size)!, unit: "cm" } : size;
-  const [across, down] = [width, height].map((side) => (scale > 1 ? Math.round(side * scale * 10) / 10 : side));
+  const [across, down] = [width, height].map((side) => (scale !== 1 ? Math.round(side * scale * 10) / 10 : side));
   return `${across} × ${down} ${unit}`;
 }
 
 /** How large the picture prints, and how good that looks. Nothing for a picture that isn't for printing. With photos or a background that are too small for their place, it doesn't look sharp whatever the file has. */
-export function printNote(collage: Collage, scale: number, size: ChosenSize, softPhotoCount: number, hasSoftBackground = false): string {
+export function printNote(collage: Collage, scale: number, size: ChosenSize, softPhotoCount: number, hasSoftBackground = false, paperScale = Math.max(1, scale)): string {
   const sheet = sheetOf(size);
-  const dpi = pictureDpi(collage, scale, sheet);
+  const dpi = pictureDpi(collage, scale, sheet, paperScale);
   const small = [
     ...(softPhotoCount > 0 ? [softPhotoCount === 1 ? "1 photo" : `${numbers.format(softPhotoCount)} photos`] : []),
     ...(hasSoftBackground ? [`${softPhotoCount > 0 ? "the" : "The"} picture in the background`] : []),
@@ -40,7 +40,7 @@ export function printNote(collage: Collage, scale: number, size: ChosenSize, sof
     if (softly) return `Prints ${printed}${softly}`;
     return scale > 1 ? `Prints sharply up to ${printed}.` : ""; // Smaller ones are for screens.
   }
-  const printed = paperOf(size, scale);
+  const printed = paperOf(size, paperScale);
   if (softly) return `Prints ${printed}${softly}`;
   const look = dpi >= 240 ? "enough to look sharp up close" : dpi >= 140 ? "a little soft up close, good on a wall" : "soft up close, good from a few steps away";
   return `Prints ${printed} at ${dpi} dpi, ${look}.`;
