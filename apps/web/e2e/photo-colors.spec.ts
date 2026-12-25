@@ -224,7 +224,7 @@ test("on a small phone, the colors of one photo open under the collage", async (
   await pickFirst(page);
   await page.getByRole("button", { name: "Colors", exact: true }).click();
   await expect(scope(page, "This photo")).toBeInViewport({ ratio: 1 });
-  await expect(look(page, "Soft")).toBeInViewport({ ratio: 1 });
+  await expect(look(page, "Bright")).toBeInViewport({ ratio: 1 });
   const [photo, toolbar] = await Promise.all(["#picked-ring", "#photo-toolbar"].map(async (id) => (await page.locator(id).boundingBox())!));
   expect(photo!.y).toBeGreaterThan(50);
   expect(photo!.y + photo!.height).toBeLessThan(toolbar!.y); // It stays in sight while its colors change.
@@ -339,6 +339,7 @@ test("Strength goes from the photo as it is to the whole filter, in one undo ste
   for (let i = 0; i < 4; i++) await page.keyboard.down("ArrowLeft");
   await page.keyboard.up("ArrowLeft");
   await slider(page, "Highlights").press("ArrowLeft");
+  for (const name of ["Vignette", "Grain"]) await slider(page, name).press("ArrowRight");
   await expect(page.locator("#photo-colors-summary")).toHaveText("Your own");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
@@ -347,9 +348,82 @@ test("Strength goes from the photo as it is to the whole filter, in one undo ste
   await open(page);
   await expect(slider(page, "Strength")).toHaveValue("95");
   await expect(slider(page, "Highlights")).toHaveValue("-1");
+  for (const name of ["Vignette", "Grain"]) await expect(slider(page, name)).toHaveValue(String(photoFilters.find(({ id }) => id === "ink")!.adjustments[name === "Vignette" ? "vignette" : "grain"] + 1));
   // Another filter starts with all of it.
   await choose(page, "Vivid");
   await expect(slider(page, "Strength")).toHaveValue("100");
+});
+
+test("a slider always changes something, also when the filter was turned down to nothing", async ({ page }) => {
+  test.slow();
+  await choose(page, "Ink");
+  await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
+  await slider(page, "Strength").press("Home");
+  await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await slider(page, "Fade").press("End");
+  await expect(slider(page, "Strength")).toHaveValue("100");
+  await expect(slider(page, "Fade")).toHaveValue("100");
+  await expect(slider(page, "Contrast")).toHaveValue("0"); // Ink itself doesn't come back.
+  expect(await mostColor(page)).toBeGreaterThan(50);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(slider(page, "Strength")).toHaveValue("0");
+});
+
+for (const size of [{ width: 320, height: 640 }, { width: 667, height: 375 }, { width: 1280, height: 800 }])
+  test(`at ${size.width}x${size.height}, every filter's name has room in its tile, and the marked one is in sight`, async ({ page }) => {
+    test.slow();
+    await resizeWindow(page, size);
+    if (size.width < 880) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+    for (const { name } of photoFilters.filter(({ group }) => group === "black and white" || group === "film")) {
+      await choose(page, name);
+      const tile = look(page, name);
+      await expect(tile).toBeInViewport({ ratio: 0.99 });
+      if (size.height > 500) await expect(page.locator("#filter-strength")).toBeInViewport({ ratio: 0.99 }); // A lying phone has no room for it.
+      const room = await tile.evaluate((item) => {
+        const words = document.createRange();
+        words.selectNodeContents(item.lastChild!);
+        const [text, box] = [words.getBoundingClientRect(), item.getBoundingClientRect()];
+        return Math.min(text.left - box.left, box.right - text.right);
+      });
+      expect(room, name).toBeGreaterThanOrEqual(4);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+  });
+
+test("the tiles are as sharp as the screen", async ({ page }) => {
+  await expect.poll(() => look(page, "Bright").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThanOrEqual(200);
+});
+
+test("holding a button shows the photos as they were, for as long as it is held", async ({ page }) => {
+  test.slow();
+  const button = page.getByRole("button", { name: "Hold to see the original" });
+  await expect(button).toBeDisabled();
+  await choose(page, "Ink");
+  await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
+  await button.hover();
+  await page.mouse.down();
+  await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await expect(look(page, "Ink")).toBeChecked(); // Nothing is changed.
+  await page.mouse.move(5, 5);
+  await page.mouse.up(); // Let go somewhere else.
+  await expect.poll(() => mostColor(page)).toBeLessThan(6);
+  await button.focus();
+  await page.keyboard.down("Space");
+  await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await page.keyboard.up("Space");
+  await expect.poll(() => mostColor(page)).toBeLessThan(6);
+  // One photo alone, though the others stay changed.
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await button.hover();
+  await page.mouse.down();
+  await expect.poll(() => colorsOf(page)).toContain("red");
+  expect(await colorsOf(page)).not.toContain("green");
+  await page.mouse.up();
+  await expect.poll(() => colorsOf(page)).not.toContain("red");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(look(page, "Original")).toBeChecked(); // It was one step, from choosing the filter.
+  await expect(button).toBeDisabled();
 });
 
 test("opening the section gets the graphics ready for the first change of the colors", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { adjustmentAmounts, adjustPixels, cellTint, FLOATS_PER_TINT, noAdjustments, photoArea, photoFilters, type Collage, type PhotoAdjustments } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, cellTint, FLOATS_PER_TINT, noAdjustments, photoArea, photoFilters, speckSize, type Collage, type PhotoAdjustments } from "@quilto/engine";
 import { BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, type Color, type Stage } from "./stage.ts";
 
 const change = (changes: Partial<PhotoAdjustments>): PhotoAdjustments => ({ ...noAdjustments, ...changes });
@@ -26,7 +26,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
         const drawn = show(stage, { background: { kind: "transparent" }, adjustments }, Float32Array.of(0, 0, 128, 128));
         const strength = opacity / 255;
         const straight = Uint8ClampedArray.from(original, (value, i) => (i % 4 === 3 ? value : value / strength));
-        adjustPixels(straight, 128, 0, 0, adjustmentAmounts(adjustments)!);
+        adjustPixels(straight, 128, 0, 0, adjustmentAmounts(adjustments)!, { middleX: 64, middleY: 64, halfWidth: 64, halfHeight: 64, turn: [1, 0], speckPx: speckSize({ width: 128, height: 128 }) });
         let apart = 0;
         for (let i = 0; i < drawn.length; i++) {
           const expected = i % 4 === 3 ? original[i]! : straight[i]! * strength;
@@ -37,6 +37,62 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
         // Colors of see-through photos are rounded once more before the change, which makes that larger in a few dark ones.
         if (apart > drawn.length * 0.02) throw new Error(`${JSON.stringify(adjustments)}, opacity ${opacity}: ${apart} values are apart`);
       }
+    }
+  },
+
+  async "vignettes and grain are on screen as in a saved picture, also of turned and framed photos and at other sizes"() {
+    const stage = openStage(260, 200);
+    await stage.set("photo-0", photo(128, 128, anyColor(255)));
+    const canvas = { width: 2600, height: 2000 }, [x, y, width, height] = [500, 300, 1500, 1200];
+    for (const adjustments of [change({ vignette: 100 }), change({ grain: 100 }), photoFilters.find(({ id }) => id === "matinee")!.adjustments])
+      for (const [angle, scale, offsetX, offsetY] of [[0, 0.1, 0, 0], [30, 0.1, 0, 0], [90, 0.1, 3, 5], [-75, 0.073, 20, 11], [12, 0.6, -500, -300]] as const)
+        for (const photoStyle of [undefined, { frame: { kind: "print", width: 90 } }] as Collage["photoStyle"][]) {
+          const show = (changes: Partial<Collage>) => {
+            stage.renderer.setCollage(collageOf(canvas.width, canvas.height, { background: { kind: "transparent" }, gap: 1, ...(photoStyle ? { photoStyle } : {}), ...changes }), ids(1), Float32Array.of(x, y, width, height), Float32Array.of(angle));
+            stage.renderer.setView({ scale, offsetX, offsetY });
+            return stage.pixels();
+          };
+          const [before, drawn] = [show({}), show({ adjustments })];
+          const area = photoArea(width, height, 0, photoStyle?.frame, "rectangle");
+          const turn = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)] as const;
+          const [right, down] = [area.x + area.width / 2 - width / 2, area.y + area.height / 2 - height / 2];
+          const middleX = (x + width / 2 + right * turn[0] - down * turn[1]) * scale, middleY = (y + height / 2 + right * turn[1] + down * turn[0]) * scale;
+          const [halfWidth, halfHeight] = [(area.width / 2) * scale, (area.height / 2) * scale];
+          const expected = Uint8ClampedArray.from(before);
+          adjustPixels(expected, 260, -offsetX, -offsetY, adjustmentAmounts(adjustments)!, { middleX, middleY, halfWidth, halfHeight, turn, speckPx: speckSize(canvas) * scale });
+          let count = 0;
+          for (let i = 0; i < drawn.length; i += 4) {
+            const fromX = ((i >> 2) % 260) + 0.5 - offsetX - middleX, fromY = Math.floor(i / 1040) + 0.5 - offsetY - middleY;
+            const inside = Math.min(halfWidth - Math.abs(fromX * turn[0] + fromY * turn[1]), halfHeight - Math.abs(fromY * turn[0] - fromX * turn[1]));
+            if (inside < 1.5) continue;
+            count++;
+            for (let channel = 0; channel < 3; channel++) if (Math.abs(drawn[i + channel]! - expected[i + channel]!) > 2)
+              throw new Error(`${JSON.stringify({ adjustments, angle, scale, photoStyle })}: pixel ${(i >> 2) % 260},${Math.floor(i / 1040)} is ${drawn.slice(i, i + 3)}, expected ${expected.slice(i, i + 3)}`);
+          }
+          if (count < 4000) throw new Error(`only ${count} pixels compared`);
+        }
+  },
+
+  async "a vignette stays at the tile while its photo is cropped"() {
+    const stage = openStage(160, 120);
+    await stage.set("photo-0", photo(64, 64, () => [150, 150, 150, 255]));
+    const placements = Float32Array.of(50, 40, 40, 30);
+    for (const angle of [0, 25]) for (const photoStyle of [undefined, { frame: { kind: "print", width: 3 } }] as Collage["photoStyle"][]) {
+      const collage = collageOf(160, 120, { background: WHITE_BACKGROUND, gap: 1, adjustments: change({ vignette: 100 }), ...(photoStyle ? { photoStyle } : {}) });
+      const draw = (whole?: { index: number; placement: [number, number, number, number] }) => {
+        stage.renderer.setCollage(collage, ids(1), placements, Float32Array.of(angle), undefined, whole);
+        return stage.pixels();
+      };
+      const [tile, whole] = [draw(), draw({ index: 0, placement: [35, 15, 70, 70] })];
+      const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+      let dark = 0;
+      for (let down = -9; down <= 5; down++) for (let right = -14; right <= 14; right++) {
+        const at = (Math.floor(55 + right * sin + down * cos) * 160 + Math.floor(70 + right * cos - down * sin)) * 4;
+        expectNear(whole[at]!, tile[at]!, 2, `${angle}°, ${photoStyle ? "framed" : "plain"}, ${right},${down}`);
+        if (tile[at]! < 138) dark++;
+      }
+      if (dark < 10) throw new Error("no vignette");
+      if (whole[(20 * 160 + (angle ? 85 : 40)) * 4]! > 75) throw new Error(`beyond the tile it is ${whole[(20 * 160 + (angle ? 85 : 40)) * 4]}`);
     }
   },
 

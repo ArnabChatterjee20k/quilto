@@ -47,11 +47,11 @@ flat out vec2 shadowPx; // deviation and distance; a deviation below 0 draws the
 layout(location = 8) in vec4 adjustmentOfPhoto;
 layout(location = 9) in vec4 fadeAndMoreOfPhoto;
 layout(location = 12) in vec4 toningOfPhoto; // tint and warmth of what is dark, and of what is light
-layout(location = 13) in float deepBluesOfPhoto;
+layout(location = 13) in vec3 deepBluesVignetteGrainOfPhoto;
 flat out vec4 adjustment;
 flat out vec4 fadeAndMore;
 flat out vec4 toning;
-flat out float deepBlues;
+flat out vec3 deepBluesVignetteGrain;
 #endif
 #ifdef TINTED
 layout(location = 10) in vec3 multiplyOfTile;
@@ -66,13 +66,9 @@ flat out vec4 sharperArea;
 flat out vec4 sharperFade;
 flat out float sharperMipLevel;
 flat out vec2 halfSizePx;
-flat out float radiusPx;
-flat out vec2 slotOrigin;
 flat out float mipLevel;
-flat out int chunk;
-flat out float layer;
+flat out int placeInAtlas; // the slot's column and row, 3 bits each, then the layer, 12 bits, then the chunk. Below 0 without a photo
 flat out vec2 canvasStartPx;
-flat out vec2 canvasEndPx;
 flat out vec2 tileTurn;
 flat out int hasSoftEdges;
 
@@ -114,8 +110,6 @@ void main() {
   hasSoftEdges = isSoft ? 1 : 0;
   halfSizePx = sizePx * 0.5;
   canvasStartPx = startPx - cellStartPx - halfSizePx;
-  canvasEndPx = endPx - cellStartPx - halfSizePx;
-  radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
 #ifdef STYLED
   // From here on the cell is the part of the tile that the photo fills.
   photoAreaPx = vec4((photoPart.xy + photoPart.zw * 0.5 - cell.zw * 0.5) * viewPx.x, photoPart.zw * viewPx.x * 0.5);
@@ -125,7 +119,6 @@ void main() {
   shadowPx = styling.xy * viewPx.x;
 #endif
   atlasPoint = crop.xy + cellPoint * crop.zw;
-  slotOrigin = floor((crop.xy + crop.zw * 0.5) / ${SLOT_SIZE}.0) * ${SLOT_SIZE}.0;
   float thumbnailMipLevel = log2(crop.z / sizePx.x);
   mipLevel = clamp(thumbnailMipLevel, 0.0, ${MIP_LEVELS - 1}.0);
   // The sharper copy covers sharperPart of the cell (x, y, width, height; the cell is 0 to 1).
@@ -146,15 +139,15 @@ void main() {
     sharperFade = vec4(0);
     sharperMipLevel = 0.0;
   }
-  chunk = int(chunkAndLayer.x);
+  ivec2 slot = ivec2((crop.xy + crop.zw * 0.5) / ${SLOT_SIZE}.0);
+  placeInAtlas = chunkAndLayer.x < 0.0 ? -1 : slot.x | slot.y << 3 | int(chunkAndLayer.y) << 6 | int(chunkAndLayer.x) << 18;
 #ifdef ADJUSTED
   adjustment = vec4(adjustmentOfPhoto.x, pow(1.7, adjustmentOfPhoto.y), adjustmentOfPhoto.zw);
   fadeAndMore = fadeAndMoreOfPhoto;
   toning = toningOfPhoto.yyww * vec4(0.12, 0.37, 0.12, 0.37) + toningOfPhoto.xxzz * vec4(0.3, -0.1, 0.3, -0.1);
-  deepBlues = deepBluesOfPhoto;
-  if (adjustmentOfPhoto == vec4(0) && fadeAndMore == vec4(0) && toningOfPhoto == vec4(0) && deepBlues == 0.0) fadeAndMore.x = -1.0;
+  deepBluesVignetteGrain = deepBluesVignetteGrainOfPhoto;
+  if (adjustmentOfPhoto == vec4(0) && fadeAndMore == vec4(0) && toningOfPhoto == vec4(0) && deepBluesVignetteGrain == vec3(0)) fadeAndMore.x = -1.0;
 #endif
-  layer = chunkAndLayer.y;
 #ifdef TINTED
   multiplyBy = multiplyOfTile;
   screenWith = screenOfTile;
@@ -170,6 +163,7 @@ void main() {
   int aroundIndex = (gl_VertexID >> 1) & 3;
   vec2 around = vec2(aroundIndex == 1 || aroundIndex == 2, aroundIndex >= 2) * 2.0 - 1.0;
   vec2 outer = around * (halfSizePx + reachPx) + max(around * down, 0.0) * around;
+  float radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
   vec2 insidePx = hexagonReach > 0.0 ? halfSizePx * vec2(0.75, 0.625) : halfSizePx - radiusPx * 0.2929;
   vec2 inner = around * max(insidePx - 2.0, 0.0);
   fromCenterPx = mat2(turn.x, turn.y, -turn.y, turn.x) * ((gl_VertexID & 1) == 0 ? outer : inner);
@@ -194,13 +188,13 @@ flat in vec4 sharperArea;
 flat in vec4 sharperFade;
 flat in float sharperMipLevel;
 flat in vec2 halfSizePx;
-flat in float radiusPx;
-flat in vec2 slotOrigin;
 flat in float mipLevel;
-flat in int chunk;
-flat in float layer;
+flat in int placeInAtlas;
 flat in vec2 canvasStartPx;
-flat in vec2 canvasEndPx;
+uniform vec2 canvasSize;
+uniform vec3 viewPx;
+uniform bool showsOutside;
+uniform float cornerRadius;
 flat in vec2 tileTurn;
 flat in int hasSoftEdges;
 #ifdef STYLED
@@ -228,9 +222,10 @@ float outsideHexagon(vec2 point, vec2 halfSize) {
 vec4 thumbnailColor() {
   // Stay half a texel inside the slot at the coarser mipmap, so filtering never reaches a neighbour.
   float inset = 0.5 * exp2(ceil(mipLevel));
+  vec2 slotOrigin = vec2(placeInAtlas & 7, placeInAtlas >> 3 & 7) * ${SLOT_SIZE}.0;
   vec2 inSlot = clamp(atlasPoint, slotOrigin + inset, slotOrigin + ${SLOT_SIZE}.0 - inset);
-  vec3 point = vec3(inSlot / ${LAYER_SIZE}.0, layer);
-  switch (chunk) {
+  vec3 point = vec3(inSlot / ${LAYER_SIZE}.0, placeInAtlas >> 6 & 4095);
+  switch (placeInAtlas >> 18) {
 ${Array.from({ length: MAX_CHUNKS }, (_, i) => `    case ${i}: return textureLod(chunks[${i}], point, mipLevel);`).join("\n")}
   }
   return vec4(0.14, 0.14, 0.15, 0.28); // placeholder: premultiplied see-through grey
@@ -251,7 +246,8 @@ vec4 photoColor() {
   }
   return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
 }
-${isAdjusted ? ADJUSTING : ""}
+${isAdjusted ? `${ADJUSTING}
+uniform vec4 tileInWhole; // While a photo is shown beyond its tile: that tile's middle from the photo's, and half its size.` : ""}
 #ifdef TINTED
 flat in vec3 multiplyBy;
 flat in vec3 screenWith;
@@ -343,6 +339,8 @@ vec4 framedColor(vec4 photo, float outsidePx, float outsidePhotoPx) {
 
 void main() {
   // The canvas's last pixel shows what is just inside it.
+  float radiusPx = min(cornerRadius * viewPx.x, min(halfSizePx.x, halfSizePx.y));
+  vec2 canvasEndPx = showsOutside ? vec2(1e6) : canvasStartPx + canvasSize * viewPx.x;
   vec2 pointPx = min(max(fromCenterPx, canvasStartPx + 0.5), canvasEndPx - 0.5);
   vec2 tilePointPx = pointPx * mat2(tileTurn.x, tileTurn.y, -tileTurn.y, tileTurn.x);
   vec2 pastCornerCenter = abs(tilePointPx) - halfSizePx + radiusPx;
@@ -378,7 +376,10 @@ void main() {
   if (showsPhoto) photo = tinted(photo);
 #endif
 #ifdef ADJUSTED
-  if (showsPhoto) photo = adjusted(photo);
+  if (showsPhoto) {
+    vec4 area = tileInWhole.z > 0.0 ? tileInWhole : photoAreaPx;
+    photo = adjusted(photo, (tilePointPx - area.xy) / max(area.zw, 1e-6), 2.0 * min(area.z, area.w));
+  }
 #endif
 #ifdef STYLED
   if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);

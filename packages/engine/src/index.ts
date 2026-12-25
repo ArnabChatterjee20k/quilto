@@ -10,7 +10,7 @@ export { drawnPhotoStyle, frameMaterial, photoArea, photoInTile, photoShadow, ph
 export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";
-export { adjustmentAmounts, adjustmentLimits, adjustPixels, noAdjustments, photoFilters } from "./photo-adjustments.ts";
+export { adjustmentAmounts, adjustmentLimits, adjustPixels, grainLevels, noAdjustments, photoFilters, speckSize } from "./photo-adjustments.ts";
 export { parsePhotoAdjustments } from "./parse-photo-adjustments.ts";
 export { averageColor, cellColors, cellTint, FLOATS_PER_TINT, matchPhotomosaic, photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
 export { oklabFromSrgb } from "./oklab.ts";
