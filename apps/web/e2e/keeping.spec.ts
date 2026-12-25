@@ -1178,6 +1178,40 @@ const SLOW_DISK = `{
   };
 }`;
 
+/** In WebKit it can't be read any more when the page that copied it also deletes the first one. After a copy, Quilto loads the page again. */
+test.describe("a copy whose first one was deleted for good", () => {
+  async function openCopy(page: Page): Promise<void> {
+    test.slow();
+    await choose(page, await photos(page, 2));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await copyButton(page).click();
+    await expect(page.locator("#kept-note")).toContainText("This is the copy.", { timeout: 15_000 });
+    await page.locator("#new-collage").click();
+    const rows = page.locator("#kept-collages li");
+    await expect(rows).toHaveCount(2);
+    await rows.last().getByRole("button", { name: /^Delete/ }).click();
+    await expect.poll(() => storedIds(page), { timeout: 25_000 }).toEqual({ collages: 1, pictures: 2, originals: 2 });
+    await page.waitForTimeout(5000);
+    await page.reload();
+    await rows.first().getByRole("button").first().click();
+    await expectPhotos(page, 2);
+  }
+  async function saveCollageFile(page: Page): Promise<void> {
+    await page.locator("#export").click();
+    await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#save-collage-file").click()]);
+  }
+
+  test("is whole in the same visit to the browser: its picture and its file can be saved", async ({ page }) => {
+    await page.addInitScript(() => delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+    await openCopy(page);
+    await exportPicture(page);
+    await expect(page.locator("#saving-result-text")).toContainText("Your picture is now in Downloads");
+    await saveCollageFile(page);
+    await expect(page.locator("#saving-result-text")).toContainText("Your collage file is now in Downloads. Later changes");
+  });
+});
+
 test("while a copy is made, another tab leaves it alone, and new photos keep the page", async ({ page, context }) => {
   test.slow();
   await beforeKeepingWorker(page, SLOW_DISK);

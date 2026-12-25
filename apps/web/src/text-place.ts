@@ -27,11 +27,11 @@ const STICKER_STEPS = 8;
 /** A photo counts as the large one when it is this many times as large as the next one. */
 const CLEARLY_LARGER = 2;
 
-/** How far down a new text goes, as a share of the canvas's height. It is in the middle from left to right. */
-export function placeForText(width: number, height: number, canvas: CanvasSize, { texts, faces, largePhoto }: Omit<TakenAreas, "captions">, edge: number): number {
+/** How far down a new text goes, as a share of the canvas's height, and as near to `usualPlace` as it can be. It is in the middle from left to right. */
+export function placeForText(width: number, height: number, canvas: CanvasSize, { texts, faces, largePhoto }: Omit<TakenAreas, "captions">, edge: number, usualPlace = USUAL_PLACE): number {
   const [first, last] = [height / 2 + edge, canvas.height - height / 2 - edge];
   if (first >= last) return 0.5;
-  const usual = Math.max(first, Math.min(last, USUAL_PLACE * canvas.height));
+  const usual = Math.max(first, Math.min(last, usualPlace * canvas.height));
   const places = [usual, ...Array.from({ length: STEPS + 1 }, (_, i) => first + ((last - first) * i) / STEPS)];
   const scores = places.map((y) => {
     const text = { left: (canvas.width - width) / 2, right: (canvas.width + width) / 2, top: y - height / 2, bottom: y + height / 2 };
@@ -81,6 +81,11 @@ export function areaOf(middleX: number, middleY: number, width: number, height: 
   const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
   const [halfWidth, halfHeight] = [(width * cos + height * sin) / 2, (width * sin + height * cos) / 2];
   return { left: middleX - halfWidth, right: middleX + halfWidth, top: middleY - halfHeight, bottom: middleY + halfHeight };
+}
+
+/** By more than anyone sees. */
+export function isApart(one: Area, others: readonly Area[]): boolean {
+  return others.every((other) => Math.min(one.right, other.right) - Math.max(one.left, other.left) < 0.5 || Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) < 0.5);
 }
 
 function sharedArea(a: Area, b: Area): number {
