@@ -169,7 +169,7 @@ test("many small photos form one of them, more so with the slider, and undo brin
   expect(lower - upper).toBeGreaterThan(60);
   const first = await collagePicture(page);
 
-  await page.getByRole("slider", { name: "Likeness" }).press("End");
+  await page.getByRole("slider", { name: "Strength of the picture" }).press("End");
   const [moreUpper, moreLower] = await halves(page);
   expect(moreLower - moreUpper).toBeGreaterThan(lower - upper + 5);
   await expect(page.locator("#export")).toBeEnabled(); // Nothing is matched again.

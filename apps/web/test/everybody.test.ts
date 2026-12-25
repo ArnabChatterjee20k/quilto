@@ -37,7 +37,7 @@ function start(photoIds: readonly string[]) {
   const { canvas } = collageFrom(editing.choices, photoIds.length);
   const arrangement = arrangementFrom(photosOf(photoIds), Float32Array.from(photoIds.flatMap((id) => tiles[Number(id)]!)), canvas, undefined, "rectangle");
   editing.change("Move", { arrangement });
-  const showEverybody = createShowEverybody(places, freeform, { photosOf } as Partial<PhotoLibrary> as PhotoLibrary, (id) => (id === "0" ? { zoom: 1, faces: [face(0.5), face(1 / 6), face(5 / 6)] } : undefined));
+  const { showEverybody } = createShowEverybody(places, freeform, { photosOf } as Partial<PhotoLibrary> as PhotoLibrary, (id) => (id === "0" ? { zoom: 1, faces: [face(0.5), face(1 / 6), face(5 / 6)] } : undefined));
   const show = () => {
     const choices = showEverybody(editing.choices);
     if (choices !== editing.choices) editing.change("Show everybody", choices);

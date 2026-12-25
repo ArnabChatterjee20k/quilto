@@ -1,6 +1,6 @@
 import "@ui-sdk/web/segmented-control";
-import { adjustmentAmounts, adjustPixels, isSame, noAdjustments, photoLooks } from "@quilto/engine";
-import type { PhotoAdjustments, Thumbnail } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, coverCrop, isSame, noAdjustments, photoLooks } from "@quilto/engine";
+import type { PhotoAdjustments, PhotoCrop, Thumbnail } from "@quilto/engine";
 import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -19,10 +19,11 @@ const sliders = { brightness: "Brightness", contrast: "Contrast", saturation: "S
 
 /**
  * The colors of all photos or of the picked one: ready looks, and sliders to go on from there. `sampleOf` gives a small
- * copy of a photo, which the looks are shown on. `openSettings` shows the settings where they aren't always in sight.
+ * copy of a photo, which the looks are shown on, and `cropOf` what the collage shows of it. `openSettings` shows the settings where they aren't always in sight.
  */
 export function createPhotoColorsPanel(
-  editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges, sampleOf: (photoId: string) => Thumbnail | undefined, openSettings: () => void,
+  editing: Editing, joinDrags: JoinDrags, changesInDrags: SliderChanges, sampleOf: (photoId: string) => Thumbnail | undefined,
+  cropOf: (photoId: string) => PhotoCrop | undefined, openSettings: () => void,
   /** Runs when the section opens. */
   onOpen: () => void,
 ): PhotoColorsPanel {
@@ -110,20 +111,24 @@ export function createPhotoColorsPanel(
     // A look that is marked says it all.
     sayAdjusted(section.querySelector("#photo-adjustments")!, current ? [] : controls.filter(({ name }) => shown[name] !== 0).map(({ control }) => control));
     summarize("photo-colors", nameOf(adjustments)?.name ?? "Your own");
-    const sample = sampleNow();
+    const { sample, crop } = sampleNow();
     if (sample) drawLooks(sample);
-    last = [picked, adjustments, ownAdjustments, sample];
+    if (sample) showPart(sample, crop);
+    last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y];
   }
 
-  function sampleNow(): Thumbnail | undefined {
-    if (section.open) return isForOne && picked !== undefined ? sampleOf(picked) : firstSample(editing.choices.photoIds);
+  function sampleNow(): { readonly sample?: Thumbnail; readonly crop?: PhotoCrop } {
+    if (!section.open) return {};
+    const id = isForOne && picked !== undefined ? picked : editing.choices.photoIds.find(sampleOf);
+    return id === undefined ? {} : { sample: sampleOf(id), crop: cropOf(id) };
   }
 
-  function firstSample(photoIds: readonly string[]): Thumbnail | undefined {
-    for (const id of photoIds) {
-      const sample = sampleOf(id);
-      if (sample) return sample;
-    }
+  /** The same part as in a frame of this shape in the collage, so with the faces. */
+  function showPart({ width, height }: Thumbnail, crop: PhotoCrop | undefined): void {
+    const [{ clientWidth, clientHeight }] = [tiles[0]!.picture];
+    const [x, y, partWidth, partHeight] = coverCrop(width, height, clientWidth || 1, clientHeight || 1, crop && { ...crop, zoom: 1 }, "rectangle");
+    const part = (start: number, lost: number) => `${lost > 0 ? (start / lost) * 100 : 50}%`;
+    looks.style.setProperty("--part", `${part(x, width - partWidth)} ${part(y, height - partHeight)}`);
   }
 
   function drawLooks(sample: Thumbnail): void {
@@ -144,7 +149,8 @@ export function createPhotoColorsPanel(
   return {
     show(pickedId) {
       const { adjustments, ownAdjustments } = editing.choices;
-      if ([pickedId, adjustments, ownAdjustments, sampleNow()].every((one, i) => one === last[i])) return;
+      const { sample, crop } = sampleNow();
+      if ([pickedId, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y].every((one, i) => one === last[i])) return;
       picked = pickedId;
       show();
     },

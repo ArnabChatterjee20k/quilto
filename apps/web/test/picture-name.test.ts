@@ -1,12 +1,12 @@
 import type { CollageText } from "@quilto/engine";
 import { expect, test } from "vitest";
-import { canvasOf } from "../src/collage-choices.ts";
+import { canvasOf, textsForName } from "../src/collage-choices.ts";
 import type { ChosenSize } from "../src/collage-choices.ts";
 import { pictureName } from "../src/picture-name.ts";
 import { pictureScales } from "../src/picture.ts";
 
 const day = new Date(2026, 0, 5, 23, 59);
-const nameOf = (size: ChosenSize, ...words: string[]) => pictureName(size, "full-quality", 1, words.map((words) => ({ words }) as CollageText), day);
+const nameOf = (size: ChosenSize, ...words: string[]) => pictureName(size, "full-quality", 1, words.map((words, i) => ({ words, size: 0.1 - i / 100 }) as CollageText), day);
 
 test("without a text, a picture is named after its size and the day", () => {
   expect(nameOf("Story 9:16")).toBe("Quilto story 2026-01-05");
@@ -15,7 +15,7 @@ test("without a text, a picture is named after its size and the day", () => {
   expect(nameOf({ width: 1200, height: 800, unit: "px" })).toBe("Quilto 1200 x 800 px 2026-01-05");
 });
 
-test("with texts, it is named after the first one that says something, and its size", () => {
+test("with texts, it is named after the largest one that says something, and its size", () => {
   expect(nameOf("40 × 30 cm", "", "Summer by\nthe lake 2026", "Anna")).toBe("Summer by the lake 2026, 40 x 30 cm");
   expect(nameOf("Square", "مرحبا بكم 👨‍👩‍👧‍👦")).toBe("مرحبا بكم 👨‍👩‍👧‍👦, square");
 });
@@ -32,9 +32,17 @@ test("the small, the full and the large picture have different names, and only t
 });
 
 test("the title comes before all other texts, unless it says nothing", () => {
-  const texts = (title: string) => [{ words: "Anna" }, { words: title, titleAt: "bottom" }] as CollageText[];
+  const texts = (title: string) => [{ words: "Anna", size: 0.2 }, { words: title, titleAt: "bottom", size: 0.1 }] as CollageText[];
   expect(pictureName("Square", "full-quality", 1, texts("Mira & Jonas"), day)).toBe("Mira & Jonas, square");
   expect(pictureName("Square", "full-quality", 1, texts("?"), day)).toBe("Anna, square");
+});
+
+test("the order of the texts doesn't change the name, also when they are equally large", () => {
+  const texts = [{ id: "c", words: "Low", size: 0.1, y: 0.9 }, { id: "a", words: "Anna", size: 0.1, y: 0.1 }, { id: "b", words: "Ben", size: 0.1, y: 0.1 }, { id: "d", words: "Small", size: 0.05, y: 0 }] as CollageText[];
+  for (const order of [texts, texts.toReversed(), [texts[2]!, texts[3]!, texts[0]!, texts[1]!]]) {
+    expect(pictureName("Square", "full-quality", 1, order, day)).toBe("Anna, square");
+    expect(textsForName(order).map(({ words }) => words)).toEqual(["Anna", "Ben", "Low", "Small"]);
+  }
 });
 
 test("what a system doesn't allow in a name is left out", () => {
