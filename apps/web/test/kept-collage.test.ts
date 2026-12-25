@@ -40,6 +40,11 @@ describe("readCollage", () => {
       expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });
 
+  it("knows what a copy was called, and only takes words for that", () => {
+    expect(read({ ...stored, copiedWords: "Lisbon" }).copiedWords).toBe("Lisbon");
+    expect(read({ ...stored, copiedWords: 5 })).toMatchObject({ copiedWords: undefined, isRepaired: false });
+  });
+
   it("gives back a size of the person's own", () => {
     for (const size of [{ width: 40, height: 30, unit: "cm" }, { width: 8.8, height: 2.2, unit: "cm" }, { width: 118, height: 29.5, unit: "in" }, { width: 100, height: 400, unit: "px" }] as const) {
       const { choices: opened, isRepaired } = read({ ...stored, choices: { ...choices, size } });
@@ -186,6 +191,7 @@ describe("readCollage", () => {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
       mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
       honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" },
+      photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
     };
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });

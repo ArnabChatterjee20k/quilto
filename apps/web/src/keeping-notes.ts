@@ -21,6 +21,8 @@ export interface KeepingNotes {
   showUnreadable(names: readonly string[]): string;
   /** Photos that were only in this window are kept at last. It goes by itself, unless it also offers the last collage. Returns what to announce. */
   showKept(): string;
+  /** Returns what to announce. */
+  showNotCopied(name: string, hasNoRoom: boolean): string;
   /** A message about photos goes with them, and comes back with them. */
   follow(hasPhotos: boolean): void;
   hideOpened(): void;
@@ -149,6 +151,12 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       const text = `${photos(names.length)} can’t be shown now. ${names.length === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
       isAboutOpening = true;
       say(note.hidden ? text : `${element("kept-note-text").textContent} ${text}`, note.hidden ? names : [...shownNames, ...names]);
+      return text;
+    },
+    showNotCopied(name, hasNoRoom) {
+      const text = hasNoRoom ? `There isn’t enough room on this device for a copy of “${name}”. Nothing was copied.` : `“${name}” couldn’t be copied.`;
+      isAboutOpening = true;
+      say(text);
       return text;
     },
     follow(hasPhotos) {
