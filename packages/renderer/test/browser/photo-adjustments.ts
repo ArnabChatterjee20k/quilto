@@ -1,4 +1,4 @@
-import { adjustmentAmounts, adjustPixels, noAdjustments, photoArea, photoLooks, type Collage, type PhotoAdjustments } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, cellTint, FLOATS_PER_TINT, noAdjustments, photoArea, photoLooks, type Collage, type PhotoAdjustments } from "@quilto/engine";
 import { BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, type Color, type Stage } from "./stage.ts";
 
 const change = (changes: Partial<PhotoAdjustments>): PhotoAdjustments => ({ ...noAdjustments, ...changes });
@@ -36,6 +36,46 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
         }
         // Colors of see-through photos are rounded once more before the change, which makes that larger in a few dark ones.
         if (apart > drawn.length * 0.02) throw new Error(`${JSON.stringify(adjustments)}, opacity ${opacity}: ${apart} values are apart`);
+      }
+    }
+  },
+
+  async "tiles are tinted as cellTint says, before their colors change, also with a frame, and others stay as they are"() {
+    const stage = openStage(64, 32);
+    const placements = Float32Array.of(0, 0, 32, 32, 32, 0, 32, 32);
+    const [darker, lighter] = [cellTint([0.6, 0.5, 0.4], [0.3, 0.1, 0.35], 0.7), cellTint([0.2, 0.5, 0.4], [0.7, 0.9, 0.5], 0.7)];
+    const mixed = { multiply: darker.multiply, screen: lighter.screen };
+    for (const opacity of [255, 128]) {
+      for (const id of ids(2)) await stage.set(id, photo(32, 32, anyColor(opacity)));
+      const show = (changes: Partial<Collage>, tints?: Float32Array) => {
+        stage.renderer.setCollage(collageOf(64, 32, { background: { kind: "transparent" }, ...changes }), ids(2), placements, undefined, undefined, undefined, undefined, tints);
+        return stage.pixels();
+      };
+      const plain = show({});
+      for (const { multiply, screen } of [darker, lighter, mixed]) {
+        const tints = Float32Array.of(...multiply, ...screen, 1, 1, 1, 0, 0, 0);
+        expectEqual(tints.length, 2 * FLOATS_PER_TINT, "floats");
+        const tinted = show({}, tints);
+        for (let i = 0; i < plain.length; i++) {
+          const alpha = plain[i | 3]!;
+          const isTinted = (i >> 2) % 64 < 32 && i % 4 !== 3;
+          const dark = plain[i]! * multiply[i % 4]!;
+          const expected = isTinted ? dark + screen[i % 4]! * (alpha - dark) : plain[i]!;
+          if (Math.abs(tinted[i]! - expected) > (isTinted ? 1.6 : 0)) throw new Error(`opacity ${opacity}: value ${i} is ${tinted[i]}, expected ${expected}`);
+        }
+        if (opacity === 128) continue;
+        const changed = show({ adjustments: STRONG }, tints);
+        const expected = Uint8ClampedArray.from(tinted);
+        adjustPixels(expected, 64, 0, 0, adjustmentAmounts(STRONG)!);
+        const off = changed.filter((value, i) => Math.abs(value - expected[i]!) > 4).length;
+        if (off > changed.length * 0.01) throw new Error(`${off} values are off after a change of colors`);
+        const frame = { kind: "border", width: 100, color: [1, 0, 0, 1] } as const;
+        const framed = show({ photoStyle: { frame } }, tints);
+        const [atEdge, inside] = [16 * 64 * 4, (16 * 64 + 16) * 4];
+        expectEqual([...framed.slice(atEdge, atEdge + 3)].join(), "255,0,0", "the frame's color");
+        const untinted = show({ photoStyle: { frame } });
+        if ([0, 1, 2].every((channel) => framed[inside + channel] === untinted[inside + channel])) throw new Error("the framed photo has no tint");
+        expectSame(show({}), plain);
       }
     }
   },
