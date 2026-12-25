@@ -10,6 +10,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   asked = [];
   vi.stubGlobal("Worker", class {
+    addEventListener() {}
     set onmessage(listen: (event: { data: DateAnswer }) => void) {
       answer = (data) => listen({ data });
     }

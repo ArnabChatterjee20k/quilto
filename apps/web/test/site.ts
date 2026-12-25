@@ -9,12 +9,13 @@ import { generatePhotos } from "../e2e/generated-photos.ts";
 
 const BASE = "/quilto/";
 
-const server = await preview({ base: BASE, build: { outDir: resolve(process.argv[2] ?? "dist") }, preview: { port: 0 }, logLevel: "warn" });
+// "mpa" answers 404 for a missing file, as GitHub does, and not with the page itself.
+const server = await preview({ appType: "mpa", base: BASE, build: { outDir: resolve(process.argv[2] ?? "dist") }, preview: { port: 0 }, logLevel: "warn" });
 const address = server.resolvedUrls!.local[0]!;
 const browser = await chromium.launch();
+const problems: string[] = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-  const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(`error in the page: ${error.message}`));
   page.context().on("response", (response) => {
     if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`);
@@ -39,11 +40,25 @@ try {
   await page.reload();
   await page.locator("#photo-count", { hasText: "4 photos" }).waitFor();
 
+  // Also what wasn't needed here: every file that the page or one of its files names.
+  const named = [""];
+  for (const path of named) {
+    const file = await page.request.get(new URL(path, address).href);
+    if (!file.ok()) problems.push(`${file.status()} ${file.url()}`);
+    if (!/\.(wasm|woff2)$/.test(path)) for (const [name] of (await file.text()).matchAll(/(?<=[/"'`(])(?<!fonts\/text\/)[\w-]+-[\w-]{8}\.(js|css|wasm|woff2)\b/g)) if (!named.includes(`assets/${name}`)) named.push(`assets/${name}`);
+  }
+  if (named.length < 40) problems.push(`only ${named.length} files were found`);
+
   const license = await page.request.get(new URL("licenses/yunet.txt", address).href);
   if (!license.ok()) problems.push("the license of the face finder is missing");
-  if (problems.length > 0) throw new Error(problems.join("\n"));
-  console.log(`The site works at ${address}`);
+  if (problems.length === 0) console.log(`The site works at ${address}`);
+} catch (error) {
+  problems.push(String(error)); // Often because of one of those before.
 } finally {
   await browser.close();
   await server.close();
+}
+if (problems.length > 0) {
+  console.error(problems.join("\n"));
+  process.exitCode = 1;
 }

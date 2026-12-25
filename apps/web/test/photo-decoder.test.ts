@@ -11,6 +11,7 @@ const sharper = (photoId: string, request: number) => ({ photoId, file, copy: { 
 let decoding: { name: string; answer(): void; crash(): void }[];
 
 class FakeWorker {
+  addEventListener() {}
   onmessage?: (event: { data: DecodedPhoto }) => void;
   onerror?: () => void;
   terminate() {}

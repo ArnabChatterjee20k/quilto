@@ -6,6 +6,7 @@ import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import keepingUrl from "./keeping-worker.ts?worker&url";
 import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
+import { hasNewVersion } from "./new-version.ts";
 import { runInFrame } from "./worker-in-frame.ts";
 
 /** How long nothing must change before the choices are written, except for the first change after such a time. */
@@ -352,6 +353,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         resolve({ ...nothing, hasFailed: true, isStillOpening: true });
       };
       const breakDown = () => {
+        void hasNewVersion();
         worker.terminate();
         missed = [];
         goOnWithout(false);
