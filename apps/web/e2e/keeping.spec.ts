@@ -3650,7 +3650,7 @@ test("a new tab opens the last collage also when the closed one still holds it f
   const second = await openTab(context);
   await expect(second.locator("#kept-collages li")).toHaveCount(1, { timeout: 2500 });
   await expect(second.locator("#photo-count")).toHaveText("0 photos");
-  await second.close();
+  // The empty one stays, and answers for itself only.
   await page.close();
   await expectPhotos(await openTab(context), 3);
 });

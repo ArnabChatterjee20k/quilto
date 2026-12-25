@@ -30,7 +30,7 @@ export async function untilClosedTabsAreGone(openIds: () => Promise<ReadonlySet<
   const until = performance.now() + longestMs;
   while (performance.now() < until) {
     const ids = await openIds();
-    if (ids.size === 0 || [...ids].some((id) => here.has(id))) break;
+    if ([...ids].every((id) => here.has(id))) break;
     channel.postMessage("who is here" satisfies Message); // Each time, because a page that is just starting doesn't know its collage yet.
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
