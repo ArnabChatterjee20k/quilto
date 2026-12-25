@@ -26,7 +26,7 @@ export interface SharperPhotos {
   uploadNext(): boolean;
 }
 
-export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos, decoder: PhotoDecoder, requestFrame: () => void): SharperPhotos {
+export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos, decoder: PhotoDecoder, requestFrame: () => void, isFrameDue: () => boolean): SharperPhotos {
   const finished: { copy: SharperCopy; bitmap: ImageBitmap }[] = [];
   /** Their file was fine once but can't be read any more. The renderer keeps asking for them. */
   const unreadableIds = new Set<string>();
@@ -38,7 +38,8 @@ export function createSharperPhotos(renderer: Renderer, photos: SharpenedPhotos,
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (isPressed || photos.isImporting) return; // Letting go and the end of the import start this again.
-      if (photos.isBringingBack) return askWhenStill();
+      // The frame can bring another view, which the renderer doesn't know yet.
+      if (photos.isBringingBack || isFrameDue()) return askWhenStill();
       isStill = true;
       ask();
     }, STILL_MS);

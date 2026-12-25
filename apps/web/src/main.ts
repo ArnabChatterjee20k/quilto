@@ -203,7 +203,7 @@ const searchPause = createQuietTime(500, () => {
 });
 /** For Shuffle. It takes long, so it stops when the person does something. */
 const alikePhotos = createAlikePhotos(library, () => editing.choices.photoIds, () => isPressed || !searchPause.isQuiet);
-const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame);
+const sharperPhotos = createSharperPhotos(renderer, library, decoder, requestQuietFrame, () => isCollageDue);
 const backgroundPictures = createBackgroundPictures(renderer, library, () => {
   presetStrip.noteBackgroundPicture();
   requestFrame();
