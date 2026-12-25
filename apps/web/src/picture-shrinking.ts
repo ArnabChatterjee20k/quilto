@@ -52,7 +52,10 @@ function doesSkipPixels(): boolean {
   for (let x = 0; x < 400; x += 8) context.fillRect(x, 0, 4, 32);
   const small = new OffscreenCanvas(23, 2).getContext("2d", { willReadFrequently: true })!;
   small.imageSmoothingQuality = "high";
-  small.drawImage(lines, 0, 0, 23, 2);
+  // WebKit skips some of a canvas, but none of a photo.
+  const picture = lines.transferToImageBitmap();
+  small.drawImage(picture, 0, 0, 23, 2);
+  picture.close();
   const greys = small.getImageData(0, 0, 23, 1).data.filter((_, i) => i % 4 === 0);
   return Math.max(...greys) - Math.min(...greys) > 60; // An even grey when all pixels count.
 }
