@@ -194,6 +194,8 @@ export function createPhotoLibrary(
     isNotingAnswers = true;
     setTimeout(() => {
       isNotingAnswers = false;
+      // The only question that is left goes to the newest of all, not to an older silent one.
+      if (checks.areManySilent) for (const id of inAskingOrder(library.keys())) if (silent.has(id) || (loading.has(id) && !broughtBack.has(id))) checks.check(library.get(id)!.file);
       const back = inAskingOrder(silent).filter((id) => typeof checks.check(library.get(id)!.file) === "boolean");
       for (const id of back) {
         noLongerSilent(id);

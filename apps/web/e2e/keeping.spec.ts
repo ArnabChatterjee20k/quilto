@@ -2219,6 +2219,29 @@ test("photos that can be read are kept in full behind more silent files than can
   await expect(page.locator("#saving-result li", { hasText: "disk" })).toHaveCount(0);
 });
 
+test("photos added behind more silent files than can be asked all come, also when they are added later", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      if (this instanceof File && this.name.startsWith("cloud")) part.arrayBuffer = () => new Promise(() => {});
+      return part;
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "3000") });
+  });
+  await page.reload();
+  await choose(page, [...await photos(page, 105, "cloud"), ...await photos(page, 10, "disk")]);
+  await expectPhotos(page, 10);
+  await expect(page.locator("#skipped-summary")).toContainText("105 photos haven’t arrived yet", { timeout: 60_000 });
+  await choose(page, await photos(page, 8, "later"));
+  await expect(page.locator("#status")).toContainText("Added 8 photos. 105 photos haven’t arrived yet", { timeout: 60_000 });
+  await expectPhotos(page, 18);
+});
+
 test("photos that were silent only for a while are not lost while the tab is in the background", async ({ page }) => {
   test.slow();
   await page.addInitScript(() => {
