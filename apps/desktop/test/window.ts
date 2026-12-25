@@ -8,9 +8,9 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const PROFILE = process.argv[2] ?? "release";
 const APP = resolve(import.meta.dirname, "../src-tauri/target", PROFILE, "quilto-desktop");
@@ -24,6 +24,9 @@ declare global {
   interface Window {
     savedFile?: Blob;
     folderChosen?: string;
+    saving?: Promise<string>;
+    /** What the page said to the console, and its errors. */
+    messages?: string[];
     /** Why the app didn't keep small copies. */
     refused?: string[];
   }
@@ -37,6 +40,7 @@ const bus = spawn("dbus-daemon", ["--session", "--nofork", "--print-address"], {
 const busAddress = String((await once(bus.stdout, "data"))[0]).trim();
 const appEnvironment = { ...process.env, XDG_DATA_HOME: folder, XDG_CACHE_HOME: folder, DBUS_SESSION_BUS_ADDRESS: busAddress };
 const startDriver = (graphics = {}) => spawn("WebKitWebDriver", [`--port=${port}`], {
+  cwd: outside, // Where the dialog for a file starts.
   stdio: "ignore",
   env: { ...appEnvironment, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", ...graphics },
 });
@@ -45,6 +49,9 @@ let driver = startDriver();
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
 let session = "";
+/** For when something goes wrong. */
+const seenPictures: string[] = [];
+const messages: string[] = [];
 /** The app ends a moment after its session. */
 const hasEnded = () => until(async () => {
   try {
@@ -60,6 +67,19 @@ const open = async (...args: string[]) => {
   session = `/session/${sessionId}`;
   await ask("POST", `${session}/timeouts`, { script: 60_000 });
   await until(() => inPage(() => document.querySelector("#choose-photos") !== null), "the page didn't open");
+  await inPage(() => {
+    window.messages = [];
+    const note = (kind: string, text: unknown) => window.messages!.push(`${(performance.now() / 1000).toFixed(1)} s ${kind}: ${text}`);
+    for (const kind of ["warn", "error"] as const) {
+      const say = console[kind];
+      console[kind] = (...words) => {
+        note(kind, words.join(" "));
+        say(...words);
+      };
+    }
+    addEventListener("error", ({ message }) => note("error", message));
+    addEventListener("unhandledrejection", ({ reason }) => note("unhandled", reason));
+  });
 };
 const isKeptWhole = () => inPage(() => document.querySelector("#keeping")!.textContent === "Kept on this device");
 const problems: string[] = [];
@@ -88,7 +108,7 @@ try {
   await giveFiles("#choose-photos", paths);
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
-  const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
+  const seen = await colorsOf(await takePicture());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk").catch(async (error: Error) => {
     // With "no room", the disk filled up during the check.
     throw new Error(`${error.message}. The app refused: ${(await inPage(() => window.refused!)).join(", ") || "none"}`);
@@ -99,7 +119,7 @@ try {
   const pressInPage = (label: string) => inPage((label) => [...document.querySelectorAll("button")].find((button) => button.textContent!.trim() === label && button.checkVisibility())!.click(), label);
   await pressInPage("All photos");
   await new Promise((done) => setTimeout(done, 5000));
-  const seenInList = await colorsOf(await ask("GET", `${session}/screenshot`));
+  const seenInList = await colorsOf(await takePicture());
   for (const color of COLORS) expect(seenInList.has(String(nearest(color))), `the photo in rgb(${color}) is not shown in the list`);
   await pressInPage("Done");
 
@@ -197,7 +217,7 @@ try {
   const photos = await Promise.all(paths.map((path) => readFile(path)));
   const image = await readFile(behind);
   const marks = photos.map((photo) => photo.subarray(-MARK_BYTES));
-  await ask("DELETE", session);
+  await endSession();
   for (const path of [...paths, behind]) await rm(path);
   await open();
   await until(() => inPage(() => document.querySelector("#photo-count")?.textContent === "6 photos"), "the collage was not kept");
@@ -234,6 +254,51 @@ try {
   console.log(`after a restart: saved ${width} pixels wide`);
   await inPage(() => [...document.querySelectorAll<HTMLElement>("[data-small-copies] button")].at(-1)!.click());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 0), "the small copies are still there");
+
+  // When only the answer to a request is lost, Tauri sends the request again, so the app gets it twice.
+  const loadAgain = async () => {
+    await ask("POST", `${session}/refresh`, {});
+    await until(() => inPage(() => document.querySelector("#choose-photos") !== null && window.smallCopies !== undefined).catch(() => false), "the page doesn't load again");
+  };
+  const loseAnswer = (to: { command: string; time: number }) => inPage(({ command, time }) => {
+    const { fetch } = window;
+    let count = 0;
+    window.fetch = async (...request) => {
+      const answer = await fetch(...request);
+      if (String(request[0]).includes(command) && ++count === time) throw new TypeError("Load failed");
+      return answer;
+    };
+  }, to);
+  const size = 10_000_000; // Three parts.
+  const right = Buffer.from(Uint8Array.from({ length: size }, (_, i) => Math.imul(i, 2_654_435_761) >>> 24));
+  for (const [name, command, time] of [
+    ["first.png", "write_picture", 1], ["middle.quilto", "write_picture", 2], ["last.quilto", "write_picture", 3], ["end.jpg", "finish_picture", 1],
+  ] as const) {
+    await loadAgain();
+    await loseAnswer({ command, time });
+    await inPage(({ name, size }) => {
+      const file = new Blob([Uint8Array.from({ length: size }, (_, i) => Math.imul(i, 2_654_435_761) >>> 24)]);
+      window.saving = window.saveFile!(file, name, new AbortController().signal).then((folder) => `saved in ${folder}`, String);
+    }, { name, size });
+    await until(async () => titles().includes("Save File"), `${name} doesn't ask for its file`);
+    await until(async () => {
+      if (!titles().includes("Save File")) return true;
+      execFileSync("python3", [join(import.meta.dirname, "press-enter.py"), "Save File"]); // Too early, it does nothing.
+      await new Promise((done) => setTimeout(done, 1000));
+      return false;
+    }, `Enter doesn't save ${name}`);
+    const answer = await inPage(() => window.saving!);
+    const saved = await readFile(join(outside, name)).catch(() => Buffer.alloc(0));
+    expect(answer === `saved in ${basename(outside)}` && saved.equals(right), `with a lost answer, ${name} has ${saved.length} bytes and the page says: ${answer}`);
+  }
+  await loadAgain();
+  await loseAnswer({ command: "keep_small_copy", time: 1 });
+  const twice = await inPage(async () => {
+    await window.smallCopies!.keep("twice", Uint8Array.of(1, 2));
+    return [(await window.smallCopies!.size()).count, ...new Uint8Array(await window.smallCopies!.read("twice"))].join();
+  });
+  expect(twice === "1,1,2", `with a lost answer, the small copy comes back as ${twice}`);
+  await inPage(() => window.smallCopies!.removeAll());
 
   // After a failed request, Tauri sends bytes as lists of numbers until the window closes. All that follows here goes that way.
   const cameBack = await inPage(async () => {
@@ -289,7 +354,7 @@ try {
   await until(isKeptWhole, "the collage from the file is not kept whole after a start");
   await expectOriginals("a start with the file");
   for (const how of ["choosing the file", "dropping it"]) {
-    await ask("DELETE", session);
+    await endSession();
     await hasEnded();
     for (const name of await readdir(folder)) await rm(join(folder, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     await open();
@@ -311,7 +376,7 @@ try {
 
   /** Each photo is kept with its own bytes. WebKit tells what it really stored only after a restart. */
   async function expectOriginals(how: string): Promise<void> {
-    await ask("DELETE", session);
+    await endSession();
     await open();
     await until(hasSix, `after ${how}, the collage was not kept`);
     const originals = await inPage(async () => {
@@ -339,7 +404,7 @@ try {
   }
 
   // With graphics from before WebGL2, a message comes instead of the start screen.
-  await ask("DELETE", session);
+  await endSession();
   session = "";
   await new Promise((done) => setTimeout(done, 1000));
   driver.kill();
@@ -351,8 +416,11 @@ try {
   expect(await inPage(() => document.createElement("canvas").getContext("webgl2") === null), "there still is WebGL2, so the message wasn't tested");
   const words = await inPage(() => document.querySelector("#no-graphics")!.textContent!);
   expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
+} catch (error) {
+  problems.push(error instanceof Error ? error.message : String(error));
+  await takePicture().catch(() => messages.push("The page gives no picture any more"));
 } finally {
-  if (session) await ask("DELETE", session).catch(() => {});
+  if (session) await endSession().catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
   driver.kill();
   bus.kill();
@@ -361,8 +429,27 @@ try {
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
 }
 for (const problem of problems) console.error(`FAIL ${problem}`);
+if (problems.length > 0) {
+  const kept = join(import.meta.dirname, "../test-results");
+  await rm(kept, { recursive: true, force: true });
+  await mkdir(kept, { recursive: true });
+  for (const [i, picture] of seenPictures.entries()) await writeFile(join(kept, `${i + 1}.png`), Buffer.from(picture, "base64"));
+  await writeFile(join(kept, "messages.txt"), [...problems.map((problem) => `FAIL ${problem}`), ...messages].join("\n"));
+  console.error(`What the page showed and said is in ${kept}`);
+}
 console.log(problems.length === 0 ? "The window works" : `${problems.length} problems`);
 process.exitCode = problems.length === 0 ? 0 : 1;
+
+async function takePicture(): Promise<string> {
+  const picture = (await ask("GET", `${session}/screenshot`)) as string;
+  seenPictures.push(picture);
+  return picture;
+}
+
+async function endSession(): Promise<void> {
+  messages.push(...(await inPage(() => window.messages ?? []).catch((error) => [`The page doesn't answer: ${error}`])));
+  await ask("DELETE", session);
+}
 
 async function ask(method: string, path: string, body?: object): Promise<any> {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, body: body && JSON.stringify(body) });
