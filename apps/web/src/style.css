@@ -965,30 +965,48 @@ button.kept-collage:hover {
 
 #look-photos {
   position: relative;
+  grid-row: 2;
+  grid-column: 1 / -1;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
   user-select: none;
 
+  &[data-zoomed=""] {
+    cursor: default;
+  }
+
+  &[data-zoomed="can"] {
+    cursor: zoom-in;
+  }
+
   & canvas {
     position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+  }
+
+  & .slot {
+    position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
+    overflow: hidden;
     transform: translateX(calc(var(--at, 0) * (100% + 24px) + var(--dragged, 0px)));
     transition: transform 0.2s ease-out;
   }
 
-  &[data-dragged] {
+  &[data-zoomed="in"][data-dragged] {
     cursor: grabbing;
   }
 
-  &[data-dragged] canvas {
+  /* Zoomed, photos take turns at once, because that shows best how they differ. */
+  &:is([data-dragged], [data-zoomed="in"]) .slot {
     transition: none;
   }
 }
 
+#look-hint,
+#look-no-more,
 #look-note {
   position: absolute;
   inset: auto 0 12px;
@@ -999,6 +1017,41 @@ button.kept-collage:hover {
   border-radius: 10px;
   background: var(--floating);
   font-size: 14px;
+}
+
+#look-hint,
+#look-no-more {
+  pointer-events: none;
+}
+
+/* One at a time, in the same place. */
+#look-hint:not([hidden]) ~ #look-no-more,
+#look-no-more:has(~ #look-note:not([hidden])) {
+  display: none;
+}
+
+/* Fingers pinch instead. */
+#look-zoom {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #look-zoom {
+    position: relative; /* Over the photo. */
+    display: flex;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    place-self: end;
+    margin: 12px;
+    border-radius: 10px;
+    background: var(--floating);
+
+    & button {
+      min-width: 40px;
+      padding: 0;
+      font-size: 18px;
+    }
+  }
 }
 
 /* It takes the place of all below the header, over the settings and the presets. */
@@ -2869,11 +2922,6 @@ body[data-keyboard] {
 @media (width >= 480px) and (height <= 520px) {
   #photo-look {
     grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr) auto;
-  }
-
-  #look-photos {
-    grid-row: 2;
-    grid-column: 1 / -1;
   }
 
   [data-photo-look] .message {
