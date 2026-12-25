@@ -3,9 +3,11 @@ import { collagePresets, lookOf, photoInTile, placeLayout, wholePhotoPlacement, 
 import type { FaceBox, PhotoCrop } from "@quilto/engine";
 import { collageFrom, photosInPlaces, startingChoices, withSwaps } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { photosCuttingFaces, swapsToShowFaces } from "../src/cut-faces.ts";
+import { inOneGo, photosCuttingFaces, swapsToShowFaces } from "../src/cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "../src/cut-faces.ts";
 import { partOfAllowedTime } from "../../../packages/engine/test/timing.ts";
+
+const swapsOf = (...input: Parameters<typeof swapsToShowFaces>) => inOneGo(swapsToShowFaces(...input));
 
 /** A face around a point of a photo that is 1200 wide and 800 high. */
 const face = (x: number, y = 0.4, size = 0.14): FaceBox => ({ x: x - size / 2, y: y - size, width: size, height: size * 2 });
@@ -119,7 +121,7 @@ const choicesFor = (photos: readonly TestPhoto[], preset: (typeof collagePresets
   ({ ...startingChoices, ...lookOf(preset, { ids: photos.map(({ id }) => id), colors: [{ color: [0.5, 0.5, 0.5, 1], share: 1 }] as never }), size, photoIds: photos.map(({ id }) => id) });
 
 const swapped = (choices: CollageChoices, photos: readonly TestPhoto[], staying: readonly string[] = []) =>
-  swapsToShowFaces(placedIn(photos, choices), new Set(staying), (swaps) => placedIn(photos, withSwaps(choices, swaps, undefined)), () => true);
+  swapsOf(placedIn(photos, choices), new Set(staying), (swaps) => placedIn(photos, withSwaps(choices, swaps, undefined)), () => true);
 
 /** Photos with the middle of a face out of their tile. Goes another way than `photosCuttingFaces`: where all of the photo would be on the canvas. */
 function clearlyCut({ collage, ids, photos, placements, angles, crops }: PhotosInPlaces): string[] {
@@ -178,7 +180,7 @@ it("knows that a strip for a caption cuts off more in one of two places that are
   };
   expect(photosCuttingFaces(all)).toEqual([0]);
   const after = { ...all, ids: ["other", "two"], crops: [undefined, { zoom: 1, faces }] };
-  expect(swapsToShowFaces(all, new Set(), () => after, () => true)).toEqual([["two", "other"]]);
+  expect(swapsOf(all, new Set(), () => after, () => true)).toEqual([["two", "other"]]);
 });
 
 it("refuses a swap after which a photo that must stay has clearly moved or changed its size", () => {
@@ -190,7 +192,7 @@ it("refuses a swap after which a photo that must stay has clearly moved or chang
   });
   /** The layout puts the third one there after the swap. */
   const swapWith = (locked: readonly number[], staying = ["locked"]) =>
-    swapsToShowFaces(placed(["group", "wide", "locked"], [0, 500, 400, 400]), new Set(staying), (swaps) => (swaps[0]!.includes("wide") ? placed(["wide", "group", "locked"], locked) : placed(["group", "wide", "locked"], [0, 500, 400, 400])), () => true);
+    swapsOf(placed(["group", "wide", "locked"], [0, 500, 400, 400]), new Set(staying), (swaps) => (swaps[0]!.includes("wide") ? placed(["wide", "group", "locked"], locked) : placed(["group", "wide", "locked"], [0, 500, 400, 400])), () => true);
   expect(swapWith([0, 500, 400, 400])).toEqual([["group", "wide"]]);
   expect(swapWith([20, 520, 400, 400])).toHaveLength(1);
   expect(swapWith([0, 500, 420, 380])).toHaveLength(1);
@@ -206,7 +208,7 @@ it("stops looking when there is no time left", () => {
   let layouts = 0;
   const looks = (most: number) => {
     layouts = 0;
-    return swapsToShowFaces(placedIn(photos, choices), new Set(), (swaps) => (layouts++, placedIn(photos, withSwaps(choices, swaps, undefined))), () => layouts < most);
+    return swapsOf(placedIn(photos, choices), new Set(), (swaps) => (layouts++, placedIn(photos, withSwaps(choices, swaps, undefined))), () => layouts < most);
   };
   expect([looks(0), layouts]).toEqual([[], 0]);
   looks(3);
@@ -247,6 +249,6 @@ it("finds swaps among 1,000 photos that lie on top of each other in a moment", (
   expect(photosCuttingFaces(all).length).toBeGreaterThan(500);
   expect(partOfAllowedTime(1000, 1, () => {
     const end = performance.now() + 100;
-    swapsToShowFaces(all, new Set(), () => all, () => performance.now() < end);
+    swapsOf(all, new Set(), () => all, () => performance.now() < end);
   })).toBeLessThan(1);
 }, 60_000);

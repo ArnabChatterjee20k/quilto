@@ -30,6 +30,12 @@ export interface ProgramWithUniforms {
   uniform(name: string): WebGLUniformLocation | null;
 }
 
+/** Drawing something nobody sees with a program, once it is linked. */
+export interface WarmUp {
+  readonly program: WebGLProgram;
+  draw(): void;
+}
+
 /** A program that draws one triangle over the whole target. */
 export function startBackgroundProgram(gl: WebGL2RenderingContext, fragmentShader: string): ProgramWithUniforms {
   const { program, check } = startProgram(gl, BACKGROUND_VERTEX_SHADER, fragmentShader);

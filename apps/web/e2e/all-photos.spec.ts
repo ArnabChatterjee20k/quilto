@@ -1511,6 +1511,7 @@ test.describe("on a phone with three pixels per point", () => {
     if (!(await title.textContent())!.includes("1000")) await page.getByRole("button", { name: "Next photo" }).tap();
     await expect(title).toContainText("1000");
     await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(2);
+    await expect.poll(async () => (await photoInSight(page)).width).toBeGreaterThan(0); // Its small copy can come after the large one.
     const whole = await photoInSight(page);
     expect(whole.width * 3).toBeGreaterThan(1100); // Larger than its own pixels already.
     await expect(noMore).toBeHidden();
