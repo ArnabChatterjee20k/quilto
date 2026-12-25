@@ -2,7 +2,7 @@ import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
-import type { KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
+import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 
 /** How long nothing must change before the choices are written, except for the first change after such a time. */
 const SETTLED_MS = 500;
@@ -55,6 +55,8 @@ export interface CollageKeeping {
   /** Only as it was when it was listed. For a moment it is still in the list, and can be brought back. */
   deleteOther(other: OtherCollage): void;
   bringBackOther(id: string): void;
+  /** With originals of its own. Only one at a time, and `whenKept` waits for it. */
+  copyOther(id: string): Promise<CopiedCollage>;
   /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns how many are kept. */
   startAnew(): Promise<number>;
   /** Ends when everything is kept that can be, also what `isMoreComing` tells of. */
@@ -90,6 +92,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let lastChangeAt = -Infinity;
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
+  let onCopied = (_copied: CopiedCollage) => {};
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
@@ -164,6 +167,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         if (!isStillOpening) worker.terminate();
         hasGivenUp = true;
         onKept();
+        onCopied({ hasNoRoom: false });
         onReadyToClose();
         show({ kind: "not kept" });
         resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: isStillOpening, isStillOpening, pictures: [] });
@@ -199,6 +203,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("needsRoom" in data) void window.roomToKeep!().catch(() => undefined).then((bytes) => ask({ task: "tell room", bytes }));
         else if ("others" in data) onOthers(data.others);
         else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
+        else if ("copied" in data) onCopied(data.copied);
         else if ("settled" in data) onKept();
         else if ("isReadyToClose" in data) onReadyToClose();
         else show(data.state);
@@ -248,6 +253,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     listOthers: () => ask({ task: "list other collages" }),
     deleteOther: (other) => ask({ task: "delete other collage", other }),
     bringBackOther: (id) => ask({ task: "bring back other collage", id }),
+    copyOther(id) {
+      ask({ task: "copy other collage", id });
+      return hasGivenUp ? Promise.resolve({ hasNoRoom: false }) : new Promise((resolve) => (onCopied = resolve));
+    },
     startAnew() {
       write();
       written = opened = undefined;
