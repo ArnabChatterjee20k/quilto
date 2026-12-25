@@ -174,8 +174,8 @@ interface PlacedCopy extends Square {
 const FLOATS_PER_CROP = 16;
 /** Where the photo is in its tile, its shadow and the radius of its corners. */
 const FLOATS_PER_STYLING = 7;
-/** Warmth, brightness, contrast, saturation and fade. */
-const FLOATS_PER_ADJUSTMENT = 5;
+/** Those of `AdjustmentAmounts`. */
+const FLOATS_PER_ADJUSTMENT = 13;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
@@ -1302,7 +1302,9 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
   if (partsOf[kind].isAdjusted) {
     adjustmentBuffer = gl.createBuffer();
     perPhotoAttribute(adjustmentBuffer, 8, 4, FLOATS_PER_ADJUSTMENT, 0);
-    perPhotoAttribute(adjustmentBuffer, 9, 1, FLOATS_PER_ADJUSTMENT, 4);
+    perPhotoAttribute(adjustmentBuffer, 9, 4, FLOATS_PER_ADJUSTMENT, 4);
+    perPhotoAttribute(adjustmentBuffer, 12, 4, FLOATS_PER_ADJUSTMENT, 8);
+    perPhotoAttribute(adjustmentBuffer, 13, 1, FLOATS_PER_ADJUSTMENT, 12);
   }
   let tintBuffer: WebGLBuffer | undefined;
   if (partsOf[kind].isTinted) {

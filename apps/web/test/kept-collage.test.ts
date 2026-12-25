@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, largeSizeLimits, lookOf } from "@quilto/engine";
+import { collagePresets, largeSizeLimits, lookOf, noAdjustments, photoFilters } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { KEPT_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -19,8 +19,8 @@ const choices: CollageChoices = {
   arrangement: { width: 2400, height: 1600, tiles: [{ photoId: "photo-3", x: -4.5, y: 900, width: 300, height: 200, angle: -33.5, locked: false }] },
   keepLayout: true, keepBackground: true, size: "A4 print", gap: 7, margin: 0, corners: 80, spacesFrom: null, cornersFrom: null, background: photoBackground, presetId: null,
   photoStyle: { shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "border", width: 3, color: [1, 0.5, 0, 1] } },
-  adjustments: { brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
-  ownAdjustments: { "photo-12": { brightness: 0, contrast: 0, saturation: -100, warmth: 0, fade: 0 } },
+  adjustments: { ...noAdjustments, brightness: 12, contrast: -5, saturation: 30, warmth: -100, fade: 40 },
+  ownAdjustments: { "photo-12": { ...noAdjustments, saturation: -100 } },
   captions: { "photo-0": { words: "Grandma" }, "photo-12": { words: "שלום 🎉" } }, captionLook: { place: "under", font: "caveat" },
   texts: [text, { ...text, id: "8", backing: { kind: "none" } }], stickers: [sticker, { id: "s2", drawing: "arrow", x: 0, y: 1, size: 1.5, angle: -180, color: [0, 0, 0, 1] }],
 };
@@ -136,6 +136,22 @@ describe("readCollage", () => {
     expect(now(["photo-0", "photo-2"], [tile(0, 9), tile(2)])).toEqual([tile(0, 9), tile(2)]); // Removed.
     expect(now(["photo-0", "photo-1"], [tile(0)], 200)).toEqual([tile(0)]); // Other lengths, after starting again.
     expect(withHiddenTiles({ ...choices, arrangement: null }, opened).arrangement).toBeNull();
+  });
+
+  it("tells an older Quilto that it is too old only where that would show other colors", async () => {
+    const withColors = (id: string) => ({ ...choices, adjustments: photoFilters.find((filter) => filter.id === id)!.adjustments });
+    for (const usable of [choices, withColors("vivid"), withColors("black-and-white")]) {
+      expect(formatFor(usable)).toBe(KEPT_FORMAT);
+      expect(formatFor(usable, true)).toBe(KEPT_AS_BYTES_FORMAT);
+    }
+    const warmer = { ...noAdjustments, warmth: 20 };
+    for (const changed of [withColors("honey"), { ...choices, adjustments: { ...warmer, strength: 50 } }, { ...choices, adjustments: { ...warmer, tint: 1 } }, { ...choices, ownAdjustments: { "photo-12": { ...noAdjustments, highlights: -9 } } }])
+      for (const isWebKit of [false, true]) {
+        const packed = packCollage({ ...stored, choices: changed }, isWebKit);
+        expect(packed.format).toBe(NEW_COLORS_FORMAT);
+        expect(read(await unpackCollage(packed))).toMatchObject({ kind: "collage", isRepaired: false, choices: changed });
+      }
+    for (const broken of [undefined, {}, { adjustments: "red", ownAdjustments: null }, { ownAdjustments: { a: null } }]) expect(formatFor(broken as never)).toBe(KEPT_FORMAT);
   });
 
   it("leaves a newer format alone", () => {

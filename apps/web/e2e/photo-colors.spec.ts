@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { photoLooks } from "@quilto/engine";
+import { photoFilters } from "@quilto/engine";
 import { generatePhotos } from "./generated-photos.ts";
 import { resizeWindow } from "./window-size.ts";
 
@@ -291,7 +291,7 @@ test("every look is shown on the person's own photo", async ({ page }) => {
   // They are drawn just after the section opens. The first photo is red.
   await expect.poll(async () => { const [red, green, blue] = (await middles())[0]!; return red! - Math.max(green!, blue!); }).toBeGreaterThan(100);
   const pictures = await middles();
-  expect(pictures).toHaveLength(photoLooks.length + 1);
+  expect(pictures).toHaveLength(photoFilters.length + 1);
   expect(new Set(pictures.map(String)).size).toBe(pictures.length);
 });
 

@@ -1,4 +1,4 @@
-import { adjustmentAmounts, adjustPixels, cellTint, FLOATS_PER_TINT, noAdjustments, photoArea, photoLooks, type Collage, type PhotoAdjustments } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, cellTint, FLOATS_PER_TINT, noAdjustments, photoArea, photoFilters, type Collage, type PhotoAdjustments } from "@quilto/engine";
 import { BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, type Color, type Stage } from "./stage.ts";
 
 const change = (changes: Partial<PhotoAdjustments>): PhotoAdjustments => ({ ...noAdjustments, ...changes });
@@ -21,8 +21,8 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
       const color = anyColor(opacity);
       await stage.set("photo-0", photo(128, 128, color));
       const original = show(stage, { background: { kind: "transparent" } }, Float32Array.of(0, 0, 128, 128));
-      const extremes = (["brightness", "contrast", "saturation", "warmth"] as const).flatMap((name) => [change({ [name]: 100 }), change({ [name]: -100 })]);
-      for (const adjustments of [...photoLooks.map((look) => look.adjustments), STRONG, ...(opacity === 255 ? [...extremes, change({ fade: 100 })] : [])]) {
+      const extremes = (["brightness", "contrast", "highlights", "shadows", "saturation", "warmth", "tint", "shadowWarmth", "shadowTint", "highlightWarmth", "highlightTint", "deepBlues"] as const).flatMap((name) => [change({ [name]: 100 }), change({ [name]: -100 })]);
+      for (const adjustments of [...photoFilters.map((look) => look.adjustments), STRONG, { ...photoFilters.at(-1)!.adjustments, strength: 45 }, ...(opacity === 255 ? [...extremes, change({ fade: 100 })] : [])]) {
         const drawn = show(stage, { background: { kind: "transparent" }, adjustments }, Float32Array.of(0, 0, 128, 128));
         const strength = opacity / 255;
         const straight = Uint8ClampedArray.from(original, (value, i) => (i % 4 === 3 ? value : value / strength));

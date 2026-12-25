@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { adjustmentAmounts, adjustPixels, noAdjustments, parsePhotoAdjustments, photoLooks } from "../src/index.ts";
+import { adjustmentAmounts, adjustPixels, isSame, noAdjustments, parsePhotoAdjustments, photoFilters } from "../src/index.ts";
 import type { PhotoAdjustments } from "../src/index.ts";
 import { oklabFromSrgb } from "../src/oklab.ts";
 import { partOfAllowedTime } from "./timing.ts";
@@ -21,12 +22,13 @@ const labOf = ([red, green, blue]: Rgb) => {
   const [lightness, a, b] = oklabFromSrgb(red / 255, green / 255, blue / 255);
   return { lightness, chroma: Math.hypot(a, b), hue: (Math.atan2(b, a) * 180) / Math.PI };
 };
-const extremes: Partial<PhotoAdjustments>[] = (["brightness", "contrast", "saturation", "warmth"] as const).flatMap((name) => [{ [name]: 100 }, { [name]: -100 }]);
+const extremes: Partial<PhotoAdjustments>[] = (["brightness", "contrast", "highlights", "shadows", "saturation", "warmth", "tint"] as const).flatMap((name) => [{ [name]: 100 }, { [name]: -100 }]);
 
 describe("parsePhotoAdjustments", () => {
   it("keeps what was saved, and lets a bad value cost only itself", () => {
-    for (const { adjustments } of photoLooks) expect(parsePhotoAdjustments(JSON.parse(JSON.stringify(adjustments)))).toEqual(adjustments);
+    for (const { adjustments } of photoFilters) expect(parsePhotoAdjustments(JSON.parse(JSON.stringify(adjustments)))).toEqual(adjustments);
     expect(parsePhotoAdjustments({ brightness: 20, contrast: "40", saturation: NaN, warmth: null, fade: -5, extra: 1 })).toEqual(changed({ brightness: 20 }));
+    expect(parsePhotoAdjustments({ strength: -5, tint: -300, highlightWarmth: "9" })).toEqual(changed({ strength: 0, tint: -100 }));
     expect(parsePhotoAdjustments({ brightness: 1e9, contrast: -Infinity, fade: 200 })).toEqual(changed({ brightness: 100, contrast: -100, fade: 100 }));
     expect(parsePhotoAdjustments({ warmth: 10, get contrast() { throw new Error("no"); } })).toEqual(changed({ warmth: 10 }));
     expect(parsePhotoAdjustments({})).toEqual(noAdjustments);
@@ -37,20 +39,30 @@ describe("parsePhotoAdjustments", () => {
 describe("adjustmentAmounts", () => {
   it("lets a photo's own values replace the collage's, and is nothing when nothing changes", () => {
     const collage = changed({ warmth: 50, contrast: 20 });
-    expect(adjustmentAmounts(collage)).toEqual([0.5, 0, 0.2, 0, 0]);
-    expect(adjustmentAmounts(collage, changed({ fade: 100 }))).toEqual([0, 0, 0, 0, 1]);
+    const none = [0, 0, 0, 0, 0, 0, 0, 0];
+    expect(adjustmentAmounts(collage)).toEqual([0.5, 0, 0.2, 0, 0, ...none]);
+    expect(adjustmentAmounts(collage, changed({ fade: 100 }))).toEqual([0, 0, 0, 0, 1, ...none]);
     expect(adjustmentAmounts(collage, noAdjustments)).toBeUndefined();
     expect(adjustmentAmounts(undefined)).toBeUndefined();
     expect(adjustmentAmounts(changed({ warmth: NaN }))).toBeUndefined();
-    expect(adjustmentAmounts(changed({ warmth: 900, fade: -50 }))).toEqual([1, 0, 0, 0, 0]);
+    expect(adjustmentAmounts(changed({ warmth: 900, fade: -50 }))).toEqual([1, 0, 0, 0, 0, ...none]);
+  });
+
+  it("takes as much of everything as the strength says", () => {
+    const { adjustments } = photoFilters.find(({ id }) => id === "nightfall")!;
+    const all = adjustmentAmounts(adjustments)!;
+    adjustmentAmounts({ ...adjustments, strength: 40 })!.forEach((amount, i) => expect(amount).toBeCloseTo(all[i]! * 0.4, 9));
+    for (const strength of [0, -20, NaN]) expect(adjustmentAmounts({ ...adjustments, strength })).toBeUndefined();
+    expect(adjustmentAmounts({ ...adjustments, strength: 500 })).toEqual(all);
   });
 });
 
-describe("photoLooks", () => {
+describe("photoFilters", () => {
   it("have their own names and usable values", () => {
-    expect(new Set(photoLooks.map(({ id }) => id)).size).toBe(photoLooks.length);
-    expect(new Set(photoLooks.map(({ name }) => name)).size).toBe(photoLooks.length);
-    for (const { adjustments } of photoLooks) expect(adjustmentAmounts(adjustments)).toBeDefined();
+    expect(new Set(photoFilters.map(({ id }) => id)).size).toBe(photoFilters.length);
+    expect(new Set(photoFilters.map(({ name }) => name)).size).toBe(photoFilters.length);
+    for (const { adjustments } of photoFilters) expect(adjustmentAmounts(adjustments)).toBeDefined();
+    expect(photoFilters.length).toBeGreaterThanOrEqual(20);
   });
 
   // For each look: how light and how colorful skin gets, as a share of what it was. Close to what the looks do, so that
@@ -62,12 +74,30 @@ describe("photoLooks", () => {
     vivid: { light: [0.95, 1.08], color: [1.07, 1.21] },
     faded: { light: [0.98, 1.62], color: [0.69, 0.78] },
     "black-and-white": { light: [0.95, 1.06] },
+    clear: { light: [0.98, 1.08], color: [1, 1.12] },
+    soft: { light: [0.96, 1.32], color: [0.91, 1.19] },
+    honey: { light: [0.98, 1.18], color: [1.08, 1.35] },
+    "late-sun": { light: [0.92, 1.02], color: [1.06, 1.21] },
+    clay: { light: [0.99, 1.04], color: [0.76, 1.05] },
+    frost: { light: [0.99, 1.15], color: [0.41, 0.73] },
+    lagoon: { light: [0.99, 1.04], color: [0.79, 1.01] },
+    dawn: { light: [0.98, 1.23], color: [0.83, 0.93] },
+    album: { light: [0.99, 1.18], color: [0.72, 0.93] },
+    matinee: { light: [0.94, 1.02], color: [0.62, 0.97] },
+    postcard: { light: [0.99, 1.13], color: [0.87, 1.05] },
+    pencil: { light: [0.97, 1.42] },
+    ink: { light: [0.62, 1.08] },
+    sepia: { light: [0.99, 1.13] },
+    moonlight: { light: [0.9, 1.05] },
+    poster: { light: [0.86, 1.07], color: [1.05, 1.26] },
+    jungle: { light: [0.84, 1.02], color: [0.88, 1.19] },
+    nightfall: { light: [0.85, 1.05], color: [0.84, 1.15] },
   };
 
   it("keep dark and light skin believable, also in dim light", () => {
     const skin: Rgb[] = [[30, 21, 17], [52, 36, 28], [60, 46, 40], [96, 65, 52], [130, 92, 67], [161, 126, 84], [198, 134, 105], [215, 180, 150], [240, 200, 178]];
-    expect(Object.keys(skinLimits)).toEqual(photoLooks.map(({ id }) => id));
-    for (const { id, adjustments } of photoLooks) {
+    expect(Object.keys(skinLimits).sort()).toEqual(photoFilters.map(({ id }) => id).sort());
+    for (const { id, adjustments } of photoFilters) {
       const { light, color } = skinLimits[id]!;
       for (const tone of skin) {
         const [before, after] = [labOf(tone), labOf(adjusted(tone, adjustments))];
@@ -76,15 +106,18 @@ describe("photoLooks", () => {
         if (!color) continue;
         expect(after.chroma / before.chroma, `${id} ${tone}`).toBeGreaterThan(color[0]);
         expect(after.chroma / before.chroma, `${id} ${tone}`).toBeLessThan(color[1]);
-        expect(Math.abs(after.hue - before.hue), `${id} ${tone}`).toBeLessThan(7);
+        // How far it goes toward pink, green or blue. A turn of the hue shows less, the less color there is.
+        const turn = after.hue - before.hue;
+        expect(after.chroma * Math.abs(Math.sin((turn * Math.PI) / 180)), `${id} ${tone}`).toBeLessThan(0.007);
+        if (after.chroma > 0.03) expect(Math.abs(turn), `${id} ${tone}`).toBeLessThan(7);
       }
     }
   });
 
   it("keep lemons yellow and sunsets smooth", () => {
     const yellows: Rgb[] = [[250, 220, 20], [255, 240, 60], [255, 225, 0], [245, 225, 20], [250, 230, 20], [255, 250, 120], [255, 170, 30]];
-    for (const { id, adjustments } of photoLooks) {
-      if (id === "black-and-white" || id === "faded") continue; // They are meant to lose color.
+    for (const { id, adjustments } of photoFilters) {
+      if (adjustments.saturation < 0) continue; // They are meant to lose color.
       for (const color of yellows) expect(labOf(adjusted(color, adjustments)).chroma / labOf(color).chroma, `${id} ${color}`).toBeGreaterThan(0.9);
     }
     const ramps: ((part: number) => Rgb)[] = [(part) => [150 + 105 * part, 110 + 135 * part, 10 + 60 * part], (part) => [120 + 135 * part, 40 + 190 * part, 60 + 40 * part]];
@@ -92,7 +125,7 @@ describe("photoLooks", () => {
       const [first, second] = [one, other].map(([red, green, blue]) => oklabFromSrgb(red / 255, green / 255, blue / 255)) as [Rgb, Rgb];
       return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
     };
-    for (const { id, adjustments } of photoLooks) for (const ramp of ramps) {
+    for (const { id, adjustments } of photoFilters) for (const ramp of ramps) {
       const before = Array.from({ length: 33 }, (_, i) => ramp(i / 32));
       const after = before.map((color) => adjusted(color, adjustments));
       for (let i = 1; i < before.length; i++) expect(apart(after[i]!, after[i - 1]!) / apart(before[i]!, before[i - 1]!), `${id} ${before[i]}`).toBeLessThan(1.6);
@@ -103,12 +136,32 @@ describe("photoLooks", () => {
 const allGreys = Array.from({ length: 256 }, (_, i): Rgb => [i, i, i]);
 
 describe("adjustPixels", () => {
+  it("shows every collage that was kept before there were more filters as it was", () => {
+    // From the version before. Never change these.
+    const before: [PhotoAdjustments | object, string][] = [
+      [{ brightness: 30, contrast: 5, saturation: 8, warmth: 0, fade: 0 }, "170cdf77fce3edc2"],
+      [{ brightness: 8, contrast: 5, saturation: 0, warmth: 28, fade: 0 }, "36b98f705f4d1515"],
+      [{ brightness: 5, contrast: 10, saturation: 0, warmth: -25, fade: 0 }, "1102f0e3d917b8d3"],
+      [{ brightness: 22, contrast: 30, saturation: 30, warmth: 0, fade: 0 }, "e9d0c0e53ab1855f"],
+      [{ brightness: 0, contrast: -5, saturation: -20, warmth: 15, fade: 65 }, "2cbe220bebacb31c"],
+      [{ brightness: 17, contrast: 25, saturation: -100, warmth: 0, fade: 0 }, "f005b1c3eb904ec5"],
+      [{ brightness: -40, contrast: 90, saturation: 60, warmth: -50, fade: 20 }, "17eb869d442358ac"],
+    ];
+    for (const [kept, expected] of before) {
+      const pixels = Uint8ClampedArray.from({ length: 128 * 512 * 4 }, (_, i) => (Math.imul(i, 2654435761) >>> 13) & 255);
+      adjustPixels(pixels, 128, 3, 5, adjustmentAmounts(parsePhotoAdjustments(kept))!);
+      expect(createHash("sha256").update(pixels).digest("hex").slice(0, 16), JSON.stringify(kept)).toBe(expected);
+    }
+    // They still show which look they have.
+    expect(before.slice(0, 6).map(([kept]) => photoFilters.find(({ adjustments }) => isSame(adjustments, parsePhotoAdjustments(kept)))?.id)).toEqual(["bright", "warm", "cool", "vivid", "faded", "black-and-white"]);
+  });
+
   it("keeps neighboring colors neighbors on the screen, also next to black", () => {
     const farthest = (one: Rgb, other: Rgb) => Math.max(...one.map((value, channel) => Math.abs(value - other[channel]!)));
     const dark = Array.from({ length: 1000 }, (_, i): Rgb => [i % 10, Math.floor(i / 10) % 10, Math.floor(i / 100)]);
     const others = Array.from({ length: 1000 }, (_, i): Rgb => [(i * 97) % 255, (i * 193 + 20) % 255, i % 3 ? (i * 59) % 255 : i % 20]);
     const yellows = Array.from({ length: 1000 }, (_, i): Rgb => [225 + (i % 30), 215 + (i % 40), i % 25]);
-    for (const { id, adjustments } of [...photoLooks, ...[10, 25, 50, 100].map((fade) => ({ id: `fade ${fade}`, adjustments: changed({ fade }) }))]) {
+    for (const { id, adjustments } of [...photoFilters, ...[10, 25, 50, 100].map((fade) => ({ id: `fade ${fade}`, adjustments: changed({ fade }) }))]) {
       const greys = allAdjusted(allGreys, adjustments);
       for (let i = 1; i < 256; i++) expect(farthest(greys[i]!, greys[i - 1]!), `${id}, grey ${i}`).toBeLessThan(2.6);
       for (const colors of [dark, others, yellows]) {
@@ -131,7 +184,7 @@ describe("adjustPixels", () => {
   });
 
   it("keeps black, white and the order of greys, and never makes a step much larger", () => {
-    for (const changes of [...extremes, { fade: 100 }, { brightness: 100, contrast: -100 }, { brightness: -100, contrast: -100 }, { brightness: 100, contrast: 100 }, { brightness: -100, contrast: 100, fade: 50 }, ...photoLooks.map((look) => look.adjustments)]) {
+    for (const changes of [...extremes, { fade: 100 }, { brightness: 100, contrast: -100 }, { brightness: -100, contrast: -100 }, { brightness: 100, contrast: 100 }, { brightness: -100, contrast: 100, fade: 50 }, ...photoFilters.map((look) => look.adjustments)]) {
       const greys = allAdjusted(allGreys, changes).map((grey) => labOf(grey).lightness);
       for (let i = 1; i < 256; i++) {
         const [from, to] = [labOf([i - 1, i - 1, i - 1]).lightness, labOf([i, i, i]).lightness];
@@ -141,7 +194,7 @@ describe("adjustPixels", () => {
       if (changes.fade) continue;
       expect(adjusted([0, 0, 0], changes)).toEqual([0, 0, 0]);
       // Under a warmer or cooler light white has a tint, and otherwise none.
-      if (changes.warmth) expect(labOf(adjusted([255, 255, 255], changes)).lightness).toBeGreaterThan(0.88);
+      if (changes.warmth || changes.tint) expect(labOf(adjusted([255, 255, 255], changes)).lightness).toBeGreaterThan(0.88);
       else expect(Math.min(...adjusted([255, 255, 255], changes))).toBeGreaterThan(254.9);
     }
   });
@@ -162,6 +215,23 @@ describe("adjustPixels", () => {
     // Warmth goes along the line between blue and yellow-orange, not to green or pink.
     expect(labOf([red, adjusted([128, 128, 128], { warmth: 60 })[1], blue]).hue).toBeGreaterThan(68);
     expect(labOf([red, adjusted([128, 128, 128], { warmth: 60 })[1], blue]).hue).toBeLessThan(76);
+    const lightOf = (grey: number, changes: Partial<PhotoAdjustments>) => labOf(adjusted([grey, grey, grey], changes)).lightness - labOf([grey, grey, grey]).lightness;
+    expect(lightOf(210, { highlights: -100 })).toBeLessThan(-0.06);
+    expect(Math.abs(lightOf(50, { highlights: -100 }))).toBeLessThan(0.02);
+    expect(lightOf(50, { shadows: 100 })).toBeGreaterThan(0.06);
+    expect(Math.abs(lightOf(230, { shadows: 100 }))).toBeLessThan(0.01);
+    const [pink, green] = [100, -100].map((tint) => adjusted([128, 128, 128], { tint })) as [Rgb, Rgb];
+    expect(Math.min(pink[0], pink[2])).toBeGreaterThan(pink[1] + 8);
+    expect(green[1]).toBeGreaterThan(Math.max(green[0], green[2]) + 8);
+    // Black and white with a color for the shade and another for the light. Black and white themselves have none.
+    const toned = { saturation: -100, shadowWarmth: -80, highlightWarmth: 80 };
+    const [shade, bright] = [adjusted([60, 60, 60], toned), adjusted([200, 200, 200], toned)];
+    expect(shade[2]).toBeGreaterThan(shade[0] + 8);
+    expect(bright[0]).toBeGreaterThan(bright[2] + 8);
+    for (const end of [0, 255]) expect(adjusted([end, end, end], toned).map(Math.round)).toEqual([end, end, end]);
+    // Deep blues darken a sky and no skin.
+    expect(labOf(adjusted([110, 160, 220], { deepBlues: 100 })).lightness).toBeLessThan(labOf([110, 160, 220]).lightness - 0.06);
+    expect(labOf(adjusted(color, { deepBlues: 100, fade: 0.001 })).lightness).toBeCloseTo(before.lightness, 2);
     // Pale colors gain most.
     const gain = (from: Rgb) => labOf(adjusted(from, { saturation: 60 })).chroma / labOf(from).chroma - 1;
     expect(gain([110, 60, 170])).toBeLessThan(gain([125, 110, 140]) * 0.75);
@@ -195,7 +265,7 @@ describe("adjustPixels", () => {
 
   it("is fast", () => {
     const pixels = Uint8ClampedArray.from({ length: 250_000 * 4 }, (_, i) => (i * 31) % 256);
-    const amounts = adjustmentAmounts(photoLooks[3]!.adjustments)!;
+    const amounts = adjustmentAmounts(photoFilters.find(({ id }) => id === "nightfall")!.adjustments)!;
     expect(partOfAllowedTime(50, 6, () => adjustPixels(pixels, 500, 0, 0, amounts))).toBeLessThan(1);
   });
 });
