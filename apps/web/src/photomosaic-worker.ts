@@ -17,6 +17,8 @@ export interface PhotomosaicRequest {
   readonly seed: number;
   /** For `matchPhotomosaic`. */
   readonly alike: readonly (ReadonlySet<number> | undefined)[];
+  /** For `matchPhotomosaic`. */
+  readonly clearCells: ReadonlySet<number>;
   /** For `matchPhotomosaic`, to change as little as possible. */
   readonly before: Int32Array | undefined;
 }
@@ -51,14 +53,14 @@ addEventListener("message", async ({ data }: MessageEvent<PhotomosaicRequest>) =
   }
 });
 
-function answerTo({ photoIds, formed, grid, area, lockedCells, seed, before, alike }: PhotomosaicRequest, copy: Thumbnail | undefined) {
+function answerTo({ photoIds, formed, grid, area, lockedCells, seed, before, alike, clearCells }: PhotomosaicRequest, copy: Thumbnail | undefined) {
   const [cellWidth, cellHeight] = [area.width / grid.columns, area.height / grid.rows];
   const looks = photoIds.map((id) => colorsIn(samples.get(id), cellWidth, cellHeight, undefined, ONE_CELL));
   const photos = new Float32Array(looks.length * (looks[0]?.length ?? 0));
   looks.forEach((colors, i) => photos.set(colors, i * colors.length));
   const ofCells = colorsIn(copy, area.width, area.height, formed.crop, grid);
   return {
-    cells: matchPhotomosaic({ ...grid, cells: ofCells, photos, lockedCells, seed, alike, ...(before && { before }) }) as Int32Array<ArrayBuffer>,
+    cells: matchPhotomosaic({ ...grid, cells: ofCells, photos, lockedCells, seed, alike, clearCells, ...(before && { before }) }) as Int32Array<ArrayBuffer>,
     photoColors: averages(photos, photoIds.length), cellColors: averages(ofCells, grid.columns * grid.rows),
   };
 }

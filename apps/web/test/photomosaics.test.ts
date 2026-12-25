@@ -6,7 +6,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { KEPT_FORMAT, placesWithout, readCollage } from "../src/kept-collage.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
-import { createPhotomosaics, formedPhotoId, photoToForm } from "../src/photomosaics.ts";
+import { alikeKnown, createPhotomosaics, formedPhotoId, photoToForm } from "../src/photomosaics.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest } from "../src/photomosaic-worker.ts";
 
 const library = Array.from({ length: 40 }, (_, i): Photo => ({ id: `photo-${i}`, width: 1200, height: 900 }));
@@ -37,12 +37,12 @@ class HeldWorker {
   }
 }
 
-type Known = Partial<Pick<Parameters<typeof createPhotomosaics>[0], "findFacesFirst"> & { alikeTo: (id: string) => ReadonlySet<string> | undefined }>;
+type Known = Partial<Pick<Parameters<typeof createPhotomosaics>[0], "findFacesFirst" | "facesOf"> & { alikeTo: (id: string) => ReadonlySet<string> | undefined }>;
 
-function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined, { findFacesFirst = () => undefined, alikeTo = () => undefined }: Known = {}) {
+function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined, { findFacesFirst = () => undefined, facesOf = () => undefined, alikeTo = () => undefined }: Known = {}) {
   const onMade = vi.fn();
   const files = new Map(library.map(({ id }) => [id, new File([], id)]));
-  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }), findFacesFirst }, cropOf, alikeTo, onMade);
+  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }), findFacesFirst, facesOf }, cropOf, alikeTo, onMade);
   const make = (now: CollageChoices) => mosaics.make(photosIn(now), now);
   return { mosaics, onMade, make, place: (now: CollageChoices) => mosaics.place(photosIn(now), now), worker: () => HeldWorker.all.at(-1)! };
 }
@@ -146,6 +146,47 @@ describe("photomosaics", () => {
     alike.set("photo-8", new Set(["photo-9"]));
     expect(make(choices)).toBe(true);
     expect(worker().requests).toHaveLength(1);
+  });
+
+  it("come back exactly as they were however far back, also when more is known by then, and chosen anew they go by all that is known", () => {
+    const alike = new Map<string, ReadonlySet<string>>();
+    const alikeTo = (id: string) => alike.get(id);
+    const { make, place, worker } = open(undefined, { alikeTo });
+    const madeNow = (now: CollageChoices) => {
+      expect(make(now)).toBe(false);
+      worker().answer();
+      return place(now)!;
+    };
+    const fewer = { ...choices, photoIds: choices.photoIds.slice(2) };
+    const steps = [choices, fewer, ...Array.from({ length: 40 }, (_, i): CollageChoices => ({ ...fewer, layout: { ...layout, seed: i + 2 } }))];
+    const pictures = steps.map(madeNow);
+    for (const [one, other] of [["photo-4", "photo-5"], ["photo-5", "photo-4"]] as const) alike.set(one, new Set([other]));
+    for (const i of [...steps.keys()].reverse()) {
+      if (!make(steps[i]!)) worker().answer();
+      expect(place(steps[i]!), `step ${i}`).toEqual(pictures[i]);
+    }
+    const anew = { ...choices, layout: { ...layout, alikeKnown: alikeKnown(choices.photoIds, alikeTo) } };
+    expect(anew.layout.alikeKnown).toBe(2);
+    expect(madeNow(anew).photoIds).not.toEqual(pictures[0]!.photoIds);
+    expect(worker().requests.at(-1)!.before).toBeUndefined();
+    expect(place(choices)).toEqual(pictures[0]);
+  });
+
+  it("have to be clear at the faces in the picture, with the hair and the chin, and only there", () => {
+    const { make, worker } = open(() => ({ zoom: 2, x: 0, y: 0 }), { facesOf: () => [{ x: 0.1, y: 0.15, width: 0.2, height: 0.15 }] });
+    make(choices);
+    const { clearCells, grid: { columns, rows }, formed } = worker().requests[0]!;
+    expect(formed.crop).toEqual({ zoom: 2, x: 0, y: 0 });
+    // The upper left quarter of the photo shows, or a little less of it.
+    const [xs, ys] = [[...clearCells].map((cell) => ((cell % columns) + 0.5) / columns / 2), [...clearCells].map((cell) => Math.floor(cell / columns))];
+    expect(Math.min(...xs)).toBeCloseTo(0.04, 1);
+    expect(Math.max(...xs)).toBeLessThan(0.37);
+    expect(Math.min(...ys)).toBeGreaterThan(0);
+    expect(Math.max(...ys)).toBeLessThan(rows - 1);
+    expect(clearCells.size).toBeGreaterThan(100);
+    const without = open();
+    without.make(choices);
+    expect(without.worker().requests[0]!.clearCells.size).toBe(0);
   });
 
   it("have their photos in their order when the worker fails, and can still be used", () => {

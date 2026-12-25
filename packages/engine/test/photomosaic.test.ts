@@ -231,6 +231,32 @@ describe("matchPhotomosaic", () => {
       expect(nearestCopy(chosen, 60)).toBeGreaterThanOrEqual(4);
     });
 
+    it("moves no locked photo, wherever those like it are", () => {
+      for (const length of [5, 60]) {
+        for (const seed of [1, 2]) {
+          const lockedCells = new Map(Array.from({ length: 100 }, (_, photo) => [photo, 300 + photo * 2] as const));
+          const chosen = matchPhotomosaic({ ...seriesOf(length), lockedCells, seed });
+          expect([...lockedCells].filter(([photo, cell]) => chosen[cell] !== photo)).toEqual([]);
+        }
+      }
+    });
+
+    it("lets them touch with few photos rather than spoil the picture, above all where it has to be clear", () => {
+      const few = (photoCount: number): PhotomosaicMatch => {
+        const { photos, alike } = seriesOf(6);
+        return { ...matchOf(grid, photoCount), photos: photos.slice(0, photoCount * VALUES), alike: alike!.slice(0, photoCount) };
+      };
+      const match = few(60);
+      const [free, chosen] = [matchPhotomosaic({ ...match, alike: [] }), matchPhotomosaic(match)];
+      expect(difference(match, chosen)).toBeLessThan(difference(match, free) * 1.1);
+      expect(touching(chosen, match)).toBeLessThan(touching(free, match) * 0.9);
+
+      const more = few(120);
+      const middle = Array.from({ length: 2400 }, (_, cell) => cell).filter((cell) => cell % 60 >= 20 && cell % 60 < 40 && cell >= 600 && cell < 1800);
+      const differenceIn = (chosen: Int32Array) => difference({ ...more, cells: Float32Array.from(middle.flatMap((cell) => [...more.cells.subarray(cell * VALUES, (cell + 1) * VALUES)])) }, middle.map((cell) => chosen[cell]!));
+expect(differenceIn(matchPhotomosaic({ ...more, clearCells: new Set(middle) }))).toBeLessThan(differenceIn(matchPhotomosaic(more)) * 0.75);
+    });
+
     it("comes as close to the picture as without that when all are of one series", () => {
       const match = { ...matchOf(grid, 300), alike: Array.from({ length: 300 }, (_, photo) => new Set(Array.from({ length: 300 }, (_, other) => other).filter((other) => other !== photo))) };
       const chosen = matchPhotomosaic(match);

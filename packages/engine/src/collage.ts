@@ -121,6 +121,11 @@ export interface PhotomosaicLayout {
   readonly corners: number;
   /** A whole number. Another seed gives another mosaic of the same photos, whose order doesn't count. */
   readonly seed: number;
+  /**
+   * How much was known about which photos look alike when the person chose this one, from `alikeKnown`. Like another seed, another number
+   * gives another mosaic. So what is chosen anew uses all that is known by then, and undo brings back the one from before.
+   */
+  readonly alikeKnown?: number;
   /** Where locked photos are, as parts of the area inside the margin. Photos that aren't locked any more can still be in it. */
   readonly lockedAt: Readonly<Record<string, Point>>;
 }

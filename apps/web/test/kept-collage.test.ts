@@ -186,7 +186,7 @@ describe("readCollage", () => {
       grid: { kind: "grid", columns: 3 }, justified: { kind: "justified", rows: "auto" }, masonry: { kind: "masonry", columns: 4 },
       mosaic: { kind: "mosaic", seed: 2 }, feature: { kind: "feature", at: "center" }, scatter: { kind: "scatter" },
       honeycomb: { kind: "honeycomb" }, circles: { kind: "circles" },
-      photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
+      photomosaic: { kind: "photomosaic", photoId: "photo-1", seed: 7, alikeKnown: 12, likeness: 0.4, gap: 2, corners: 3, lockedAt: { "photo-2": { x: 0.25, y: 0.5 } } },
     };
     for (const layout of Object.values(layouts)) expect(read({ ...stored, choices: { ...choices, layout } }).choices.layout).toEqual(layout);
   });

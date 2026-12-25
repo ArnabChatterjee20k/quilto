@@ -35,7 +35,7 @@ import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
 import { createPhotomosaicPanel } from "./photomosaic-panel.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
-import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
+import { alikeKnown, createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
 import { createPhotoLibrary } from "./photo-library.ts";
 import type { FinishedImport } from "./photo-library.ts";
@@ -320,6 +320,7 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   },
   cropOf: (id) => cropOf(id),
   nameOf: (id) => library.fileOf(id).name,
+  alikeKnown: () => alikeKnown(editing.choices.photoIds, alikePhotos.to),
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
 const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);

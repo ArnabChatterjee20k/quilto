@@ -1,4 +1,4 @@
-import { areaForPhotos, cellColors, cellTint, coverCrop, FLOATS_PER_TINT, isSame, photomosaicGrid, placePhotomosaic } from "@quilto/engine";
+import { areaForPhotos, cellColors, cellTint, coverCrop, FLOATS_PER_TINT, isSame, maxUndoSteps, photomosaicGrid, placePhotomosaic } from "@quilto/engine";
 import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, PhotomosaicLayout, Rgb, Thumbnail, TilePlacements } from "@quilto/engine";
 import { collageFrom, photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -29,6 +29,7 @@ export interface Photomosaics {
 export interface MosaicPhotos {
   fileOf(photoId: string): File;
   pictureOf(photoId: string): { readonly sample: Thumbnail } | undefined;
+  facesOf(photoId: string): readonly FaceBox[] | undefined;
   findFacesFirst(photoId: string): Promise<void> | undefined;
 }
 
@@ -48,19 +49,23 @@ interface Mosaic extends PhotomosaicGrid {
   readonly colors?: Pick<PhotomosaicAnswer, "photoColors" | "cellColors">;
 }
 
-/** Undo and redo bring them back at once. Each takes under 100 KB. */
-const MOST_REMEMBERED = 20;
+/** Undo and redo bring them back at once. Each takes under 100 KB. Of earlier ones only the photos in their cells are kept, about 10 KB, and their colors are found again. */
+const MOST_WITH_COLORS = 20;
 /** If more of the photos are new or gone than this part, all are matched anew. */
 const MOST_MENDED = 0.25;
 /** For the faces in the formed photo, in milliseconds. */
 const LONGEST_WAIT = 2000;
 /** The area's shape counts in steps of so much, so that its margin can follow a slider. The picture is stretched by half of it at most. */
 const SHAPE_STEP = Math.log(1.03);
+/** The hair and the chin make a face too. As a part of its width and height, on each side. */
+const AROUND_FACE = 0.3;
 
 /** `cropOf` gives which part of the formed photo shows. The small ones all count with their usual part, so finding a face or cropping one doesn't move the others. `alikeTo` counts as far as it is known when a mosaic is made: knowing more later moves nothing. */
 export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: string) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], onMade: () => void): Photomosaics {
   /** The latest is the last one. */
   let made: Mosaic[] = [];
+  /** Those before, without their colors. */
+  let earlier: Mosaic[] = [];
   let opened: { readonly choices: CollageChoices; readonly kept: KeptCells } | undefined;
   let madeCount = 0;
   let worker: Worker | undefined;
@@ -85,24 +90,33 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     const shape = Math.exp(Math.round(Math.log(area.width / area.height || 1) / SHAPE_STEP) * SHAPE_STEP);
     const shaped: CanvasSize = { width: 1000 * shape, height: 1000 };
     const grid = photomosaicGrid(photos.length, shaped);
-    const photoIds = photos.map(({ id }) => id).sort();
+    const sorted = photos.map(({ id }) => id).sort();
+    // One list for all mosaics of the same photos.
+    const photoIds: readonly string[] = [lastPlan?.plan, ...made].find((known) => known && isSame(known.photoIds, sorted))?.photoIds ?? sorted;
     const formedId = formedPhotoId(photoIds, layout)!;
     const crop = cropOf(formedId);
     const { width, height } = photos.find(({ id }) => id === formedId)!;
     const shown = coverCrop(width, height, grid.columns, grid.rows, crop, "rectangle").map(Math.round);
-    const forms = JSON.stringify([formedId, choices.crops[formedId], layout.seed, grid]);
+    const forms = JSON.stringify([formedId, choices.crops[formedId], layout.seed, layout.alikeKnown ?? 0, grid]);
     const lockedCells = lockedCellsIn(photoIds, choices, layout, grid);
-    return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, shown, madeFor: JSON.stringify([forms, shown, photoIds, shaped]), locks: JSON.stringify([...lockedCells]) };
+    return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, shown, madeFor: JSON.stringify([forms, shown, shaped]), locks: JSON.stringify([...lockedCells]) };
   }
   type Plan = ReturnType<typeof makePlan>;
 
   function remember(mosaic: Mosaic): void {
     if (mosaic === made.at(-1)) return;
-    made = [...made.filter(({ madeFor, locks }) => madeFor !== mosaic.madeFor || locks !== mosaic.locks), mosaic].slice(-MOST_REMEMBERED);
+    const isOther = (one: Mosaic) => !isFor(one, mosaic) || one.locks !== mosaic.locks;
+    made = [...made.filter(isOther), mosaic];
+    earlier = earlier.filter(isOther);
+    const { colors, ...first } = made[0]!;
+    if (made.length <= MOST_WITH_COLORS) return;
+    made = made.slice(1);
+    if (colors) earlier = [...earlier, first].slice(-maxUndoSteps);
   }
 
-  function find({ madeFor, locks, lockedCells }: Plan): Mosaic | undefined {
-    const same = made.filter((mosaic) => mosaic.madeFor === madeFor);
+  function find(plan: Plan): Mosaic | undefined {
+    const { locks, lockedCells } = plan;
+    const same = made.filter((mosaic) => isFor(mosaic, plan));
     const exact = same.find((mosaic) => mosaic.locks === locks);
     if (exact) {
       remember(exact); // As the last one.
@@ -119,7 +133,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   function openedFor({ layout, grid, photoIds }: Plan, choices: CollageChoices): Mosaic | undefined {
     if (!opened) return undefined;
     const { columns, rows, cells } = opened.kept;
-    const picture = (of: PhotomosaicLayout, { crops }: CollageChoices) => [formedPhotoId(photoIds, of), of.seed, crops[of.photoId]];
+    const picture = (of: PhotomosaicLayout, { crops }: CollageChoices) => [formedPhotoId(photoIds, of), of.seed, of.alikeKnown ?? 0, crops[of.photoId]];
     if (columns !== grid.columns || rows !== grid.rows || !isSame(picture(layout, choices), picture(photomosaicIn(opened.choices)!, opened.choices))) return undefined;
     return mosaicOf(opened.choices.photoIds, { columns, rows, cells });
   }
@@ -128,7 +142,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
   function cellsBefore(plan: Plan, choices: CollageChoices): Int32Array | undefined {
     // Not only the last one: Undo leads to an earlier one, and a face can have been found since. And at first, a title without its font can need another grid than the kept one.
     // A small move of the picture leaves the photos where they are, and only the tints follow. After a large one they would form the wrong part.
-    const former = made.findLast(({ colors, forms, shown }) => colors && forms === plan.forms && isAboutThere(shown!, plan)) ?? openedFor(plan, choices);
+    const former = [...earlier, ...made.filter(({ colors }) => colors)].findLast(({ forms, shown }) => forms === plan.forms && isAboutThere(shown!, plan)) ?? openedFor(plan, choices);
     if (!former) return undefined;
     const places = new Map(plan.photoIds.map((id, i) => [id, i]));
     const staying = former.photoIds.filter((id) => places.has(id)).length;
@@ -174,24 +188,25 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       return others && new Set([...others].flatMap((other) => places.get(other) ?? []));
     });
     const formed = photos.find(({ id }) => id === formedId)!;
+    const known = earlier.find((mosaic) => isFor(mosaic, plan) && mosaic.locks === locks)?.cells;
     const request: PhotomosaicRequest = {
-      photoIds, grid, area: shaped, lockedCells, seed: layout.seed, alike, before: cellsBefore(plan, choices), formed: { photoId: formedId, file: photosOf.fileOf(formedId), size: { width: formed.width, height: formed.height }, crop },
+      photoIds, grid, area: shaped, lockedCells, seed: layout.seed, alike, clearCells: cellsOfFaces(photosOf.facesOf(formedId) ?? [], formed, plan), before: known ?? cellsBefore(plan, choices), formed: { photoId: formedId, file: photosOf.fileOf(formedId), size: { width: formed.width, height: formed.height }, crop },
       newSamples: new Map(photoIds.flatMap((id) => {
         const sample = sentIds.has(id) ? undefined : photosOf.pictureOf(id)?.sample;
         return sample ? [[id, sample] as const] : [];
       })),
     };
     sentIds = new Set(photoIds.filter((id) => sentIds.has(id) || request.newSamples.has(id)));
-    underway = { madeFor, forms, shown, locks, photoIds, ...grid, cells: new Int32Array() };
+    underway = { madeFor, forms, shown, locks, photoIds, ...grid, cells: known ?? new Int32Array() };
     worker.postMessage(request);
   }
 
   function startWorker(): Worker {
     const started = new Worker(new URL("./photomosaic-worker.ts", import.meta.url), { type: "module" });
     const finish = ({ cells, ...colors }: Partial<PhotomosaicAnswer>) => {
-      const { photoIds, columns, rows } = underway!;
+      const { photoIds, columns, rows, cells: known } = underway!;
       // Without an answer the photos are in their order, which is no mosaic but can still be used and saved.
-      remember({ ...underway!, cells: cells ?? inOrder(photoIds.length, { columns, rows }), ...(cells && { colors: colors as PhotomosaicAnswer }) });
+      remember({ ...underway!, cells: known.length > 0 ? known : cells ?? inOrder(photoIds.length, { columns, rows }), ...(cells && { colors: colors as PhotomosaicAnswer }) });
       underway = undefined;
       madeCount++;
       start();
@@ -222,7 +237,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
         next = undefined;
         return true;
       }
-      const isUnderway = underway?.madeFor === plan.madeFor && underway.locks === plan.locks;
+      const isUnderway = underway !== undefined && isFor(underway, plan) && underway.locks === plan.locks;
       next = isUnderway ? undefined : { photos, choices };
       start();
       return false;
@@ -254,6 +269,26 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       return madeCount;
     },
   };
+}
+
+const isFor = (one: Pick<Mosaic, "madeFor" | "photoIds">, other: Pick<Mosaic, "madeFor" | "photoIds">) =>
+  one.madeFor === other.madeFor && (one.photoIds === other.photoIds || isSame(one.photoIds, other.photoIds));
+
+/** How much is known about which of these photos look alike. For `alikeKnown` in a layout that the person chooses. */
+export function alikeKnown(photoIds: readonly string[], alikeTo: AlikePhotos["to"]): number {
+  return photoIds.reduce((sum, id) => sum + (alikeTo(id)?.size ?? 0), 0);
+}
+
+function cellsOfFaces(faces: readonly FaceBox[], photo: Photo, { shown, grid: { columns, rows } }: { readonly shown: readonly number[]; readonly grid: PhotomosaicGrid }): Set<number> {
+  const [left, top, width, height] = shown as [number, number, number, number];
+  const cells = new Set<number>();
+  for (let cell = 0; cell < columns * rows; cell++) {
+    const x = (left + (((cell % columns) + 0.5) / columns) * width) / photo.width;
+    const y = (top + ((Math.floor(cell / columns) + 0.5) / rows) * height) / photo.height;
+    const isIn = (at: number, start: number, length: number) => at > start - length * AROUND_FACE && at < start + length * (1 + AROUND_FACE);
+    if (faces.some((face) => isIn(x, face.x, face.width) && isIn(y, face.y, face.height))) cells.add(cell);
+  }
+  return cells;
 }
 
 /** At most about a cell away from what is to show now. */

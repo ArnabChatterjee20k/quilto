@@ -85,6 +85,46 @@ async function halves(page: Page): Promise<[upper: number, lower: number]> {
   }, picture);
 }
 
+test("which photos look alike moves nothing once it is known, but the same photo chosen again gets them apart, and undo brings back the one before", async ({ page }) => {
+  test.slow();
+  let compare = () => {};
+  const untilCompared = new Promise<void>((resolve) => (compare = resolve));
+  await page.context().route(/alike-worker/, async (route) => {
+    await untilCompared;
+    await route.continue().catch(() => {}); // The page that asked can be gone.
+  });
+  await holdFaceSearch(page);
+  const alike = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike"), timeout: 60_000 }).then((worker) => worker.waitForEvent("close", { timeout: 60_000 }));
+  // Series of 6, each from the same scene.
+  await add(page, Array.from({ length: 90 }, (_, i) => ({ ...specs(1, Math.floor(i / 6) + 1)[0]!, name: `photo-${i}.jpg`, scene: { place: Math.floor(i / 6) + 1, zoom: 1 + (i % 6) / 100 } })), 90);
+  await layoutButton(page).click();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  const chosen = page.locator("#formed-photos input:checked");
+  const early = await collagePicture(page);
+  await chosen.click();
+  await expect(page.locator("#export")).toBeEnabled();
+  expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
+
+  compare();
+  await alike;
+  await page.waitForTimeout(500);
+  expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
+  await chosen.click();
+  await expect(page.locator("#export")).toBeEnabled();
+  const apart = await collagePicture(page);
+  expect(await changedTiles(page, early, apart)).toBeGreaterThan(50);
+  await undo(page).click();
+  expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
+  await chosen.click(); // Nothing more is known, so this is no step.
+  await undo(page).click();
+  await layoutButton(page).locator("xpath=preceding-sibling::*[1]").click();
+  await layoutButton(page).click();
+  await expect(page.locator("#export")).toBeEnabled();
+  expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
+});
+
 test("many small photos form one of them, more so with the slider, and undo brings each step back", async ({ page }) => {
   test.slow();
   await holdFaceSearch(page); // A face that is found meanwhile moves the picture a little.
