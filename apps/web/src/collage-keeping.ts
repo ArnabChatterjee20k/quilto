@@ -177,11 +177,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
-  /** By number. A save that was canceled can still wait for its file when the next one asks. */
   /** The photos and images that were added on this page. */
   const idOf = new WeakMap<File, string>();
   const onOriginals = new Map<number, (originals: readonly (Blob | undefined)[]) => void>();
   let originalsAsked = 0;
+  /** By number. A save that was canceled can still wait for its file when the next one asks. */
   const onPacked = new Map<number, (packed: Extract<KeepingNews, { packed: unknown }>["packed"]) => void>();
   let packedCount = 0;
   /** What the last collage file has. "unknown" when it is an earlier state from another visit. */
