@@ -305,7 +305,7 @@ describe("shuffledLook", () => {
   it("puts the large photo in the corner or in the middle, and changes that also when nothing else can", () => {
     const large = collagePresets.filter(({ layout }) => layout.kind === "feature");
     for (const preset of large) {
-      const places = { corner: 0, center: 0 };
+      const places = { corner: 0, center: 0, spread: 0 };
       const look = lookOf(preset, photos(24));
       for (let seed = 1; seed <= 400; seed++) {
         const next = shuffledLook(look, photos(24), { layout: false, background: false }, randomFrom(seed));
