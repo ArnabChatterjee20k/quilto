@@ -740,7 +740,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   const zoom = page.locator("#zoom-level");
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const fitted = await zoom.textContent();
-  await exportPicture(page, "PNG", "Quick share");
+  await saveInStillClock(page, "Quick share");
   const message = page.locator("#saving-result");
   await expect(message).toHaveText(/Your collage is now in Downloads/);
   await message.hover();
@@ -748,6 +748,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   await expect(message).toBeVisible();
   const smaller = await zoom.textContent();
   expect(smaller).not.toBe(fitted);
+  await page.clock.resume();
 
   const { x, y } = (await page.locator("#stage").boundingBox())!;
   await page.mouse.move(x + 20, y + 20);
@@ -765,13 +766,13 @@ test("the saved message waits for keyboard focus, and a dismissed one doesn't ta
   await choose(page, await generatePhotos(page, photos));
   const message = page.locator("#saving-result");
   const dismiss = page.getByRole("button", { name: "Dismiss" });
-  await exportPicture(page, "PNG", "Quick share");
+  await saveInStillClock(page, "Quick share");
   await expect(message).toBeVisible();
   await dismiss.focus();
   await page.keyboard.press("Enter");
   await expect(message).toBeHidden();
   await page.clock.runFor(2500);
-  await exportPicture(page, "PNG", "Quick share");
+  await saveInStillClock(page, "Quick share");
   await expect(message).toBeVisible();
   await page.clock.runFor(4000); // The first message would be gone by now.
   await expect(message).toBeVisible();
@@ -791,9 +792,9 @@ test.describe("on a touch screen", () => {
     await page.locator("aside > details > summary", { hasText: "Size" }).click();
     await page.getByRole("radio", { name: "Story 9:16" }).click();
     const zoom = page.locator("#zoom-level");
-    await exportPicture(page, "PNG", "Full quality");
+    await saveInStillClock(page, "Full quality");
     await expect(page.locator("#saving-result")).toBeVisible();
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.clock.runFor(100); // The collage gets smaller.
     const smaller = await zoom.textContent();
     const session = await page.context().newCDPSession(page);
     const { x, y } = (await page.locator("#stage").boundingBox())!;
@@ -802,6 +803,7 @@ test.describe("on a touch screen", () => {
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: fingers.slice(0, 1) });
     await page.clock.runFor(6000);
     await expect(page.locator("#saving-result")).toBeHidden();
+    await page.clock.resume();
     await page.waitForTimeout(200);
     await expect(zoom).toHaveText(smaller!);
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -1531,6 +1533,18 @@ async function withClock(page: Page): Promise<void> {
   await page.reload(); // So the page never has the real clock.
 }
 
+/** Saves a picture. The page's clock stands still from before that on, so a slow machine can't miss the message about it. */
+async function saveInStillClock(page: Page, scale: string): Promise<void> {
+  await page.clock.resume();
+  await choosePicture(page, "PNG", scale);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 30_000);
+  await page.getByRole("button", { name: "Save image" }).click();
+  await expect(async () => {
+    await page.clock.runFor(100);
+    await expect(page.locator("#saving-result")).toBeVisible({ timeout: 100 });
+  }).toPass({ timeout: 30_000 });
+}
+
 /** Saves a picture and compares it with the fitted collage in the window. */
 async function expectSavedAsShown(page: Page, edges = 0.001): Promise<void> {
   // The collage is smaller while the message about an earlier save is up. It may have gone by itself already.
@@ -1582,10 +1596,14 @@ async function typeSide(page: Page, name: "Width" | "Height", text: string): Pro
   await page.keyboard.press("Enter");
 }
 
-async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {
+async function choosePicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByRole("radio", { name: type }).click();
   await page.getByRole("radio", { name: scale }).click();
+}
+
+async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {
+  await choosePicture(page, type, scale);
   await page.getByRole("button", { name: "Save image" }).click();
 }
 

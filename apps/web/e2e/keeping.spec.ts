@@ -552,6 +552,36 @@ test("two collages are both there after going back and forth and after a reload"
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
 });
 
+test("Choose photos stays where it is when the list of kept collages comes", async ({ page }) => {
+  test.slow();
+  for (const count of [2, 3]) {
+    await choose(page, await photos(page, count));
+    await kept(page);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+  }
+  await page.addInitScript(() => {
+    const places = new Set<number>();
+    Object.assign(window, { places });
+    const look = () => {
+      const button = document.querySelector<HTMLElement>("#empty [data-choose=photos]");
+      if (button?.checkVisibility({ visibilityProperty: true })) places.add(Math.round(button.getBoundingClientRect().top));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const listComesLate = `{ const { postMessage } = self; self.postMessage = (news, ...more) => news.others ? setTimeout(() => postMessage.call(self, news, ...more), 1500) : postMessage.call(self, news, ...more); }`;
+  await beforeKeepingWorker(page, listComesLate);
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 780 }]) {
+    await page.setViewportSize(size);
+    await page.reload();
+    await expect(page.locator("#empty")).toBeVisible();
+    await expect(page.locator("#kept-collages").getByRole("button", { name: /^Delete/ })).toHaveCount(2);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => [...(window as unknown as { places: Set<number> }).places])).toHaveLength(1);
+  }
+});
+
 test("the next visit opens the collage that was open last, or none after New, and only a change moves one in the list", async ({ page, context }) => {
   test.slow();
   for (const count of [3, 2]) {
@@ -2350,6 +2380,28 @@ for (const [what, change, left] of [
     expect(await storedNames(later)).toEqual(before);
     expect(await storedIds(later)).toEqual({ collages: 1, pictures: 3, originals: 3 });
   });
+
+test("a kept collage opens although old files can't be deleted, and they are deleted at the next visit", async ({ page, context }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page, 2000);
+  await change(page, `
+    const [key] = await ask(stores("originals").getAllKeys());
+    const file = await ask(stores("originals").get(key));
+    stores("originals").put(file, [key[0], "photo-removed"]);
+    stores("originals").put(file, ["a collage that is gone", "photo-removed"]);`);
+  await page.close();
+  const next = await context.newPage();
+  await beforeKeepingWorker(next, `IDBObjectStore.prototype.delete = function () { this.transaction.abort(); throw new DOMException("", "UnknownError"); };`);
+  await next.goto("/");
+  await expectPhotos(next, 3);
+  await expect(next.locator("#kept-note-text")).toHaveText("Your last collage is back. It stays on this device.");
+  expect((await storedIds(next)).originals).toBe(5);
+  await next.close();
+  const later = await openTab(context);
+  await expectPhotos(later, 3);
+  await kept(later, 2000);
+  expect(await storedIds(later)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+});
 
 test("no photo is deleted when its collage isn't stored without it, although the browser says it is", async ({ page, context }) => {
   test.slow();
