@@ -55,6 +55,7 @@ export interface DrawnLayout {
 
 /** After this long, finding the sizes lets a frame in between. */
 const PART_MS = 10;
+const LARGE_SIZE = "Size of the large photos";
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
@@ -73,6 +74,8 @@ export function createSettings(
   /** Finds where the slider for the large photos ends. Until then it has its last ends. */
   let findLargeSizes: (() => void) | undefined;
   let isLargeSizeInSight = false;
+  /** A size that was chosen before all sizes are found. Drawing it at once would hold up the finger until they are. */
+  let waitingSize: { readonly value: number; readonly layout: Layout } | undefined;
   let shownCount = "";
   let shownPhotoCount = 0;
   /** The key that began the current drag. */
@@ -91,7 +94,12 @@ export function createSettings(
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
-  changesInDrags(largeSize, "Size of the large photos", (value) => ({ layout: largeIn(largeAt.value, value) }));
+  joinDrags(largeSize, LARGE_SIZE);
+  largeSize.addEventListener("valuechange", (event) => {
+    waitingSize = { value: Number(event.detail.value), layout: editing.choices.layout };
+    if (findLargeSizes) findLargeSizes();
+    else useWaitingSize();
+  });
   changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
   changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
@@ -106,6 +114,12 @@ export function createSettings(
     control.addEventListener("valuechange", (event) => editing.change(label, changed(Number(event.detail.value))));
   }
 
+  function useWaitingSize(): void {
+    // Not after something else was chosen.
+    if (waitingSize && waitingSize.layout === editing.choices.layout) editing.change(LARGE_SIZE, { layout: largeIn(largeAt.value, waitingSize.value) });
+    waitingSize = undefined;
+  }
+
   function endDrag(): void {
     if (isDragging) editing.endDrag();
     isDragging = false;
@@ -115,6 +129,7 @@ export function createSettings(
   /** Everything between pressing and letting go is one undo step, also for a key that is held down. */
   function joinDrags(control: HTMLElement, label: string): void {
     const startDrag = (key?: string) => {
+      if (label !== LARGE_SIZE) useWaitingSize(); // Or it would become a part of this step.
       heldKey = key;
       isDragging = true;
       editing.startDrag(label);
@@ -159,34 +174,40 @@ export function createSettings(
       document.querySelector<HTMLElement>("#spreads-several")!.hidden = !isOneSpread || startsInCorner;
       clearTimeout(largeSizesTimer);
       findLargeSizes = undefined;
+      if (waitingSize && waitingSize.layout !== choices.layout) waitingSize = undefined;
       if (large) {
         if (largeAt.value !== large.at) largeAt.value = large.at;
         const showSize = () => {
-          const size = Math.max(largeSize.min ?? 0, Math.min(largeSize.max ?? 0, large.size ?? 0));
+          const size = Math.max(largeSize.min ?? 0, Math.min(largeSize.max ?? 0, waitingSize?.value ?? large.size ?? 0));
           if (largeSize.value !== size) largeSize.value = size;
         };
         showSize();
         let search: ReturnType<typeof largeSizes> | undefined;
+        let found: { readonly min: number; readonly max: number } | undefined;
         findLargeSizes = () => {
           clearTimeout(largeSizesTimer);
-          if (!isLargeSizeInSight || isDragging) return; // Never under the finger. Both call this again.
+          if (!waitingSize && (!isLargeSizeInSight || isDragging)) return; // Both call this again.
           search ??= largeSizes();
           const startedAt = performance.now();
-          let part = search.next();
-          while (!part.done && performance.now() - startedAt < PART_MS) part = search.next();
-          if (!part.done) {
-            largeSizesTimer = setTimeout(findLargeSizes!);
-            return;
+          while (!found) {
+            const part = search.next();
+            if (part.done) found = part.value;
+            else if (performance.now() - startedAt >= PART_MS) {
+              largeSizesTimer = setTimeout(findLargeSizes!);
+              return;
+            }
           }
+          useWaitingSize();
+          if (isDragging) return; // The slider's ends never move under the finger.
           findLargeSizes = undefined;
-          const { min, max } = part.value;
+          const { min, max } = found;
           largeSize.hidden = min === max;
           if (min === max) return;
           if (largeSize.min !== min) largeSize.min = min;
           if (largeSize.max !== max) largeSize.max = max;
           showSize();
         };
-        largeSizesTimer = setTimeout(findLargeSizes, 200); // Not with every photo that arrives.
+        largeSizesTimer = setTimeout(findLargeSizes, waitingSize ? 0 : 200); // Not with every photo that arrives.
       }
       if (counts) {
         const chosen = "columns" in choices.layout ? choices.layout.columns : "rows" in choices.layout ? choices.layout.rows : "auto";

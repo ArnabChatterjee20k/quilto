@@ -3055,6 +3055,38 @@ test("the slider for the large photos finds its ends only while it is in sight",
   await expect.poll(() => size.evaluate(({ min }: HTMLElementTagNameMap["ui-slider"]) => min)).toBeGreaterThan(-100);
 });
 
+test("a size for the large photos that is chosen before all are found comes as soon as they are, unless another layout was chosen", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array.from({ length: 60 }, (_, i) => (i % 3 ? [300, 200] : [200, 300]))));
+  await importFinished(page, "60 photos");
+  await showSettings(page);
+  const shownSize = page.locator("#large-size ui-slider-value");
+  const chooseAtOnce = (thenLayout?: string) => page.evaluate(async (next) => {
+    const radio = (name: string) => [...document.querySelectorAll<HTMLElement>("#layout [role=radio]")].find((one) => one.textContent?.trim() === name || one.ariaLabel === name)!;
+    radio("Large photos").click();
+    const thumb = document.querySelector<HTMLElement>("#large-size [role=slider]") ?? document.querySelector<HTMLElement>("#large-size input")!;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    thumb.focus();
+    for (const type of ["keydown", "keyup"]) thumb.dispatchEvent(new KeyboardEvent(type, { key: "PageUp", bubbles: true, cancelable: true }));
+    if (next) radio(next).click();
+  }, thenLayout);
+  await chooseAtOnce("Scatter");
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#layout-summary")).toContainText("Scatter");
+  await page.locator("#undo").click();
+  await expect(page.locator("#layout-summary")).toContainText("Large photos");
+  await expect(shownSize).toHaveText("Usual");
+  await page.locator("#undo").click();
+  await chooseAtOnce();
+  await expect(shownSize).toHaveText(/^\+\d+$/);
+  await expect(page.locator("#undo")).toHaveAttribute("title", /Size of the large photos/);
+  const size = await shownSize.textContent();
+  await page.waitForTimeout(1500);
+  await expect(shownSize).toHaveText(size!);
+  await page.locator("#undo").click();
+  await expect(shownSize).toHaveText("Usual");
+});
+
 test("with three photos, the panel says that a spread one stays in the corner, and with more that it is in the middle", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(3).fill([300, 200])));
   await importFinished(page, "3 photos");
