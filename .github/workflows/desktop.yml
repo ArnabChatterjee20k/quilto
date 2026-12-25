@@ -2,7 +2,7 @@ name: Desktop
 # The installers are only built for a release, or when someone asks for them on the Actions page.
 on:
   pull_request:
-    paths: ["apps/desktop/**", ".github/workflows/desktop.yml"]
+    paths: ["apps/desktop/**", "apps/web/**", "packages/**", "crates/**", ".github/workflows/desktop.yml"] # The app shows the web app, and only this check sees it in WebKitGTK (#837).
   workflow_dispatch:
   release:
     types: [published]
