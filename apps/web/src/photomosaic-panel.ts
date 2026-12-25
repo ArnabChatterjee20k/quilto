@@ -15,6 +15,8 @@ const FEW_PHOTOS = 60;
 const OFFERED_SIZE = 44;
 const PREVIEW = { width: 44, height: 34 };
 const STARTING_LIKENESS = 0.25;
+/** In CSS pixels, after scrolling: above the layouts, for the ring of the chosen one, and below the photos. */
+const [ROOM_ABOVE, ROOM_BELOW] = [6, 8];
 
 export interface PanelMosaicPhotos {
   readonly isImporting: boolean;
@@ -51,6 +53,23 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
     const mosaic = photomosaicIn(editing.choices);
     return mosaic ? { layout: { ...mosaic, likeness: value / 100 } } : {};
   });
+
+  let shownWidth = 0;
+  // When it comes into sight, and when the window changes. Not when only its height changes, because the person can have scrolled meanwhile.
+  new ResizeObserver(() => {
+    if (panel.clientWidth === shownWidth) return;
+    shownWidth = panel.clientWidth;
+    if (shownWidth > 0) scrollToOffered();
+  }).observe(panel);
+
+  /** On a phone the photos to choose from are below the layouts. Scrolls only as far as the layouts stay in sight. */
+  function scrollToOffered(): void {
+    const settings = panel.closest("aside")!;
+    const around = settings.getBoundingClientRect();
+    const missing = choicesArea.getBoundingClientRect().bottom + ROOM_BELOW - around.bottom;
+    const most = panel.closest("details")!.querySelector("#layout")!.getBoundingClientRect().top - ROOM_ABOVE - around.top;
+    settings.scrollTop += Math.max(0, Math.min(missing, most));
+  }
 
   /** The picked photo is first and marked, but forms the mosaic only once it is chosen here. Taking photos away leaves the others where they are. */
   function offer(formedId: string, photoIds: readonly string[]): void {
