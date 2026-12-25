@@ -96,6 +96,7 @@ export function createPresetStrip(
   let pause: number | undefined;
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
+  let isReading = false;
 
   const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
@@ -282,6 +283,7 @@ export function createPresetStrip(
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return;
+    if (isReading) return; // One at a time, because reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previews) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
@@ -312,7 +314,6 @@ export function createPresetStrip(
         behind?.close();
         if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 });
       });
-      requestFrame();
       return;
     }
     isOutdated = false;
@@ -322,7 +323,11 @@ export function createPresetStrip(
   /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
   function drawAndRead(collage: Collage, { photoIds, placements, angles, tints }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     underway++;
-    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints).then(onRead).finally(() => {
+    isReading = true;
+    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints).finally(() => {
+      isReading = false;
+      requestFrame(); // For the next one.
+    }).then(onRead).finally(() => {
       underway--;
       showBusy();
     });
