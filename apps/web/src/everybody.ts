@@ -77,6 +77,7 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
 
   return {
     showEverybody(choices, mostMs = USUAL_MS) {
+      if (mostMs <= 0 && choices.photoIds.length > FEW_PHOTOS) return choices; // Finding the faces that are cut takes long too, and nothing could be done about them.
       const start = performance.now();
       let triesLeft = choices.photoIds.length <= FEW_PHOTOS ? LEAST_TRIES : 0;
       return inOneGo(searchSwaps(choices, () => performance.now() - start < (triesLeft-- > 0 ? Math.max(mostMs, USUAL_MS) : mostMs)));
