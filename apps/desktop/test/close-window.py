@@ -2,7 +2,7 @@
 last. Without a window manager, no program that comes with Linux can."""
 
 import sys
-from ctypes import CDLL, POINTER, Structure, Union, byref, c_char_p, c_int, c_long, c_uint, c_ulong, c_void_p
+from ctypes import CDLL, CFUNCTYPE, POINTER, Structure, Union, byref, c_char_p, c_int, c_long, c_uint, c_ulong, c_void_p
 
 CLIENT_MESSAGE = 33
 VIEWABLE = 2
@@ -34,7 +34,12 @@ x11.XInternAtom.restype = c_ulong
 x11.XSendEvent.argtypes = [c_void_p, c_ulong, c_int, c_long, POINTER(Event)]
 x11.XCloseDisplay.argtypes = [c_void_p]
 
+# A window can be gone before the next question about it. Without this, the program would end.
+ignore = CFUNCTYPE(c_int, c_void_p, c_void_p)(lambda display, error: 0)
+x11.XSetErrorHandler(ignore)
 display = x11.XOpenDisplay(None)
+if not display:
+    raise SystemExit("There is no screen.")
 unused, windows, count = c_ulong(), POINTER(c_ulong)(), c_uint()
 x11.XQueryTree(display, x11.XDefaultRootWindow(display), byref(unused), byref(unused), byref(windows), byref(count))
 found = []
