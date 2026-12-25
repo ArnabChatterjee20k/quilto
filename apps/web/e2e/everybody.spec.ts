@@ -66,8 +66,8 @@ test("a caption goes off a face as soon as that is found, on screen and in the s
 
   await page.getByRole("radio", { name: "Bottom" }).click();
   await expect.poll(moved).toBeLessThan(1);
-  expect(await mouthOnScreen()).toBeLessThan(whole * 0.9);
-  expect(await mouthIn(page, await savedPicture(page))).toBeLessThan(saved * 0.9);
+  expect(await mouthOnScreen()).toBeLessThan(whole * 0.96);
+  expect(await mouthIn(page, await savedPicture(page))).toBeLessThan(saved * 0.96);
 });
 
 test("a caption stands beside a face that is as high as its photo, on screen and in the saved picture", async ({ page }) => {

@@ -1,3 +1,4 @@
+import { writeOnButton } from "./button-words.ts";
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const numbers = new Intl.NumberFormat("en");
 
@@ -38,8 +39,8 @@ export function createPhotoRounds(pick: (photoId: string) => void, keepFocus: (c
     const shown = rounds.find(isShown);
     if (shown) {
       note.ariaLabel = shown.photos.label;
-      nextButton.textContent = `${shown.photos.next}, ${shown.nextPlace}`;
-      solveButton.textContent = shown.photos.solve?.text ?? "";
+      writeOnButton(nextButton, `${shown.photos.next}, ${shown.nextPlace}`);
+      writeOnButton(solveButton, shown.photos.solve?.text ?? "");
     }
     const [hidesNext, hidesSolve] = [shown?.nextPlace === undefined, shown?.photos.solve?.isPossible !== true];
     if (note.hidden === (shown !== undefined) || nextButton.hidden !== hidesNext || solveButton.hidden !== hidesSolve)

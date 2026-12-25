@@ -1,6 +1,7 @@
 import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
 import type { Arrangement, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
+import { writeOnButton } from "./button-words.ts";
 import type { Editing } from "./editing.ts";
 import { DIRECTIONS, HANDLE_REACH, reachOf } from "./photo-picking.ts";
 import type { PhotoPicking, ScreenBox } from "./photo-picking.ts";
@@ -748,7 +749,7 @@ export function createTextPicking(
       ring.toggleAttribute("data-title", thing !== undefined && !isSticker(thing) && thing.titleAt !== undefined);
       ring.toggleAttribute("data-sticker", isStickerPicked);
       toolbar.ariaLabel = isStickerPicked ? "Selected sticker" : "Selected text";
-      editButton.textContent = !isStickerPicked ? "Edit text" : !hasRoom(thing) ? "Edit sticker" : thing.words ? "Edit words" : "Write on it";
+      writeOnButton(editButton, !isStickerPicked ? "Edit text" : !hasRoom(thing) ? "Edit sticker" : thing.words ? "Edit words" : "Write on it");
       toolbar.hidden = thing === undefined || drag !== undefined || draft !== undefined;
       if (!thing) return;
       const box = boxOf(thing);
