@@ -1460,7 +1460,8 @@ test("pasting adds photos", async ({ page }) => {
     context.fillRect(0, 0, 100, 100);
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([await canvas.convertToBlob()], "pasted.png", { type: "image/png" }));
-    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    // Firefox leaves the files out of one that a page makes.
+    document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent("paste", { bubbles: true, cancelable: true }), "clipboardData", { value: clipboardData }));
   });
   await importFinished(page, "1 photo");
   await expectPhotoColors(page, [colors[0]!]);
