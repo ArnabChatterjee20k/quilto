@@ -1956,7 +1956,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   await choose(page, await photos(page, 40));
   const sliders = page.locator("aside ui-slider");
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
-    .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
+    .map((value) => value.replace("-angle -180", "-angle 180")); // The same angle.
   const seen = new Set<string>();
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Color", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();

@@ -394,6 +394,38 @@ test("a comma means thousands in pixels only, whatever unit is chosen after typi
   await expect(width).toHaveValue("2400");
 });
 
+test("numbers that were just typed get the unit that is chosen after them, and a size that was there is converted", async ({ page }) => {
+  const [summary, hint, undo] = [page.locator("#size-summary"), page.locator("#size-hint"), page.getByRole("button", { name: "Undo" })];
+  const unit = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+  await chooseOwn(page);
+  await page.getByRole("textbox", { name: "Width", exact: true }).click();
+  await page.keyboard.type("45");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("30");
+  await page.keyboard.press("Enter");
+  await expect(hint).toHaveText("A side can have 100 to 10000 px. So the width is 100 and the height 100 px now. For 45 × 30 cm, choose cm.");
+  await unit("Centimeters");
+  await expect(summary).toHaveText("45 × 30 cm");
+  await expectSides(page, "45", "30");
+  await expect(hint).toBeEmpty();
+  await unit("Inches"); // Neither was meant.
+  await expect(summary).toHaveText("45 × 30 in");
+  for (const before of ["45 × 30 cm", "100 × 100 px", "2400 × 1600 px"]) {
+    await undo.click();
+    await expect(summary).toHaveText(before);
+  }
+
+  // The number is still in the field, and only this one was typed.
+  await page.getByRole("textbox", { name: "Width", exact: true }).fill("45");
+  await unit("Centimeters");
+  await expect(summary).toHaveText("45 × 13.55 cm");
+  // Something else was done since.
+  await page.getByRole("button", { name: "Turn" }).click();
+  await unit("Inches");
+  await expect(summary).toHaveText("13.55 × 45 cm");
+  await expectSides(page, "5.33", "17.72");
+});
+
 test("looking at a size in another unit doesn't change it", async ({ page }) => {
   const [summary, hint] = [page.locator("#size-summary"), page.locator("#size-hint")];
   const unit = (name: string) => page.getByRole("radio", { name, exact: true }).click();
@@ -401,6 +433,8 @@ test("looking at a size in another unit doesn't change it", async ({ page }) => 
   await unit("Centimeters");
   await type(page, "Width", "300");
   await type(page, "Height", "200");
+  await page.getByRole("button", { name: "Turn" }).click(); // So it is a size in use, not numbers for the next unit.
+  await page.getByRole("button", { name: "Turn" }).click();
   await unit("Pixels");
   await expectSides(page, "12165", "8110"); // More than can be typed.
   await page.getByRole("textbox", { name: "Width", exact: true }).press("Enter");
@@ -409,7 +443,7 @@ test("looking at a size in another unit doesn't change it", async ({ page }) => 
   await expectSides(page, "118.11", "78.74");
   await unit("Centimeters");
   await expectSides(page, "300", "200");
-  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Size");
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo: Turn collage");
 
   await unit("Pixels");
   await page.getByRole("button", { name: "Turn" }).click();
@@ -522,7 +556,7 @@ for (const [width, height] of [[390, 844], [844, 390]] as const)
     await expect(page.getByRole("textbox", { name: "Width" })).toHaveValue("45"); // It waits for the height.
     await page.keyboard.type("30");
     await page.keyboard.press("Enter");
-    await expect(hint).toHaveText("A side can have 100 to 10000 px. So the width is 100 px now.");
+    await expect(hint).toHaveText("A side can have 100 to 10000 px. So the width is 100 and the height 100 px now. For 45 × 30 cm, choose cm.");
     for (const part of [unit, sides, hint]) await expect(part).toBeInViewport({ ratio: 1 });
     const [above, below] = [(await sides.boundingBox())!, (await hint.boundingBox())!];
     expect(below.y - above.y - above.height).toBeLessThan(24);

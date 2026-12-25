@@ -11,6 +11,9 @@ import { createTypedNumber } from "./typed-number.ts";
 import type { NumberField } from "./typed-number.ts";
 import { writtenNumber } from "./written-number.ts";
 
+/** The last one typed comes last. */
+type TypedNumbers = readonly { readonly side: "width" | "height"; readonly value: number }[];
+
 export interface SizeSettings {
   show(choices: CollageChoices): void;
 }
@@ -49,7 +52,9 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   /** The unit that the person looks at this size in. That alone doesn't change the size. */
   let looked: { readonly size: ChosenSize; readonly unit: SizeUnit } | undefined;
   /** Numbers that wait for the other side, so that the collage doesn't become a strip in between. The last one typed comes last. */
-  let typed: readonly { readonly side: "width" | "height"; readonly value: number }[] = [];
+  let typed: TypedNumbers = [];
+  /** The numbers that were typed last, and the size before them, until something else changes. Who then chooses another unit meant them in that one. */
+  let justTyped: { readonly numbers: TypedNumbers; readonly before: ChosenSize; readonly choices: CollageChoices } | undefined;
   /** The size they were typed for. It can be one that isn't shown yet. */
   let typedFor: ChosenSize | undefined;
 
@@ -70,7 +75,14 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     if (name === "own") for (const part of [sides, unit]) part.scrollIntoView({ block: "nearest" }); // The unit is the more important one.
   });
   unit.addEventListener("valuechange", ({ detail }) => {
-    looked = { size: editing.choices.size, unit: detail.value as SizeUnit };
+    const chosen = detail.value as SizeUnit;
+    if (justTyped?.choices === editing.choices && fits(justTyped.numbers, chosen)) {
+      const { numbers, before } = justTyped;
+      resizeTo(numbers, inUnit(canvasOf(before), sheetOf(before), chosen));
+      justTyped = { numbers, before, choices: editing.choices };
+      return;
+    }
+    looked = { size: editing.choices.size, unit: chosen };
     hint.textContent = "";
     showNumbers(asSeen(looked.size));
   });
@@ -139,23 +151,31 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   /** Both numbers are one undo step. */
   function takeTyped(label?: string): void {
     if (typed.length === 0) return;
-    const before = asSeen(editing.choices.size);
-    if (typedFor !== editing.choices.size) { // Undo or a tile was faster.
+    const { size } = editing.choices;
+    const before = asSeen(size);
+    if (typedFor !== size) { // Undo or a tile was faster.
       typed = [];
       showNumbers(before);
       return;
     }
-    const changed = typed.filter(({ side, value }) => value !== before[side]);
-    const after = changed.reduce((size, { side, value }) => withSide(size, side, value), before);
+    const numbers = typed;
     // The same number alone would leave text that wasn't taken.
-    for (const { side } of typed) fields[side].value = null;
+    for (const { side } of numbers) fields[side].value = null;
     typed = [];
+    resizeTo(numbers, before, label);
+    justTyped = label ? undefined : { numbers, before: size, choices: editing.choices };
+  }
+
+  /** `before` with these numbers, as far as the limits allow, and why not where they don't. */
+  function resizeTo(numbers: TypedNumbers, before: OwnSize, label?: string): void {
+    const changed = numbers.filter(({ side, value }) => value !== before[side]);
+    const after = changed.reduce((size, { side, value }) => withSide(size, side, value), before);
     if (after.width !== before.width || after.height !== before.height) {
       resize(label ?? (changed.length > 1 ? "Size" : changed[0]!.side === "width" ? "Width" : "Height"), after);
       shown = undefined; // Before the next frame, Undo can be back at the size that was shown.
     }
     const asked = changed.reduce((size, { side, value }) => ({ ...size, [side]: value }), before);
-    hint.textContent = changed.length === 0 ? "" : whyNot(asked, after, changed.at(-1)!.side);
+    hint.textContent = changed.length === 0 ? "" : whyNot(asked, after, changed);
     explained = editing.choices;
     showNumbers(after);
     if (hint.textContent) hint.scrollIntoView({ block: "nearest" });
@@ -216,13 +236,24 @@ function showShape(shape: HTMLElement, { width, height }: CanvasSize): void {
   Object.assign(shape.style, { width: `${width * scale}px`, height: `${height * scale}px` });
 }
 
-/** What the limits changed about the numbers that were asked for. `side` was typed last. */
-function whyNot(asked: OwnSize, after: OwnSize, side: "width" | "height"): string {
+/** Whether these numbers can be meant in this unit. */
+function fits(numbers: TypedNumbers, unit: SizeUnit): boolean {
+  const { min, max } = sideLimits[unit];
+  return numbers.every(({ value }) => value >= min && value <= max);
+}
+
+/** What the limits changed about the numbers that were asked for. */
+function whyNot(asked: OwnSize, after: OwnSize, typed: TypedNumbers): string {
+  const { side } = typed.at(-1)!;
   const { min, max } = sideLimits[after.unit];
   const other = side === "width" ? "height" : "width";
   const isOutside = (side: number) => side < min || side > max;
   const reasons = isOutside(asked[side]) || isOutside(asked[other]) ? [`A side can have ${min} to ${max} ${after.unit}.`] : [];
-  if (after[other] === asked[other]) return reasons.join(" ");
+  // Numbers of a sheet of paper, typed as pixels.
+  const isInCm = after.unit === "px" && typed.some(({ value }) => value < min) && fits(typed, "cm");
+  const inCm = isInCm ? [`For ${(["width", "height"] as const).flatMap((side) => typed.find((number) => number.side === side)?.value ?? []).join(" × ")} cm, choose cm.`] : [];
+  if (after[other] === asked[other]) return [...reasons, ...inCm].join(" ");
   if (after[other] !== Math.min(max, Math.max(min, asked[other]))) reasons.push(`A side can be ${NARROWEST_SHAPE} times as long as the other, not more.`);
-  return [...reasons, `So the ${other} is ${after[other]} ${after.unit} now.`].join(" ");
+  const now = isOutside(asked[side]) && isOutside(asked[other]) ? `So the width is ${after.width} and the height ${after.height} ${after.unit} now.` : `So the ${other} is ${after[other]} ${after.unit} now.`;
+  return [...reasons, now, ...inCm].join(" ");
 }
