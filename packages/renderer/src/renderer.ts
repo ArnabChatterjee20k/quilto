@@ -517,7 +517,7 @@ export function createRenderer(
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
       // A saved picture ends with the canvas anyway. Firefox on a Mac leaves out some shadows and frames with a scissor.
       const mode = (globalThis as unknown as { yyCut?: string }).yyCut ?? "now";
-      const isCropped = levelToDraw === undefined && mode === "now";
+      const isCropped = mode === "now";
       if (isCropped) gl!.enable(gl!.SCISSOR_TEST);
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
