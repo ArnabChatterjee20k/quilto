@@ -77,7 +77,10 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     const checked = await checking;
     if (mine !== attempt) return;
     if ("problem" in checked) return showProblem(checked.problem, file.size);
-    if (checked.keptId !== undefined && checked.keptId === keeping().collageId) return announce("This collage is open already");
+    if (checked.keptId !== undefined && checked.keptId === keeping().collageId) {
+      dialog.open = false; // It can still be about the file before.
+      return announce("This collage is open already");
+    }
     await leave(() => void (async () => {
       element<HTMLElementTagNameMap["ui-dialog"]>("leave-dialog").open = false; // "Leave anyway" was pressed.
       if (checked.keptId !== undefined) return goTo(checked.keptId);

@@ -324,6 +324,31 @@ test.describe("while the storage doesn't answer", () => {
   });
 });
 
+test("the file of the open collage takes the place of one that is still being opened", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 2, "other");
+  await kept(page);
+  const other = [...await readFile(await saveFile(page))];
+  await deleteAll(page);
+  await addPhotos(page, 1);
+  await kept(page);
+  const open = [...await readFile(await saveFile(page))];
+  const give = (bytes: number[], isSlow: boolean) => page.evaluate(([bytes, isSlow]) => {
+    window.takeCollageFile = async () => ({ size: bytes.length, read: async (start, end) => {
+      if (isSlow && document.querySelector("#open-file-title")!.textContent === "Opening the collage…") await new Promise((resolve) => setTimeout(resolve, 5000));
+      return new Uint8Array(bytes.slice(start, end)).buffer;
+    } });
+    window.openCollageFile!();
+  }, [bytes, isSlow] as const);
+  await give(other, true);
+  await expect(page.locator("#open-file-title")).toHaveText("Opening the collage…");
+  await give(open, false);
+  await expect(page.locator("#status")).toHaveText("This collage is open already", { timeout: 20_000 });
+  await expect(page.locator("#open-file-title")).toBeHidden();
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  expect(await storedOriginals(page)).toHaveLength(1);
+});
+
 test("in WebKit, a collage from a file is kept as bytes like any other", async ({ page }) => {
   test.slow();
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));

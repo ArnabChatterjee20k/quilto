@@ -8,7 +8,9 @@ import type { KeptCollage } from "./kept-collage.ts";
 const MARK = "QUILTO1\n";
 export const COLLAGE_ENDING = ".quilto";
 /** For the text of 100,000 photos, which is more than anyone has, about 30 MB are enough. */
-const MOST_TEXT_BYTES = 64_000_000;
+const MOST_TEXT_BYTES = 32_000_000;
+/** How many objects and lists may be in each other. Quilto writes less than 10. */
+const DEEPEST_TEXT = 20;
 /** Of one small copy with what is known about its photo. The most that Quilto itself makes is a little less. */
 const MOST_PICTURE_BYTES = 300_000;
 /** Of all of them together, because they are in memory while the collage is open. A usual one takes about 15 KB. */
@@ -68,7 +70,9 @@ export async function readCollageFile(size: number, read: (start: number, end: n
   if (start.byteLength < START_BYTES) throw new UnusableFile("damaged");
   const picturesStart = START_BYTES + new DataView(start).getUint32(MARK.length, true);
   if (picturesStart > size || picturesStart > MOST_TEXT_BYTES) throw new UnusableFile("damaged");
-  const text = new TextDecoder().decode(await read(START_BYTES, picturesStart));
+  const bytes = await read(START_BYTES, picturesStart);
+  if (isTooDeep(new Uint8Array(bytes))) throw new UnusableFile("damaged");
+  const text = new TextDecoder().decode(bytes);
   try {
     const { collage, pictures } = JSON.parse(text) as { collage: Record<string, unknown>; pictures: { readonly id: string }[] };
     if (!Array.isArray(pictures)) throw new UnusableFile("damaged");
@@ -102,6 +106,21 @@ export async function readCollageFile(size: number, read: (start: number, end: n
   } catch (error) {
     throw error instanceof UnusableFile ? error : new UnusableFile("damaged");
   }
+}
+
+/** Before the text is parsed. */
+function isTooDeep(text: Uint8Array): boolean {
+  let depth = 0;
+  let isInWords = false;
+  for (let i = 0; i < text.length; i++) {
+    const byte = text[i];
+    if (byte === 0x22) isInWords = !isInWords; // "
+    else if (isInWords) i += byte === 0x5c ? 1 : 0; // After a backslash, the next one is part of the words.
+    else if (byte === 0x5b || byte === 0x7b) { // [ or {
+      if (++depth > DEEPEST_TEXT) return true;
+    } else if (byte === 0x5d || byte === 0x7d) depth--; // ] or }
+  }
+  return false;
 }
 
 const isSize = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;

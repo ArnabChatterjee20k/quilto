@@ -60,6 +60,32 @@ test("what a stranger may have written is refused without reading it all", async
   expect(mostRead).toBeLessThan(100);
 });
 
+test("the text is checked before it is read", async () => {
+  const parse = JSON.parse;
+  let parsed = 0;
+  JSON.parse = (...input) => (parsed++, parse(...input));
+  try {
+    const nested = (depth: number, open = "[", close = "]") => `{"collage":${JSON.stringify(collage)},"pictures":[${JSON.stringify(picture)}],"note":${open.repeat(depth)}1${close.repeat(depth)}}`;
+    expect(await problemOf(fileWith(nested(19), "12345"))).toBe("none");
+    expect(parsed).toBe(1);
+    for (const text of [nested(20), nested(20, '{"a":', "}"), nested(20, '["\\\\",', "]"), "[".repeat(1e6)]) expect(await problemOf(fileWith(text, "12345")), text.slice(-60)).toBe("damaged");
+    expect(parsed).toBe(1);
+    // Brackets in words count for nothing.
+    const names = ["[".repeat(500), `"${"{".repeat(500)}`, `\\"${"[".repeat(500)}\\`];
+    expect((await readBlob(fileWith({ collage: { ...collage, photoNames: names.slice(1) }, pictures: [picture] }, "12345"))).collage.photoNames[0]).toBe(names[1]);
+    expect(await problemOf(fileWith({ collage: { ...collage, photoNames: names }, pictures: [picture] }, "12345"))).toBe("none");
+  } finally {
+    JSON.parse = parse;
+  }
+  let mostRead = 0;
+  const long = readCollageFile(1e9, async (start, end) => {
+    mostRead = Math.max(mostRead, end - start);
+    return fileWith("{}", "", 33_000_000).slice(0, end - start).arrayBuffer();
+  });
+  await expect(long).rejects.toMatchObject({ problem: "damaged" });
+  expect(mostRead).toBeLessThan(100);
+});
+
 test("a type that is no image's and a wrong date are not taken over", async () => {
   const { pictures } = await readBlob(fileWith({ collage, pictures: [{ ...picture, type: "text/html", lastModified: "today" }] }, "12345"));
   expect(pictures[0]).toMatchObject({ type: "", lastModified: 0 });
