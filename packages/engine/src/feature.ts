@@ -129,10 +129,11 @@ export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout,
   const size = Math.max(min, Math.min(max, layout.size || 0));
   const { shape } = shapes;
   const { inPlaces, fitted } = photosInPlaces(photos);
-  if (size === 0 && !lastSearches.get(collageOf(inPlaces, layout, shapes))?.found) return fitted(usualIn(inPlaces, arrangedIn(inPlaces, layout, shapes), shape));
-  const { slices, usual } = sizesOf(inPlaces, layout, shapes);
+  if (size === 0) return fitted(usualOf(inPlaces, layout, shapes));
+  const { slices, usual, isEven } = sizesOf(inPlaces, layout, shapes);
   const mostSteps = size < 0 ? usual : slices.length - 1 - usual;
-  const steps = Math.round(Math.min(1, Math.abs(size) / Math.max(1, reachOf(mostSteps))) * mostSteps);
+  let steps = Math.round(Math.min(1, Math.abs(size) / Math.max(1, reachOf(mostSteps))) * mostSteps);
+  while (!isEven[usual + Math.sign(size) * steps]) steps--;
   const chosen = slices[usual + Math.sign(size) * steps]!;
   if (inPlaces === photos) return chosen;
   const atUsual = fitted(slices[usual]!);
@@ -151,9 +152,6 @@ export function featureInPlaces(photos: readonly Photo[], layout: FeatureLayout,
   return [photosInPlaces(photos, FIT - LESS_FIT_AT_ENDS * (steps / mostSteps)).fitted(chosen), chosen].find(isInOrder) ?? atUsual;
 }
 
-const usualIn = (photos: readonly Photo[], arrangedAt: ArrangedAt, shape: number): Slice =>
-  arrangedAt(undefined) ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
-
 /** What the sizes of a collage depend on. */
 const collageOf = (photos: readonly Photo[], layout: FeatureLayout, { shape, untitledShape }: Shapes): string =>
   [layout.at, largeCount(layout, photos.length), shape, untitledShape, ...photos.map(({ width, height }) => `${width}x${height}`)].join();
@@ -166,8 +164,9 @@ export function* largeSizesIn(photos: readonly Photo[], layout: FeatureLayout, s
     search.goOn();
     yield;
   }
-  const { slices, usual } = search.found;
-  return { min: usual === 0 ? 0 : -reachOf(usual), max: reachOf(slices.length - 1 - usual) };
+  const { slices, usual, isEven } = search.found;
+  const endAfter = (steps: number, mostSteps: number) => steps === 0 ? 0 : Math.round((steps / mostSteps) * reachOf(mostSteps));
+  return { min: 0 - endAfter(usual - isEven.indexOf(true), usual), max: endAfter(isEven.lastIndexOf(true) - usual, slices.length - 1 - usual) };
 }
 
 /** How far the slider goes for this many sizes on one side of the usual one, so that every fifth of it changes something. */
@@ -203,6 +202,8 @@ interface Look {
   readonly part: number;
   /** How many times as large as the largest other photo the smallest large one is. */
   readonly contrast: number;
+  /** How long the smallest other photo is, as a part of what the others have on average. Lengths are square roots of areas. */
+  readonly evenness: number;
   /** How many pairs of them touch. */
   readonly touching: number;
   /** How far the middle of all of them is from the middle of the canvas, as a part of it. */
@@ -216,6 +217,8 @@ const GROWTH = 1.18;
 const LEAST_GROWTH = 1.05;
 /** A large photo that gets smaller by less than this is not seen to. */
 const NEARLY_SAME = 0.99;
+/** Among spread ones, no other photo has less than this part of their average length, or a whole row of them would be tiny. Few others are not in rows. */
+const LEAST_EVEN = 0.5;
 /** Where the jump is larger than this, arrangements in between are looked for, this far on the way. */
 const JUMP = 1.25;
 const IN_BETWEEN = [0.5, 0.3, 0.7];
@@ -229,11 +232,15 @@ interface FoundSizes {
   readonly slices: readonly Slice[];
   /** Which of them is the usual one. */
   readonly usual: number;
+  /** Where no other photo is tiny. The rest are not shown, but the ones that are keep their places on the slider, and kept collages their sizes. */
+  readonly isEven: readonly boolean[];
 }
 
 /** The sizes of a collage, found one arrangement at a time. */
 interface SizeSearch {
   readonly photoCount: number;
+  /** The slices at the usual size, which are found first. */
+  usual: Slice | undefined;
   found: FoundSizes | undefined;
   goOn(): void;
 }
@@ -252,10 +259,13 @@ function searchFor(photos: readonly Photo[], layout: FeatureLayout, shapes: Shap
   lastSearches.delete(collage);
   let steps = known ? undefined : findSizes(photos, layout, shapes);
   const search: SizeSearch = known ?? {
-    photoCount: photos.length, found: undefined,
+    photoCount: photos.length, usual: undefined, found: undefined,
     goOn() {
       const { done, value } = steps!.next();
-      if (!done) return;
+      if (!done) {
+        this.usual ??= value;
+        return;
+      }
       this.found = value;
       steps = undefined; // It holds everything that was tried.
     },
@@ -271,6 +281,13 @@ function searchFor(photos: readonly Photo[], layout: FeatureLayout, shapes: Shap
   return search;
 }
 
+/** The other sizes are found later from there. */
+function usualOf(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): Slice {
+  const search = searchFor(photos, layout, shapes);
+  while (!search.usual) search.goOn();
+  return search.usual;
+}
+
 function sizesOf(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): FoundSizes {
   const search = searchFor(photos, layout, shapes);
   while (!search.found) search.goOn();
@@ -278,18 +295,18 @@ function sizesOf(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes
 }
 
 /**
- * Pauses after each arrangement, because all of them take longer than a frame.
+ * Pauses after each arrangement, because all of them take longer than a frame. The first one that it gives is the usual one.
  *
  * The large photos stand out at every size, and don't touch when they are spread. Few photos leave little to choose
  * from: there it is enough if they do so as well as at the usual size.
  */
-function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): Generator<undefined, FoundSizes> {
+function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Shapes): Generator<Slice | undefined, FoundSizes> {
   const { shape } = shapes;
   const count = largeCount(layout, photos.length);
   const arrangedAt = arrangedIn(photos, layout, shapes);
   yield;
-  const slice = usualIn(photos, arrangedAt, shape);
-  yield;
+  const slice = arrangedAt(undefined) ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
+  yield slice;
   const usual = { slice, ...lookOf(slice, count, shape) };
   const isClear = ({ contrast, touching }: Look) => contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && (!isSpread(layout, count) || touching <= usual.touching);
   /** The difference can be seen, and no large photo gets smaller when the others get larger. */
@@ -333,16 +350,20 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
       tryAt(part * (next / part) ** onTheWay);
       yield;
     }
-  return { slices: sizes.map(({ slice }) => slice), usual: sizes.indexOf(usual) };
+  return { slices: sizes.map(({ slice }) => slice), usual: sizes.indexOf(usual), isEven: sizes.map(({ evenness }) => !isSpread(layout, count) || others <= count * MOST_AMONG_FEW || evenness >= Math.min(LEAST_EVEN, usual.evenness)) };
 }
 
 function lookOf(slice: Slice, count: number, shape: number): Look {
   const large: Box[] = [];
-  let largestOther = 0;
+  let largestOther = 0, smallestOther = Infinity, others = 0;
   const visit = (slice: Slice, x: number, y: number, width: number, height: number): void => {
     if (typeof slice === "number") {
       if (slice < count) large[slice] = { x, y, width, height };
-      else largestOther = Math.max(largestOther, width * height);
+      else {
+        largestOther = Math.max(largestOther, width * height);
+        smallestOther = Math.min(smallestOther, width * height);
+        others++;
+      }
       return;
     }
     const { across, parts, shares } = slice;
@@ -357,8 +378,9 @@ function lookOf(slice: Slice, count: number, shape: number): Look {
   visit(slice, 0, 0, shape, 1);
   const areas = Array.from({ length: count }, (_, i) => large[i]!.width * large[i]!.height);
   const middleOf = (at: (box: Box) => number) => large.reduce((sum, box) => sum + at(box), 0) / count - 0.5;
+  const part = areas.reduce((sum, area) => sum + area, 0) / shape;
   return {
-    part: areas.reduce((sum, area) => sum + area, 0) / shape, contrast: Math.min(...areas) / largestOther, areas,
+    part, contrast: Math.min(...areas) / largestOther, evenness: Math.sqrt((smallestOther * others) / ((1 - part) * shape)), areas,
     lopsided: Math.hypot(middleOf(({ x, width }) => (x + width / 2) / shape), middleOf(({ y, height }) => y + height / 2)),
     touching: large.reduce((sum, one, i) => sum + large.slice(0, i).filter((other) => isTouching(one, other)).length, 0),
   };
@@ -504,10 +526,10 @@ function spreadOut(photos: readonly Photo[], count: number, { shape, untitledSha
   const findUsual = (): Spread | undefined => {
     const untitled = usualFor(untitledShape);
     if (shape === untitledShape || !untitled) return untitled;
-    const { part } = lookOf(untitled.slice, count, untitledShape);
+    const { part, evenness } = lookOf(untitled.slice, count, untitledShape);
     for (const times of NEAR_USUAL) {
       const { slice } = fit(untitled.slice, part * times, shape);
-      if (isAsGood(slice, untitled.slice, untitledShape)) return { ...untitled, slice };
+      if (isAsGood(slice, untitled.slice, untitledShape) && (amongFew || lookOf(slice, count, shape).evenness >= Math.min(LEAST_EVEN, evenness))) return { ...untitled, slice };
     }
     return usualFor(shape, untitled);
   };
@@ -652,7 +674,7 @@ function heartsOf(large: readonly Photo[], shape: number): Heart[] {
     const smallest = Math.min(...parts);
     // Very wide or tall ones leave only strips for the others.
     const unlikeCanvas = Math.max(0, Math.abs(Math.log(ratio / shape)) - Math.log(1.5));
-    return { count: large.length, slice, ratio, smallest, cost: Math.log(Math.max(...parts) / smallest) ** 2 * 0.15 + unlikeCanvas ** 2 * 0.5 };
+    return { count: large.length, slice: slice(), ratio, smallest, cost: Math.log(Math.max(...parts) / smallest) ** 2 * 0.15 + unlikeCanvas ** 2 * 0.5 };
   }).sort((one, other) => one.cost - other.cost);
   const chosen: Heart[] = [];
   for (const way of ways) {

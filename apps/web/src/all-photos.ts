@@ -14,6 +14,7 @@ export interface ListedPhotos {
   readonly photos: readonly Photo[];
   readonly lockedIds: readonly string[];
   fileOf(photoId: string): File;
+  hasThumbnail(photoId: string): boolean;
   readonly pageColor: Color;
   /** For messages at the bottom. */
   readonly roomBelow: number;
@@ -345,6 +346,7 @@ export function createAllPhotos(
 
   const look = createPhotoLook({
     fileOf: listed.fileOf,
+    sizeOf: (photoId) => photos[indexOf(photoId)] ?? { width: 1, height: 1 },
     async smallPictureOf(photoId) {
       const photo = photos[indexOf(photoId)];
       if (!photo) return undefined;
@@ -353,6 +355,7 @@ export function createAllPhotos(
       const collage: Collage = { canvas: { width, height }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: listed.pageColor };
       return renderer.drawApart(width, height, collage, [photoId], new Float32Array([0, 0, width, height]));
     },
+    hasSmallPicture: listed.hasThumbnail,
     go(step) {
       if (isDue && !placePhotos()) return; // Another photo was just read out.
       const next = photos[indexOf(currentId) + step];
@@ -431,6 +434,7 @@ export function createAllPhotos(
     const showsAllAgain = wasOnlyTicked && !onlyIds; // At the place where that list was left.
     if (currentId !== undefined && !showsAllAgain) bringIntoSight(indexOf(currentId));
     scroller.focus({ preventScroll: true });
+    if (usesKeys) placeLookButton(currentId); // The next key can lead to it.
     hasScrolled = true;
     requestFrame();
   }
@@ -728,6 +732,7 @@ export function createAllPhotos(
     prepare() {
       const hasMoved = isDue || hasScrolled;
       if (isDue) placePhotos();
+      look.noteArrivals();
       if (ticking) scrollWithFinger();
       hasScrolled = false;
       renderer.setView({ scale: 1, offsetX: 0, offsetY: scroller.offsetTop - scroller.scrollTop });

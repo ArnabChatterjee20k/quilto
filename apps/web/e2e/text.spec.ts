@@ -43,7 +43,7 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
   await page.locator("#shuffle").click();
   await page.locator("summary", { hasText: "Layout" }).click();
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
@@ -276,6 +276,51 @@ test("a word that was fitted to the device's font is whole when the font comes a
   await page.waitForTimeout(1200);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
   expect(await keptTexts(page)).toEqual(kept);
+});
+
+test("a kept text that is drawn with more room for its words is moved and resized like any other", async ({ page }) => {
+  test.slow();
+  await page.route(/pacifico/, (route) => route.abort());
+  await addText(page, "ФОТОГРАФИРОВАНИЕ\nMira");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.unroute(/pacifico/);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => document.fonts.check("400 98px quilto-pacifico", "МMira"))).toBe(true);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  const undo = page.locator("#undo");
+  const opened = await ring(page);
+  const dragFrom = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    if (dx !== 0 || dy !== 0) await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  await dragFrom(opened.x, opened.y, 0, 0); // Starts typing.
+  await page.keyboard.press("Escape");
+  await expect(undo).toBeDisabled();
+
+  await dragFrom(opened.x, opened.y, -200, -60); // Over the edge.
+  const moved = await ring(page);
+  expect(moved.x).toBeCloseTo(opened.x - 200, 0);
+  expect(moved.y).toBeCloseTo(opened.y - 60, 0);
+  expect([moved.width, moved.height]).toEqual([opened.width, opened.height]);
+  await undo.click();
+  expect(await ring(page)).toEqual(opened);
+
+  for (const side of [-1, 1]) {
+    await dragFrom(opened.x + (side * opened.width) / 2, opened.y, side * 40, 0);
+    const wider = await ring(page);
+    expect(wider.width).toBeCloseTo(opened.width + 40, 0);
+    expect(wider.height).toBeCloseTo(opened.height, 0); // The word is whole, and its letters are as large as before.
+    await undo.click();
+    expect(await ring(page)).toEqual(opened);
+  }
+  await expect(undo).toBeDisabled();
 });
 
 test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
@@ -546,11 +591,12 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
     await expectWhole();
     // Also on the flattest that can be typed.
+    await page.getByRole("radio", { name: "Your own", exact: true }).click();
     await page.getByRole("textbox", { name: "Height", exact: true }).fill("750");
     await page.keyboard.press("Enter");
     await expect(page.locator("#size-summary")).toHaveText("3000 × 750 px");
     await expectWhole();
-    for (let i = 0; i < 2; i++) await page.locator("#undo").click();
+    for (let i = 0; i < 3; i++) await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
   });
 

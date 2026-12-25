@@ -16,6 +16,7 @@ import type { PhotoLibrary } from "./photo-library.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
+import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
@@ -24,6 +25,8 @@ import type { PlacedCollage } from "./visible-change.ts";
 const PREVIEW_HEIGHT = 84;
 /** Enough to show what a preset does. More would be too small to see. */
 const PHOTOS_IN_PREVIEW = 12;
+/** Keeps a canvas off the graphics card. Firefox stands still with so many small ones there. */
+const IN_MEMORY: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 export interface PresetStrip {
   /** Marks the preset in use, and looks whether the previews still show what choosing one does. Call it after every change. */
@@ -96,6 +99,7 @@ export function createPresetStrip(
   let pause: number | undefined;
   /** Previews on their way from the graphics card, and colors from the worker. */
   let underway = 0;
+  let isReading = false;
 
   const photosToSuit = (photos: readonly Photo[]): PhotosToSuit => ({ ids: photos.map(({ id }) => id), count: editing.choices.photoIds.length, colors });
 
@@ -257,7 +261,7 @@ export function createPresetStrip(
     const { gesture } = editing.history;
     if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
-    if (!strip.checkVisibility()) {
+    if (!isShown(strip)) {
       findColorsForTexts();
       return;
     }
@@ -282,6 +286,7 @@ export function createPresetStrip(
     }
     // Only the drawing waits. A preset that is clicked meanwhile needs the colors.
     if (pause !== undefined) return;
+    if (isReading) return; // One at a time, because in Firefox reading one waits for all that are drawn.
     const sampleNow = JSON.stringify([isArranged ? freeform.arrangement : keepsMosaic ? mosaicsMade() : sample, sample.map(({ id }) => [cropOf(id, shown.crops), shown.ownAdjustments[id]])]);
     for (const preview of previews) {
       const chosen = { ...shown, ...chosenPart(lookOf(preview.preset, photosToSuit(sample))) };
@@ -307,12 +312,11 @@ export function createPresetStrip(
         if (preview.drawnFor !== drawnFor) return behind?.close();
         preview.picture.width = image.width;
         preview.picture.height = image.height;
-        preview.picture.getContext("2d")!.putImageData(image, 0, 0);
+        preview.picture.getContext("2d", IN_MEMORY)!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
         if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 });
       });
-      requestFrame();
       return;
     }
     isOutdated = false;
@@ -322,7 +326,11 @@ export function createPresetStrip(
   /** With the renderer of the collage, so it takes no decoding and no thumbnails of its own. */
   function drawAndRead(collage: Collage, { photoIds, placements, angles, tints }: TilePlacements, width: number, height: number, onRead: (image: ImageData | undefined) => Promise<void>): void {
     underway++;
-    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints).then(onRead).finally(() => {
+    isReading = true;
+    void renderer.drawApart(Math.max(1, width), Math.max(1, height), collage, photoIds, placements, angles, photoIds.map((id) => cropOf(id, shown.crops)), photoIds.map((id) => shown.ownAdjustments[id]), tints).finally(() => {
+      isReading = false;
+      requestFrame(); // For the next one.
+    }).then(onRead).finally(() => {
       underway--;
       showBusy();
     });
@@ -373,7 +381,7 @@ export function createPresetStrip(
     },
     drawNext,
     get isDrawing() {
-      return (isOutdated || underway > 0) && strip.checkVisibility();
+      return (isOutdated || underway > 0) && isShown(strip);
     },
     wait,
     get photoColors() {
@@ -390,7 +398,7 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   const { width, height } = picture;
   const context = picture.getContext("2d")!;
   const front = new OffscreenCanvas(width, height);
-  front.getContext("2d")!.drawImage(picture, 0, 0);
+  front.getContext("2d", IN_MEMORY)!.drawImage(picture, 0, 0);
   context.save();
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
