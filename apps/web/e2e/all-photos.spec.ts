@@ -2,6 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { placeList } from "../src/photo-list.ts";
 import type { PhotoFile } from "./generated-photos.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0", "#e0b020", "#8020c0"];
@@ -1502,14 +1503,38 @@ test("turning the phone or another window keeps the photo in the middle", async 
   await page.setViewportSize({ width: 390, height: 844 });
   await addPhotos(page, 180);
   await page.getByRole("button", { name: "All photos" }).click();
+  // What happened, in the message if it fails.
+  await list(page).evaluate((element) => {
+    const happened: string[] = [];
+    const note = (what: string) => happened.push(`${what} ${Math.round(performance.now())} ms: window ${innerWidth} x ${innerHeight}, list ${element.clientWidth} x ${element.clientHeight}, at ${element.scrollTop} of ${element.scrollHeight}`);
+    Object.assign(window, { happened, note });
+    addEventListener("resize", () => note("resize"), true);
+    element.addEventListener("scroll", () => note("scroll"));
+    new ResizeObserver(() => note("list")).observe(element);
+  });
+  const happened = () => page.evaluate(() => {
+    const { happened, note } = window as unknown as { happened: string[]; note: (what: string) => void };
+    note("now");
+    return happened.splice(0).join("\n");
+  });
+  const placedNow = async (size: string) => {
+    const { columns, rowHeight } = placeList(180, await list(page).evaluate((element) => element.clientWidth), 8, 0, 1, size === "small");
+    return `${columns} columns, rows of ${rowHeight}`;
+  };
   for (const size of ["large", "small"]) {
+    // Right after a change of size, the button of a photo still reaches below the smaller list, and half of that height is the end.
+    await expect.poll(() => list(page).evaluate((element) => element.scrollHeight - element.firstElementChild!.clientHeight)).toBe(0);
     await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
     await page.waitForTimeout(300);
     const before = photoNumber(await nameInMiddle(page));
+    expect(Math.abs(before - 100), `${size}, starts in the middle, at photo ${before}`).toBeLessThan(25);
+    let story = `photo ${before}, ${await placedNow(size)}\n${await happened()}`;
     for (const [width, height] of [[844, 390], [390, 844], [320, 568]] as const) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(500);
-      expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), `${size}, ${width} px`).toBeLessThan(7); // The same row.
+      const after = photoNumber(await nameInMiddle(page));
+      story += `\nphoto ${after}, ${await placedNow(size)}\n${await happened()}`;
+      expect(Math.abs(after - before), `${size}, ${width} px\n${story}`).toBeLessThan(7); // The same row.
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);

@@ -8,6 +8,11 @@ it.each([
   ["#ffffff", "White"], ["#000000", "Black"], ["#808080", "Grey"], ["#d8d8d8", "Light grey"],
   ["#d02020", "Red"], ["#f08020", "Orange"], ["#8d6547", "Brown"], ["#5b3d29", "Dark brown"], ["#20a040", "Green"], ["#103818", "Dark green"], ["#20b0b0", "Turquoise"],
   ["#2050d0", "Blue"], ["#263b5e", "Dark blue"], ["#a9cfe6", "Light blue"], ["#8020c0", "Purple"], ["#e06090", "Pink"], ["#f4c8c8", "Light pink"],
+  // Dull and dark ones, as photos have them.
+  ["#c0b0a0", "Beige"], ["#bfa58a", "Beige"], ["#d2b48c", "Beige"], ["#c9b291", "Beige"], ["#997570", "Brown"], ["#cd9f96", "Pink"],
+  ["#747c84", "Grey"], ["#978a84", "Grey"], ["#a09b93", "Grey"], ["#95a3a6", "Grey"], ["#1e1411", "Black"],
+  ["#666633", "Olive"], ["#6f6c0a", "Olive"], ["#808000", "Olive"], ["#800080", "Purple"], ["#430541", "Dark purple"], ["#5c2342", "Dark purple"],
+  ["#ff0000", "Red"], ["#ffa500", "Orange"], ["#ffff00", "Yellow"], ["#0000ff", "Blue"], ["#000080", "Dark blue"], ["#ff1493", "Pink"], ["#800000", "Dark red"], ["#b8860b", "Brown"], ["#cc5c0a", "Orange"], ["#008000", "Green"], ["#fffaf0", "Beige"], ["#90ee90", "Light green"], ["#1a1a1a", "Black"],
 ])("calls %s %s", (hex, name) => expect(colorName(colorOf(hex))).toBe(name));
 
 it("has a word for every color", () => {

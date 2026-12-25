@@ -751,6 +751,7 @@ test("in Freeform a photo stays behind the collage while others move, and removi
 });
 
 test("removing a photo leaves the other small pictures as they are", async ({ page }) => {
+  await drawPicturesPlainly(page);
   await start(page, Array.from({ length: 15 }, (_, i) => `hsl(${i * 24} 80% 45%)`));
   await openTab(page, "Photo");
   // Found and read in one step, because labels that are replaced hand their canvases on.
@@ -1076,6 +1077,20 @@ async function marginPixels(page: Page, points: readonly (readonly [number, numb
 async function swatchPixel(page: Page, name: string): Promise<number[]> {
   return page.locator("aside label", { has: page.getByRole("radio", { name, exact: true }) }).first().locator("canvas")
     .evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data.slice(0, 3)]);
+}
+
+/** For tests of which small picture is where, not of how it looks. Without graphics, none waits until the graphics are ready. */
+async function drawPicturesPlainly(page: Page): Promise<void> {
+  const answerPlainly = () => addEventListener("message", ({ data: { id, request } }) => {
+    if (request.task !== "draw swatch") return postMessage({ id, answer: null });
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    const [red, green, blue] = request.picture?.sample.pixels ?? [128, 128, 128];
+    context.fillStyle = `rgb(${red} ${green} ${blue})`;
+    context.fillRect(0, 0, 1, 1);
+    postMessage({ id, answer: context.canvas.transferToImageBitmap() });
+  });
+  await page.route(/background-worker/, async (route) => route.fulfill({ response: await route.fetch(), body: `(${answerPlainly})();` }));
+  await page.goto("/");
 }
 
 async function watchPictures(page: Page): Promise<void> {

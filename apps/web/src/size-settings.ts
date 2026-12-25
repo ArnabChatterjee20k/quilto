@@ -1,9 +1,9 @@
 import "@ui-sdk/web/segmented-control";
 import type { CanvasSize } from "@quilto/engine";
-import { canvasOf, canvasSizes, sheetOf, turnedName } from "./collage-choices.ts";
+import { canvasOf, canvasSizes, inOwnNumbers, sheetOf, turnedName, turnedSize } from "./collage-choices.ts";
 import type { ChosenSize, CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { inUnit, NARROWEST_SHAPE, sideLimits, turned, unitsFor, withSide } from "./own-size.ts";
+import { inUnit, NARROWEST_SHAPE, sideLimits, unitsFor, withSide } from "./own-size.ts";
 import type { OwnSize, SizeUnit } from "./own-size.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
 import type { JoinDrags } from "./settings.ts";
@@ -58,7 +58,6 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   /** The size they were typed for. It can be one that isn't shown yet. */
   let typedFor: ChosenSize | undefined;
 
-  const inOwnNumbers = (size: ChosenSize) => (typeof size === "string" ? inUnit(canvasOf(size), sheetOf(size), sheetOf(size) ? "cm" : "px") : size);
   /** In the numbers that the fields show. */
   const asSeen = (size: ChosenSize) => {
     const own = inOwnNumbers(size);
@@ -88,7 +87,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   });
   turn.addEventListener("click", () => {
     const { size } = editing.choices;
-    const after = (typeof size === "string" && turnedName(size)) || turned(inOwnNumbers(size));
+    const after = turnedSize(size);
     looked = { size: after, unit: asSeen(size).unit };
     resize("Turn collage", after);
   });

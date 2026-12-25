@@ -22,12 +22,14 @@ export interface BackgroundPictures {
   pixelsOf(background: Background): Thumbnail["pixels"] | undefined;
   /** Brings back an image from an earlier visit. */
   restore(image: OpenedPicture): void;
+  /** New ids count from here at least. */
+  countFrom(number: number): void;
   imageName(imageId: string): string;
   /** The whole original and its size, for a saved picture. Undefined for backgrounds without a picture. */
   originalOf(background: Background): { readonly file: File; readonly width: number; readonly height: number } | undefined;
   /** Whether the color behind the image shows through it. */
   hasClearParts(imageId: string): boolean;
-  /** Gives the renderer the picture its background needs. Set the background there first: a request belongs to the one it has. */
+  /** Gives the renderer the picture its background needs. Set the background there first: its picture can be there at once. */
   show(background: Background): void;
   /** Gives it again and draws all swatches again, after the graphics stopped. */
   showAgain(): void;
@@ -205,8 +207,8 @@ export function createBackgroundPictures(
       justRead = { id, decoded };
       return id;
     },
+    countFrom: (number) => void (everAdded = Math.max(everAdded, number)),
     restore({ id, name, file = standInFor(name), width, height, sample }) {
-      everAdded = Math.max(everAdded, Number(id.slice(id.lastIndexOf("-") + 1)) + 1 || 0);
       images.set(id, { file, width: width!, height: height!, sample: sample! });
     },
     originalOf(background) {
