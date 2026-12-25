@@ -166,6 +166,25 @@ describe("changing the canvas size", () => {
     ]) expectSamePoint(drawnPoint(changed, portrait, 4, 0, 0), inPortrait);
   });
 
+  it("keeps its place in the band while a move or another size only goes along the edge or further out", () => {
+    const { x, y } = inBand.tiles[4]!;
+    const nudged = moveTile(pickUp(inBand, "p4"), inBand, 1, 0, 0).arrangement.tiles[4]!;
+    expect(nudged.x).toBeCloseTo(x + 1, 9);
+    expect(nudged.y).toBe(y);
+    for (const snapDistance of [0, 8]) {
+      expect(moveTile(pickUp(inBand, "p4"), inBand, 0, 50, snapDistance).arrangement, "nothing moves, so nothing to undo").toEqual(inBand);
+      expect(moveTile(pickUp(inBand, "p4"), inBand, 60, 50, snapDistance).arrangement.tiles[4]!.y).toBe(y);
+      expect(resizeTile(pickUp(inBand, "p4"), inBand, "s", 0, 50, snapDistance).arrangement).toEqual(inBand);
+    }
+    const wider = resizeTile(pickUp(inBand, "p4"), inBand, "e", 40, 0, 0).arrangement.tiles[4]!;
+    expect(wider.width).toBeGreaterThan(inBand.tiles[4]!.width);
+    expect(wider.y).toBe(y);
+    const quarter = setTileShape(inBand, canvas, "p4", { angle: 90 });
+    expect(resizeTile(pickUp(quarter, "p4"), quarter, "n", 40, 0, 0).arrangement.tiles[4]!.y, "turned by a quarter").toBe(y);
+    // Away from the edge it is where it is shown, on both axes that moved.
+    expect(moveTile(pickUp(inBand, "p4"), inBand, 0, -1, 0).arrangement.tiles[4]!.y).toBeCloseTo(499, 9);
+  });
+
   it("drags, snaps to and stacks such a tile from where it is shown", () => {
     const shown = drawnPoint(inBand, canvas, 4, 0, 0);
     const moved = moveTile(pickUp(inBand, "p4"), inBand, 30, -40, 0).arrangement;
@@ -179,6 +198,9 @@ describe("changing the canvas size", () => {
     const order = restackTile(low, canvas, "a", "forward").tiles.map((tile) => tile.photoId);
     expect(order).toEqual(["b", "c", "a"]);
     expect(restackTile(low, { width: 1500, height: 3000 }, "a", "forward")).toBe(low);
+    // The other way around: c is in sight, and passes a, which is shown at the edge.
+    expect(restackTile(low, canvas, "c", "backward").tiles.map((tile) => tile.photoId)).toEqual(["c", "a", "b"]);
+    expect(restackTile(low, { width: 1500, height: 3000 }, "c", "backward")).toBe(low);
   });
 });
 
@@ -679,4 +701,21 @@ it("moves, resizes and places 1,000 tiles well inside one frame", () => {
     };
     expect(partOfAllowedTime(2, 30, (run) => { step(run * 2); step(run * 2 + 1); }), "move and resize").toBeLessThan(1);
   }
+});
+
+describe("an exact angle", () => {
+  const one = arranged(tile("a", 0, 0, 100, 100));
+  const angleFor = (angle: number) => setTileShape(one, canvas, "a", { angle }).tiles[0]!.angle;
+
+  it("is stored as it was typed", () => {
+    for (let tenths = -1800; tenths < 1800; tenths++) expect(angleFor(tenths / 10)).toBe(tenths === 0 ? 0 : tenths / 10);
+    expect(angleFor(-0), "no minus").toBe(0);
+  });
+
+  it("from further around is the usual one, without a long number", () => {
+    for (const [typed, stored] of [[180, -180], [326.7, -33.3], [393.3, 33.3], [-200.1, 159.9], [359.9, -0.1], [-326.7, 33.3], [753.3, 33.3], [360, 0], [-540, -180]] as const)
+      expect(angleFor(typed), `${typed}`).toBe(stored);
+    expect(angleFor(180 - 1e-14)).toBeLessThan(180);
+    expect(angleFor(540 - 1e-12)).toBe(-180);
+  });
 });

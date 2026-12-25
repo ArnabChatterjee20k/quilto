@@ -51,10 +51,10 @@ import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
-import { pictureDpi, pictureScales } from "./picture.ts";
+import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
-import { createSettings, layoutNames, layoutWithLarge } from "./settings.ts";
+import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
@@ -258,6 +258,7 @@ const preparation = createGraphicsPreparation([
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
+  noteLarge(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
     exporting.noteChange();
     keepingNotes.noteChange();
@@ -380,6 +381,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   cropOf: (id) => cropOf(id),
   nameOf: (id) => library.fileOf(id).name,
+  shapeOf: (id) => photosNow().find((photo) => photo.id === id),
   known(layout) {
     const photos = photosNow();
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
@@ -683,7 +685,7 @@ const smallPhotos = photoRounds.add({
     const { choices } = editing;
     const collage = collageNow();
     const factor = pictureScales[smallFor](collage.canvas);
-    const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size)));
+    const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size), paperScaleOf(smallFor, factor)));
     const softIds = new Set(soft.map((index) => drawn.ids[index]!));
     return choices.photoIds.filter((id) => softIds.has(id)); // In Freeform the drawn ones are in another order.
   },
@@ -1684,10 +1686,11 @@ function placeAll(): void {
   findEdge();
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
-  photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), !isMosaicDue);
+  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), !isMosaicDue);
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
-  if (wasDue && !isMosaicDue && mosaic && isSameCount) announce("The photomosaic is ready");
+  const isReady = wasDue && !isMosaicDue && mosaic;
+  if (isSameCount && (isReady || news)) announce(!isReady ? news! : news ? `The photomosaic is ready. ${news}` : "The photomosaic is ready");
   keepFocus(showScreen);
 }
 

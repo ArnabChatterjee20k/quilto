@@ -60,6 +60,8 @@ const MOST_BETTERING_MS = 50;
 /** How much of that goes into keeping alike photos apart. Many photos take long to arrange anyway, and there one look is nearly always enough. */
 const MOST_APART_MS = { withFew: 25, withMany: 12 };
 const MANY_PHOTOS = 100;
+/** Of 255. */
+const SEE_THROUGH = 240;
 
 /** Presets with the person's own photos in them, Shuffle, and what both of them leave alone. `onBackground` runs when one of them chose the background. */
 export function createPresetStrip(
@@ -160,12 +162,12 @@ export function createPresetStrip(
       ...(keepsPlaces ? {} : { photoIds: shuffledPhotos(choices.photoIds, staying, Math.random), placesTaken: {}, replacedShapes: {} }),
     });
     const before = placed(choices);
-    const isSeen = (changed: Partial<CollageChoices>) => looksDifferent(before, placed({ ...choices, ...changed }));
+    const isSeen = (changed: Partial<CollageChoices>) => looksDifferent(before, placed({ ...choices, ...changed }), isSeeThrough);
     let next = shuffled();
     // A look can differ in what nobody sees, like the corners of hexagons.
     let isNew = mosaic !== undefined || isSeen(next);
     for (let i = 0; i < 50 && !isNew; i++) isNew = isSeen((next = shuffled()));
-    if (!isNew) return sayNothingNew("With these boxes on, Shuffle finds nothing new.");
+    if (!isNew) return sayNothingNew(keep.background ? "With these boxes on, Shuffle finds nothing new." : "With Keep layout on, Shuffle finds nothing new that would show.");
     if (!keepsPlaces && !mosaic) {
       const end = performance.now() + MOST_BETTERING_MS;
       next = withAlikeApart(next, staying, isSeen);
@@ -210,6 +212,16 @@ export function createPresetStrip(
   function drawnCollage(choices: CollageChoices, photoCount: number, isArranged: boolean): Collage {
     const collage = collageFrom(choices, photoCount);
     return isArranged ? { ...collage, outline: freeform.arrangement.outline ?? "rectangle" } : collage;
+  }
+
+  /** By the sample. Shuffle asks for each of its tries. */
+  const seeThrough = new WeakMap<Thumbnail, boolean>();
+  /** So the background shows behind it. As long as that isn't known, it counts as if. */
+  function isSeeThrough(photoId: string): boolean {
+    const sample = library.pictureOf(photoId)?.sample;
+    if (!sample) return true;
+    if (!seeThrough.has(sample)) seeThrough.set(sample, sample.pixels.some((value, i) => i % 4 === 3 && value < SEE_THROUGH));
+    return seeThrough.get(sample)!;
   }
 
   function sayNothingNew(text: string): void {
