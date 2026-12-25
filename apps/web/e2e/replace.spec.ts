@@ -304,7 +304,7 @@ test("a photo is replaced while a text is typed, and typing goes on in a step of
   await page.waitForTimeout(1500);
   await expect(page.locator("#status")).toHaveText("Replacing the photo");
   await expect(words).toBeFocused();
-  await page.keyboard.type("L"); // On a fast run a whole word is there before the photo, and then nothing comes after it.
+  await page.keyboard.type("L"); // The photo comes after the first letter, so the rest waits for it here.
   await expect(page.locator("#status")).toHaveText("Photo replaced");
   await page.keyboard.type("eo");
   await expect(words).toHaveValue("Leo");

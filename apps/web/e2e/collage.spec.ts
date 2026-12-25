@@ -2168,6 +2168,14 @@ test("on a phone held sideways, presets are found by group without going past al
     await group.selectOption("All");
     await expect(shown).toHaveCount(collagePresets.length);
   }
+  // Far to the side it is still there, and keys don't bring a preset under it.
+  await preset(page, collagePresets.at(-1)!.name).scrollIntoViewIfNeeded();
+  await expect(group).toBeInViewport({ ratio: 1 });
+  await preset(page, collagePresets.at(-1)!.name).click();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+  const chosen = page.locator("#preset-strip [data-checked]");
+  await expect(chosen).toHaveText(collagePresets.at(-13)!.name);
+  await expect.poll(async () => (await chosen.boundingBox())!.x - (await group.boundingBox())!.x - (await group.boundingBox())!.width).toBeGreaterThan(0);
   await group.selectOption("Occasions");
   await preset(page, "Birthday").click();
   await expect(preset(page, "Birthday")).toBeChecked();
