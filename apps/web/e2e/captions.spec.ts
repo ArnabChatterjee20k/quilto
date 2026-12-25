@@ -410,6 +410,42 @@ test.describe("above a phone's keyboard", () => {
       await expect(photo).toBeVisible();
       await expect.poll(look).toEqual({ isSharp: true, isRedAbove: false, isRedBeside: false });
     });
+
+    test("it stays sharp while the first letter makes room under the photo", async ({ page }) => {
+      const photo = page.locator("#caption-photo");
+      await page.locator("#choose-photos").setInputFiles({ name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(await stripes(page), "base64") });
+      await expect(page.locator("#status")).toContainText("Added 1 photo");
+      await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots", exact: true }).tap();
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+      await expect(async () => {
+        await page.keyboard.press("ArrowRight");
+        await expect(page.locator("#status")).toContainText("stripes.png", { timeout: 300 });
+      }).toPass();
+      await page.locator("#photo-toolbar [data-photo=caption]").tap();
+      await openKeyboard(page, 300);
+      const look = () => photo.evaluate((canvas: HTMLCanvasElement) => {
+        const { width, height } = canvas;
+        const middle = canvas.getContext("2d")!.getImageData(width * 0.3, height / 2, width * 0.4, 1).data.filter((_, i) => i % 4 === 1);
+        return { isSharp: Math.max(...middle) - Math.min(...middle) > 150, shape: height / width };
+      });
+      await expect.poll(async () => (await look()).isSharp).toBe(true);
+      const { shape } = await look();
+      // Notes every picture that is put there from now on.
+      await photo.evaluate((canvas: HTMLCanvasElement) => {
+        const context = canvas.getContext("2d")!;
+        const put = context.putImageData.bind(context);
+        context.putImageData = (image: ImageData, x: number, y: number) => {
+          put(image, x, y);
+          const middle = context.getImageData(image.width * 0.3, image.height / 2, image.width * 0.4, 1).data.filter((_, i) => i % 4 === 1);
+          canvas.title += Math.max(...middle) - Math.min(...middle) > 150 ? "sharp " : "blurred ";
+        };
+      });
+      await page.keyboard.type("M");
+      await expect(photo).toHaveAttribute("title", /sharp $/);
+      expect((await look()).shape).not.toBeCloseTo(shape, 2);
+      await expect(photo).toHaveAttribute("title", "sharp ");
+    });
   });
 });
 
