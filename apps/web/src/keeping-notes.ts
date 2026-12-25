@@ -168,9 +168,10 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       const sentences = ["The storage on this device answers again."];
       if (news === "answers again") sentences.push("Load the page again to open your earlier collages.");
       else {
-        const { count, leftOutCount } = news;
+        const { count, leftOutCount, failedCount } = news;
         if (count > 0) sentences.push(`${count === 1 ? "The collage you made meanwhile is" : `${numbers.format(count)} collages you made meanwhile are`} in “Your collages” now.`);
         if (leftOutCount > 0) sentences.push(`There isn’t enough room to put ${leftOutCount === 1 ? "a collage" : `${numbers.format(leftOutCount)} collages`} from that time there. ${leftOutCount === 1 ? "It stays" : "They stay"} kept. Free some space, then load the page again.`);
+        if (failedCount > 0) sentences.push(`${failedCount === 1 ? "A collage" : `${numbers.format(failedCount)} collages`} from that time couldn’t be put there. ${failedCount === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`);
       }
       isAboutOpening = false;
       say(sentences.join(" "));

@@ -2122,6 +2122,59 @@ test.describe("storage that doesn't answer at all", () => {
     expect(await inBoth(page)).toEqual(["2,5,5", "0,0,0"]);
   });
 
+  test("a collage that couldn't be removed from the second one isn't copied twice, and what was done with it there later isn't lost", async ({ page }) => {
+    /** Removing in the second storage fails, as when the tab is closed right before that. */
+    const STAYS = `{
+      const { transaction } = IDBDatabase.prototype;
+      IDBDatabase.prototype.transaction = function (names, mode, ...rest) {
+        if (this.name === "quilto-second" && mode === "readwrite") throw new Error("It ends here");
+        return transaction.call(this, names, mode, ...rest);
+      };
+    }`;
+    const openWith = async (script: string | undefined) => {
+      await page.unroute(/keeping-worker/);
+      if (script) await beforeKeepingWorker(page, script);
+      await page.reload();
+    };
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await openWith(STAYS);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["2,5,5", "1,2,2"]);
+    await openWith(HANGS);
+    await expectPhotos(page, 2);
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await choose(page, await photos(page, 1, "later"));
+    await expectPhotos(page, 3);
+    await kept(page, 2000);
+    await openWith(STAYS);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["3,8,8", "1,3,3"]);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.");
+    await openWith(undefined);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["3,8,8", "0,0,0"]);
+  });
+
+  test("a collage that can't be copied stays in the second one, that is said, and nothing of it is left in the first", async ({ page }) => {
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await beforeKeepingWorker(page, `{
+      StorageManager.prototype.estimate = undefined;
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === "originals" && this.transaction.db.name === "quilto") throw new DOMException("", "QuotaExceededError");
+        return put.apply(this, args);
+      };
+    }`);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect(note(page)).toContainText("A collage from that time couldn’t be put there. It stays kept, and the next visit tries again.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,2,2"]);
+  });
+
   test("one that is only slow is never replaced, even if it takes longer than the page waits", async ({ page }) => {
     await openHanging(page);
     await expect(note(page)).toContainText("still doesn’t answer", { timeout: 15_000 });
