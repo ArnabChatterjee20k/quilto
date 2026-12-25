@@ -327,6 +327,19 @@ describe("shuffledLook", () => {
     for (const { layout } of collagePresets) if (layout.kind === "feature") expect(sizes).toContain(layout.size);
   });
 
+  it("only draws large photos, none smaller than usual, while the person's own ones must stay large", () => {
+    for (const background of [false, true])
+      for (const count of [1, 3, 24, 300])
+        shuffles(count, { layout: false, background, large: true }, (before, { layout, background: behind, margin, corners, photoStyle }) => {
+          expect(layout.kind === "feature" && (layout.size ?? 0) >= 0, JSON.stringify(layout)).toBe(true);
+          if (background) expect(behind).toBe(before.background);
+          expect([layout, margin, corners, photoStyle]).not.toEqual([before.layout, before.margin, before.corners, before.photoStyle]);
+        });
+    const own: CollageLook = { ...lookOf(collagePresets[0]!, photos(24)), background: planks }; // Which none of them suits.
+    for (const value of [0, 0.5, 1 - 2 ** -53]) expect(shuffledLook(own, photos(24), { layout: false, background: true, large: true }, () => value).layout.kind).toBe("feature");
+    expect(shuffledLook(own, photos(24), { layout: true, background: false, large: true }, () => 0.5).layout).toBe(own.layout);
+  });
+
   it("puts the large photo in the corner or in the middle, and changes that also when nothing else can", () => {
     const large = collagePresets.filter(({ layout }) => layout.kind === "feature");
     for (const preset of large) {
