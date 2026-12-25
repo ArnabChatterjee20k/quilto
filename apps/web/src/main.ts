@@ -11,7 +11,7 @@ import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
+import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titlesIn, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -1498,9 +1498,9 @@ function drawFrame(): void {
   viewMoved = false;
 }
 
-/** The title needs other room after typing, and also when its font arrives. */
+/** Texts beside the photos need other room after typing, and also when their font arrives. */
 function makeRoomForTitle(): void {
-  const room = titleIn(shownChoices())?.room;
+  const room = titlesIn(shownChoices())?.room;
   const isSameRoom = isSame(room, titleRoom);
   titleRoom = room;
   if (isSameRoom) return;

@@ -1,5 +1,5 @@
 import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
 import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
@@ -40,7 +40,7 @@ export function numbersUsedBy(ids: Iterable<string>): number {
 /** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
 export interface KeptPlaces extends Pick<CollageChoices, "layout" | "gap" | "margin"> {
   readonly canvas: CanvasSize;
-  /** Missing without a title. */
+  /** Missing without texts beside the photos. */
   readonly titleRoom?: TitleRoom;
   /** Width over height of each photo, or of the one whose place it took. */
   readonly shapes: readonly number[];
@@ -479,9 +479,14 @@ function withLarge(read: Layout, value: unknown): Layout {
 }
 
 function keptTitleRoom(value: unknown): TitleRoom {
-  const { side, height, keepsCornersOut } = fieldsOf(value) ?? {};
+  const { side, other } = fieldsOf(value) ?? {};
   if (side !== "top" && side !== "bottom") throw new Unreadable();
-  return { side, height: number(height, 0, LARGEST_NUMBER), ...(keepsCornersOut === true && { keepsCornersOut }) };
+  return { side, ...titleStrip(value), ...(other !== undefined && { other: titleStrip(other) }) };
+}
+
+function titleStrip(value: unknown): TitleStrip {
+  const { height, keepsCornersOut } = fieldsOf(value) ?? {};
+  return { height: number(height, 0, LARGEST_NUMBER), ...(keepsCornersOut === true && { keepsCornersOut }) };
 }
 
 function outlineFrom(value: unknown): Outline | undefined {

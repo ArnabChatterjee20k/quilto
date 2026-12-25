@@ -6,8 +6,8 @@ import type { Swap } from "./cut-faces.ts";
 import { CM_PER_INCH, inUnit, ownCanvas, turned } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import { withWordsWhole } from "./text-fitting.ts";
-import { coloredTitle, noteOpenedTitle, placeTitle } from "./title-strip.ts";
-import type { PlacedTitle } from "./title-strip.ts";
+import { coloredTitle, heightOf, noteOpenedTitles, placeTitles } from "./title-strip.ts";
+import type { PlacedTitles } from "./title-strip.ts";
 
 export interface PhotoCaption {
   readonly words: string;
@@ -232,7 +232,8 @@ export const roundestCorners = 80;
 export function mostSpacing(choices: CollageChoices, photoCount: number): { margin: number; gap: number; corners: number } {
   const height = heightInThousandths(choices);
   const margin = marginFor(choices);
-  const titleHeight = ((titleIn(choices)?.room.height ?? 0) / canvasOf(choices.size).width) * 1000;
+  const titles = titlesIn(choices);
+  const titleHeight = titles ? (heightOf(titles.room) / canvasOf(choices.size).width) * 1000 : 0;
   const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
   const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
   const averageCell = Math.sqrt((area.width * area.height) / (columns * rows));
@@ -318,23 +319,23 @@ function withFirst(photoIds: readonly string[], first: readonly string[]): reado
   return first.every((id, i) => photoIds[i] === id) ? photoIds : [...first, ...photoIds.filter((id) => !first.includes(id))];
 }
 
-/** The title in its strip, if there is one. */
-export function titleIn(choices: CollageChoices): PlacedTitle | undefined {
-  const strip = stripOf(choices);
-  return strip && placeTitle(...strip);
+/** The title and the other texts beside the photos, in their strips, if there are any. */
+export function titlesIn(choices: CollageChoices): PlacedTitles | undefined {
+  const titles = unplacedTitlesIn(choices);
+  return titles && placeTitles(...titles);
 }
 
-/** Call it with a collage that was kept, before its title is placed. `titleRoom` is what its photos left free, if that is known. */
+/** Call it with a collage that was kept, before its titles are placed. `titleRoom` is what its photos left free, if that is known. */
 export function noteOpened(choices: CollageChoices, titleRoom: TitleRoom | undefined): void {
-  const strip = stripOf(choices);
-  if (strip) noteOpenedTitle(...strip, titleRoom);
+  const titles = unplacedTitlesIn(choices);
+  if (titles) noteOpenedTitles(...titles, titleRoom);
 }
 
-function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSize, margin: number] | undefined {
-  const title = choices.texts.find(({ titleAt }) => titleAt);
-  if (!title) return undefined;
+function unplacedTitlesIn(choices: CollageChoices): [titles: readonly CollageText[], canvas: CanvasSize, margin: number] | undefined {
+  const titles = choices.texts.filter(({ titleAt }) => titleAt);
+  if (titles.length === 0) return undefined;
   const canvas = canvasOf(choices.size);
-  return [title, canvas, (marginFor(choices) * canvas.width) / 1000];
+  return [titles, canvas, (marginFor(choices) * canvas.width) / 1000];
 }
 
 /** The texts in the order in which a collage is named after them: its title, then the largest, and of equal ones the upper. Which one is in front doesn't count. */
@@ -344,11 +345,10 @@ export function textsForName(texts: readonly CollageText[]): readonly CollageTex
 
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 
-/** The texts as they are drawn: a title follows the size, the margin and the background, and words are whole. The same list until one looks different. */
+/** The texts as they are drawn: one beside the photos follows the size, the margin and the background, and words are whole. The same list until one looks different. */
 export function textsOf(choices: CollageChoices): readonly CollageText[] {
-  const placed = titleIn(choices);
-  const title = placed && coloredTitle(placed.text, choices.background);
-  const texts = choices.texts.map((text) => (text.titleAt ? title! : withWordsWhole(text, canvasOf(choices.size))));
+  const titles = new Map(titlesIn(choices)?.texts.map((title) => [title.id, coloredTitle(title, choices.background)]));
+  const texts = choices.texts.map((text) => titles.get(text.id) ?? withWordsWhole(text, canvasOf(choices.size)));
   const last = textsFor.get(choices.texts) ?? choices.texts;
   if (texts.every((text, i) => text === last[i])) return last;
   textsFor.set(choices.texts, texts);
@@ -359,10 +359,10 @@ export function textsOf(choices: CollageChoices): readonly CollageText[] {
 export function collageFrom(choices: CollageChoices, photoCount: number): Collage {
   const canvas = canvasOf(choices.size);
   const pixels = (thousandths: number) => (thousandths * canvas.width) / 1000;
-  const title = titleIn(choices);
+  const titles = titlesIn(choices);
   return {
     canvas,
-    ...(title && { titleRoom: title.room }),
+    ...(titles && { titleRoom: titles.room }),
     layout: drawnLayout(choices),
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(marginFor(choices)),
