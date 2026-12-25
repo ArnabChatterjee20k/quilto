@@ -14,5 +14,12 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps webkit
+      - run: |
+          git fetch -q --depth 1 origin de865ee1f2fec122b97a087fda89c7584a70e9fb
+          git worktree add -q ../old FETCH_HEAD
+          cd ../old && npm ci && npm run build -w @quilto/web
+          cd apps/web && (npx vite preview --port 4390 --strictPort > /dev/null 2>&1 &)
+          sleep 5
+        working-directory: .
       - run: node trial/hang.ts 6
         working-directory: apps/web
