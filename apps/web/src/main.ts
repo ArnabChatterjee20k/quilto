@@ -474,6 +474,7 @@ const allPhotos = createAllPhotos(renderer, {
     return editing.choices.lockedPhotoIds;
   },
   fileOf: library.fileOf,
+  hasThumbnail: library.hasThumbnail,
   pageColor,
   get roomBelow() {
     return roomForMessages();

@@ -9,6 +9,8 @@ export interface LookedAtPhotos {
   sizeOf(photoId: string): Size;
   /** For the moment until the large one is there. */
   smallPictureOf(photoId: string): Promise<ImageData | undefined>;
+  /** Until then, the small picture is only a grey tile. */
+  hasSmallPicture(photoId: string): boolean;
   go(step: -1 | 1): void;
   tick(): void;
   remove(): void;
@@ -23,6 +25,8 @@ export interface PhotoLook {
   readonly isOpen: boolean;
   /** Opens it, or goes on to another photo. */
   show(photoId: string, before: string | undefined, after: string | undefined, title: string, isTicked: boolean): void;
+  /** Photos that are being added can have arrived. */
+  noteArrivals(): void;
   close(): void;
 }
 
@@ -33,6 +37,8 @@ interface Slot {
   readonly small: HTMLCanvasElement;
   readonly large: HTMLCanvasElement;
   photoId: string | undefined;
+  /** The small one is a grey tile, because the photo is still being added. */
+  isGrey: boolean;
   /** What the large one has of the photo. */
   part: NeededPart | undefined;
   /** Of the original, once it was read. */
@@ -76,7 +82,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
   const [zoomOutButton, zoomInButton] = [element<HTMLButtonElement>("look-zoom-out"), element<HTMLButtonElement>("look-zoom-in")];
   const slots = [...area.querySelectorAll<HTMLElement>(".slot")].map((slot): Slot => {
     const [small, large] = [...slot.children] as [HTMLCanvasElement, HTMLCanvasElement];
-    return { element: slot, small, large, photoId: undefined, part: undefined, original: undefined, asked: undefined, isUnreadable: false, at: 0 };
+    return { element: slot, small, large, photoId: undefined, isGrey: false, part: undefined, original: undefined, asked: undefined, isUnreadable: false, at: 0 };
   });
   let isOpen = false;
   let worker: Worker | undefined;
@@ -105,7 +111,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     transfer(slot.small, null);
     transfer(slot.large, null);
     slot.photoId = slot.part = slot.original = slot.asked = undefined;
-    slot.isUnreadable = false;
+    slot.isGrey = slot.isUnreadable = false;
     delete slot.element.dataset.photo;
   }
 
@@ -245,7 +251,8 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
   }
 
   async function showSmall(slot: Slot, photoId: string): Promise<void> {
-    const isWaiting = () => slot.photoId === photoId;
+    const isGrey = slot.isGrey = !photos.hasSmallPicture(photoId);
+    const isWaiting = () => slot.photoId === photoId && slot.isGrey === isGrey;
     const image = await photos.smallPictureOf(photoId);
     if (!image || !isWaiting()) return;
     const bitmap = await createImageBitmap(image);
@@ -421,6 +428,9 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
       readNext();
       // A button that is no longer of use lets go of the focus.
       if (isOpening || !section.contains(document.activeElement) && document.activeElement === document.body) section.focus({ preventScroll: true });
+    },
+    noteArrivals() {
+      for (const slot of slots) if (slot.isGrey && photos.hasSmallPicture(slot.photoId!)) void showSmall(slot, slot.photoId!);
     },
     close() {
       if (!isOpen) return;
