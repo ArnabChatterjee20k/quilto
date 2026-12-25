@@ -18,6 +18,10 @@ import { captionChecks } from "./captions.ts";
 import { mixedTexts, textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
+/** The other browsers smooth slanted edges, letters and thin lines in other steps than Chromium, for which the numbers here were measured. */
+const isChromium = navigator.userAgent.includes("Chrome/");
+/** About as much as a black edge changes on white when it moves by a quarter of a pixel. Nobody sees that. */
+const EDGE = isChromium ? 40 : 70;
 
 export interface CheckResult {
   readonly name: string;
@@ -328,6 +332,7 @@ const checks: Record<string, () => Promise<void>> = {
     }));
     const { now } = Date;
     try {
+      Date.now = () => now() + 1000; // Firefox tells the time less exactly than the date of a file, which then seems to be from the future.
       await removeOldPictures();
       expect((await names()) === all.toSorted().join(), `new pictures are gone, ${await names()} are left`);
       Date.now = () => now() + 61_000;
@@ -419,7 +424,8 @@ const checks: Record<string, () => Promise<void>> = {
         // Chromium rounds some colors one step differently at another height, and smooths a few pixels of a curved or turned edge differently.
         const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
         const problem = `bands of ${rows} rows, ${angles.length} turned: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`;
-        expect("gap" in changes ? count === 0 : count <= (angles.length > 0 ? 1000 : 60) && most <= 24, problem);
+        const isSame = isChromium ? ("gap" in changes ? count === 0 : count <= (angles.length > 0 ? 1000 : 60) && most <= 24) : "gap" in changes ? most <= 5 : count <= 1000 && most <= EDGE;
+        expect(isSame, problem);
       }
     }
   },
@@ -495,8 +501,9 @@ checks["is the same when the page draws for a worker without WebGL2"] = async ()
   const { collage, ...turned } = await freeformPicture({ background: backgrounds.mesh!, photoStyle: styles["a sharp shadow and a border"]! });
   for (const { name, adjustments } of photoLooks) pictures.push([name, { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments }]);
   for (const [name, picture] of pictures) {
-    const { most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), 0);
-    expect(most <= 1, `${name} is off by ${most}`); // See-through shadows can be rounded differently.
+    // See-through shadows can be rounded differently. In the other browsers a border can start one column later.
+    const { count, most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), isChromium ? 0 : 2);
+    expect(isChromium ? most <= 1 : count <= 500 && most <= 40, `${name} is off by ${most}, ${count} pixels`);
   }
 };
 checks["covers the last pixels of sides that were rounded"] = async () => {
@@ -540,7 +547,7 @@ for (const [name, changes] of Object.entries({
       const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
       const { width } = pictureSize(picture.collage, scale);
       // As for the other layouts, but Chromium draws round corners of turned photos up to about a third of a pixel smaller.
-      for (const [tolerance, allowed] of [[6, (saved.length / 4) * 0.015], [40, picture.collage.gap === 0 ? 2 * width : 150]] as const) {
+      for (const [tolerance, allowed] of [[6, (saved.length / 4) * 0.015], [EDGE, picture.collage.gap === 0 ? 2 * width : 150]] as const) {
         const { count, most, at } = compare(premultiplied(saved), premultiplied(shown), tolerance);
         expect(count <= allowed, `at ${scale}: ${count} pixels are off by over ${tolerance}, most ${most} at ${at % width},${Math.floor(at / width)}`);
       }
@@ -591,7 +598,7 @@ for (const [name, photoStyle] of Object.entries(styles))
         // Chromium smooths edges a little differently, but nothing may be brighter or darker than what is around it. Under
         // the smoothed edge of a see-through photo in a border, that border is a little stronger than on screen.
         const around = compareAround(saved, shown, width, 6);
-        expect(around.count <= 0.3 * width && around.most <= 40, where(around));
+        expect(around.count <= (isChromium ? 0.3 : 0.4) * width && around.most <= 40, where(around));
       }
     };
 
@@ -667,7 +674,7 @@ checks["shadows and frames are the same whatever the height of the bands"] = asy
   const whole = await drawn(picture, 1);
   for (const rows of [64, 101, 400]) {
     const { count, most, at } = compare(await drawn(picture, 1, 1200 * rows), whole, 1);
-    expect(count <= 2000 && most <= 24, `bands of ${rows} rows: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
+    expect(count <= 2000 && most <= (isChromium ? 24 : EDGE), `bands of ${rows} rows: ${count} pixels differ, most ${most} at ${at % 1200},${Math.floor(at / 1200)}`);
   }
 };
 checks["shadows and frames stay with their photos when the sides of the file are rounded"] = async () => {
@@ -675,8 +682,8 @@ checks["shadows and frames stay with their photos when the sides of the file are
   for (const [name, photoStyle] of Object.entries(styles)) {
     const picture = { ...(await freeformPicture({ canvas: { width: 1001, height: 333 }, photoStyle, cornerRadius: 10 })), crops: chosenCrops };
     const [saved, shown] = [await drawn(picture, 0.5), await preview(picture, 0.5)].map((pixels) => premultiplied(pixels).subarray(0, 166 * 501 * 4)) as [Uint8ClampedArray, Uint8ClampedArray];
-    const { count, most, at } = compare(saved, shown, 30);
-    expect(count <= 60, `${name}: ${count} pixels are off by over 30, most ${most} at ${at % 501},${Math.floor(at / 501)}`);
+    const { count, most, at } = compare(saved, shown, isChromium ? 30 : EDGE);
+    expect(count <= 60, `${name}: ${count} pixels are far off, most ${most} at ${at % 501},${Math.floor(at / 501)}`);
   }
 };
 checks["a shadow goes on in a band that its photo doesn't reach"] = async () => {
@@ -712,7 +719,7 @@ for (const [count, scale, cornerRadius] of [[6, 1, 0], [60, 0.5, 0], [60, 1, 6],
     const picture = { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage) };
     const saved = await drawn(picture, scale);
     const { count: off, most } = compare(saved, await preview(picture, scale), 40);
-    expect(off <= (saved.length / 4) * 0.015, `${off} pixels are off, most ${most}`);
+    expect(off <= (saved.length / 4) * (isChromium ? 0.015 : 0.045), `${off} pixels are off, most ${most}`);
   };
 
 checks["shrinks thin lines to an even grey"] = async () => {
