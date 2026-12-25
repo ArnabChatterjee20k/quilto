@@ -7,7 +7,7 @@ import { webkit } from "@playwright/test";
 
 const server = createServer((_, answer) => void answer.setHeader("content-type", "text/html").end("<!doctype html><title>x</title>")).listen(0);
 const address = `http://localhost:${(server.address() as { port: number }).port}/`;
-const KINDS = ["the same database", "the same database, restart before deleting"] as const;
+const KINDS = ["the same database", "the same database, reload before deleting", "the same database, reload, copying page in another tab"] as const;
 const DELAYS = [1000, 5000];
 const tally: Record<string, string> = {};
 for (const kind of KINDS) for (const delay of DELAYS) {
@@ -31,14 +31,15 @@ for (const kind of KINDS) for (const delay of DELAYS) {
       if (${kind.endsWith("bytes")}) file = new File([await file.arrayBuffer()], "", { type: file.type });
       await change(to, (s) => s.put(file, "copy-" + i));
       await (await get(to, "copy-" + i)).slice(-1).arrayBuffer();
-      ${kind.includes("restart") ? "" : `await new Promise((resolve) => setTimeout(resolve, ${delay})); await change(from, (s) => s.delete("first-" + i));`}
+      ${kind.includes("reload") ? "" : `await new Promise((resolve) => setTimeout(resolve, ${delay})); await change(from, (s) => s.delete("first-" + i));`}
     })); from.close(); to.close(); })()`);
-  if (kind.includes("restart")) {
-    await context.close();
-    context = await webkit.launchPersistentContext(folder);
-    page = context.pages()[0] ?? (await context.newPage());
-    await page.goto(address);
-    await page.evaluate(`(async () => { ${open} const from = await open("one"); for (let i = 0; i < ${ROUNDS}; i++) await (await get(from, "copy-" + i)).arrayBuffer(); await new Promise((resolve) => setTimeout(resolve, ${delay})); for (let i = 0; i < ${ROUNDS}; i++) await change(from, (s) => s.delete("first-" + i)); from.close(); })()`);
+  if (kind.includes("reload")) {
+    let deleting = page;
+    if (kind.includes("another tab")) {
+      deleting = await context.newPage(); // The page that copied stays open.
+      await deleting.goto(address);
+    } else await page.reload();
+    await deleting.evaluate(`(async () => { ${open} const from = await open("one"); await new Promise((resolve) => setTimeout(resolve, ${delay})); for (let i = 0; i < ${ROUNDS}; i++) await change(from, (s) => s.delete("first-" + i)); from.close(); })()`);
     await page.waitForTimeout(3000);
   }
   const look = `(async () => { ${open} const to = await open("${names.to}"); const all = []; for (let i = 0; i < ${ROUNDS}; i++) all.push(await reads(await get(to, "copy-" + i))); to.close(); return all.filter((ok) => !ok).length; })()`;
