@@ -1137,6 +1137,7 @@ button.kept-collage:hover {
   min-height: 0;
   overflow-y: scroll;
   overscroll-behavior: contain;
+  touch-action: pan-y; /* Two fingers change the size of the photos, not of the page. */
   scrollbar-width: thin;
   user-select: none;
   -webkit-touch-callout: none;
