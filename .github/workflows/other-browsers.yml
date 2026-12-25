@@ -16,7 +16,7 @@ jobs:
       max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
         browser: [webkit]
-        part: [look]
+        part: [look, fixed]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -31,9 +31,10 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
-      - run: npm run e2e -w @quilto/web -- look.spec.ts
-      - if: always()
-        run: npm run e2e -w @quilto/web -- keeping.spec.ts collage-file.spec.ts -g "bring them back in their places|a single good photo" --repeat-each=3 --output=test-results-2
+      - if: matrix.part == 'look'
+        run: npm run e2e -w @quilto/web -- keeping.spec.ts collage-file.spec.ts -g "bring them back in their places|a single good photo" --repeat-each=6
+      - if: matrix.part == 'fixed'
+        run: npm run e2e -w @quilto/web -- collage-file.spec.ts keeping.spec.ts -g "collage file|collage is left|a long file name|only gives bytes|in a browser|program closes|saved picture|being finished|390|single good"
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact
