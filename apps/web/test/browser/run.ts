@@ -21,6 +21,9 @@ try {
   ownWindow = QUILTO_BROWSER ? await kind.launchPersistentContext(profile) : undefined;
   const page = await (ownWindow ?? browser).newPage();
   const errors: string[] = [];
+  page.on("console", (m) => /^yy|font/.test(m.text()) && console.log(m.text()));
+  page.on("requestfailed", (r) => console.log("yy failed", r.url(), r.failure()?.errorText));
+  page.on("response", (r) => r.url().includes("woff2") && console.log("yy response", r.status(), r.url().split("/").at(-1), r.headers()["content-type"]));
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);

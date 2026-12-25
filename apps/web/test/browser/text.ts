@@ -95,6 +95,33 @@ export const textChecks: Record<string, () => Promise<void>> = {
     expect(`${read().map(({ pathname }) => pathname.split("/").at(-1))}` === "oswald-latin.woff2", `it read ${read()}`);
     expect(read().every(({ origin }) => origin === location.origin), `it read ${read()}`);
   },
+  "texts: yy fonts": async () => {
+    const say = (what: string) => console.log(`yy ${what}: ${Array.from(document.fonts).filter(({ family }) => /caveat|shantell/.test(family)).map((face) => `${face.family.replace(/.*-(caveat|shantell).*/, "$1")} ${face.unicodeRange.slice(0, 8)} ${face.status}`).join(", ")}`);
+    const tried = async (what: string, run: () => Promise<unknown>) => { const began = performance.now(); const end = await run().then(() => "fine", (error: unknown) => String(error)); say(`${what} ${end} ${Math.round(performance.now() - began)} ms`); };
+    const RealFont = window.FontFace;
+    window.FontFace = class extends RealFont {
+      constructor(family: string, source: string, descriptors: FontFaceDescriptors) {
+        super(family, source.includes("latin-ext") ? "url(/not-there.woff2)" : source, descriptors);
+      }
+    } as typeof FontFace;
+    say("start");
+    await tried("Hi", () => loadTextFonts([{ font: "caveat", words: "Hi" }]));
+    await tried("Zolc", () => loadTextFonts([{ font: "caveat", words: "Żółć" }]));
+    await tried("Hi again", () => loadTextFonts([{ font: "caveat", words: "Hi" }]));
+    await tried("the browser's Hi", () => document.fonts.load(cssFont("caveat"), "Hi"));
+    console.log(`yy check ${document.fonts.check(cssFont("caveat"), "Hi")}`);
+    await tried("sea", () => loadTextFonts([{ font: "shantell-sans", words: "Łódź sea" }]));
+    window.FontFace = RealFont;
+    await tried("wait", () => new Promise((resolve) => setTimeout(resolve, 1000)));
+    await tried("Zolc retried", () => loadTextFonts([{ font: "caveat", words: "Żółć" }], true));
+    await tried("Zolc retried again", () => loadTextFonts([{ font: "caveat", words: "Żółć" }], true));
+    await tried("sea retried", () => loadTextFonts([{ font: "shantell-sans", words: "Łódź sea" }], true));
+    const url = Array.from(performance.getEntriesByType("resource")).map(({ name }) => name).filter((name) => name.includes("caveat"));
+    console.log(`yy read ${url}`);
+    const own = (name: string, source: string) => new FontFace(name, source, { weight: "700" });
+    const ext = url.find((name) => name.includes("latin-ext"));
+    if (ext) { await tried("own face", () => own("other", `url("${ext}")`).load()); await tried("own face from bytes", async () => new FontFace("other2", await (await fetch(ext)).arrayBuffer()).load()); await tried("own face with a query", () => own("other3", `url("${ext}?x")`).load()); }
+  },
   "texts: a font file that can't be read is an error, and the next try works": async () => {
     const RealFont = window.FontFace;
     window.FontFace = class extends RealFont {
