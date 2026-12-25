@@ -1516,7 +1516,7 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* In the middle of what the buttons leave free, where people look for the picture. Most changes are quicker than its delay. */
-#mosaic-note {
+:is(#mosaic-note, #folder-note) {
   position: absolute;
   top: calc((100% - var(--room-for-messages, 0px)) / 2);
   left: 50%;
