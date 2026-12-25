@@ -1,4 +1,5 @@
 import type { SharperCopy } from "@quilto/renderer";
+import { noteFailures } from "./new-version.ts";
 import type { KeptCopy } from "./small-copies.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
 
@@ -60,7 +61,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   }
 
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
-    const worker = idleWorkers.pop() ?? new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" });
+    const worker = idleWorkers.pop() ?? noteFailures(new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" }));
     const finish = (decoded: DecodedPhoto) => {
       onDecoded(decoded);
       decodeWaiting();
