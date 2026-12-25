@@ -1836,8 +1836,9 @@ details.names ul {
 
 #preset-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 4px 16px;
   padding: 0 16px;
 }
 
@@ -1854,14 +1855,12 @@ details.names ul {
   white-space: nowrap;
 }
 
-/* On the line that is there anyway, so the collage keeps its size. */
+/* On the line that is there anyway, so the collage keeps its size. On one of their own where that leaves hardly any of them in sight. */
 #preset-groups {
-  flex: 1 1 0;
+  flex: 1 1 250px;
   display: flex;
   gap: 2px;
   min-width: 0;
-  padding-right: 24px;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
   overflow-x: auto;
   scrollbar-width: none;
 
@@ -1883,6 +1882,11 @@ details.names ul {
   & ui-segmented-control-item:focus-visible {
     outline-offset: -3px;
   }
+}
+
+/* Wider than the space between two words, so it always reaches one. */
+#preset-groups[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
 }
 
 /* The strip marks it too, and the groups need the room. */
@@ -3055,12 +3059,11 @@ body[data-keyboard] {
 
   /* A line of its own, from edge to edge. */
   #preset-groups {
-    order: 1;
     grid-column: 1 / -1;
     width: 0; /* So its words don't take room from those above. */
     min-width: calc(100% + 24px);
     margin: 0 -12px;
-    padding: 0 24px 0 4px;
+    padding: 0 4px;
   }
 
   #preset-controls h2 {
@@ -3280,17 +3283,18 @@ body[data-keyboard] {
   }
 
   #preset-controls {
-    display: contents;
-  }
-
-  #preset-controls :is(label, button) {
+    display: flex;
     flex: none;
+    flex-wrap: nowrap;
+    gap: 12px;
+    padding: 0;
   }
 
-  /* After the presets, so that some of those are in sight. */
+  /* `preset-strip.ts` puts them after the presets, so that some of those are in sight. */
   #preset-groups {
-    order: 2;
     flex: none;
+    width: auto;
+    min-width: 0;
     align-items: center;
     margin: 0;
     padding: 0;
@@ -3304,7 +3308,6 @@ body[data-keyboard] {
 
   #preset-strip {
     --preview-height: 40px;
-    order: 1;
     flex: none;
     align-items: center;
     padding: 6px 8px;

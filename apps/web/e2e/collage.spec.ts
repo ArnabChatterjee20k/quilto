@@ -2141,7 +2141,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
   await openSection(page, "Background");
   await expect(page.locator("#background-summary")).toHaveText("Sundown");
-  await page.setViewportSize({ width: 1000, height: 700 }); // Not all groups have room there, so the chosen one comes into sight.
+  await page.setViewportSize({ width: 320, height: 568 }); // Not all groups have room there, so the chosen one comes into sight.
   await groups.getByRole("radio", { name: "Colorful" }).click();
   await expect(groups.getByRole("radio", { name: "Dark" })).toBeInViewport({ ratio: 0.5 });
   await groups.getByRole("radio", { name: "Dark" }).click();
@@ -2152,6 +2152,43 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft"); // To All.
   await expect(shown).toHaveCount(collagePresets.length);
   await expect(preset(page, "Year in review")).toBeChecked();
+});
+
+test("three groups of presets or more are in sight in a window of any width, also with large text, and keys go through the page as it is seen", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
+  await groups.getByRole("radio", { name: "Calm" }).click();
+  for (const [size, order] of [[{ width: 1280, height: 720 }, ["shuffle", "Calm", "Gallery"]], [{ width: 844, height: 390 }, ["shuffle", "Gallery", "Calm"]], [{ width: 390, height: 844 }, ["shuffle", "Calm", "Gallery"]]] as const) {
+    await page.setViewportSize(size);
+    await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
+    await page.locator("#shuffle").focus();
+    const seen: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      seen.push(await page.evaluate(() => document.activeElement!.id || document.activeElement!.textContent!.trim()));
+      await page.keyboard.press("Tab");
+    }
+    expect(seen).toEqual(order);
+  }
+
+  await groups.getByRole("radio", { name: "All", exact: true }).click();
+  /** Without those under the faded end. */
+  const inSight = () => groups.evaluate((line) => {
+    const { left, right } = line.getBoundingClientRect();
+    const end = right - (line.hasAttribute("data-more") ? 48 : 0);
+    return [...line.children].filter((item) => item.getBoundingClientRect().left >= left && item.getBoundingClientRect().right <= end).length;
+  });
+  for (const isLarge of [false, true]) {
+    // As with a smallest text size of 24 px in the browser.
+    if (isLarge) await page.addStyleTag({ content: "#presets, #presets * { font-size: 24px !important; line-height: 30px !important; }" });
+    for (const width of [680, 879, 880, 900, 1000, 1100, 1239, 1240, 1600]) {
+      await page.setViewportSize({ width, height: 760 });
+      const label = `${width} px, ${isLarge ? "large" : "usual"} text`;
+      await expect.poll(inSight, label).toBeGreaterThanOrEqual(3);
+      await expect.poll(() => groups.evaluate((line) => line.hasAttribute("data-more") === line.scrollWidth > line.clientWidth + 1), label).toBe(true);
+      expect(await page.locator("#shuffle").evaluate((button) => button.getBoundingClientRect().right <= document.querySelector("#presets")!.getBoundingClientRect().right), `${width}`).toBe(true);
+    }
+  }
 });
 
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
