@@ -22,7 +22,7 @@ export const photoAdjustmentChecks: Record<string, () => Promise<void>> = {
       await stage.set("photo-0", photo(128, 128, color));
       const original = show(stage, { background: { kind: "transparent" } }, Float32Array.of(0, 0, 128, 128));
       const extremes = (["brightness", "contrast", "highlights", "shadows", "saturation", "warmth", "tint", "shadowWarmth", "shadowTint", "highlightWarmth", "highlightTint", "deepBlues"] as const).flatMap((name) => [change({ [name]: 100 }), change({ [name]: -100 })]);
-      for (const adjustments of [...photoFilters.map((look) => look.adjustments), STRONG, { ...photoFilters.at(-1)!.adjustments, strength: 45 }, ...(opacity === 255 ? [...extremes, change({ fade: 100 })] : [])]) {
+      for (const adjustments of [...photoFilters.map((look) => look.adjustments), STRONG, { ...photoFilters.at(-1)!.adjustments, strength: 45 }, { ...photoFilters.at(-1)!.adjustments, skinKept: 100 }, ...(opacity === 255 ? [...extremes, change({ fade: 100 })] : [])]) {
         const drawn = show(stage, { background: { kind: "transparent" }, adjustments }, Float32Array.of(0, 0, 128, 128));
         const strength = opacity / 255;
         const straight = Uint8ClampedArray.from(original, (value, i) => (i % 4 === 3 ? value : value / strength));
