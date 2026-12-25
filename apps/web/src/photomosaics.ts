@@ -2,6 +2,7 @@ import { areaForPhotos, cellColors, cellTint, coverCrop, FLOATS_PER_TINT, isSame
 import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, PhotomosaicLayout, Rgb, Thumbnail, TilePlacements } from "@quilto/engine";
 import { collageFrom, photomosaicIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import type { AlikePhotos } from "./alike-photos.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest } from "./photomosaic-worker.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 
@@ -56,8 +57,8 @@ const LONGEST_WAIT = 2000;
 /** The area's shape counts in steps of so much, so that its margin can follow a slider. The picture is stretched by half of it at most. */
 const SHAPE_STEP = Math.log(1.03);
 
-/** `cropOf` gives which part of the formed photo shows. The small ones all count with their usual part, so finding a face or cropping one doesn't move the others. */
-export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: string) => PhotoCrop | undefined, onMade: () => void): Photomosaics {
+/** `cropOf` gives which part of the formed photo shows. The small ones all count with their usual part, so finding a face or cropping one doesn't move the others. `alikeTo` counts as far as it is known when a mosaic is made: knowing more later moves nothing. */
+export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: string) => PhotoCrop | undefined, alikeTo: AlikePhotos["to"], onMade: () => void): Photomosaics {
   /** The latest is the last one. */
   let made: Mosaic[] = [];
   let opened: { readonly choices: CollageChoices; readonly kept: KeptCells } | undefined;
@@ -167,9 +168,14 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     const plan = planFor(photos, choices);
     const { photoIds, formedId, crop, grid, shaped, lockedCells, madeFor, forms, shown, locks, layout } = plan;
     worker ??= startWorker();
+    const places = new Map(photoIds.map((id, i) => [id, i]));
+    const alike = photoIds.map((id) => {
+      const others = alikeTo(id);
+      return others && new Set([...others].flatMap((other) => places.get(other) ?? []));
+    });
     const formed = photos.find(({ id }) => id === formedId)!;
     const request: PhotomosaicRequest = {
-      photoIds, grid, area: shaped, lockedCells, seed: layout.seed, before: cellsBefore(plan, choices), formed: { photoId: formedId, file: photosOf.fileOf(formedId), size: { width: formed.width, height: formed.height }, crop },
+      photoIds, grid, area: shaped, lockedCells, seed: layout.seed, alike, before: cellsBefore(plan, choices), formed: { photoId: formedId, file: photosOf.fileOf(formedId), size: { width: formed.width, height: formed.height }, crop },
       newSamples: new Map(photoIds.flatMap((id) => {
         const sample = sentIds.has(id) ? undefined : photosOf.pictureOf(id)?.sample;
         return sample ? [[id, sample] as const] : [];

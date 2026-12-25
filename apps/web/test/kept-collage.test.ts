@@ -4,7 +4,7 @@ import type { Background, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { KEPT_FORMAT, NEWEST_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -114,7 +114,7 @@ describe("readCollage", () => {
   });
 
   it("leaves a newer format alone", () => {
-    expect(readCollage({ ...stored, format: KEPT_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
+    expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -314,7 +314,13 @@ describe("kept files", () => {
   const picture = { name: "é <b>.jpg", width: 4000, height: 3000, fileSize: 5e6, fileDate: 1.7e12, sample, small: new Uint8Array([1, 2, 3]) };
 
   it("gives back what was packed", async () => {
-    expect(await unpackCollage(packCollage(stored))).toEqual(stored);
+    expect(await unpackCollage(packCollage(stored, false))).toEqual(stored);
+    const asBytes = packCollage(stored, true);
+    expect(await unpackCollage(asBytes)).toEqual({ ...stored, format: 2 });
+    expect(readCollage(await unpackCollage(asBytes), pictures)).toEqual(readCollage(stored, pictures));
+    // The versions that only know files leave everything above 1 alone. Below that, they would take bytes for a damaged collage.
+    expect(asBytes.format).toBeGreaterThan(1);
+    expect(packCollage(stored, false).format).toBe(1);
     expect(await unpackPicture(packPicture(picture))).toEqual(picture);
     const { small: _, ...image } = picture;
     expect(await unpackPicture(packPicture(image))).toEqual(image);
@@ -328,7 +334,7 @@ describe("kept files", () => {
   });
 
   it("puts nothing about the photos outside of files", () => {
-    expect(Object.keys(packCollage(stored))).toEqual(["format", "changedAt", "data"]);
+    expect(Object.keys(packCollage(stored, false))).toEqual(["format", "changedAt", "data"]);
   });
 
   it("doesn't trip over a file that is cut off or something else", async () => {
@@ -337,7 +343,7 @@ describe("kept files", () => {
     for (const value of [undefined, null, 3, {}, new Blob(["x".repeat(99)])]) expect(await unpackPicture(value)).toBeUndefined();
     for (const value of [undefined, null, 3, {}, { format: 1, data: new Blob(["{"]) }, { format: 1, data: new Blob(["null"]) }])
       expect(readCollage(await unpackCollage(value), new Set(["photo-1"]))).toMatchObject({ kind: "collage", isRepaired: true });
-    expect(readCollage(await unpackCollage({ ...packCollage(stored), format: 99 }), pictures)).toEqual({ kind: "newer" });
+    expect(readCollage(await unpackCollage({ ...packCollage(stored, false), format: 99 }), pictures)).toEqual({ kind: "newer" });
   });
 });
 
