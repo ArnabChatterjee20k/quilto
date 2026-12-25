@@ -5,7 +5,7 @@ import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts"
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
-import { drawShrunk } from "./picture-shrinking.ts";
+import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -159,11 +159,11 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
   const fillsWholePixels = radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger);
   if (!amounts && !tint && fillsWholePixels) {
-    context.imageSmoothingQuality = "high";
+    context.imageSmoothingQuality = smoothingFor(timesSmaller);
     drawShrunk(bitmap, timesSmaller, (source, scale) => context.drawImage(source, ...scaled(crop, scale), x, y, width, height));
     return;
   }
-  // Canvas doesn't smooth the edges of pictures and clips, only of filled shapes. So the photo is drawn a little too
+  // Chromium doesn't smooth the edges of pictures and clips, only of filled shapes. So the photo is drawn a little too
   // large on a canvas of its own, and the shape is cut out of it.
   const left = Math.max(0, Math.floor(box.left)), right = Math.min(context.canvas.width, Math.ceil(box.right));
   // A few rows more than the band: smoothing comes out a little different where a shape leaves its canvas.
@@ -172,7 +172,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   const cutOut = new OffscreenCanvas(right - left, bottom - top);
   const shape = cutOut.getContext("2d", { willReadFrequently: true });
   if (!shape) throw new RangeError("No memory for a photo");
-  shape.imageSmoothingQuality = "high";
+  shape.imageSmoothingQuality = smoothingFor(timesSmaller);
   shape.translate(x + width / 2 - left, y + height / 2 - top);
   shape.transform(cos, sin, -sin, cos, 0, 0);
   const reachX = width / 2 + 1, reachY = height / 2 + 1;
@@ -183,8 +183,8 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     // would get stronger from a second drawing.
     shape.save();
     shape.beginPath();
-    // Slanted, the photo's own edge is smoothed already and would fade twice.
-    const inset = cos === 0 || sin === 0 ? 0 : 1;
+    // The photo's own edge is smoothed already when it is slanted, in WebKit always, and would fade twice.
+    const inset = 1;
     shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
     shape.clip();
     shape.globalCompositeOperation = "copy";
