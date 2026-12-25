@@ -49,7 +49,7 @@ export const loadedFileCount = () => Array.from(faces.values()).filter(({ status
 
 /** Whether these texts are drawn with our fonts now, as far as those have their letters. */
 export function hasTextFonts(texts: readonly Pick<CollageText, "font" | "words">[]): boolean {
-  return texts.every(({ font, words }) => faces.has(`${font} latin`) && known.check(cssFont(font), words));
+  return texts.every(({ font, words }) => faces.has(`${font} latin`) && facesFor(font, words).every(({ status }) => status === "loaded"));
 }
 
 /** The files that these texts can be drawn with now, for `readFontFiles`. */
@@ -95,7 +95,7 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
     for (let isThere = false; !isThere; ) {
       const asked = facesOf(font);
       const canAskAgain = () => facesOf(font).some((face) => failedBeforeComeBack(face) || !asked.includes(face)); // Another call can already have asked again.
-      isThere = await known.load(cssFont(font), words).then(() => true, async (error: unknown) => {
+      isThere = await Promise.all(facesFor(font, words).map((face) => face.load())).then(() => true, async (error: unknown) => {
         if (canAskAgain()) return false;
         // Another file can still be on its way since before the person came back, and fail only now.
         await Promise.allSettled(facesOf(font).filter((face) => face.status === "loading" && askedAfter.get(face)! < comeBacks).map((face) => face.loaded));
@@ -129,6 +129,13 @@ const askedAfter = new WeakMap<FontFace, number>();
 const failedBeforeComeBack = (face: FontFace) => face.status === "error" && askedAfter.get(face)! < comeBacks;
 const facesOf = (font: TextFont) => Object.keys(LETTERS).flatMap((letters) => faces.get(`${font} ${letters}`) ?? []);
 
+/**
+ * Those with letters of these words. The browser's own list would do, but Firefox's fails when any file of the font did,
+ * also one without a letter of them.
+ */
+const facesFor = (font: TextFont, words: string) => Object.entries(LETTERS).flatMap(([letters, range]) => (hasLetterIn(words, range) ? faces.get(`${font} ${letters}`) ?? [] : []));
+const hasLetterIn = (words: string, unicodeRange: string) => Array.from(words).some((letter) => letter !== "\n" && isInRange(letter, unicodeRange));
+
 /** The person is back at the texts, or the connection is back. A file that is still on its way and fails after this is asked for once more. */
 export function noteComeBack(): void {
   comeBacks++;
@@ -143,7 +150,7 @@ function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
     if (added) known.delete(added); // It never tries again.
     const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
     known.add(face);
-    const hasLettersIn: HasLettersIn = (texts) => texts.some((text) => text.font === font && Array.from(text.words).some((letter) => letter !== "\n" && isInRange(letter, unicodeRange)));
+    const hasLettersIn: HasLettersIn = (texts) => texts.some((text) => text.font === font && hasLetterIn(text.words, unicodeRange));
     void face.loaded.then(() => onFontFile(hasLettersIn), () => undefined);
     askedAfter.set(face, comeBacks);
     faces.set(`${font} ${letters}`, face);
