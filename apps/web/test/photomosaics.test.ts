@@ -37,12 +37,12 @@ class HeldWorker {
   }
 }
 
-type Known = Partial<Pick<Parameters<typeof createPhotomosaics>[0], "findFacesFirst"> & { alikeTo: (id: string) => ReadonlySet<string> | undefined }>;
+type Known = Partial<Pick<Parameters<typeof createPhotomosaics>[0], "findFacesFirst" | "facesOf"> & { alikeTo: (id: string) => ReadonlySet<string> | undefined }>;
 
-function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined, { findFacesFirst = () => undefined, alikeTo = () => undefined }: Known = {}) {
+function open(cropOf: (id: string) => PhotoCrop | undefined = () => undefined, { findFacesFirst = () => undefined, facesOf = () => undefined, alikeTo = () => undefined }: Known = {}) {
   const onMade = vi.fn();
   const files = new Map(library.map(({ id }) => [id, new File([], id)]));
-  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }), findFacesFirst }, cropOf, alikeTo, onMade);
+  const mosaics = createPhotomosaics({ fileOf: (id) => files.get(id)!, pictureOf: () => ({ sample }), findFacesFirst, facesOf }, cropOf, alikeTo, onMade);
   const make = (now: CollageChoices) => mosaics.make(photosIn(now), now);
   return { mosaics, onMade, make, place: (now: CollageChoices) => mosaics.place(photosIn(now), now), worker: () => HeldWorker.all.at(-1)! };
 }
@@ -148,6 +148,52 @@ describe("photomosaics", () => {
     expect(worker().requests).toHaveLength(1);
   });
 
+  it("come back exactly as they were however far back, also when more is known by then, and chosen anew they go by all that is known", () => {
+    const alike = new Map<string, ReadonlySet<string>>();
+    const alikeTo = (id: string) => alike.get(id);
+    const { mosaics, make, place, worker } = open(undefined, { alikeTo });
+    const madeNow = (now: CollageChoices) => {
+      expect(make(now)).toBe(false);
+      worker().answer();
+      return place(now)!;
+    };
+    const fewer = { ...choices, photoIds: choices.photoIds.slice(2) };
+    const steps = [choices, fewer, ...Array.from({ length: 40 }, (_, i): CollageChoices => ({ ...fewer, layout: { ...layout, seed: i + 2 } }))];
+    const pictures = steps.map(madeNow);
+    for (const [one, other] of [["photo-4", "photo-5"], ["photo-5", "photo-4"]] as const) alike.set(one, new Set([other]));
+    for (const i of [...steps.keys()].reverse()) {
+      if (!make(steps[i]!)) worker().answer();
+      expect(place(steps[i]!), `step ${i}`).toEqual(pictures[i]);
+    }
+    const anew = { ...choices, layout: { ...layout, known: mosaics.knownFor(photosIn(choices), choices) } };
+    expect(anew.layout.known).toBe(2);
+    expect(madeNow(anew).photoIds).not.toEqual(pictures[0]!.photoIds);
+    expect(worker().requests.at(-1)!.before).toBeUndefined();
+    expect(place(choices)).toEqual(pictures[0]);
+    // Nothing more is known since, so these are the ones that are there.
+    for (const now of [choices, anew]) expect(mosaics.knownFor(photosIn(now), now)).toBe(2);
+    const later = { ...choices, layout: { ...layout, seed: 60 } };
+    madeNow(later);
+    expect(mosaics.knownFor(photosIn(later), later)).toBe(0);
+  });
+
+  it("have to be clear at the faces in the picture, with the hair and the chin, and only there", () => {
+    const { make, worker } = open(() => ({ zoom: 2, x: 0, y: 0 }), { facesOf: () => [{ x: 0.1, y: 0.15, width: 0.2, height: 0.15 }] });
+    make(choices);
+    const { clearCells, grid: { columns, rows }, formed } = worker().requests[0]!;
+    expect(formed.shown.slice(0, 3)).toEqual([0, 0, 600]);
+    // The upper left quarter of the photo shows, or a little less of it.
+    const [xs, ys] = [[...clearCells].map((cell) => ((cell % columns) + 0.5) / columns / 2), [...clearCells].map((cell) => Math.floor(cell / columns))];
+    expect(Math.min(...xs)).toBeCloseTo(0.04, 1);
+    expect(Math.max(...xs)).toBeLessThan(0.37);
+    expect(Math.min(...ys)).toBeGreaterThan(0);
+    expect(Math.max(...ys)).toBeLessThan(rows - 1);
+    expect(clearCells.size).toBeGreaterThan(100);
+    const without = open();
+    without.make(choices);
+    expect(without.worker().requests[0]!.clearCells.size).toBe(0);
+  });
+
   it("have their photos in their order when the worker fails, and can still be used", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { make, place, worker } = open();
@@ -158,48 +204,62 @@ describe("photomosaics", () => {
     expect(place(choices)!.tints).toBeUndefined();
   });
 
-  it("keep their cells when a face is found later and moves the picture a little, also after Undo and a visit, and are made anew by the next Shuffle", () => {
+  it("stay as they are when a face that is found later would move the picture, also after Undo and a visit, until the photo is chosen again", () => {
     let faces: FaceBox[] = [];
     const cropOf = () => (faces.length ? { zoom: 1, faces } : undefined);
-    const first = open(cropOf);
+    const facesOf = () => faces;
+    const first = open(cropOf, { facesOf });
     first.make(choices);
     first.worker().answer();
-    const tiles = first.place(choices)!;
+    const wall = first.place(choices)!;
     const kept = first.mosaics.toKeep(photosIn(choices), choices)!;
+    const { shown } = first.worker().requests[0]!.formed;
+    expect(kept.shown).toEqual(shown);
+    faces = [{ x: 0.4, y: 0.9, width: 0.2, height: 0.1 }];
+    expect(first.make(choices)).toBe(true);
     const other = { ...choices, layout: { ...layout, photoId: "photo-9" } };
     first.make(other);
     first.worker().answer();
-    faces = [{ x: 0.4, y: 0.8, width: 0.2, height: 0.1 }]; // By 16 pixels, and a cell shows 19.
-    const next = open(cropOf);
-    next.mosaics.open(choices, kept);
-    for (const visit of [first, next]) { // The first one gets there with Undo.
-      expect(visit.make(choices)).toBe(false);
-      expect(visit.worker().requests.at(-1)!.formed.crop).toEqual({ zoom: 1, faces });
-      visit.worker().answer();
-      expect(visit.make(choices)).toBe(true);
-      expect(visit.place(choices)!.photoIds).toEqual(tiles.photoIds);
-      expect(visit.make({ ...choices, layout: { ...layout, seed: 2 } })).toBe(false);
-      expect(visit.worker().requests.at(-1)!.before).toBeUndefined();
+    expect(first.make(choices)).toBe(true);
+    expect(first.place(choices)).toEqual(wall);
+
+    for (const visit of ["the same", "the next"]) {
+      const { mosaics, make, place, worker } = visit === "the same" ? first : open(cropOf, { facesOf });
+      if (visit === "the next") {
+        mosaics.open(choices, kept);
+        expect(make(choices)).toBe(false); // Only for its colors.
+        expect(worker().requests[0]!.formed.shown).toEqual(shown);
+        worker().answer();
+        expect(place(choices)).toEqual(wall);
+      }
+      const known = mosaics.knownFor(photosIn(choices), choices);
+      expect(known).toBe(1);
+      const anew = { ...choices, layout: { ...layout, known } };
+      expect(make(anew)).toBe(false);
+      expect(worker().requests.at(-1)!.before).toBeUndefined();
+      expect(worker().requests.at(-1)!.formed.shown[1]).toBeGreaterThan(shown[1] + 50);
+      worker().answer();
+      expect(mosaics.knownFor(photosIn(anew), anew)).toBe(1);
+      expect(make(choices)).toBe(true);
+      expect(place(choices)).toEqual(wall);
+      make({ ...choices, layout: { ...layout, seed: 2 } });
+      expect(worker().requests.at(-1)!.formed.shown[1]).toBeGreaterThan(shown[1] + 50);
     }
   });
 
-  it("are matched anew once when a face that is found later moves the picture far, also after Undo", () => {
+  it("aren't shown without a face that is found while they are made", () => {
     let faces: FaceBox[] = [];
-    const { make, place, worker } = open(() => (faces.length ? { zoom: 1, faces } : undefined));
+    const { make, worker, onMade } = open(() => (faces.length ? { zoom: 1, faces } : undefined), { facesOf: () => faces });
+    make(choices);
+    faces = [{ x: 0.4, y: 0.9, width: 0.2, height: 0.1 }];
     make(choices);
     worker().answer();
-    const wall = place(choices)!.photoIds;
-    faces = [{ x: 0.4, y: 0.9, width: 0.2, height: 0.1 }];
-    expect(make(choices)).toBe(false);
-    expect(worker().requests.at(-1)!.before).toBeUndefined();
+    expect(onMade).not.toHaveBeenCalled();
     worker().answer();
-    const person = place(choices)!.photoIds;
-    expect(person).not.toEqual(wall);
-    make({ ...choices, layout: { ...layout, photoId: "photo-9" } });
-    worker().answer();
+    expect(onMade).toHaveBeenCalledOnce();
     expect(make(choices)).toBe(true);
-    expect(place(choices)!.photoIds).toEqual(person);
-    expect(worker().requests).toHaveLength(3);
+    const [without, withFace] = worker().requests.map(({ formed }) => formed.shown[1]);
+    expect(withFace).toBeGreaterThan(without! + 50);
   });
 
   it("wait for the faces in the photo that they form, but not for long, and not when the person cropped it", async () => {
@@ -216,7 +276,7 @@ describe("photomosaics", () => {
     noteSearched();
     findFacesFirst.mockReturnValueOnce(undefined as never);
     await vi.advanceTimersByTimeAsync(0);
-    expect(worker().requests[0]!.formed.crop).toEqual({ zoom: 1, faces });
+    expect(worker().requests[0]!.formed.shown[1]).toBeGreaterThan(100);
     worker().answer();
     expect(make(choices)).toBe(true);
 
@@ -225,11 +285,21 @@ describe("photomosaics", () => {
     expect(worker().requests).toHaveLength(2);
     worker().answer();
     make(formedBy("photo-5"));
-    await vi.advanceTimersByTimeAsync(1900);
+    await vi.advanceTimersByTimeAsync(9900);
     make(formedBy("photo-5"));
     expect(worker().requests).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(200);
     expect(worker().requests[2]!.formed.photoId).toBe("photo-5");
+    worker().answer();
+    make(formedBy("photo-6")); // The search is slow, so not as long again.
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(worker().requests).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(worker().requests[3]!.formed.photoId).toBe("photo-6");
+    // With a mosaic of it from before there is nothing to wait for.
+    worker().answer();
+    make({ ...formedBy("photo-6"), photoIds: choices.photoIds.slice(1) });
+    expect(worker().requests).toHaveLength(5);
     vi.useRealTimers();
   });
 
