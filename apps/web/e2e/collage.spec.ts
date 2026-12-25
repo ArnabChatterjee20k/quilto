@@ -2776,37 +2776,69 @@ test("on small phones held sideways, nothing lies over the choices beside Shuffl
   }
 });
 
-test("on a phone, the names of the layouts don't touch when the browser has a larger smallest text size", async ({ playwright, baseURL }) => {
-  test.slow(); // Three more browsers, because only the start of one sets this.
-  for (const [smallest, columns] of [[0, [4, 5]], [16, [3, 4]], [20, [3, 3]]] as const) {
-    const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", `--blink-settings=minimumFontSize=${smallest}`] });
+test("on a phone, the names of the layouts don't touch when the browser has a larger smallest text size or a wider font", async ({ playwright, baseURL }) => {
+  test.slow(); // More browsers, because only the start of one sets this.
+  for (const [smallest, columns, letters] of [[0, [4, 5], ""], [16, [3, 4], ""], [20, [3, 3], ""], [16, [3, 4], "font-family: sans-serif; letter-spacing: 1px"]] as const) {
+    const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", "--font-render-hinting=full", `--blink-settings=minimumFontSize=${smallest}`] });
     const page = await browser.newPage({ baseURL, viewport: { width: 320, height: 844 } });
     await page.goto("/");
     await choose(page, await solidPhotos(page, [[200, 200]]));
     await importFinished(page, "1 photo");
     await openSection(page, "Layout");
     await page.evaluate(() => document.fonts.ready);
+    if (letters) await page.addStyleTag({ content: `#layout * { ${letters} }` });
     for (const [i, width] of [320, 390].entries()) {
       await page.setViewportSize({ width, height: 844 });
-      const { room, seen } = await page.locator("#layout").evaluate((layout) => {
+      const { room, seen, widest, narrowest } = await page.locator("#layout").evaluate((layout) => {
         const boxes = [...layout.querySelectorAll("ui-segmented-control-item")].map((item) => {
           const name = document.createRange();
           name.selectNodeContents([...item.childNodes].findLast((node) => node.textContent!.trim())!);
           return { item: item.getBoundingClientRect(), name: name.getBoundingClientRect() };
         });
         const { right } = layout.getBoundingClientRect();
+        const widths = boxes.map(({ item }) => item.width);
         return {
+          widest: Math.max(...widths), narrowest: Math.min(...widths),
           room: Math.min(...boxes.map(({ item, name }) => Math.min(name.left - item.left, item.right - name.right))),
           seen: boxes.filter(({ item }) => item.top === boxes[0]!.item.top && item.left < right - 8).map(({ item }) => item.right <= right),
         };
       });
-      expect(room, `${smallest} px in ${width}`).toBeGreaterThanOrEqual(0);
-      expect(seen, `${smallest} px in ${width}`).toHaveLength(columns[i]!);
-      expect(seen.at(-1), `${smallest} px in ${width}`).toBe(false); // Cut, so there is more.
+      expect(room, `${smallest} px ${letters} in ${width}`).toBeGreaterThanOrEqual(1);
+      expect(seen, `${smallest} px ${letters} in ${width}`).toHaveLength(columns[i]!);
+      expect(widest - narrowest, "columns of one width").toBeLessThan(1);
+      expect(seen.at(-1), `${smallest} px ${letters} in ${width}`).toBe(false); // Cut, so there is more.
     }
     await browser.close();
   }
 });
+
+for (const [smallest, columns] of [[0, 3], [20, 2]] as const)
+  test(`on a computer, the names of the layouts have room in ${columns} columns with a smallest text size of ${smallest} px`, async ({ playwright, baseURL }) => {
+    const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", "--font-render-hinting=full", `--blink-settings=minimumFontSize=${smallest}`] });
+    const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } });
+    await page.goto("/");
+    await choose(page, await solidPhotos(page, [[200, 200]]));
+    await importFinished(page, "1 photo");
+    await page.evaluate(() => document.fonts.ready);
+    const { room, across, isInside } = await page.locator("#layout").evaluate((layout) => {
+      const items = [...layout.querySelectorAll("ui-segmented-control-item")];
+      const boxes = items.map((item) => item.getBoundingClientRect());
+      return {
+        room: Math.min(...items.map((item, i) => {
+          const name = document.createRange();
+          name.selectNodeContents([...item.childNodes].findLast((node) => node.textContent!.trim())!);
+          const { left, right } = name.getBoundingClientRect();
+          return Math.min(left - boxes[i]!.left, boxes[i]!.right - right);
+        })),
+        across: boxes.filter(({ top }) => top === boxes[0]!.top).length,
+        isInside: Math.max(...boxes.map(({ right }) => right)) <= layout.getBoundingClientRect().right + 0.5,
+      };
+    });
+    expect(room).toBeGreaterThanOrEqual(1);
+    expect(across).toBe(columns);
+    expect(isInside).toBe(true);
+    await browser.close();
+  });
 
 test("on a phone the layouts are in two rows that show there are more, also the photomosaic, and the chosen one is always in sight", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
