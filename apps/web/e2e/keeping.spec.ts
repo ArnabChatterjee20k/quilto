@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
@@ -3016,12 +3016,51 @@ for (const areGone of [false, true]) test(`files that are added while their phot
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
   await kept(page);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 4 });
+  await page.locator("#kept-note").getByRole("button", { name: "Dismiss" }).click(); // It lies over the collage, and makes the buttons beside it smaller.
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   await page.unroute(/keeping-worker/);
   await page.reload();
   await expectPhotos(page, 4);
   await expect(page.locator("#kept-note")).toBeHidden();
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+});
+
+test("of two photos that only their bytes tell apart, the one without its original doesn't get that of the other", async ({ page }) => {
+  const made = await photos(page, 2);
+  const size = Math.max(...made.map(({ buffer }) => buffer.length));
+  const buffers = made.map(({ buffer }) => Buffer.concat([buffer, Buffer.alloc(size - buffer.length)]));
+  const paths = await Promise.all(buffers.map(async (buffer, i) => {
+    const folder = test.info().outputPath(String(i));
+    await writeFiles([{ ...made[0]!, buffer }], folder);
+    const path = join(folder, made[0]!.name);
+    await utimes(path, 1_700_000_000, 1_700_000_000);
+    return path;
+  }));
+  /** Of the kept originals, in the order of the photos: which file each one is. */
+  const kinds = async () => {
+    const bytes = await read(page, `await Promise.all((await ask(stores("originals").getAll())).map(async (file) => { const all = new Uint8Array(await file.arrayBuffer()); let sum = 0; for (const byte of all) sum = (sum * 31 + byte) % 1000003; return sum; }))`) as unknown as number[];
+    const sumOf = (buffer: Buffer) => buffer.reduce((sum, byte) => (sum * 31 + byte) % 1000003, 0);
+    return bytes.map((sum) => buffers.map(sumOf).indexOf(sum));
+  };
+  const input = page.locator("#choose-photos");
+  await input.setInputFiles(paths[0]!);
+  await expectPhotos(page, 1);
+  await input.setInputFiles(paths[1]!);
+  await expectPhotos(page, 2);
+  await kept(page);
+  expect(await kinds()).toEqual([0, 1]);
+  await change(page, `stores("originals").delete((await ask(stores("originals").getAllKeys()))[0]);`);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("Of 1 photo only a small copy is here");
+  await input.setInputFiles(paths[1]!); // The one that is whole.
+  await expectPhotos(page, 3);
+  await expect(page.locator("#added-twice")).toContainText("was already in the collage");
+  await page.locator("#take-out").click();
+  await expectPhotos(page, 2);
+  await input.setInputFiles(paths[0]!);
+  await expect(page.locator("#kept-note")).toContainText("1 photo is complete again.");
+  await expectPhotos(page, 2);
+  await expect.poll(async () => (await kinds()).slice(0, 2)).toEqual([0, 1]);
 });
 
 test("when only some photos that can't be shown are complete again, the others aren't said to have small copies", async ({ page }) => {

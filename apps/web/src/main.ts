@@ -699,14 +699,18 @@ const dropTargets: DropTargets = {
 };
 listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
+  const idsToComplete = () => {
+    const { photoIds, background } = editing.choices;
+    return [...photoIds, ...(background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [])];
+  };
+  const [chosen, marks] = await Promise.all([files, comeBack])
+    .then(async ([chosen]) => [chosen, await library.marksOfTwins(chosen, idsToComplete())] as const)
+    .finally(() => choicesBeingRead--);
   if (isClosing()) return; // Quilto is closing.
   if (chosen.length === 0) return;
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
-  const { photoIds, background } = editing.choices;
-  const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
-  const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
-  if (others.length === 1 && droppedOn && photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
+  const { completedIds, others } = library.complete(chosen, idsToComplete(), marks);
+  if (others.length === 1 && droppedOn && editing.choices.photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
   else if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
 });
