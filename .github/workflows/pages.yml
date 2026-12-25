@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
   pull_request:
-    paths: [".github/workflows/pages.yml", "apps/web/test/site.ts"]
+    paths: [".github/workflows/pages.yml", "apps/web/test/site.ts", "apps/web/vite.config.ts", "apps/web/website/**"]
 permissions:
   contents: read
 # One after the other. Of several that wait, only the newest is published.
