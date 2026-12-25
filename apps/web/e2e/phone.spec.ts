@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 test.skip(process.env["QUILTO_BROWSER"] === "firefox", "Playwright has no phone with Firefox");
@@ -13,4 +15,39 @@ test("a new person sees in one look what Quilto is and Choose photos, on every p
       await expect(part, `${width} x ${height}`).toBeInViewport({ ratio: 1 });
     if (height >= 640) await expect(drawings, `${width} x ${height}`).toBeVisible();
   }
+});
+
+const colors = ["#c03030", "#30a050", "#3060d0"];
+
+async function openCollage(page: Page): Promise<void> {
+  await page.route("**/other", (route) => route.fulfill({ contentType: "text/html", body: "<p>Another page</p>" }));
+  await page.goto("/other");
+  await page.goto("/");
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, colors.map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color }))));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+}
+
+const tab = (page: Page, name: string) => page.locator("#panel-choice").getByRole("radio", { name });
+
+test("after Back to a page that is loaded anew, the marked tab is the one that is shown", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await openCollage(page);
+  await tab(page, "Settings").tap();
+  await page.locator("#size-section > summary").tap();
+  await page.locator("#size [value='50 × 70 cm']").tap();
+  await tab(page, "Text").tap();
+  await expect(page.locator("#text-section")).toBeVisible();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  await page.goto("/other");
+  await page.goBack();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(tab(page, "Presets")).toBeChecked();
+  await expect(page.locator("#presets")).toBeVisible();
+  await tab(page, "Settings").tap();
+  await page.locator("#size-section > summary").tap();
+  await expect(page.locator("#size [value='50 × 70 cm']")).toHaveAttribute("aria-checked", "true");
+  await tab(page, "Text").tap();
+  await expect(page.locator("#text-section")).toBeVisible();
+  expect(errors).toEqual([]);
 });
