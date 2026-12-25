@@ -2,6 +2,7 @@ import "@ui-sdk/web/segmented-control";
 import { changeText, maxUndoSteps, textFonts, textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText, EditStep, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
+import { writeOnButton } from "./button-words.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
@@ -300,7 +301,7 @@ export function createTextPanel(
     summarize("text", textsInWords(choices));
     controls.hidden = text === undefined;
     addButton.hidden = text !== undefined && !choices.texts.some(({ id }) => id === text.id);
-    addButton.textContent = count === 0 ? "Add text" : "Add another text";
+    writeOnButton(addButton, count === 0 ? "Add text" : "Add another text");
     addButton.disabled = count >= textLimits.texts;
     addTitleButton.hidden = addButton.hidden || choices.texts.some(({ titleAt }) => titleAt === "top");
     addTitleButton.classList.toggle("primary", count === 0);

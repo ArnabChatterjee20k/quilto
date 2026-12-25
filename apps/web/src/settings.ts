@@ -3,6 +3,7 @@ import "@ui-sdk/web/slider";
 import { isSame, largeSizeLimits } from "@quilto/engine";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
+import { writeOnButton } from "./button-words.ts";
 import { cornersChoice, cornersFor, gapFor, largeInFront, marginFor, mostSpacing, photomosaicIn, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -258,7 +259,7 @@ export function createSettings(
 
       summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, space ${drawnGap}` : name);
       summarize("size", sizeName(choices.size));
-      showSizeButton.textContent = sizeName(choices.size);
+      writeOnButton(showSizeButton, sizeName(choices.size));
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
       summarize("photo-style", styleInWords(shape ?? drawnCorners, mosaic ? {} : choices.photoStyle));
       photoStylePanel.show(choices, placements);

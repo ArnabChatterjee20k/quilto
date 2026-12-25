@@ -1,5 +1,6 @@
 import { largeCount, mostLarge } from "@quilto/engine";
 import type { Layout, Outline, Point, View } from "@quilto/engine";
+import { writeOnButton } from "./button-words.ts";
 import { clearedIfEmpty, largeInFront, photomosaicIn, photoMadeLarge, photoMadeSmall, photosSwapped, withoutPhotos } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -176,15 +177,15 @@ export function createPhotoPicking(
     swapButton.hidden = isMosaic();
     swapButton.disabled = isLocked(id);
     swapButton.ariaPressed = `${isSwapping}`;
-    swapButton.textContent = isSwapping ? "Now pick another" : "Swap";
+    writeOnButton(swapButton, isSwapping ? "Now pick another" : "Swap");
     lockButton.ariaLabel = isLocked(id) ? "Unlock" : "Lock place";
-    lockButton.firstElementChild!.textContent = isLocked(id) ? "Unlock" : "Lock";
+    writeOnButton(lockButton.firstElementChild!, isLocked(id) ? "Unlock" : "Lock");
     lockButton.querySelector<HTMLElement>(".more")!.hidden = isLocked(id);
     const { size, whyNot } = sizeChange(id);
     enlargeButton.hidden = freeform.isOn || shown.count < 2;
     enlargeButton.disabled = isLocked(id);
     enlargeButton.ariaLabel = `Make ${size}`;
-    enlargeButton.lastElementChild!.textContent = size;
+    writeOnButton(enlargeButton.lastElementChild!, size);
     enlargeButton.ariaDisabled = whyNot === undefined ? null : "true";
     enlargeButton.title = whyNot ?? "";
     arrangeButton.hidden = freeform.isOn || isMosaic();
