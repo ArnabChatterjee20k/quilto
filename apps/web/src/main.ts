@@ -468,7 +468,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
   get takenAreas() {
     const largest = clearlyLargest(drawn.placements);
-    return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
+    return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), () => stickerPanel.goToControls(), () => stickerPanel.startTyping(), announce, requestFrame);
@@ -502,7 +502,7 @@ const captionField = createCaptionField(editing, {
   isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
 }, textPanel.stopTyping, () => showPanel("text"));
-const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips });
+const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips, pickedId: () => picking.pickedId });
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {

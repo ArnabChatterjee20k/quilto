@@ -15,6 +15,8 @@ export interface TakenAreas {
   readonly faces: readonly Area[];
   /** Only a photo that is clearly larger than the others. */
   readonly largePhoto: Area | undefined;
+  /** Of photos. Only a new sticker keeps off them: a text is so wide that it would hardly find a place. */
+  readonly captions: readonly Area[];
 }
 
 /** The middle of the lower third, where a text covers the least of most photos. */
@@ -26,7 +28,7 @@ const STICKER_STEPS = 8;
 const CLEARLY_LARGER = 2;
 
 /** How far down a new text goes, as a share of the canvas's height. It is in the middle from left to right. */
-export function placeForText(width: number, height: number, canvas: CanvasSize, { texts, faces, largePhoto }: TakenAreas, edge: number): number {
+export function placeForText(width: number, height: number, canvas: CanvasSize, { texts, faces, largePhoto }: Omit<TakenAreas, "captions">, edge: number): number {
   const [first, last] = [height / 2 + edge, canvas.height - height / 2 - edge];
   if (first >= last) return 0.5;
   const usual = Math.max(first, Math.min(last, USUAL_PLACE * canvas.height));
@@ -42,10 +44,10 @@ export function placeForText(width: number, height: number, canvas: CanvasSize, 
 }
 
 /**
- * The middle of a new sticker, near the middle of what the person sees of the collage. It keeps off faces and what else
+ * The middle of a new sticker, near the middle of what the person sees of the collage. It keeps off faces, captions and what else
  * lies on the photos, also so that stickers that are added quickly don't hide each other.
  */
-export function placeForSticker(width: number, height: number, seen: Area, { texts, faces }: Pick<TakenAreas, "texts" | "faces">, edge: number): Point {
+export function placeForSticker(width: number, height: number, seen: Area, { texts, faces, captions }: Omit<TakenAreas, "largePhoto">, edge: number): Point {
   const middle = { x: (seen.left + seen.right) / 2, y: (seen.top + seen.bottom) / 2 };
   const along = (from: number, to: number, size: number) => {
     const room = Math.max(0, (to - from - size) / 2 - edge);
@@ -56,7 +58,8 @@ export function placeForSticker(width: number, height: number, seen: Area, { tex
   const scores = places.map(({ x, y }) => {
     const sticker = areaOf(x, y, width + edge * 2, height + edge * 2, 0);
     const covered = (area: Area) => Math.ceil((sharedArea(sticker, area) / (width * height)) * 20 - 1e-6);
-    return [texts.reduce((sum, area) => sum + covered(area), 0), faces.filter((face) => covered(face) > 0).length, Math.hypot(x - middle.x, y - middle.y)];
+    const allCovered = (areas: readonly Area[]) => areas.reduce((sum, area) => sum + covered(area), 0);
+    return [allCovered(texts), faces.filter((face) => covered(face) > 0).length, allCovered(captions), Math.hypot(x - middle.x, y - middle.y)];
   });
   return places[scores.reduce((best, score, i) => (isLess(score, scores[best]!) ? i : best), 0)]!;
 }
