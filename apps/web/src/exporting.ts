@@ -17,6 +17,7 @@ import { blurForSoftBackground, softPhotos } from "./soft-photos.ts";
 import { isWordCutOff, wordFrames } from "./text-drawing.ts";
 import { isLostOnBackground } from "./unreadable-texts.ts";
 import { captionsAsText } from "./captions.ts";
+import { isShown } from "./shown.ts";
 import { hasTextFonts } from "./text-fonts.ts";
 
 /** What the export dialog needs to know about the collage. */
@@ -374,7 +375,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   /** The start screen has no Export button. */
   function focusNext(): void {
-    (button.getClientRects().length > 0 ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
+    (isShown(button) ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
   }
 
   function showResult(outcome: Outcome): void {

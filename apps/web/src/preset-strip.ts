@@ -16,6 +16,7 @@ import type { PhotoLibrary } from "./photo-library.ts";
 import { isTyping } from "./text-panel.ts";
 import { loadedFileCount } from "./text-fonts.ts";
 import type { JoinDrags } from "./settings.ts";
+import { isShown } from "./shown.ts";
 import { drawTexts } from "./text-drawing.ts";
 import { looksDifferent } from "./visible-change.ts";
 import type { PlacedCollage } from "./visible-change.ts";
@@ -257,7 +258,7 @@ export function createPresetStrip(
     const { gesture } = editing.history;
     if (!isOutdated || (gesture && !isTyping(gesture.label))) return; // Typing can take minutes, so there a pause is enough.
     // On a narrow screen the settings can be in its place. The frame after it comes back draws them.
-    if (strip.getClientRects().length === 0) {
+    if (!isShown(strip)) {
       findColorsForTexts();
       return;
     }
@@ -373,7 +374,7 @@ export function createPresetStrip(
     },
     drawNext,
     get isDrawing() {
-      return (isOutdated || underway > 0) && strip.checkVisibility();
+      return (isOutdated || underway > 0) && isShown(strip);
     },
     wait,
     get photoColors() {
