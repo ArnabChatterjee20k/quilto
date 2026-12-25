@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { way: ["a copy,", "opened"] }
+      matrix: { way: ["raw"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

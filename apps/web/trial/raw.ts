@@ -7,8 +7,8 @@ import { webkit } from "@playwright/test";
 
 const server = createServer((_, answer) => void answer.setHeader("content-type", "text/html").end("<!doctype html><title>x</title>")).listen(0);
 const address = `http://localhost:${(server.address() as { port: number }).port}/`;
-const KINDS = ["the same database", "another database", "another database, bytes"] as const;
-const DELAYS = [0, 100, 1000, 5000, 12_000];
+const KINDS = ["the same database", "the same database, restart before deleting"] as const;
+const DELAYS = [1000, 5000];
 const tally: Record<string, string> = {};
 for (const kind of KINDS) for (const delay of DELAYS) {
   let [whole, broken, brokenAfterRestart] = [0, 0, 0];
@@ -16,7 +16,7 @@ for (const kind of KINDS) for (const delay of DELAYS) {
   let context = await webkit.launchPersistentContext(folder);
   let page = context.pages()[0] ?? (await context.newPage());
   await page.goto(address);
-  const names = { from: "one", to: kind === "the same database" ? "one" : "two" };
+  const names = { from: "one", to: kind.startsWith("the same") ? "one" : "two" };
   const open = `const open = (name) => new Promise((resolve, reject) => { const r = indexedDB.open(name, 1); r.onupgradeneeded = () => r.result.createObjectStore("s"); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
     const get = (db, key) => new Promise((resolve) => { const r = db.transaction("s").objectStore("s").get(key); r.onsuccess = () => resolve(r.result); });
     const change = (db, run) => new Promise((resolve, reject) => { const t = db.transaction("s", "readwrite"); t.oncomplete = () => resolve(); t.onabort = () => reject(t.error); run(t.objectStore("s")); });
@@ -31,9 +31,16 @@ for (const kind of KINDS) for (const delay of DELAYS) {
       if (${kind.endsWith("bytes")}) file = new File([await file.arrayBuffer()], "", { type: file.type });
       await change(to, (s) => s.put(file, "copy-" + i));
       await (await get(to, "copy-" + i)).slice(-1).arrayBuffer();
-      await new Promise((resolve) => setTimeout(resolve, ${delay}));
-      await change(from, (s) => s.delete("first-" + i));
+      ${kind.includes("restart") ? "" : `await new Promise((resolve) => setTimeout(resolve, ${delay})); await change(from, (s) => s.delete("first-" + i));`}
     })); from.close(); to.close(); })()`);
+  if (kind.includes("restart")) {
+    await context.close();
+    context = await webkit.launchPersistentContext(folder);
+    page = context.pages()[0] ?? (await context.newPage());
+    await page.goto(address);
+    await page.evaluate(`(async () => { ${open} const from = await open("one"); for (let i = 0; i < ${ROUNDS}; i++) await (await get(from, "copy-" + i)).arrayBuffer(); await new Promise((resolve) => setTimeout(resolve, ${delay})); for (let i = 0; i < ${ROUNDS}; i++) await change(from, (s) => s.delete("first-" + i)); from.close(); })()`);
+    await page.waitForTimeout(3000);
+  }
   const look = `(async () => { ${open} const to = await open("${names.to}"); const all = []; for (let i = 0; i < ${ROUNDS}; i++) all.push(await reads(await get(to, "copy-" + i))); to.close(); return all.filter((ok) => !ok).length; })()`;
   await page.reload();
   await page.waitForTimeout(2000);
