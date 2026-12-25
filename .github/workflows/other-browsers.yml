@@ -13,6 +13,7 @@ jobs:
   check:
     strategy:
       fail-fast: false
+      max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
         browser: [firefox, webkit]
         part: [pictures, 1/4, 2/4, 3/4, 4/4]
