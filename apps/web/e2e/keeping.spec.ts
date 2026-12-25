@@ -393,18 +393,22 @@ test("a change just before leaving is kept, and leaving doesn't ask", async ({ p
 });
 
 test("a click is kept although the worker ends before it hears that the page goes", async ({ page }) => {
-  await choose(page, await photos(page, 3));
-  await kept(page);
-  // Firefox and WebKit do that on some reloads.
-  await page.evaluate(() => {
+  // Firefox and WebKit do that on some reloads. And nothing here may depend on how long the click takes.
+  await page.addInitScript(() => {
+    const { setTimeout: later } = window;
+    window.setTimeout = ((run: () => void, delay = 0, ...rest: []) => (delay === 500 && "waitsLong" in window ? 0 : later(run, delay, ...rest))) as typeof setTimeout;
     const { postMessage } = Worker.prototype;
     let isGoing = false;
-    addEventListener("pagehide", () => (isGoing = true), true);
-    document.addEventListener("visibilitychange", () => (isGoing = true), true);
+    addEventListener("pagehide", () => (isGoing = true));
+    document.addEventListener("visibilitychange", () => (isGoing = true));
     Worker.prototype.postMessage = function (...input: [unknown]) { if (!isGoing) postMessage.apply(this, input); };
   });
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.evaluate(() => Object.assign(window, { waitsLong: true })); // What waits for half a second never comes.
   await page.getByRole("radio", { name: "Mosaic" }).click();
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(1000);
   await page.reload();
   await expect(page.getByRole("radio", { name: "Mosaic" })).toBeChecked();
 });
@@ -567,6 +571,8 @@ test("photos are deleted a minute after they left the collage, and Undo keeps th
 test("photos of an earlier visit keep their originals when Undo brings them back late, and are gone after the next start", async ({ page }) => {
   test.slow();
   await withShortMinute(page);
+  // Before the page's own listener, or it would still hear it.
+  await page.addInitScript(() => addEventListener("pagehide", (event) => "goesUnnoticed" in window && event.stopImmediatePropagation()));
   await page.reload();
   await choose(page, await photos(page, 3));
   await kept(page);
@@ -584,7 +590,7 @@ test("photos of an earlier visit keep their originals when Undo brings them back
 
   // Without a sign that the page goes, only the next start can delete them.
   const reloadUnnoticed = async () => {
-    await page.evaluate(() => addEventListener("pagehide", (event) => event.stopImmediatePropagation(), true));
+    await page.evaluate(() => Object.assign(window, { goesUnnoticed: true }));
     await page.reload();
   };
   await removeFirstPhoto(page);
@@ -598,6 +604,26 @@ test("photos of an earlier visit keep their originals when Undo brings them back
   await reloadUnnoticed();
   await expect(page.locator("#empty")).toBeVisible();
   await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a photo removed before the page went into the browser's memory has its original when Back and Undo bring it back", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  const hide = (persisted: boolean) => page.evaluate((persisted) => void dispatchEvent(new PageTransitionEvent("pagehide", { persisted })), persisted);
+  await removeFirstPhoto(page);
+  await hide(true); // With the change still to be written, and once more without.
+  await kept(page);
+  await hide(true);
+  await page.waitForTimeout(1000);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  await page.locator("#undo").click();
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+
+  await removeFirstPhoto(page);
+  await kept(page);
+  await hide(false); // It is gone for good.
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
 test("two collages are both there after going back and forth and after a reload", async ({ page }) => {

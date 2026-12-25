@@ -116,10 +116,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? write() : noteOpen()));
   // A tab that is closed doesn't always get `pagehide`, so the last one is known before.
   addEventListener("focus", () => noteOpen());
-  addEventListener("pagehide", () => {
+  addEventListener("pagehide", ({ persisted }) => {
     write();
     if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
-    ask({ task: "finish" });
+    ask({ task: "finish", mayComeBack: persisted });
     // When WebKit ends it itself in the middle of writing, the database may not answer until the browser is started anew (#739).
     if (IS_WEBKIT) worker.terminate();
   });
