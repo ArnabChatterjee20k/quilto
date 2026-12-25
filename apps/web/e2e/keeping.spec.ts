@@ -1317,7 +1317,8 @@ test.describe("storage that takes longer to answer than the page waits", () => {
 
   test("photos added meanwhile are kept beside the last collage, which can be opened", async ({ page }) => {
     const answer = await openSlowly(page);
-    await choose(page, (await photos(page, 5, "other")).slice(3)); // In other colors than the last ones.
+    await choose(page, (await photos(page, 25, "other")).slice(1)); // Many, so they are shown small, as thumbnails. In other colors than the last ones.
+    await expectPhotos(page, 24);
     await expect(page.locator("#kept-note")).toContainText("Photos you add are kept as soon as it does.");
     await expect(page.locator("#keeping")).toHaveText("Not kept yet");
     const hideNote = (hides: boolean) => page.locator("#kept-note").evaluate((note, hides) => void (note.style.display = hides ? "none" : ""), hides); // It moves the collage.
@@ -1327,8 +1328,8 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await answer();
     await expect(page.locator("#kept-note")).toContainText("Your last collage can be opened now.");
     await kept(page, 2000);
-    await expectPhotos(page, 2);
-    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
+    await expectPhotos(page, 24);
+    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 27, originals: 27 });
     await nextFrame(page);
     expect(await differentPart(page, before, await screenshotOf(page))).toBeLessThan(0.005); // The photos of the last collage have the same ids.
     await hideNote(false);
@@ -1336,8 +1337,8 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await openButton(page).click();
     await expectPhotos(page, 3);
     await page.locator("#new-collage").click();
-    await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click();
-    await expectPhotos(page, 2);
+    await page.locator("#kept-collages li").filter({ hasText: "24 photos" }).getByRole("button").first().click();
+    await expectPhotos(page, 24);
   });
 
   test("leaving photos before the storage answers asks first", async ({ page }) => {
