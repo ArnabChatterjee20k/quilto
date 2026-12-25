@@ -24,7 +24,7 @@ test("a click on a photo in the list picks it in the collage, and the way back g
   await list(page).evaluate((element) => element.scrollTo(0, 700));
   await expect.poll(() => scrolled(page)).toBe(700);
   const { x, y, width, height } = (await list(page).boundingBox())!;
-  await clickAt(page, x + width * 0.4, y + height / 2);
+  await page.mouse.click(x + width * 0.4, y + height / 2);
   await expect(list(page)).toBeHidden();
   await expect(status(page)).toHaveText(/^Photo \d+ of 60: photo-\d+\.jpg/);
   const picked = await status(page).textContent();
@@ -67,7 +67,7 @@ test("photos are removed one after the other without leaving the list, and undo 
   await list(page).evaluate((element) => element.scrollTo(0, 400));
   await expect.poll(() => scrolled(page)).toBe(400);
   const { x, y, width, height } = (await list(page).boundingBox())!;
-  await clickAt(page, x + width * 0.4, y + height / 2);
+  await page.mouse.click(x + width * 0.4, y + height / 2);
   await page.getByRole("toolbar", { name: "Selected photo" }).getByRole("button", { name: "Remove" }).click();
   await expect(list(page)).toBeFocused();
   await expect(status(page)).toHaveText("Photo removed");
@@ -179,7 +179,7 @@ for (const width of [390, 320])
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "All photos" }).tap();
       const { x, y } = (await list(page).boundingBox())!;
-      await tapAt(page, x + 30, y + 40);
+      await page.touchscreen.tap(x + 30, y + 40);
       await expect(status(page)).toHaveText(/^Ticked: photo-0\.jpg/);
       await page.keyboard.press("Control+a");
       const remove = page.getByRole("button", { name: "Remove 60 photos" });
@@ -191,7 +191,7 @@ for (const width of [390, 320])
         expect(box.height).toBeLessThanOrEqual(48);
       }
       await list(page).evaluate((element) => element.scrollTo(0, 0));
-      await tapAt(page, x + 30, y + 40); // The first stays.
+      await page.touchscreen.tap(x + 30, y + 40); // The first stays.
       for (const id of ["remove-ticked", "keep-ticked", "untick-photos", "show-ticked", "tick-all"]) {
         await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
       }
@@ -731,8 +731,8 @@ test("a photo shown large from the ticked ones leads only to those, and then bac
   const [count, title] = [page.locator("#photo-count"), page.locator("#look-title")];
   const lookAtTicked = async (many: number) => {
     await page.keyboard.down("Shift");
-    await clickAt(page, x + width * 0.4, y + height / 2);
-    if (many > 1) await clickAt(page, x + width * 0.6, y + height / 2);
+    await page.mouse.click(x + width * 0.4, y + height / 2);
+    if (many > 1) await page.mouse.click(x + width * 0.6, y + height / 2);
     await page.keyboard.up("Shift");
     await page.locator("#show-ticked").click();
     await page.keyboard.press("ArrowRight");
@@ -799,10 +799,7 @@ test.describe("on a phone", () => {
     await addPhotos(page, 120);
     await page.getByRole("button", { name: "All photos" }).tap();
     const session = await page.context().newCDPSession(page);
-    const touch = async (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => {
-      if (type === "touchStart") await noMoreCover(page);
-      await session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-    };
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
     const { x: left, y: top, height } = (await list(page).boundingBox())!;
     const remove = page.locator("#remove-ticked > span");
     const [first, third] = [left + 60, left + 320];
@@ -851,10 +848,7 @@ test.describe("on a phone", () => {
     await addPhotos(page, 120);
     await page.getByRole("button", { name: "All photos" }).tap();
     const session = await page.context().newCDPSession(page);
-    const touch = async (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => {
-      if (type === "touchStart") await noMoreCover(page);
-      await session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-    };
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
     const remove = page.locator("#remove-ticked > span");
     const { x, y, height } = (await list(page).boundingBox())!;
     await list(page).evaluate((element) => element.scrollTo(0, 300));
@@ -935,10 +929,7 @@ test.describe("on a phone", () => {
     await addPhotos(page, 60);
     await page.getByRole("button", { name: "All photos" }).tap();
     const session = await page.context().newCDPSession(page);
-    const touch = async (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => {
-      if (type === "touchStart") await noMoreCover(page);
-      await session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-    };
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
     const { x, y } = (await list(page).boundingBox())!;
     await touch("touchStart", x + 60, y + 60);
     await expect(page.locator("#remove-ticked > span")).toHaveText("Remove 1 photo");
@@ -955,10 +946,7 @@ test.describe("on a phone", () => {
     await addPhotos(page, 60);
     await page.getByRole("button", { name: "All photos" }).tap();
     const session = await page.context().newCDPSession(page);
-    const touch = async (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => {
-      if (type === "touchStart") await noMoreCover(page);
-      await session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-    };
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
     const look = page.getByRole("dialog");
     await list(page).evaluate((element) => element.scrollTo(0, 300));
     await expect.poll(() => scrolled(page)).toBe(300);
@@ -970,7 +958,7 @@ test.describe("on a phone", () => {
     const photo = { x: left + 12 + cell + 10, y: top + 8 + 3 * (height + 34) - 300 };
     const width = height * (300 / 260);
     const button = { x: photo.x + (cell + width) / 2 - 19, y: photo.y + height - 19 };
-    await tapAt(page, button.x, button.y);
+    await page.touchscreen.tap(button.x, button.y);
     await expect(look).toBeVisible();
     await expect(page.locator("#look-title")).toContainText("11 of 60");
     const title = page.locator("#look-title");
@@ -1010,9 +998,9 @@ test.describe("on a phone", () => {
     await expect(look).toBeHidden();
     expect(await scrolled(page)).toBe(before);
     await expect(page.getByRole("button", { name: "Remove 1 photo" })).toBeVisible();
-    await tapAt(page, photo.x + cell / 2, photo.y + height / 2 - 10); // Beside the button, a tap still ticks.
+    await page.touchscreen.tap(photo.x + cell / 2, photo.y + height / 2 - 10); // Beside the button, a tap still ticks.
     await expect(page.locator("#ticked-photos")).toBeHidden();
-    await tapAt(page, photo.x + cell / 2, photo.y + height / 2 - 10); // Without ticks it picks.
+    await page.touchscreen.tap(photo.x + cell / 2, photo.y + height / 2 - 10); // Without ticks it picks.
     await expect(status(page)).toHaveText(/^Photo 11 of 60/);
     await expect(list(page)).toBeHidden();
   });
@@ -1101,25 +1089,12 @@ async function addPhotos(page: Page, count: number): Promise<void> {
 }
 
 /** On its tick, or in its middle. For computers. */
-/** What has just changed takes no taps for a moment. */
-const noMoreCover = (page: Page) => expect(page.locator("#second-tap")).toHaveCount(0);
-
-async function tapAt(page: Page, x: number, y: number): Promise<void> {
-  await noMoreCover(page);
-  await page.touchscreen.tap(x, y);
-}
-
-async function clickAt(page: Page, x: number, y: number): Promise<void> {
-  await noMoreCover(page);
-  await page.mouse.click(x, y);
-}
-
 async function clickPhoto(page: Page, index: number, where: "tick" | "middle", ...modifiers: "Shift"[]): Promise<void> {
   const { x, y, width, height, photoWidth, photoHeight } = await placeOf(page, index);
   const [left, top] = [x + (width - photoWidth) / 2, y + (height - photoHeight) / 2];
   const at = where === "tick" ? { x: left + 18, y: top + 18 } : { x: x + width / 2, y: y + height / 2 };
   for (const key of modifiers) await page.keyboard.down(key);
-  await clickAt(page, at.x, at.y);
+  await page.mouse.click(at.x, at.y);
   for (const key of modifiers) await page.keyboard.up(key);
 }
 
@@ -1215,7 +1190,6 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await page.locator("#look-closer").press("Enter");
       const look = page.getByRole("dialog");
       await expect(look).toBeVisible();
-      await noMoreCover(page);
       const onTop = await page.evaluate(() => {
         const under = document.querySelector<HTMLElement>("#all-photos")!;
         under.inert = false; // Else what is drawn over the photo but takes no taps isn't found.
@@ -1263,7 +1237,6 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       // Each lands on something else below the list, such as a preset.
       for (const part of [0.2, 0.5, 0.8]) {
         await open.click();
-        await noMoreCover(page);
         const { x, y, width, height } = (await list(page).boundingBox())!;
         const at = { x: x + width * part, y: y + height - 60 };
         await twice(at.x, at.y);
@@ -1283,5 +1256,51 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await expect(page.locator("#photo-count")).toHaveText("1 photo");
       await expect(page.locator("#photo-order")).toHaveJSProperty("value", "collage");
       expect(await page.evaluate(() => `${getSelection()}`)).toBe("");
+    });
+
+    test("right after the list or a large photo opened or closed, a press somewhere else counts", async ({ page }) => {
+      await addPhotos(page, 60);
+      const session = await page.context().newCDPSession(page);
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) => session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      const press = async (x: number, y: number) => {
+        if (!hasTouch) return page.mouse.click(x, y);
+        await touch("touchStart", x, y);
+        await touch("touchEnd");
+      };
+      const middleOf = async (id: string) => {
+        const { x, y, width, height } = (await page.locator(id).boundingBox())!;
+        return [x + width / 2, y + height / 2] as const;
+      };
+      const open = await middleOf("#show-all-photos");
+      await press(...open);
+      await expect(list(page)).toBeVisible();
+      const [title, back, { x, y, width, height }] = [page.locator("#look-title"), page.locator("#look-back"), (await list(page).boundingBox())!];
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Tab"); // To the arrows.
+      const arrows = await middleOf("#look-closer");
+      await page.mouse.move(0, 0);
+      await page.locator("#all-photos-done").focus();
+      await press(...await middleOf("#all-photos-done"));
+      await expect(list(page)).toBeHidden();
+
+      await press(...open);
+      await page.waitForTimeout(100);
+      if (!hasTouch) { // Hovering shows the arrows at once.
+        await page.mouse.move(...arrows);
+        await expect(page.locator("#look-closer")).toBeVisible();
+      }
+      await press(...arrows);
+      await expect(title).toContainText("1 of 60");
+      await press(...await middleOf("#look-after"));
+      await expect(title).toContainText("2 of 60");
+      if (!hasTouch) return;
+
+      const from = [x + width / 2, y + height - 40] as const;
+      await press(...await middleOf("#look-back"));
+      await touch("touchStart", ...from);
+      for (let i = 1; i <= 8; i++) await touch("touchMove", from[0], from[1] - i * 20);
+      await touch("touchEnd");
+      await expect(back).toBeHidden();
+      await expect.poll(() => scrolled(page)).toBeGreaterThan(50);
     });
   });
