@@ -194,7 +194,7 @@ export function createPhotoLibrary(
       }
       if (back.length > 0) listed = undefined;
       askForShapes();
-      decode(loading);
+      decode([...shown].filter((id) => loading.has(id))); // A replacement comes first.
       if (back.length > 0) onAnswered();
     });
   }

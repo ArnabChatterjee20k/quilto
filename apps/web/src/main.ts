@@ -1943,12 +1943,11 @@ function showSkipped(unreadableNames: readonly string[]): string {
   const names = [...unreadableNames, ...silentNames];
   skippedNames = unreadableNames;
   skippedIsAboutSilent = silentNames.length > 0;
-  const nameIn = (some: readonly string[]) => (names.length === 1 && some.length === 1 ? `: ${names[0]}` : "");
-  const summary = [
-    ...(unreadableNames.length > 0 ? [`${photoCountText(unreadableNames.length)} couldn’t be opened${nameIn(unreadableNames)}`] : []),
-    ...(silentNames.length > 0 ? [`${photoCountText(silentNames.length)} ${silentNames.length === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud${nameIn(silentNames)}. Quilto goes on waiting, and adds ${silentNames.length === 1 ? "it" : "them"} later.`] : []),
+  const summaryWith = (name: string) => [
+    ...(unreadableNames.length > 0 ? [`${photoCountText(unreadableNames.length)} couldn’t be opened${unreadableNames.length === 1 ? name : ""}`] : []),
+    ...(silentNames.length > 0 ? [`${photoCountText(silentNames.length)} ${silentNames.length === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud${silentNames.length === 1 ? name : ""}. Quilto goes on waiting, and adds ${silentNames.length === 1 ? "it" : "them"} later.`] : []),
   ].join(". ");
-  element("skipped-summary").textContent = summary;
+  element("skipped-summary").textContent = summaryWith(names.length === 1 ? `: ${names[0]}` : "");
   skipped.toggleAttribute("data-is-long", skippedIsAboutSilent);
   element("skipped-list").hidden = names.length === 1;
   element("skipped-list").querySelector("ul")!.replaceChildren(
@@ -1961,7 +1960,7 @@ function showSkipped(unreadableNames: readonly string[]): string {
   skippedDuring = whatIsPicked();
   skipped.toggleAttribute("data-is-new", skippedDuring !== undefined);
   skipped.hidden = false;
-  return summary;
+  return summaryWith("");
 }
 
 /** The photo, text or sticker whose buttons show now, and whether it is being cropped. */

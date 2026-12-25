@@ -263,6 +263,19 @@ test("silent files hold up nothing, and their photos come once they answer", () 
   expect(onGpu.size).toBe(4);
 });
 
+test("a replacement whose file answers last is decoded first", () => {
+  const answered = new Set<Blob>();
+  answerOf = (file) => answered.has(file) || undefined;
+  const { library, waitingForDecode } = withRenderer();
+  const ids = library.add(files(3));
+  library.show(ids);
+  const [newId] = library.add(files(1)) as [string];
+  library.show([newId, ...ids]);
+  for (const id of [...ids, newId]) answered.add(library.fileOf(id));
+  tellNews();
+  expect(waitingForDecode()).toEqual([newId, ...ids]);
+});
+
 test("a photo whose file is silent takes the same file when it is added again", () => {
   answerOf = () => "silent";
   const { library } = withRenderer();
