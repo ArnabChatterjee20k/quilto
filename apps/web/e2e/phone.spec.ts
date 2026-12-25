@@ -51,3 +51,65 @@ test("after Back to a page that is loaded anew, the marked tab is the one that i
   await expect(page.locator("#text-section")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("Back closes what is open, the last one first, and only then leaves Quilto", async ({ page }) => {
+  test.slow();
+  await openCollage(page);
+  const steps = () => page.evaluate(() => history.length);
+  const before = await steps();
+  const [allPhotos, large, exporting] = [page.locator("#all-photos"), page.locator("#photo-look"), page.getByRole("dialog", { name: "Export your collage" })];
+
+  await tab(page, "Settings").tap();
+  await page.locator("#show-all-photos").tap();
+  await expect(allPhotos).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("#look-closer").press("Enter");
+  await expect(large).toBeVisible();
+  expect(await steps()).toBe(before + 3);
+  await page.goBack();
+  await expect(large).toBeHidden();
+  await expect(allPhotos).toBeVisible();
+  await page.goBack();
+  await expect(allPhotos).toBeHidden();
+  await expect(page.locator("aside")).toBeVisible();
+  await page.goBack();
+  await expect(tab(page, "Presets")).toBeChecked();
+  await expect(page.locator("#presets")).toBeVisible();
+
+  await page.locator("#export").tap();
+  await expect(exporting).toBeVisible();
+  await page.goBack();
+  await expect(exporting).toBeHidden();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await page.goBack();
+  await expect(page.getByText("Another page")).toBeVisible();
+});
+
+test("what was closed in another way leaves no step for Back, also when the page is loaded again meanwhile", async ({ page }) => {
+  test.slow();
+  await openCollage(page);
+  const exporting = page.getByRole("dialog", { name: "Export your collage" });
+  const state = () => page.evaluate(() => history.state);
+  for (let i = 0; i < 2; i++) {
+    await tab(page, "Text").tap();
+    await page.locator("#export").tap();
+    await expect(exporting).toBeVisible();
+    await exporting.getByRole("button", { name: "Cancel" }).tap();
+    await expect(exporting).toBeHidden();
+    await tab(page, "Presets").tap();
+    await expect.poll(state).toBeNull();
+  }
+  await tab(page, "Stickers").tap();
+  await page.locator("#show-all-photos").tap();
+  await expect(page.locator("#all-photos")).toBeVisible();
+  expect(await state()).not.toBeNull();
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect.poll(state).toBeNull();
+  await page.locator("#show-all-photos").tap();
+  await page.locator("#new-collage").tap();
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect.poll(state).toBeNull();
+  await page.goBack();
+  await expect(page.getByText("Another page")).toBeVisible();
+});
