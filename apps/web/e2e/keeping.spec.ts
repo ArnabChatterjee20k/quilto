@@ -1938,6 +1938,73 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   }
   expect([...seen].sort()).toEqual((await sliders.evaluateAll((all) => all.map(({ id }) => id))).sort());
 });
+test("before: every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
+  test.setTimeout(300_000);
+  await choose(page, await photos(page, 40));
+  await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
+  const sliders = page.locator("aside ui-slider");
+  const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
+    .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
+  const seen = new Set<string>();
+  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
+    await page.getByRole("radio", { name: layout, exact: true }).click();
+    const names = page.locator("aside > details > summary");
+    const openAll = async () => {
+      await names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
+      await nextFrame(page); // Only then a section shows what is in it.
+    };
+    await openAll();
+    await page.getByRole("radio", { name: background, exact: true }).click();
+    if (pick) {
+      const choice = page.locator("#background-choices").getByRole("radio", { name: pick }).first();
+      { const where = await choice.boundingBox(); await choice.click({ force: true }); console.log("SLIDER", pick, "checked after a click:", await choice.isChecked(), JSON.stringify(where), JSON.stringify(await choice.boundingBox())); } // The choices can still move, and a click in their old place would miss it.
+      if (pick === "Butter") return;
+    }
+    else if (background !== "Color") await page.locator("#background-choices label").first().click();
+    if (layout !== "Photomosaic") { // Its photos are too small for one.
+      await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
+      await expect(page.locator("#frame-width")).toBeVisible();
+    }
+    if (layout === "Freeform") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Escape"); // Lets go of the text.
+      await page.keyboard.press("Enter");
+    } else if (layout === "Rows") {
+      await page.locator("#add-text").click();
+      await page.keyboard.type("Summer");
+      await page.keyboard.press("Escape");
+    }
+    for (const end of ["End", "Home"]) {
+      const all = await sliders.all();
+      // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
+      for (const slider of end === "Home" ? all.reverse() : all) {
+        if (!(await slider.isVisible())) continue;
+        const thumb = slider.getByRole("slider");
+        if (!(await thumb.isEnabled())) continue;
+        await thumb.focus();
+        await page.keyboard.press(end);
+      }
+      await nextFrame(page); // Only then -180° is shown as 180°.
+      const before = await values();
+      for (const value of before) seen.add(value.split(" ")[0]!);
+      await kept(page, 1000);
+      await page.reload();
+      await expectPhotos(page, 40);
+      await expect(page.locator("#kept-note")).toBeHidden(); // Nothing had to be repaired.
+      await openAll();
+      if (layout === "Freeform") {
+        await page.locator("#collage").focus();
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#tile-width")).toBeVisible();
+      } else if (layout === "Rows") {
+        await page.locator("#text-list button").click();
+        await expect(page.locator("#text-size")).toBeVisible();
+      }
+      expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
+    }
+  }
+  expect([...seen].sort()).toEqual((await sliders.evaluateAll((all) => all.map(({ id }) => id))).sort());
+});
 
 test("every layout is back after a reload", async ({ page }) => {
   test.slow();
