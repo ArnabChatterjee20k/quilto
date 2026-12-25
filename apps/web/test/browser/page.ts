@@ -871,3 +871,15 @@ async function openSaved(base64: string): Promise<ImageData> {
   context.drawImage(bitmap, 0, 0);
   return context.getImageData(0, 0, bitmap.width, bitmap.height);
 }
+(window as any).revSave = async (count: number, large: number, cancelAt: number, scale: number) => {
+  const c = new OffscreenCanvas(4000, large); const x = c.getContext("2d")!; for (let i = 0; i < 400; i++) { x.fillStyle = `hsl(${i * 37} 60% 50%)`; x.fillRect((i % 20) * 200, Math.floor(i / 20) * large / 20, 200, large / 20); }
+  const blob = await c.convertToBlob({ type: "image/jpeg" }); c.width = c.height = 0;
+  const all = Array.from({ length: count }, (_, i) => ({ file: new File([blob], `${i}.jpg`), width: 4000, height: large }));
+  const base = await pictureOf({ canvas: { width: 1200, height: 1600 }, cornerRadius: 6 });
+  const p = { ...base, photos: all, placements: placePhotos(all.map((_, i) => ({ id: `${i}`, width: 4000, height: large })), base.collage) } as Picture;
+  (window as any).mark = "saving"; const t = performance.now(); let last = 0; let stop: (() => void) | undefined; const canceled = new Promise<string>((r) => (stop = () => r("canceled")));
+  const s = savePicture(p, { format: "jpeg", scale }, 300, "t", (part) => { last = part; if (cancelAt && part >= cancelAt) { s.cancel(); stop!(); } });
+  const o = await Promise.race([s.result, canceled]) as any; const ms = Math.round(performance.now() - t); (window as any).mark = "done"; const kind = typeof o === "string" ? o : `${o.kind} ${o.file?.size}`; o.release?.();
+  await new Promise((r) => setTimeout(r, 4000)); const files = []; for await (const n of (await navigator.storage.getDirectory() as any).keys()) files.push(n);
+  return `${kind} at ${last.toFixed(2)} in ${ms} ms, stored files after: ${files.length}`;
+};
