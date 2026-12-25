@@ -2392,7 +2392,8 @@ ui-color-picker details[open] {
   gap: 14px;
 }
 
-ui-color-picker summary {
+ui-color-picker summary,
+#caption-look > summary {
   width: fit-content;
   padding: 11px 0;
   color: var(--accent-text);
@@ -2618,6 +2619,10 @@ ui-color-picker-input input {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+
+#caption-look > ui-segmented-control {
+  margin-bottom: 12px;
 }
 
 #text-typing,

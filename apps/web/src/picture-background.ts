@@ -1,4 +1,4 @@
-import { outlineOf, photoShadow, stackLevels, visiblePhotoStyle } from "@quilto/engine";
+import { outlineOf, photoShadow, stackLevels, drawnPhotoStyle } from "@quilto/engine";
 import type { Background, Collage } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, turnOf } from "@quilto/renderer";
 import { copyForGraphicsCard } from "./picture-copy.ts";
@@ -44,7 +44,7 @@ export async function createPictureBackground(
   decode: (photo: PhotoToDraw) => Promise<ImageBitmap>, openTiles: OpenTiles = openOwnTiles,
 ): Promise<PictureBackground> {
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
-  const { shadow, frame } = visiblePhotoStyle(collage.photoStyle);
+  const { shadow, frame } = drawnPhotoStyle(collage);
   const isStyled = shadow !== undefined || frame !== undefined;
   const isPlain = background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0);
   if (isPlain && !isStyled) {

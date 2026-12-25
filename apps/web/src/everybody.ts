@@ -1,6 +1,7 @@
 import { outlineOf, placeTiles } from "@quilto/engine";
 import type { Arrangement, Layout, PhotoCrop } from "@quilto/engine";
-import { collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
+import { captionsIn, captionStrips } from "./captions.ts";
+import { captionsGoUnder, collageFrom, largeInFront, photomosaicIn, photosInPlaces, withSwaps } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { photosCuttingFaces, swapsToShowFaces } from "./cut-faces.ts";
 import type { PhotosInPlaces, Swap } from "./cut-faces.ts";
@@ -30,9 +31,13 @@ export function createShowEverybody(places: LayoutPlaces, freeform: Freeform, li
     const readable = library.photosOf(choices.photoIds);
     const collage = collageFrom(choices, readable.length);
     const { photoIds: ids, placements, angles } = arrangement ? placeTiles(arrangement, collage.canvas) : places.place(photosInPlaces(readable, choices), choices);
+    const outline = arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage);
+    const hasStrips = outline === "rectangle" && captionsGoUnder(choices) && ids.some((id) => choices.captions[id]);
+    // They go along with their photos and take room from them, in a row also from the others.
+    const strips = hasStrips && captionStrips({ ...captionsIn(choices, ids), faces: [], collage: { ...collage, outline }, placements, angles });
     const byId = new Map(readable.map((photo) => [photo.id, photo]));
     return {
-      collage: { ...collage, outline: arrangement ? arrangement.outline ?? "rectangle" : outlineOf(collage) }, ids, placements, angles,
+      collage: { ...collage, outline, ...(strips && { captionStrips: strips }) }, ids, placements, angles,
       photos: ids.map((id) => byId.get(id)!), crops: ids.map((id) => cropOf(id, choices.crops)),
     };
   }
