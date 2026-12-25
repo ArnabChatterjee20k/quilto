@@ -1,5 +1,6 @@
 import type { DateAnswer, DateRequest, PhotoDate } from "./date-worker.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { noteFailures } from "./new-version.ts";
 
 /** Each file is one task, so that input can come between, and a few are read at once. */
 const FILES_UNDERWAY = 16;
@@ -28,7 +29,7 @@ export function createPhotoDates(fileOf: (photoId: string) => File, onDates: () 
     const next = underway < FILES_UNDERWAY ? unread.shift() : undefined;
     if (!next) return;
     if (!worker) {
-      worker = new Worker(new URL("./date-worker.ts", import.meta.url), { type: "module" });
+      worker = noteFailures(new Worker(new URL("./date-worker.ts", import.meta.url), { type: "module" }));
       worker.onmessage = ({ data: { photoId, at, isOfFile } }: MessageEvent<DateAnswer>) => {
         const entry = dates.get(photoId);
         if (entry) entry.date = { at, isOfFile };

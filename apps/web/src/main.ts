@@ -35,6 +35,7 @@ import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { listenForNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
@@ -167,6 +168,8 @@ let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 const SAY_MOSAIC_DUE_AFTER = 1000;
 /** What Undo or Redo said, until something else is said or changed. */
 let stepSaid: string | undefined;
+/** How long it says that a folder has no photos. */
+const FOLDER_NOTE_MS = 5000;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -212,11 +215,11 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
-const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
-  keeping.addPicture(photoId, copy, file);
-  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
+  if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   const known = faces && library.knowFaces(photoId, faces);
   if (known) keeping.addFaces(photoId, faces);
   else library.findFacesIn(photoId, facePicture ?? file);
@@ -420,6 +423,7 @@ const cropping = createPhotoCropping(editing, {
   changed() {
     cropsChanged = true;
     requestFrame();
+    noteOpened();
   },
 }, settings.changesInDrags, announce);
 const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
@@ -706,11 +710,34 @@ const dropTargets: DropTargets = {
   },
   show: (photoId) => picking.showDropTarget(photoId),
 };
-listenForFiles(dropTargets, async (files, droppedOn) => {
+const folderNote = element("folder-note");
+let folderNoteTimer: ReturnType<typeof setTimeout> | undefined;
+function showFolderNote(text: string): void {
+  clearTimeout(folderNoteTimer);
+  folderNote.textContent = text;
+  folderNote.hidden = false;
+  announce(text);
+}
+let foldersBeingRead = 0;
+listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
+  askBeforeLosing();
+  if (isFolder) {
+    foldersBeingRead++;
+    showFolderNote("Reading the folder…");
+  }
+  const [chosen] = await Promise.all([files, comeBack]).finally(() => {
+    choicesBeingRead--;
+    askBeforeLosing();
+  });
+  if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
-  if (chosen.length === 0) return;
+  if (chosen.length === 0) {
+    if (!isFolder || foldersBeingRead > 0) return;
+    showFolderNote("There are no photos in the folder");
+    folderNoteTimer = setTimeout(() => (folderNote.hidden = true), FOLDER_NOTE_MS);
+    return;
+  }
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
@@ -728,6 +755,7 @@ const noteOpened = listenForBack([
   { get isOpen() { return phone.matches && !document.body.hasAttribute("data-empty") && (document.body.dataset.panel ?? "presets") !== "presets"; }, close: () => showPanel("presets") },
   { get isOpen() { return allPhotos.isOpen; }, close: allPhotos.close },
   { get isOpen() { return allPhotos.isLooking; }, close: allPhotos.stepBack },
+  { get isOpen() { return picking.isCropping; }, close: () => void picking.stepBack() },
   dialogClosedBy("export-dialog", "ui-dialog-close button"),
   dialogClosedBy("open-file-dialog", "#stop-opening-file"),
   dialogClosedBy("leave-dialog", "#stay"),
@@ -744,6 +772,16 @@ for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]]
 });
 element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
+listenForNewVersion(() => {
+  element("new-version").hidden = false;
+  announce(element("new-version").querySelector("span")!.textContent!);
+});
+element("load-again").addEventListener("click", () => void leave(() => {
+  isLeaving = true; // The person was asked already.
+  askBeforeLosing();
+  location.reload();
+}));
+element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (element("new-version").hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
@@ -1047,7 +1085,10 @@ function finishReplacing(): void {
     if (!library.hasThumbnail(newId)) continue;
     if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
-    if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
+    if (!editing.choices.photoIds.includes(goneId)) { // Removed meanwhile.
+      askBeforeLosing();
+      continue;
+    }
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
     const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
@@ -1822,8 +1863,9 @@ async function prepareToClose(): Promise<void> {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   noteWhatIsLost();
+  const isAdding = choicesBeingRead > 0 || replacements.size > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }

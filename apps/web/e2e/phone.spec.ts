@@ -85,6 +85,33 @@ test("Back closes what is open, the last one first, and only then leaves Quilto"
   await expect(page.getByText("Another page")).toBeVisible();
 });
 
+test("Back ends a crop, which stays, before it leaves Quilto", async ({ page }) => {
+  await openCollage(page);
+  const cropBar = page.getByRole("toolbar", { name: "Crop photo" });
+  const undo = page.locator("#undo");
+  const crop = async () => {
+    await page.locator("#collage").press("Enter");
+    await page.locator("#photo-toolbar").getByRole("button", { name: "Crop" }).tap();
+    await expect(cropBar).toBeVisible();
+  };
+
+  await crop();
+  await page.locator("#collage").press("+");
+  await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
+  await page.goBack();
+  await expect(cropBar).toBeHidden();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  await expect(undo).toHaveAttribute("title", "Undo: Crop photo");
+
+  await page.locator("#collage").press("Escape");
+  await crop();
+  await cropBar.getByRole("button", { name: "Done" }).tap();
+  await expect(cropBar).toBeHidden();
+  await expect.poll(() => page.evaluate(() => history.state)).toBeNull();
+  await page.goBack();
+  await expect(page.getByText("Another page")).toBeVisible();
+});
+
 test("what was closed in another way leaves no step for Back, also when the page is loaded again meanwhile", async ({ page }) => {
   test.slow();
   await openCollage(page);

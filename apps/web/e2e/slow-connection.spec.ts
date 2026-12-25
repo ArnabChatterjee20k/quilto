@@ -72,3 +72,18 @@ for (const isBack of [false, true])
     await expect(page.locator("#before-start")).toHaveText("Quilto couldn’t be loaded completely. Check your connection, then load the page again.");
     await expect(page.locator("#before-start")).toBeVisible();
   });
+
+test("photos are added also when what opens them couldn't be loaded ahead", async ({ page }) => {
+  let count = 0;
+  const isTried = new Promise<void>((resolve) => void page.context().route(/photo-worker/, (route) => {
+    if (count++ > 0) return route.continue();
+    resolve();
+    return route.abort();
+  }));
+  await page.goto("/");
+  await isTried;
+  await page.waitForTimeout(500);
+  await page.locator("#choose-photos").setInputFiles((await photos(page)).slice(0, 1));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  await expect(page.locator("#status")).toHaveText("Added 1 photo");
+});
