@@ -4,7 +4,7 @@ import type { PhotoAdjustments, Thumbnail } from "@quilto/engine";
 import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { showFromTop, showWithin, slider, summarize } from "./settings.ts";
+import { sayAdjusted, showFromTop, showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags, SliderChanges } from "./settings.ts";
 
 export interface PhotoColorsPanel {
@@ -107,6 +107,8 @@ export function createPhotoColorsPanel(
       control.style.setProperty("--place", `${50 + shown[name] / 2}%`);
       control.disabled = name === "warmth" && isGrey;
     }
+    // A look that is marked says it all.
+    sayAdjusted(section.querySelector("#photo-adjustments")!, current ? [] : controls.filter(({ name }) => shown[name] !== 0).map(({ control }) => control));
     summarize("photo-colors", nameOf(adjustments)?.name ?? "Your own");
     const sample = sampleNow();
     if (sample) drawLooks(sample);

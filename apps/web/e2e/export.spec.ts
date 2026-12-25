@@ -427,6 +427,7 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
   test.slow();
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "40");
   await typeSide(page, "Height", "30");
@@ -450,6 +451,7 @@ test("a poster of 40 by 30 cm is saved with 300 dpi, and a very large one says h
 test("Export says which photo is too small for its place in print, and shows it", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
   await typeSide(page, "Height", "15");
@@ -487,6 +489,7 @@ test("Export says which photo is too small for its place in print, and shows it"
 test("in a low window, Export says that there is a note below, and Tab keeps what has the focus in sight", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 2400, height: 2400, color: "#2050d0" }, { name: "small.jpg", width: 320, height: 320, color: "#d02020" }]));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
   await typeSide(page, "Height", "15");
@@ -580,6 +583,7 @@ test("all photos that are too small for the print are found one after the other"
   const isSmall = [false, true, false, true, true];
   await choose(page, await generatePhotos(page, isSmall.map((small, i) => ({ name: `${i + 1}.jpg`, width: small ? 320 : 2400, height: small ? 240 : 1800, color: `hsl(${i * 70} 60% 50%)` }))));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
   await typeSide(page, "Height", "15");
@@ -649,6 +653,7 @@ test("all photos that are too small for the print are found one after the other"
 test("Export doesn't promise a sharp print when the picture in the background is too small, unless it is blurred", async ({ page }) => {
   await choose(page, await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2400, color: "#2050d0" }]));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
   await typeSide(page, "Height", "15");
@@ -670,6 +675,7 @@ test("Export doesn't promise a sharp print when the picture in the background is
   // One percent less is not enough.
   await expect(undo).toHaveAttribute("title", "Undo: Background blur");
   const blur = page.locator("#background-blur").getByRole("slider");
+  await page.locator("#background-adjustments > summary").click();
   await expect(blur).toHaveValue("5");
   await blur.press("ArrowLeft");
   await exportButton.click();
@@ -1492,6 +1498,7 @@ test.describe("on a phone that can share files", () => {
 test("the print and the picture for messages are saved under different names", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await typeSide(page, "Width", "20");
   await typeSide(page, "Height", "15");
@@ -1618,6 +1625,7 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
 
 async function setSlider(page: Page, name: string, section: string, key: string, times: number): Promise<void> {
   await page.locator("aside > details > summary", { hasText: section }).click();
+  await page.getByRole("slider", { name, includeHidden: true }).evaluate((slider) => slider.closest(".adjust")?.setAttribute("open", ""));
   await page.getByRole("slider", { name }).focus();
   for (let i = 0; i < times; i++) await page.keyboard.press(key);
 }

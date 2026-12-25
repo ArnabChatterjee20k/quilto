@@ -13,8 +13,8 @@ interface Tap {
 let tapped: Tap | undefined;
 /** Until the next press somewhere else, or of a key. */
 let ignored: (Tap & { readonly until: number }) | undefined;
-/** Of the press before. Its click means nothing either, however late it is. */
-let isIgnoring = false;
+/** Until then, the click of a press that was ignored means nothing either. After that a click can be one without a press, as some screen readers send them. */
+let ignoringUntil = 0;
 let reach = REACH;
 
 /** Call it when a tap puts something else under the finger. A second one at that place does nothing for a moment. Elsewhere, and for keys, a swipe or a mouse that only moves, nothing changes. */
@@ -26,13 +26,14 @@ const isSecond = ({ clientX, clientY, timeStamp }: MouseEvent) => ignored !== un
 
 addEventListener("pointerdown", (event) => {
   reach = event.pointerType === "mouse" ? MOUSE_REACH : REACH;
-  isIgnoring = isSecond(event);
-  if (isIgnoring) event.stopPropagation();
+  const isIgnored = isSecond(event);
+  ignoringUntil = isIgnored ? event.timeStamp + SECOND_TAP_MS : 0;
+  if (isIgnored) event.stopPropagation();
   else ignored = undefined;
 }, { capture: true });
 for (const type of ["mousedown", "click", "dblclick"] as const) addEventListener(type, (event) => {
   // On a busy page, both presses come before the first click, so nothing was to be ignored then.
-  if (event.detail > 0 && (isIgnoring || isSecond(event))) { // A key's click has none.
+  if (event.detail > 0 && (event.timeStamp < ignoringUntil || isSecond(event))) { // A key's click has none.
     event.preventDefault(); // The focus and the selected text stay, too.
     event.stopPropagation();
   } else if (type === "click") tapped = event.detail > 0 ? { x: event.clientX, y: event.clientY } : undefined;
