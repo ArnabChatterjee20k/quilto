@@ -488,6 +488,30 @@ test("a see-through picture for messages stays a PNG", async ({ page }) => {
   await expect(dialog.getByRole("radio", { name: "PNG" })).toBeChecked();
 });
 
+test("Export says that a see-through background turns white in a JPEG, while JPEG is chosen", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const dialog = page.getByRole("dialog", { name: "Export your collage" });
+  const format = (name: string) => dialog.getByRole("radio", { name });
+  const note = dialog.getByText("A JPEG can’t be see-through, so the background turns white.");
+  await page.getByRole("button", { name: "Export" }).click();
+  await format("JPEG").click();
+  await expect(format("JPEG")).toBeChecked();
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "None", exact: true }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(format("JPEG")).toBeChecked(); // As the last time.
+  await expect(note).toBeInViewport({ ratio: 1 });
+  await format("PNG").click();
+  await expect(note).toBeHidden();
+  await dialog.getByRole("radio", { name: "Quick share" }).click();
+  await expect(format("PNG")).toBeChecked();
+  await format("JPEG").click();
+  await expect(note).toBeVisible();
+});
+
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();

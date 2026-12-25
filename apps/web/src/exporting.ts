@@ -171,13 +171,16 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     current = saving;
     onPicture();
   };
-  const useFormatForScale = () => {
+  const isSeeThrough = () => {
     const background = collage.picture()?.collage.background;
-    const isSeeThrough = background !== undefined && "kind" in background && background.kind === "transparent";
-    format.value = isForMessages() ? chosenFormats.message ?? (isSeeThrough ? "png" : "jpeg") : chosenFormats.other;
+    return background !== undefined && "kind" in background && background.kind === "transparent";
+  };
+  const useFormatForScale = () => {
+    format.value = isForMessages() ? chosenFormats.message ?? (isSeeThrough() ? "png" : "jpeg") : chosenFormats.other;
     showForFormat();
   };
   const showForFormat = () => {
+    element("jpeg-note").textContent = format.value === "jpeg" && isSeeThrough() ? "A JPEG can’t be see-through, so the background turns white." : "";
     element("jpeg-credit").hidden = format.value !== "jpeg";
     element("share-picture").hidden = !canShare(pictureFile("collage", format.value as PictureFormat, ["x"]));
   };
