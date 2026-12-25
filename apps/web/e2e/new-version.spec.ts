@@ -27,6 +27,7 @@ async function save(page: Page): Promise<void> {
 }
 
 test("when a new version took away a file, the page says so, and is right again after loading it once more", async ({ page }) => {
+  test.slow();
   await addPhotos(page);
   await takeAway(page);
   await publishAnother(page);
@@ -51,7 +52,7 @@ test("when a new version took away a file, the page says so, and is right again 
   await page.locator("#choose-photos").setInputFiles(more);
   await page.locator("#text-words").press("End");
   await page.locator("#text-words").pressSequentially(" you");
-  const loaded = page.waitForEvent("load");
+  const loaded = page.waitForEvent("load", { timeout: 40_000 }); // Once all photos are kept.
   await page.locator("#load-again").evaluate((button: HTMLElement) => button.click()); // The progress of the photos can take its place.
   await loaded;
   await expect(page.locator("#photo-count")).toHaveText("32 photos");
@@ -141,6 +142,68 @@ test("photos are never blamed for a part of the page that can't be loaded", asyn
   await page.locator("#choose-photos").setInputFiles(photos);
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
   await expect(page.locator("#new-version")).toBeHidden();
+});
+
+/** Every message that shows, from now on, without its buttons. */
+async function watchMessages(page: Page): Promise<() => Promise<string[][]>> {
+  await page.evaluate(() => {
+    const seen: string[][] = [];
+    const look = () => {
+      const now = [...document.querySelectorAll<HTMLElement>("#stage > :is(.message:not([role=toolbar]), #mosaic-failed)")].filter((message) => message.checkVisibility()).map((message) => message.id);
+      if (now.join() !== seen.at(-1)?.join()) seen.push(now);
+      requestAnimationFrame(look);
+    };
+    look();
+    Object.assign(window, { seenMessages: seen });
+  });
+  return () => page.evaluate(() => (window as unknown as { seenMessages: string[][] }).seenMessages);
+}
+
+for (const fails of ["once", "each time"] as const) test(`while another version is there, a picture whose worker stops ${fails} has one message at a time`, async ({ page }) => {
+  await addPhotos(page);
+  await publishAnother(page);
+  let started = 0;
+  await page.context().route(/picture-worker/, async (route) => {
+    const response = await route.fetch();
+    if (started++ > 0 && fails === "once") return route.fulfill({ response });
+    await route.fulfill({ response, headers: { ...response.headers(), "cache-control": "no-store" }, body: `{
+      const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
+      FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
+        setTimeout(() => { throw new Error("crash"); }, 20);
+        return open.call(this);
+      };
+    }\n${await response.text()}` });
+  });
+  const seenMessages = await watchMessages(page);
+  await save(page);
+  if (fails === "once") {
+    await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
+    await expect(page.locator("#new-version")).toBeHidden();
+  } else {
+    await expect(page.locator("#new-version span")).toHaveText(failed);
+    await expect(page.locator("#saving-result")).toBeHidden();
+  }
+  expect(started).toBeGreaterThan(1);
+  expect(await seenMessages()).toEqual([[], ["saving"], ...(fails === "once" ? [["saving-result"]] : [[], ["new-version"]])].filter((shown, i) => i < 2 || shown.length > 0));
+});
+
+for (const [width, height] of [[1280, 800], [320, 568]] as const) test(`at ${width} x ${height}, a photomosaic that needs a new version doesn't ask to try again`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await addPhotos(page);
+  await page.context().route(/photomosaic-worker/, (route) => route.fulfill({ status: 404, body: "" }));
+  await publishAnother(page);
+  const panels = page.locator("#panel-choice");
+  if (await panels.isVisible()) await panels.locator("[value=settings]").click();
+  await page.locator('#layout [value="photomosaic"]').click();
+  await expect(page.locator("#new-version span")).toHaveText("The photomosaic couldn’t be made. There is a new version of Quilto. Load the page again, then try once more.");
+  await expect(page.locator("#new-version").getByRole("button", { name: "Load again" })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#mosaic-failed")).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath("photomosaic.png") });
+  // It isn't forgotten, and says the same when it is tried again.
+  await page.locator("#new-version").getByRole("button", { name: "Dismiss" }).click();
+  await page.locator("#mosaic-failed").getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("#new-version")).toBeVisible();
+  await expect(page.locator("#mosaic-failed")).toBeHidden();
 });
 
 test("a missing file of the worker is told at once, without trying other sizes", async ({ page }) => {

@@ -1769,6 +1769,7 @@ function placeAll(): void {
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
   if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (hasFailed ? PHOTOMOSAIC_FAILED : "The photomosaic is ready"), news].filter(Boolean).join(". "));
+  if (isReady && hasFailed) void hasNewVersion().then((isNew) => isNew && tellNewVersion("The photomosaic couldn’t be made."));
   keepFocus(showScreen);
 }
 
