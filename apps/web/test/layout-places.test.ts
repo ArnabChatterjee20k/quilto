@@ -156,6 +156,18 @@ describe("layout places", () => {
       expect(placed().placements).toEqual(older);
     });
 
+    it("is arranged anew when only the room at the other edge changes", async () => {
+      const details: CollageText = { ...title, id: "details", words: "12 June", titleAt: "bottom" };
+      const invitation: CollageChoices = { ...titled, texts: [title, details] };
+      const { titleRoom } = createLayoutPlaces().toKeep(inPlaces(invitation), invitation)!;
+      const kept: KeptPlaces = { ...olderPlaces, titleRoom: titleRoom! };
+      const { opened, placed } = await openAgain(invitation, kept);
+      expect(placed().placements).toEqual(older);
+      expect(opened.toKeep(inPlaces(invitation), invitation)).toEqual(kept);
+      for (const texts of [[title], [title, { ...details, words: "12 June\nGarden house" }]]) expect(placed({ ...invitation, texts })).toEqual(today({ ...invitation, texts }));
+      expect(placed().placements).toEqual(older);
+    });
+
     it("opens several large photos the same from older rules, until another one becomes large", async () => {
       const photos = Array.from({ length: 12 }, (_, i): Photo => ({ id: `photo-${i}`, width: 900 + ((i * 7) % 5) * 250, height: 1200 }));
       const ids = photos.map(({ id }) => id);

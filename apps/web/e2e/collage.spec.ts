@@ -1885,6 +1885,24 @@ test("Escape lets go of a photo from a slider too, and focus goes to the collage
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
 });
 
+test("Escape on a button of a photo gives the focus to the collage before the next picture is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  // As on a busy device. The browser takes the focus from a hidden button by itself.
+  await page.evaluate(() => {
+    const draw = requestAnimationFrame;
+    window.requestAnimationFrame = (run) => setTimeout(() => draw(run), 1000) as unknown as number;
+  });
+  await page.getByRole("button", { name: "Lock place" }).press("Escape");
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.keyboard.press("Enter"); // The next key counts.
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+});
+
 test("a small copy of a dragged photo travels with the pointer", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");

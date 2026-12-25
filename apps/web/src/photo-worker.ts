@@ -2,6 +2,7 @@ import type { Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { SharperCopy } from "@quilto/renderer";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
+import { untilFilesCanBeRead } from "./file-reading.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
 import { drawShrunk, SHRINKING } from "./picture-shrinking.ts";
@@ -26,14 +27,18 @@ export type DecodedPhoto =
   | { readonly photoId: string; readonly bitmap: null; /** This program itself couldn't be loaded, so nothing is known about the file. */ readonly isUntried?: true };
 
 /** One that is made now comes a little after the thumbnail, so that doesn't wait for it. */
-export interface SmallCopy extends KeptCopy {
+export interface SmallCopy extends Omit<KeptCopy, "small"> {
   readonly photoId: string;
+  /** Undefined when it couldn't be made. Then the original has to do. */
+  readonly small: Uint8Array<ArrayBuffer> | undefined;
   readonly sample: Thumbnail;
   /** A larger copy, to find faces in. Compressed, because the copies of many photos can wait for their turn. Undefined when only the original has more pixels. */
   readonly facePicture: Blob | undefined;
   /** It was not made now. */
   readonly wasKept: boolean;
 }
+
+const ENCODE_TRIES = 3;
 
 /**
  * WebKit on Linux sends a whole decoded photo to the graphics card and back to shrink it, so there it is shrunk while it is
@@ -61,9 +66,21 @@ async function makeAnew(request: PhotoRequest): Promise<void> {
   canvas.getContext("2d", { willReadFrequently: true })!.drawImage(bitmap, 0, 0); // Encoding reads it.
   postMessage(decoded, { transfer: [bitmap] });
   const isOpaque = sample.pixels.every((value, i) => i % 4 !== 3 || value === 255);
-  const small = await canvas.convertToBlob(isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+  const small = await encoded(canvas, isOpaque ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
   const facePicture = await larger.convertToBlob({ type: "image/jpeg", quality: 0.9 }).catch(() => undefined);
-  postMessage({ photoId, small: new Uint8Array(await small.arrayBuffer()), width, height, sample, facePicture, wasKept: false } satisfies SmallCopy);
+  postMessage({ photoId, small, width, height, sample, facePicture, wasKept: false } satisfies SmallCopy);
+}
+
+async function encoded(canvas: OffscreenCanvas, options: ImageEncodeOptions): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  for (let i = 0; i < ENCODE_TRIES; i++) {
+    try {
+      return new Uint8Array(await (await canvas.convertToBlob(options)).arrayBuffer());
+    } catch (error) {
+      console.warn("The small copy can’t be made:", error);
+      await untilFilesCanBeRead(); // Not while the page is about to go (#934).
+    }
+  }
+  return undefined;
 }
 
 /** Along with a thumbnail comes the larger copy that it was made from. */

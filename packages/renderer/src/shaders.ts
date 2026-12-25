@@ -45,9 +45,13 @@ flat out vec2 shadowPx; // deviation and distance; a deviation below 0 draws the
 #endif
 #ifdef ADJUSTED
 layout(location = 8) in vec4 adjustmentOfPhoto;
-layout(location = 9) in float fadeOfPhoto;
+layout(location = 9) in vec4 fadeAndMoreOfPhoto;
+layout(location = 12) in vec4 toningOfPhoto; // tint and warmth of what is dark, and of what is light
+layout(location = 13) in float deepBluesOfPhoto;
 flat out vec4 adjustment;
-flat out float fade;
+flat out vec4 fadeAndMore;
+flat out vec4 toning;
+flat out float deepBlues;
 #endif
 #ifdef TINTED
 layout(location = 10) in vec3 multiplyOfTile;
@@ -145,7 +149,10 @@ void main() {
   chunk = int(chunkAndLayer.x);
 #ifdef ADJUSTED
   adjustment = vec4(adjustmentOfPhoto.x, pow(1.7, adjustmentOfPhoto.y), adjustmentOfPhoto.zw);
-  fade = adjustmentOfPhoto == vec4(0) && fadeOfPhoto == 0.0 ? -1.0 : fadeOfPhoto;
+  fadeAndMore = fadeAndMoreOfPhoto;
+  toning = toningOfPhoto.yyww * vec4(0.12, 0.37, 0.12, 0.37) + toningOfPhoto.xxzz * vec4(0.3, -0.1, 0.3, -0.1);
+  deepBlues = deepBluesOfPhoto;
+  if (adjustmentOfPhoto == vec4(0) && fadeAndMore == vec4(0) && toningOfPhoto == vec4(0) && deepBlues == 0.0) fadeAndMore.x = -1.0;
 #endif
   layer = chunkAndLayer.y;
 #ifdef TINTED
