@@ -35,6 +35,7 @@ import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { listenForNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
@@ -771,6 +772,16 @@ for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]]
 });
 element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
+listenForNewVersion(() => {
+  element("new-version").hidden = false;
+  announce(element("new-version").querySelector("span")!.textContent!);
+});
+element("load-again").addEventListener("click", () => void leave(() => {
+  isLeaving = true; // The person was asked already.
+  askBeforeLosing();
+  location.reload();
+}));
+element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (element("new-version").hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));

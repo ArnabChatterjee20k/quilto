@@ -1574,7 +1574,8 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 
 /* One at a time. These last, so they wait. */
 #stage:has(#photo-round:not([hidden])) :is(#added-twice, #kept-note, #everybody-note),
-#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room):not([hidden])) #everybody-note,
+#stage:has(:is(#import-progress, #skipped, #added-twice, #kept-note, #without-room, #new-version):not([hidden])) #everybody-note,
+#stage:has(#new-version:not([hidden])) :is(#kept-note, #without-room),
 #stage:has(#skipped[data-is-new]:not([hidden])) #photo-round,
 #stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(:is(#import-progress, #skipped):not([hidden])) #photo-round,
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
@@ -1590,7 +1591,8 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 }
 
 /* The other messages are about something that just happened. */
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room,
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice):not([hidden])) #new-version {
   display: none;
 }
 

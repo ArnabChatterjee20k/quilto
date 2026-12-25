@@ -13,6 +13,7 @@ let decoding: { name: string; kept: PhotoRequest["kept"]; answer(sample?: Thumbn
 let leavingPage: EventTarget;
 
 class FakeWorker {
+  addEventListener() {}
   onmessage?: (event: { data: DecodedPhoto | SmallCopy }) => void;
   onerror?: () => void;
   terminate() {}
