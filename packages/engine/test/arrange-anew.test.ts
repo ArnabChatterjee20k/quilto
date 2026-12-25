@@ -100,6 +100,22 @@ it("leaves every photo at least half of what was in sight of it, or gives nothin
   expect(filled).toBeGreaterThan(20);
 });
 
+it("leaves a photo at its height on the way back when it was only moved sideways meanwhile, and all others where they were", () => {
+  for (const layout of [undefined, { kind: "scatter" }, { kind: "mosaic", seed: 3 }] as const)
+    for (const count of [4, 8, 20])
+      for (let i = 0; i < count; i++) {
+        const id = `${i}`;
+        const [upright, wide] = [laidOut(count, story, layout), laidOut(count, banner, layout)];
+        const low = changed(upright, id, () => ({ x: 40, y: story.height / 2 - 20 }));
+        const there = arrangedAnew(low, upright, wide);
+        if (!there) continue;
+        const back = arrangedAnew(changed(there, id, ({ x }) => ({ x: x + 25 })), there, low, true)!;
+        const label = `photo ${id} of ${count}, ${layout?.kind ?? "rows"}`;
+        expect(tileOf(back, id).y, label).toBe(tileOf(low, id).y);
+        expect(back.tiles.filter(({ photoId }) => photoId !== id), label).toEqual(low.tiles.filter(({ photoId }) => photoId !== id));
+      }
+});
+
 it("gives nothing when most photos were moved, or the layout has others", () => {
   const [before, after] = [laidOut(6, square), laidOut(6, story)];
   const moved = (ids: readonly string[]) => ids.reduce((arrangement, id) => changed(arrangement, id, ({ x }) => ({ x: x + 40 })), before);

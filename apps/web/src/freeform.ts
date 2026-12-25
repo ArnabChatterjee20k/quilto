@@ -18,6 +18,8 @@ const KEY_STEP = 0.01;
 const FILLS = 0.78;
 /** With more photos, arranging them anew takes longer than the page may be busy at once. */
 const MOST_ANEW = 200;
+/** How many sizes back it is known what an arrangement was made from. */
+const MOST_REMEMBERED = 8;
 
 /** The collage as it is now. */
 export interface ArrangedCollage {
@@ -123,6 +125,13 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
 
   /** By what was arranged anew for another size, what it was made from. */
   const firsts = new WeakMap<Arrangement, Arrangement>();
+  /** The last ones of these, the newest first. After a change by hand, an arrangement is found by what is still the same. */
+  let lastAnew: readonly Arrangement[] = [];
+  function noteAnew(anew: Arrangement, first: Arrangement): Arrangement {
+    firsts.set(anew, first);
+    lastAnew = [anew, ...lastAnew].slice(0, MOST_REMEMBERED);
+    return anew;
+  }
   const firstOf = (arrangement: Arrangement | null) => (arrangement && firsts.get(arrangement)) ?? arrangement;
 
   const arrangementNow = () => handMade() ?? fromLayout();
@@ -164,13 +173,22 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       if (!first || !before.isFreeform) return before.arrangement;
       const { width, height } = first;
       const canvas = canvasOf(after.size);
-      const shapes = (width * canvas.height) / (height * canvas.width);
-      if (first.tiles.length > MOST_ANEW || Math.min(shapes, 1 / shapes) >= FILLS) return first;
+      const fills = (arrangement: Arrangement) => {
+        const shapes = (arrangement.width * canvas.height) / (arrangement.height * canvas.width);
+        return Math.min(shapes, 1 / shapes) >= FILLS;
+      };
+      if (first.tiles.length > MOST_ANEW || fills(first)) return first;
+      // Back in the shape that this was made from, only what was changed since then is another.
+      if (first === before.arrangement) for (const anew of lastAnew) {
+        const source = firsts.get(anew)!;
+        if (anew.width !== width || anew.height !== height || !fills(source)) continue;
+        const back = arrangedAnew(first, anew, source, true);
+        if (back) return noteAnew(back, first);
+      }
       const photos = now.photosOf(after);
       const inFirst = layOut({ ...before, size: { width, height, unit: "px" }, arrangement: null }, photos);
       const anew = arrangedAnew(first, inFirst, layOut({ ...after, arrangement: null }, photos));
-      if (anew) firsts.set(anew, first);
-      return anew ?? first;
+      return anew ? noteAnew(anew, first) : first;
     },
     firstOf,
     get kept() {

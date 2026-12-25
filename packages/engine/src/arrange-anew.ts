@@ -18,8 +18,12 @@ const GOLDEN = (Math.sqrt(5) - 1) / 2;
  * done again. A photo goes to the one that it was put next to, or on, and one that would lose much of what was in sight of it comes to the front. `before` and `after` are what the layout alone gives, for the
  * arrangement's own canvas and for the other one. Null when most photos were moved, because then only the whole
  * of them makes sense, or when some would still lose that.
+ *
+ * It is also the way back: `before` is then what this function made of `after`, and `arrangement` that with some changes. A photo that
+ * was moved in one direction only is in the other one where it was in `after`, none has to show more than there, and what covers what is
+ * as it was there unless that was changed since.
  */
-export function arrangedAnew(arrangement: Arrangement, before: Arrangement, after: Arrangement): Arrangement | null {
+export function arrangedAnew(arrangement: Arrangement, before: Arrangement, after: Arrangement, isWayBack = false): Arrangement | null {
   const slots = new Map(before.tiles.map((tile) => [tile.photoId, { before: tile, after: tile }]));
   for (const tile of after.tiles) {
     const slot = slots.get(tile.photoId);
@@ -33,6 +37,7 @@ export function arrangedAnew(arrangement: Arrangement, before: Arrangement, afte
 
   const placed = tiles.map((tile): Tile => {
     const own = slots.get(tile.photoId)!;
+    const stays = (axis: "x" | "y") => isWayBack && Math.abs(tile[axis] - own.before[axis]) < SAME;
     if (isUntouched(tile)) return { ...own.after, locked: tile.locked };
     let near = own;
     for (const slot of slots.values()) if (distance(tile, slot.before) < distance(tile, near.before)) near = slot;
@@ -42,14 +47,20 @@ export function arrangedAnew(arrangement: Arrangement, before: Arrangement, afte
     const [wider, higher] = isSameSize(tile, near.before) ? [across, down] : [even, even];
     return {
       ...tile,
-      x: clamp(near.after.x + (tile.x - near.before.x) * across, -after.width / 2, after.width / 2),
-      y: clamp(near.after.y + (tile.y - near.before.y) * down, -after.height / 2, after.height / 2),
+      x: stays("x") ? own.after.x : clamp(near.after.x + (tile.x - near.before.x) * across, -after.width / 2, after.width / 2),
+      y: stays("y") ? own.after.y : clamp(near.after.y + (tile.y - near.before.y) * down, -after.height / 2, after.height / 2),
       width: tile.width * wider, height: tile.height * higher,
       angle: [near, own].find((slot) => Math.abs(slot.before.angle - tile.angle) < SAME_ANGLE)?.after.angle ?? tile.angle,
     };
   });
+  // On the way back, one that only had to come to the front for the other shape goes where it was.
+  if (isWayBack && tiles.every(({ photoId }, i) => photoId === before.tiles[i]!.photoId)) {
+    const order = new Map(after.tiles.map(({ photoId }, i) => [photoId, i]));
+    placed.sort((one, other) => order.get(one.photoId)! - order.get(other.photoId)!);
+  }
   let anew: Arrangement = { ...after, tiles: placed };
   const partsBefore = partsInSight({ ...arrangement, tiles });
+  if (isWayBack) for (const [id, part] of partsInSight(after)) partsBefore.set(id, Math.min(part, partsBefore.get(id)!));
   for (let round = 0; round <= MOST_ROUNDS; round++) {
     const parts = partsInSight(anew);
     const isLost = ({ photoId }: Tile) => parts.get(photoId)! < partsBefore.get(photoId)! * STILL_IN_SIGHT;
