@@ -76,6 +76,30 @@ test("a collage whose last photo is removed right before a reload is gone", asyn
   await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(0);
 });
 
+test("a photo that is replaced right before leaving stays when the new one isn't stored", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    const opening = indexedDB.open("quilto");
+    opening.onsuccess = () => {
+      const asked = opening.result.transaction("collages").objectStore("collages").getAll();
+      asked.onsuccess = () => {
+        opening.result.close();
+        const { data } = asked.result[0] as { data: Uint8Array<ArrayBuffer> };
+        const { choices, photoNames } = JSON.parse(new TextDecoder().decode(data)) as { choices: { photoIds: string[] }; photoNames: string[] };
+        choices.photoIds[0] = "photo-that-isnt-stored";
+        localStorage.setItem(`left-choices-${sessionStorage.getItem("collage")}`, JSON.stringify({ changedAt: Date.now() + 1000, choices, photoNames }));
+        resolve();
+      };
+    };
+  }));
+  await page.reload();
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
+  expect(await notes(page)).toBe(0);
+});
+
 test("what is noted right before leaving never removes a photo when it is old, broken or about another collage", async ({ page }) => {
   await choose(page, 3);
   await kept(page, 3);

@@ -182,6 +182,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     // The photos can take much longer, and before that the tab may go to the background or be closed (#732).
     if (state.kind === "kept" || (state.kind === "keeping" && state.canBeOpened)) noteOpenIfLast();
     if (state.kind === "empty") forgetPhotosOf(collageId);
+    if (IS_WEBKIT && state.kind === "not kept") forgetLeftChoices(ownId); // It says so, and what is stored stays as it is.
     onState(news);
   }
 
@@ -211,10 +212,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   /**
    * What WebKit begins to write to the database while the page goes is never there afterwards (#779). So what isn't stored by now is
-   * noted where it is written at once, and the next start stores it.
+   * noted where it is written at once, and the next start stores it. Not on a full disk, where the page says that it isn't kept.
    */
   function noteWhatIsLeft(): void {
-    if (IS_WEBKIT && sent && !areSentStored && !hasGivenUp && !isLettingGo && ownId) noteLeftChoices(ownId, sent);
+    if (IS_WEBKIT && sent && !areSentStored && state.kind !== "not kept" && !hasGivenUp && !isLettingGo && ownId) noteLeftChoices(ownId, sent);
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
