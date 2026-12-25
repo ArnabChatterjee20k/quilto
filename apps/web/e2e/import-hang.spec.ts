@@ -48,8 +48,46 @@ for (let round = 0; round < 8; round++)
     const context = await playwright[browserName].launchPersistentContext(folder, { baseURL: baseURL! });
     const page = await context.newPage();
     page.on("dialog", (dialog) => void dialog.accept());
-    const say = (text: string) => console.log(`IMPORT ${round} ${text}`);
+    const say = (text: string) => console.log(`IMPORT ${round} ${round % 4 ? "frame" : "worker"} ${text}`);
     const add = (count: number, from: number) => generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${from + i}.jpg`, width: 600, height: 700, color: ["#c03030", "#30a050", "#3060d0"][i % 3]!, topColor: `#${(0x100000 + (from + i) * 4099).toString(16)}` })));
+    // The same script in a frame of the page instead of a worker.
+    if (round % 4 !== 0) await page.addInitScript(() => {
+      if (window !== top) return;
+      const Old = Worker;
+      window.Worker = class {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          if (!String(url).includes("keeping")) return new Old(url, options) as never;
+          const target = new EventTarget() as any;
+          const frame = document.createElement("iframe");
+          frame.hidden = true;
+          frame.srcdoc = "<!doctype html><title>keeping</title>";
+          const waiting: unknown[] = [];
+          let isReady = false;
+          const give = (data: unknown) => frame.contentWindow!.dispatchEvent(new (frame.contentWindow as any).MessageEvent("message", { data }));
+          target.postMessage = (data: unknown) => { const copy = structuredClone(data); isReady ? setTimeout(() => give(copy)) : waiting.push(copy); };
+          target.terminate = () => frame.remove();
+          target.addEventListener("message", (event: MessageEvent) => target.onmessage?.(event));
+          target.addEventListener("error", (event: Event) => target.onerror?.(event));
+          frame.addEventListener("load", () => {
+            const inside = frame.contentWindow as any;
+            inside.postMessage = (data: unknown, options?: StructuredSerializeOptions) => {
+              const copy = structuredClone(data, options);
+              setTimeout(() => target.dispatchEvent(new MessageEvent("message", { data: copy })));
+            };
+            const script = inside.document.createElement("script");
+            script.type = "module";
+            script.src = String(new URL(url, location.href));
+            script.onload = () => { isReady = true; waiting.splice(0).forEach(give); };
+            script.onerror = () => console.log("FRAME failed");
+            inside.document.head.append(script);
+          }, { once: true });
+          document.documentElement.append(frame);
+          return target;
+        }
+      } as never;
+    });
+    page.on("console", (message) => /FRAME|rror/.test(message.text()) && say(message.text().slice(0, 200)));
+    page.on("pageerror", (error) => say(`error ${error.message.slice(0, 200)}`));
     await page.goto("/");
     await page.locator("#choose-photos").setInputFiles(await add(3, 0));
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
