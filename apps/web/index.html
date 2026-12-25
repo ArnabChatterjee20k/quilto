@@ -948,6 +948,10 @@
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
+            <div class="row" id="text-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
+            </div>
           </div>
           <button type="button" id="add-title">Add title</button>
           <button type="button" id="add-text">Add text</button>
@@ -978,9 +982,9 @@
               <label><ui-checkbox id="sticker-edge"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>White edge</label>
               <button type="button" id="mirror-sticker" aria-pressed="false">Mirror</button>
             </div>
-            <div class="row">
-              <button type="button" id="sticker-to-front">To front</button>
-              <button type="button" id="sticker-to-back">To back</button>
+            <div class="row" id="sticker-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
             </div>
             <ui-slider id="sticker-size" min="2" max="60" step="0.5" default-value="20">
               <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>

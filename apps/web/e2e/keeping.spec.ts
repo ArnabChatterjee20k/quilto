@@ -888,11 +888,21 @@ test("the list shows a small picture of the whole collage, never with a photo th
   }
 });
 
-test("a collage is called by its first text, or by its title", async ({ page }) => {
+test("a collage is called by its largest text, whichever is in front, or by its title", async ({ page }) => {
   await choose(page, await photos(page, 1));
   await section(page, "Text");
   await page.locator("#add-text").click();
   await page.keyboard.type("Our year\n2026");
+  await page.locator("#new-collage").click();
+  await expect(page.locator("#kept-collages strong")).toHaveText("Our year 2026");
+  await page.locator(".kept-collage").click();
+  await expectPhotos(page, 1);
+  await section(page, "Text");
+  await page.locator("#add-text").click();
+  await page.keyboard.type("Anna");
+  await page.locator("#text-size").getByRole("slider").focus();
+  await page.keyboard.press("Home");
+  await page.locator("#text-pile [data-to=back]").click();
   await page.locator("#new-collage").click();
   await expect(page.locator("#kept-collages strong")).toHaveText("Our year 2026");
   await page.locator(".kept-collage").click();
