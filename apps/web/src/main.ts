@@ -243,6 +243,7 @@ const preparation = createGraphicsPreparation([
   () => renderer.prepareSharperCopies(),
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
+  () => renderer.prepareBlur(), // For the collage itself. The first preset with a blurred background would take a second.
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
