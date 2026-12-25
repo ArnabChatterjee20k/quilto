@@ -4,6 +4,7 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 const numbers = new Intl.NumberFormat("en");
 /** Writing a change takes a moment. Only what takes longer is worth saying. */
 const SAY_KEEPING_AFTER_MS = 1000;
+const KEPT_MESSAGE_MS = 6000;
 
 /** Says whether the collage is kept on this device, and what came back when it was opened. */
 export interface KeepingNotes {
@@ -18,6 +19,8 @@ export interface KeepingNotes {
   showFailed(otherCount: number, problem: string): string;
   /** Photos of the last collage that stay stored but can't be shown now. Returns what to announce. */
   showUnreadable(names: readonly string[]): string;
+  /** Photos that were only in this window are kept at last. It goes by itself, unless it also offers the last collage. Returns what to announce. */
+  showKept(): string;
   /** A message about photos goes with them, and comes back with them. */
   follow(hasPhotos: boolean): void;
   hideOpened(): void;
@@ -120,6 +123,20 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       openLast = open;
       openButton.hidden = false;
       return text;
+    },
+    showKept() {
+      const text = element("kept-note-text");
+      if (openLast && !note.hidden) return (text.textContent = "Your photos are kept. Your last collage can be opened now.");
+      const words = "Your photos are kept now.";
+      say(words);
+      const hideSoon = () => setTimeout(() => {
+        if (text.textContent !== words) return; // Another message took its place.
+        putAside = "";
+        keepFocus(() => (note.hidden = true));
+      }, KEPT_MESSAGE_MS);
+      if (document.hidden) document.addEventListener("visibilitychange", hideSoon, { once: true });
+      else hideSoon();
+      return words;
     },
     showCompleted(count, incomplete) {
       isAboutOpening = true;

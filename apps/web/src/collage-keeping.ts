@@ -17,6 +17,8 @@ const IS_WEBKIT = navigator.vendor.startsWith("Apple");
 const WANTED_ID = "collage";
 /** The collage that was open last, in any tab. The next visit opens it. */
 const LAST_OPEN_ID = "last-open-collage";
+/** The same one, as long as it has photos. Only a message needs it. */
+const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
 
 declare global {
   interface Window {
@@ -99,7 +101,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let lastChangeAt = -Infinity;
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
-  /** Until the worker tells the next id, thumbnails are of the collage that was left. The photos of both can have the same ids. */
+  /** Until the worker tells the next id, thumbnails and states are of the collage that was left. The photos of both can have the same ids. */
   let isLettingGo = false;
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
@@ -113,7 +115,20 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function show(news: KeepingState): void {
     state = news;
     if (state.kind === "kept" && document.visibilityState === "visible") noteOpen(); // Not while it only finishes in the background.
+    if (state.kind === "empty") forgetPhotosOf(collageId);
     onState(news);
+  }
+
+  function notePhotosOf(id: string): void {
+    try {
+      localStorage.setItem(LAST_WITH_PHOTOS_ID, id);
+    } catch {}
+  }
+
+  function forgetPhotosOf(id: string): void {
+    try {
+      if (localStorage.getItem(LAST_WITH_PHOTOS_ID) === id) localStorage.removeItem(LAST_WITH_PHOTOS_ID);
+    } catch {}
   }
 
   function write(): void {
@@ -169,6 +184,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     try {
       localStorage.setItem(LAST_OPEN_ID, collageId);
     } catch {} // Turned off. Then the next visit opens the collage that was changed last.
+    if (written?.photoIds.length) notePhotosOf(collageId);
   }
 
   return {
@@ -183,7 +199,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       };
       const wait = () => {
         goOnWithout(true);
-        const waiting = { wasUsed: lastOpenId !== undefined, quittingHelps: IS_WEBKIT && !window.smallCopies }; // The desktop app is no browser.
+        const waiting = { wasUsed: hasPhotosComing, quittingHelps: IS_WEBKIT && !window.smallCopies }; // The desktop app is no browser.
         show({ kind: "not kept", waiting: { ...waiting, isLong: false } });
         setTimeout(() => canStillAnswer && show({ kind: "not kept", waiting: { ...waiting, isLong: true } }), LONG_WAIT_MS);
         resolve({ ...nothing, hasFailed: true, isStillOpening: true });
@@ -236,14 +252,17 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
         else if ("settled" in data) onKept();
         else if ("isReadyToClose" in data) onReadyToClose();
-        else show(data.state);
+        else if (!isLettingGo) show(data.state);
       };
       worker.onerror = breakDown;
       let wantedId: string | undefined;
       let lastOpenId: string | undefined;
+      let hasPhotosComing = false;
       try {
         wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
         lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
+        const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
+        hasPhotosComing = withPhotosId !== null && withPhotosId === (wantedId ?? lastOpenId);
       } catch {}
       ask({ task: "open", wantedId, lastOpenId, asksForRoom: window.roomToKeep !== undefined });
     }),
@@ -280,7 +299,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       return !hasGivenUp;
     },
     listOthers: () => ask({ task: "list other collages" }),
-    deleteOther: (other) => ask({ task: "delete other collage", other }),
+    deleteOther(other) {
+      forgetPhotosOf(other.id);
+      ask({ task: "delete other collage", other });
+    },
     bringBackOther: (id) => ask({ task: "bring back other collage", id }),
     startAnew() {
       write();
@@ -292,8 +314,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     },
     // One wait for all who ask, or they would take each other's answers.
     whenKept: (isMoreComing) => (untilKept ??= waitUntilKept(isMoreComing).finally(() => (untilKept = undefined))),
-    leaveFor(id = crypto.randomUUID()) {
-      rememberId(id);
+    leaveFor(otherId) {
+      if (otherId) notePhotosOf(otherId);
+      written = undefined; // What is noted now is the next one.
+      rememberId(otherId ?? crypto.randomUUID());
       noteOpen(true);
       location.reload();
     },
