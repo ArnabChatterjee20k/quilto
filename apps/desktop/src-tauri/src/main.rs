@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod closing;
+mod collage_file;
 #[cfg(target_os = "linux")]
 mod linux;
 mod picture_file;
@@ -12,16 +13,31 @@ use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The first, so that a second start ends before it does anything else.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        if let Some(path) = collage_file::among(arguments, folder.as_ref()) {
+            collage_file::give(app, &path);
+        }
+    }));
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(closing::Questions::default())
         .manage(picture_file::OpenPicture::default())
+        .manage(collage_file::GivenFile::default())
         .manage(small_copies::SmallCopies::default())
         .invoke_handler(tauri::generate_handler![
             picture_file::choose_picture_file,
             picture_file::write_picture,
             picture_file::finish_picture,
             picture_file::discard_picture,
+            collage_file::take_collage_file,
+            collage_file::read_collage_file,
             room::room_to_keep,
             small_copies::read_small_copy,
             small_copies::keep_small_copy,
@@ -29,6 +45,9 @@ fn main() {
             small_copies::remove_small_copies
         ])
         .setup(|app| {
+            if let Some(path) = collage_file::among(std::env::args_os(), &std::env::current_dir().unwrap_or_default()) {
+                collage_file::give(app.handle(), &path);
+            }
             let security = &app.config().app.security;
             let rules = HeaderValue::from_str(&security.csp.as_ref().ok_or("no rules for the page")?.to_string())?;
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -58,6 +77,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Quilto could not open its window")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Opened { urls } = &event
+                && let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok())
+            {
+                collage_file::give(app, &path);
+            }
             if let RunEvent::Exit = event {
                 app.state::<picture_file::OpenPicture>().discard_any();
             }

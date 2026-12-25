@@ -16,6 +16,7 @@ import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
+import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
 import { photosCuttingFaces } from "./cut-faces.ts";
@@ -91,7 +92,7 @@ declare global {
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
-const progress = document.querySelector("ui-progress")!;
+const progress = document.querySelector<HTMLElementTagNameMap["ui-progress"]>("#import-progress")!;
 const skipped = element("skipped");
 /** Several at once, or one in the list of all photos. */
 const removed = element("removed");
@@ -445,6 +446,7 @@ const exporting = createExporting({
   get size() {
     return editing.choices.size;
   },
+  asFile: () => keeping.packed(),
   get graphicsStops() {
     return graphicsStops;
   },
@@ -547,6 +549,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
+  if (window.takeCollageFile && chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
@@ -649,6 +652,10 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
 });
 const comeBack = bringBack();
 window.prepareToClose = prepareToClose;
+const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => {
+  opensCopy = false; // Like with another one from the list.
+  return leave(then);
+}, goTo, announce);
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
@@ -879,7 +886,7 @@ function isMoreComing(): boolean {
 }
 
 function whatIsLost(): string {
-  const picture = exporting.isSaving ? "Your picture is still being saved, and leaving stops that." : "";
+  const picture = exporting.isSaving ? "Your collage is still being saved as a file, and leaving stops that." : "";
   const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
   return [picture, photos].filter(Boolean).join(" ");
 }

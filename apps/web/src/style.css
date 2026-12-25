@@ -369,7 +369,17 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 12px;
 }
 
-#leave-text {
+#collage-file:not([hidden]) {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+
+#collage-file p,
+#leave-text,
+#open-file-text {
   margin: 0;
   color: #b9b7b3;
 }
