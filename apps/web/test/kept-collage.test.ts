@@ -4,7 +4,7 @@ import type { Background, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { KEPT_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { KEPT_FORMAT, NEWEST_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -114,7 +114,7 @@ describe("readCollage", () => {
   });
 
   it("leaves a newer format alone", () => {
-    expect(readCollage({ ...stored, format: KEPT_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
+    expect(readCollage({ ...stored, format: NEWEST_FORMAT + 1 }, pictures)).toEqual({ kind: "newer" });
   });
 
   it("opens a collage from before a choice existed, and ignores choices it doesn't know", () => {
@@ -315,7 +315,12 @@ describe("kept files", () => {
 
   it("gives back what was packed", async () => {
     expect(await unpackCollage(packCollage(stored, false))).toEqual(stored);
-    expect(await unpackCollage(packCollage(stored, true))).toEqual(stored);
+    const asBytes = packCollage(stored, true);
+    expect(await unpackCollage(asBytes)).toEqual({ ...stored, format: 2 });
+    expect(readCollage(await unpackCollage(asBytes), pictures)).toEqual(readCollage(stored, pictures));
+    // The versions that only know files leave everything above 1 alone. Below that, they would take bytes for a damaged collage.
+    expect(asBytes.format).toBeGreaterThan(1);
+    expect(packCollage(stored, false).format).toBe(1);
     expect(await unpackPicture(packPicture(picture))).toEqual(picture);
     const { small: _, ...image } = picture;
     expect(await unpackPicture(packPicture(image))).toEqual(image);
