@@ -613,6 +613,9 @@ test.describe("on a phone", () => {
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(664 - 290);
     }
+    const [, words, done] = (await Promise.all(shown)) as { x: number; y: number; width: number }[];
+    expect(done!.y).toBe(words!.y); // Beside each other over the whole width, so that the collage has more room.
+    expect(done!.x + done!.width - words!.x).toBeGreaterThan(340);
     await page.locator("#stop-typing").tap();
     await openKeyboard(page, 0);
     await expect(page.locator("header")).toBeVisible();

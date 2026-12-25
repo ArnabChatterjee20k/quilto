@@ -2395,11 +2395,11 @@ ui-color-picker-input input {
   gap: 8px;
 }
 
-#text-typing,
 #caption-look > ui-segmented-control {
   margin-bottom: 12px;
 }
 
+#text-typing,
 #caption-typing {
   display: flex;
   align-items: stretch;
