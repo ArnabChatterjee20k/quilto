@@ -1,7 +1,7 @@
 """Presses Enter in the topmost window with a title. Without a window manager, no window gets the keyboard by itself."""
 
 import sys
-from ctypes import CDLL, POINTER, byref, c_char_p, c_int, c_uint, c_ulong, c_void_p
+from ctypes import CDLL, CFUNCTYPE, POINTER, byref, c_char_p, c_int, c_uint, c_ulong, c_void_p
 from time import sleep
 
 ENTER = 0xFF0D
@@ -18,6 +18,9 @@ x11.XKeysymToKeycode.argtypes = [c_void_p, c_ulong]
 x11.XSync.argtypes = [c_void_p, c_int]
 xtest.XTestFakeKeyEvent.argtypes = [c_void_p, c_uint, c_int, c_ulong]
 
+# As in close-window.py.
+ignore = CFUNCTYPE(c_int, c_void_p, c_void_p)(lambda display, error: 0)
+x11.XSetErrorHandler(ignore)
 display = x11.XOpenDisplay(None)
 unused, windows, count = c_ulong(), POINTER(c_ulong)(), c_uint()
 x11.XQueryTree(display, x11.XDefaultRootWindow(display), byref(unused), byref(unused), byref(windows), byref(count))

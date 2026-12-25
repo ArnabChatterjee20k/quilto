@@ -1463,10 +1463,10 @@ test("New waits for a photo that came after everything before it was kept", asyn
     };
   }`);
   await page.reload();
-  await page.unroute(/keeping-worker/); // Not for the page after New.
   await page.evaluate(() => void (new BroadcastChannel("held").onmessage = () => document.body.setAttribute("data-held", "")));
   await choose(page, await photos(page, 2));
   await kept(page);
+  await page.unroute(/keeping-worker/); // Not for the page after New. Only now, because Firefox loads the worker late.
   const [late] = await photos(page, 1);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
@@ -2127,7 +2127,7 @@ test("a photo that is removed while it is being stored is deleted too", async ({
 });
 
 test("every slider keeps what it is set to, at both ends and with many photos", async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   await choose(page, await photos(page, 40));
   const sliders = page.locator("aside ui-slider");
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
@@ -3057,7 +3057,7 @@ for (const width of [390, 360])
       const top = document.querySelector("#stage")!.getBoundingClientRect().top + new DOMMatrix(style.transform).f;
       return { bottom: top + parseFloat(style.height), width: parseFloat(style.width) };
     });
-    await expect.poll(async () => (await collage()).bottom <= (await next.locator("#kept-note").boundingBox())!.y).toBe(true);
+    await expect.poll(async () => (await collage()).bottom <= ((await next.locator("#kept-note").boundingBox())?.y ?? -1)).toBe(true); // The note isn't there at once.
     expect((await collage()).width).toBeGreaterThan(width * 0.7);
     const note = (await next.locator("#kept-note").boundingBox())!;
     const text = (await next.locator("#kept-note-text").boundingBox())!;

@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use tauri::{Manager, WebviewWindow, WindowEvent};
 
+use crate::second_start;
+
 /// The page can be busy for a moment, or not work any more.
 const WAIT_FOR_PAGE: Duration = Duration::from_secs(2);
 
@@ -69,6 +71,7 @@ pub fn ask_before_closing(window: &WebviewWindow) {
             if is_asking.swap(true, Ordering::Relaxed) {
                 return;
             }
+            second_start::app_may_close(window.app_handle());
             let (window, is_asking) = (window.clone(), is_asking.clone());
             thread::spawn(move || {
                 let closes = window.state::<Questions>().ask_to_close(|| {
@@ -77,11 +80,9 @@ pub fn ask_before_closing(window: &WebviewWindow) {
                     lost.contains("nothing") || wants_to_close(&window, lost.contains("picture"))
                 });
                 if closes {
-                    // From now on, starting Quilto opens another window: this one can't take a file any more.
-                    #[cfg(not(target_os = "macos"))]
                     let _ = window.run_on_main_thread({
                         let app = window.app_handle().clone();
-                        move || tauri_plugin_single_instance::destroy(&app)
+                        move || second_start::app_closes(&app)
                     });
                     let _ = window.eval(PREPARE);
                     let start = Instant::now();
@@ -91,6 +92,8 @@ pub fn ask_before_closing(window: &WebviewWindow) {
                         thread::sleep(LOOK_EVERY);
                     }
                     let _ = window.destroy();
+                } else {
+                    second_start::app_stays(window.app_handle());
                 }
                 is_asking.store(false, Ordering::Relaxed);
             });
