@@ -1724,6 +1724,19 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
   }
   expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), "after another size").toBeLessThan(7);
 
+  // Also when the window was so low that nothing was left of the list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const beforeLow = photoNumber(await nameInMiddle(page));
+  await page.setViewportSize({ width: 390, height: 60 });
+  await twoFrames();
+  expect(await list(page).evaluate((element) => element.clientHeight)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  expect(Math.abs(photoNumber(await nameInMiddle(page)) - beforeLow), "after a very low window").toBeLessThan(7);
+
   // At the start, it stays there.
   await list(page).evaluate((element) => element.scrollTo(0, 0));
   for (const [width, height] of [[844, 844], [844, 390], [390, 390], [390, 844]] as const) {
