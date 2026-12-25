@@ -76,7 +76,9 @@ export interface CollageKeeping {
   /** With originals of its own. Only one at a time, and `whenKept` waits for it. */
   copyOther(id: string): Promise<CopiedCollage>;
   /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
-  packed(): Promise<{ readonly file: Blob; readonly incomplete: readonly string[] } | undefined>;
+  packed(): Promise<PackedCollageFile | undefined>;
+  /** What the last collage file has: nothing when there is none, the collage as it is now, or an earlier state of it. */
+  readonly inFile: "nothing" | "this" | "earlier";
   /** Undefined unless the storage hasn't answered yet. Ends when it does, or can't any more. */
   readonly untilAnswered: Promise<void> | undefined;
   /** Looks into a collage file, and gives the id of a kept collage that is the same. `read` gives nothing when it can't, or when it is canceled. */
@@ -102,8 +104,17 @@ export interface CollageKeeping {
   readonly isUnkept: boolean;
 }
 
+/** The collage as a file. `incomplete` are the names of photos that aren't in it in full. */
+export interface PackedCollageFile {
+  readonly file: Blob;
+  readonly incomplete: readonly string[];
+  /** Call it when the file is where the person wanted it. */
+  noteSaved(): void;
+}
+
 /** A collage file, wherever it is. */
 export interface ReadableCollageFile {
+  readonly name: string;
   readonly size: number;
   /** A part of a file that the browser itself can read is a blob. Its bytes then go from file to file without passing through the page. */
   read(start: number, end: number): Promise<ArrayBuffer | Blob | undefined>;
@@ -135,7 +146,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
-  let onPacked = (_packed: Awaited<ReturnType<CollageKeeping["packed"]>>) => {};
+  let onPacked = (_packed: Extract<KeepingNews, { packed: unknown }>["packed"]) => {};
+  /** What the last collage file has. "unknown" when it is an earlier state from another visit. */
+  let choicesInFile: CollageChoices | "unknown" | undefined;
   let onChecked = (_checked: Awaited<ReturnType<CollageKeeping["checkFile"]>>) => {};
   let onKeptFile = (_keptFile: Awaited<ReturnType<CollageKeeping["keepFile"]>>) => {};
   let openFile: ReadableCollageFile | undefined;
@@ -212,9 +225,10 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     } catch {} // Turned off. Then a reload opens the latest collage.
   }
 
-  function noteOpened({ collageId: id, choices }: OpenedCollage): void {
+  function noteOpened({ collageId: id, choices, inFile }: OpenedCollage): void {
     if (id) rememberId(ownId = id);
     written = opened = choices;
+    choicesInFile = inFile === "this" ? choices : inFile === "earlier" ? "unknown" : undefined;
   }
 
   /**
@@ -365,8 +379,20 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     },
     packed() {
       write();
+      const choices = written;
       ask({ task: "pack collage" });
-      return hasGivenUp ? Promise.resolve(undefined) : new Promise((resolve) => (onPacked = resolve));
+      if (hasGivenUp) return Promise.resolve(undefined);
+      return new Promise<Awaited<ReturnType<CollageKeeping["packed"]>>>((resolve) => (onPacked = (packed) => resolve(packed && {
+        ...packed,
+        noteSaved() {
+          if (packed.collageId !== collageId) return;
+          choicesInFile = choices;
+          ask({ task: "note file", changedAt: packed.changedAt });
+        },
+      })));
+    },
+    get inFile() {
+      return choicesInFile === undefined ? "nothing" : choicesInFile === (unwritten ?? written) ? "this" : "earlier";
     },
     get untilAnswered() {
       return canStillAnswer ? answered : undefined;
@@ -386,7 +412,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     removeKeptFile: (id) => ask({ task: "remove kept file", id }),
     startAnew() {
       write();
-      written = opened = undefined;
+      written = opened = choicesInFile = undefined;
       collageId = ""; // What changes before the worker tells the next one doesn't belong to this collage.
       isLettingGo = true;
       ask({ task: "start anew" });

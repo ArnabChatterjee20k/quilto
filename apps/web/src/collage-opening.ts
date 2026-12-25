@@ -16,7 +16,9 @@ declare global {
   }
 }
 
-export const isCollageFile = ({ name }: File) => name.toLowerCase().endsWith(COLLAGE_ENDING);
+const CHECKING = "Quilto checks it first.";
+const ENDING = /\.quilto$/i;
+export const isCollageFile = ({ name }: File) => ENDING.test(name);
 
 /**
  * Opens a collage file: it becomes one of the kept collages, and the page starts again with it. `leave` first makes sure that
@@ -51,14 +53,21 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     show("This file can’t be opened", explanationOf(problem, size), true);
   }
 
+  function showOpening(name: string, text: string): void {
+    progress.value = null;
+    show(`Opening ${name.replace(ENDING, "") || name}…`, text, false);
+  }
+
   async function open(file: ReadableCollageFile): Promise<void> {
-    await isReady;
     if (document.body.inert) return; // Quilto is closing.
     const mine = ++attempt;
+    showOpening(file.name, CHECKING);
+    await isReady;
+    if (mine !== attempt) return;
     const read = async (start: number, end: number) => {
-      const bytes = mine === attempt ? await file.read(start, end) : undefined;
-      progress.value = file.size === 0 ? 0 : end / file.size;
-      return bytes;
+      const part = mine === attempt ? await file.read(start, end) : undefined;
+      if (mine === attempt) progress.value = file.size === 0 ? 0 : end / file.size;
+      return part;
     };
     await isReading;
     if (mine !== attempt) return;
@@ -68,23 +77,20 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
       progress.hidden = true;
       await untilAnswered;
       if (mine !== attempt || document.body.inert) return;
-      dialog.open = false;
+      showOpening(file.name, CHECKING);
     }
-    const checking = keeping().checkFile({ size: file.size, read });
+    const checking = keeping().checkFile({ ...file, read });
     isReading = checking;
     const checked = await checking;
     if (mine !== attempt) return;
     if ("problem" in checked) return showProblem(checked.problem, file.size);
-    if (checked.keptId !== undefined && checked.keptId === keeping().collageId) {
-      dialog.open = false; // It can still be about the file before.
-      return announce("This collage is open already");
-    }
+    dialog.open = false; // Leaving can have a question. This doesn't cancel: that is only said when the person closes it.
+    if (checked.keptId !== undefined && checked.keptId === keeping().collageId) return announce("This collage is open already");
     await leave(() => void (async () => {
       element<HTMLElementTagNameMap["ui-dialog"]>("leave-dialog").open = false; // "Leave anyway" was pressed.
       if (checked.keptId !== undefined) return goTo(checked.keptId);
       if (mine !== attempt) return;
-      progress.value = 0;
-      show("Opening the collage…", "Its photos are copied to this device.", false);
+      showOpening(file.name, "Its photos are copied to this device.");
       const keepingFile = keeping().keepFile();
       isReading = keepingFile;
       const kept = await keepingFile;
@@ -95,11 +101,11 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
   }
 
   async function openGiven(): Promise<void> {
-    await isReady;
     try {
       const file = await window.takeCollageFile!();
       if (file) await open(file);
     } catch {
+      await isReady;
       showProblem("unreadable", 0);
     }
   }
@@ -124,7 +130,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     void openGiven();
   }
 
-  const openFile = (file: File) => open({ size: file.size, read: async (start, end) => file.slice(start, end) });
+  const openFile = (file: File) => open({ name: file.name, size: file.size, read: async (start, end) => file.slice(start, end) });
   return openFile;
 }
 

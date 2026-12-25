@@ -12,7 +12,8 @@ import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { collageFileName, pictureName } from "./picture-name.ts";
 import { textNote, printNote, purposeOf } from "./print-note.ts";
-import { chooseCollageFilePlace, copiesFirst, hasRoomToCopy } from "./save-collage-file.ts";
+import { copiesFirst, hasRoomToCopy, saveCollageFile } from "./save-collage-file.ts";
+import type { PackedCollageFile } from "./collage-keeping.ts";
 import type { SavedCollageFile } from "./save-collage-file.ts";
 import { pictureFile, savePicture, saveToFolder } from "./save-picture.ts";
 import type { FinishedPicture, PictureSaving } from "./save-picture.ts";
@@ -28,7 +29,9 @@ export interface ExportedCollage {
   picture(): Picture | undefined;
   readonly size: ChosenSize;
   /** The collage itself as a file, with its photos, and the names of those that aren't in it in full. */
-  asFile(): Promise<{ readonly file: Blob; readonly incomplete: readonly string[] } | undefined>;
+  asFile(): Promise<PackedCollageFile | undefined>;
+  /** What the last collage file has: nothing when there is none, the collage as it is now, or an earlier state of it. */
+  readonly inFile: "nothing" | "this" | "earlier";
   /** About how many bytes that file has. */
   readonly fileSize: number;
   /** How often the device's graphics have stopped since the start. */
@@ -95,9 +98,12 @@ const scaleOrder: Readonly<Record<"print" | "other", readonly PictureScale[]>> =
   other: ["quick-share", "full-quality", "large-print"],
 };
 
+/** A file isn’t written again by itself. */
+export const LATER_CHANGES = "Later changes stay on this device until you save the file again.";
+
 /** How long the message that a picture was saved stays. */
 const SAVED_MESSAGE_MS = 6000;
-/** The same with Share in it, which takes a moment to decide. */
+/** The same with Share in it, which takes a moment to decide, or with more to read. */
 const SHAREABLE_MESSAGE_MS = 12_000;
 /** Longer, because it is bad news, but it can't stay with the next collage. */
 const EARLIER_PROBLEM_MS = 12_000;
@@ -265,6 +271,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
     showForFormat();
     void showFileSize();
+    const hasEarlier = collage.inFile === "earlier";
+    element("collage-file-is-earlier").hidden = !hasEarlier;
+    element("save-collage-file").textContent = hasEarlier ? "Save the changes to a file…" : "Save as a file…";
     showPrintNote();
     showFacesNote();
     showTextNote();
@@ -276,7 +285,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   format.addEventListener("valuechange", () => queueMicrotask(showForFormat));
   element("save-picture").addEventListener("click", () => saveAsChosen(false));
   // Making the picture takes longer than the browser lets a click open the sheet for sharing. So that needs one more click.
-  element("save-collage-file").addEventListener("click", () => void saveCollageFile());
+  element("save-collage-file").addEventListener("click", () => void saveAsFile());
   element("share-picture").addEventListener("click", () => saveAsChosen(true));
   shareButton.addEventListener("click", () => {
     if (!shownOutcome || !shareableOf(shownOutcome)) return;
@@ -365,34 +374,39 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     element("saving-percent").textContent = `${Math.floor(part * 100)}%`;
   }
 
-  async function saveCollageFile(): Promise<void> {
+  async function saveAsFile(): Promise<void> {
     const picture = collage.picture();
     if (!picture) return announce("Photos are still being added");
-    const name = collageFileName(picture.texts, new Date()) + COLLAGE_ENDING;
     if (isChoosingPlace) return;
     isChoosingPlace = true;
-    const place = await chooseCollageFilePlace(name).finally(() => (isChoosingPlace = false));
-    if (!place || current) return void place?.giveUp();
-    choices = { ...choices, forSharing: false, isCollageFile: true };
+    const name = collageFileName(picture.texts, new Date()) + COLLAGE_ENDING;
     const writing = new AbortController();
-    begin(() => writing.abort());
-    const packed = await collage.asFile().catch(() => undefined);
-    if (!packed || writing.signal.aborted) {
-      void place.giveUp();
-      if (writing.signal.aborted) return;
-      stop();
-      return showResult({ kind: "unknown" });
-    }
-    const saved = await place.save(new File([packed.file], name, { type: "application/octet-stream" }), writing.signal, (part) => !writing.signal.aborted && showPart(part));
+    let hasBegun = false;
+    let packed: Awaited<ReturnType<ExportedCollage["asFile"]>>;
+    /** Once the person picked the place. */
+    const make = async () => {
+      isChoosingPlace = false;
+      if (current) return undefined;
+      hasBegun = true;
+      choices = { ...choices, forSharing: false, isCollageFile: true };
+      begin(() => writing.abort());
+      packed = await collage.asFile();
+      return packed && new File([packed.file], name, { type: "application/octet-stream" });
+    };
+    const saved = await saveCollageFile(name, make, writing.signal, (part) => !writing.signal.aborted && showPart(part));
+    isChoosingPlace = false;
     const isSaved = saved !== "canceled" && saved.kind === "saved";
     if (writing.signal.aborted) return isSaved ? saved.copy?.release() : undefined;
-    stop();
+    if (hasBegun) stop();
+    else if (saved === "canceled") return; // The dialog is as it was.
+    else dialog.open = false;
     if (saved === "canceled") announce("Export canceled");
     else if (!isSaved) showResult(saved);
     else {
+      packed!.noteSaved();
       const isShareable = saved.copy !== undefined && canShare(saved.copy.file);
       if (!isShareable) saved.copy?.release();
-      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharingFailed: false, names: packed.incomplete });
+      showResult({ kind: "collage file", where: saved.where, copy: isShareable ? saved.copy : undefined, sharingFailed: false, names: packed!.incomplete });
     }
   }
 
@@ -464,18 +478,18 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   function newsOf({ folder, sharingFailed, hasFonts }: PictureReady): string {
     if (sharingFailed) return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : "Sharing didn’t work. Save it, or try a smaller size.";
     if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
-    return `${isOfEarlierCollage ? "The earlier" : "Your"} collage is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
+    return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
   }
 
   function fileNewsOf({ where, sharingFailed, names }: CollageFileSaved): string {
     if (sharingFailed) return `Sharing didn’t work, but it is ${where}.`;
-    const text = `${isOfEarlierCollage ? "The earlier" : "Your"} collage is ${where}`;
-    if (names.length === 0) return text;
+    const text = `${isOfEarlierCollage ? "The file of the earlier collage" : "Your collage file"} is ${where}`;
+    if (names.length === 0) return isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
     return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy: ${names.length === 1 ? "the file was" : "their files were"} moved, deleted or changed.`;
   }
 
   function changeOf({ folder }: PictureOutdated): string {
-    if (isOfEarlierCollage) return `The earlier collage is now in ${folder}`;
+    if (isOfEarlierCollage) return `The picture of the earlier collage is now in ${folder}`;
     return folder !== undefined ? "Saved, but your collage has changed since" : "Your collage has changed";
   }
 
@@ -484,7 +498,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     clearTimeout(resultTimer);
     const isDone = outcome.kind === "collage file" ? isOfEarlierCollage || outcome.names.length === 0
       : "folder" in outcome && outcome.folder !== undefined && (isOfEarlierCollage || outcome.kind === "outdated" || outcome.hasFonts);
-    if (isDone || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS);
+    if (isDone || isOfEarlierCollage) resultTimer = setTimeout(dismissWhenLeftAlone, !isDone ? EARLIER_PROBLEM_MS : shareButton.hidden && outcome.kind !== "collage file" ? SAVED_MESSAGE_MS : SHAREABLE_MESSAGE_MS);
   }
 
   /** The file of a picture stays for as long as its message can share it. */

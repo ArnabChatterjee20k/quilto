@@ -55,7 +55,7 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
       else expected.push([x + width / 2, middle - 5, topColor ?? color], [x + width / 2, middle + 5, color]);
     });
     expect(await saved.wrongColors(expected)).toEqual([]);
-    await expect(page.locator("#saving-result")).toHaveText(/Your collage is now in Downloads/);
+    await expect(page.locator("#saving-result")).toHaveText(/Your picture is now in Downloads/);
     await expect(page.locator("#saving")).toBeHidden();
   });
 
@@ -264,7 +264,7 @@ test("a text whose font can't be loaded is saved as it is on screen, and that is
   await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Summer 2026"))).toBe(true);
   await page.keyboard.press("Escape");
   await expectSavedAsShown(page, 0.008);
-  await expect(result).toHaveText("Your collage is now in Downloads");
+  await expect(result).toHaveText("Your picture is now in Downloads");
 });
 
 // Every edge is slanted or round, so more pixels lie on one.
@@ -742,7 +742,7 @@ test("the message that a picture was saved goes away by itself, but not from und
   const fitted = await zoom.textContent();
   await saveInStillClock(page, "Quick share");
   const message = page.locator("#saving-result");
-  await expect(message).toHaveText(/Your collage is now in Downloads/);
+  await expect(message).toHaveText(/Your picture is now in Downloads/);
   await message.hover();
   await page.clock.runFor(7000);
   await expect(message).toBeVisible();
@@ -857,7 +857,7 @@ test.describe("on a touch screen", () => {
     await expect(page.locator("#saving-result")).toBeHidden();
   });
 
-  for (const [name, outcome] of [["ends", "The earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo or Redo."]] as const)
+  for (const [name, outcome] of [["ends", "The picture of the earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo or Redo."]] as const)
     test(`after the photos are gone, a save that ${name} doesn't cover the start screen or stay with the next collage`, async ({ page }) => {
       test.slow();
       const finish = await holdSaving(page, name === "fails");
@@ -893,7 +893,7 @@ test.describe("on a touch screen", () => {
       await expect(page.locator("#saving")).toContainText("Saving your collage.");
       await expect(async () => {
         finish(); // This worker may not be listening yet.
-        await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your collage is now in Downloads", { timeout: 300 });
+        await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your picture is now in Downloads", { timeout: 300 });
       }).toPass();
     });
 });
@@ -1044,7 +1044,7 @@ test("graphics that stop during a save are told, and the picture can be made aga
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Make the picture again" }).click();
   await download;
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage is now in Downloads");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
 test("a worker that crashes halfway says so and leaves nothing behind", async ({ page }) => {
@@ -1081,7 +1081,7 @@ test("a program with its own way to save gets the picture, and the message says 
   await page.evaluate(() => {
     const answers = ["<b>Trips</b>", undefined, new DOMException("", "QuotaExceededError"), new DOMException("", "NoModificationAllowedError")];
     window.saveFile = async (file, name) => {
-      Object.assign(window, { given: [name, file.type, file.size > 1000] });
+      Object.assign(window, { given: [name, (file as Blob).type, (file as Blob).size > 1000] });
       const answer = answers.shift();
       if (answer instanceof DOMException) throw answer;
       return answer;
@@ -1095,7 +1095,7 @@ test("a program with its own way to save gets the picture, and the message says 
   };
   const message = page.locator("#saving-result-text");
   await save();
-  await expect(message).toHaveText("Your collage is now in <b>Trips</b>");
+  await expect(message).toHaveText("Your picture is now in <b>Trips</b>");
   expect(await page.evaluate(() => (window as unknown as { given: unknown }).given)).toEqual([expect.stringMatching(/^Quilto photo \d{4}-\d\d-\d\d\.png$/), "image/png", true]);
   await save(); // The dialog for the place is closed.
   await expect(page.locator("#saving")).toBeVisible();
@@ -1139,7 +1139,7 @@ test("canceling while the picture is written stops it, and nothing is heard of i
   await expect(page.locator("#saving")).toBeVisible();
   expect(await isAborted(2)).toBe(false);
   await page.evaluate(() => (window as any).calls[2].resolve("Holidays"));
-  await expect(message).toHaveText("Your collage is now in Holidays");
+  await expect(message).toHaveText("Your picture is now in Holidays");
 });
 
 test("a browser without private storage still saves", async ({ page }) => {
@@ -1214,13 +1214,13 @@ test.describe("on a phone that can share files", () => {
       await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
       const downloads = downloadsOf(page);
       await prepare(page, type);
-      await expect(page.locator(result)).toContainText("Your collage is ready to share");
+      await expect(page.locator(result)).toContainText("Your picture is ready to share");
       await expect(page.locator("#saving")).toBeHidden();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await answerWith(page, "closed");
       await page.locator("#share-saved").tap();
       await page.clock.runFor(13_000); // Longer than a message about a saved picture stays.
-      await expect(page.locator(result)).toContainText("Your collage is ready to share");
+      await expect(page.locator(result)).toContainText("Your picture is ready to share");
       await answerWith(page, "shared");
       await page.locator("#share-saved").tap();
       await expect(page.locator(result)).toBeHidden();
@@ -1234,7 +1234,7 @@ test.describe("on a phone that can share files", () => {
 
   test("a saved picture can be shared from its message", async ({ page }) => {
     const saved = await exportPicture(page, "PNG", "Quick share");
-    await expect(page.locator(result)).toContainText("Your collage is now in Downloads");
+    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toBeHidden();
     expect((await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
@@ -1244,11 +1244,11 @@ test.describe("on a phone that can share files", () => {
     const downloads = downloadsOf(page);
     await page.evaluate(() => {
       const places = ["Trips", undefined, "Holidays"];
-      window.saveFile = async (file, name) => (file.size > 1000 && /^Quilto .+\.png$/.test(name) ? places.shift() : "a wrong file");
+      window.saveFile = async (file, name) => ((file as Blob).size > 1000 && /^Quilto .+\.png$/.test(name) ? places.shift() : "a wrong file");
     });
     await answerWith(page, "too large");
     await startExport(page, "PNG", "Quick share");
-    await expect(page.locator(result)).toContainText("Your collage is now in Trips");
+    await expect(page.locator(result)).toContainText("Your picture is now in Trips");
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work, but it is in Trips.");
     await prepare(page, "PNG");
@@ -1258,7 +1258,7 @@ test.describe("on a phone that can share files", () => {
     await page.locator("#share-saved").tap(); // The dialog for the place is closed.
     await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it");
     await page.locator("#share-saved").tap();
-    await expect(page.locator(result)).toContainText("Your collage is now in Holidays");
+    await expect(page.locator(result)).toContainText("Your picture is now in Holidays");
     expect(downloads).toEqual([]);
   });
 
@@ -1437,7 +1437,7 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
     await page.unrouteAll();
     const [second] = await Promise.all([page.waitForEvent("download"), again(page).tap()]);
-    await expect(page.locator(result)).toContainText("Your collage is now in Downloads");
+    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     expect(await readFile(await first.path())).not.toEqual(await readFile(await second.path()));
     await expect(page.locator("#share-saved")).toHaveText("Share");
     await undo(page);
@@ -1448,7 +1448,7 @@ test.describe("on a phone that can share files", () => {
 
   test("a finished picture can't be shared once a photo in it was replaced", async ({ page }) => {
     await prepare(page, "PNG");
-    await expect(page.locator(result)).toContainText("Your collage is ready to share");
+    await expect(page.locator(result)).toContainText("Your picture is ready to share");
     await page.locator("#collage").focus();
     await page.keyboard.press("Enter");
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Replace with another photo" }).tap()]);
@@ -1465,7 +1465,7 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
     const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#share-saved").filter({ hasText: "Save" }).tap()]);
     expect((await openSaved(page, await readFile(await download.path()))).width).toBe(1620);
-    await expect(page.locator(result)).toContainText("Your collage is now in Downloads");
+    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work, but it is in Downloads.");
     await expect(page.locator("#share-saved")).toBeHidden();

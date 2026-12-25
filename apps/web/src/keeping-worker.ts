@@ -46,6 +46,8 @@ export type KeepingRequest =
   /** Answered with `checked`. Then `keep file` puts the collage in this file among the kept ones, and is answered with `keptFile`. */
   | { readonly task: "check file"; readonly size: number }
   | { readonly task: "keep file" }
+  /** A file has the collage as it was changed at that time. */
+  | { readonly task: "note file"; readonly changedAt: number }
   | { readonly task: "remove kept file"; readonly id: string }
   /** The answer to `needsPart`. Without a part when the file can't be read, or the person canceled. */
   | { readonly task: "tell part"; readonly part: ArrayBuffer | Blob | undefined }
@@ -71,7 +73,7 @@ export type KeepingNews =
   | { readonly collageId: string }
   | { readonly needsRoom: true }
   /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
-  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[] } | undefined }
+  | { readonly packed: { readonly file: Blob; readonly incomplete: readonly string[]; readonly collageId: string; readonly changedAt: number } | undefined }
   | { readonly needsPart: { readonly start: number; readonly end: number } }
   /** With an id, a collage that was opened from this file before, or was saved to it, is still kept and hasn't changed since. */
   | { readonly checked: { readonly problem: FileProblem } | { readonly keptId: string | undefined } }
@@ -123,6 +125,8 @@ export interface OpenedCollage {
   /** Undefined when there is nothing to bring back. */
   readonly choices?: CollageChoices;
   readonly places?: KeptPlaces | undefined;
+  /** What the last collage file has of it. */
+  readonly inFile?: "nothing" | "this" | "earlier";
   /** Names of photos of which nothing is left. An empty name is one that isn't known. */
   readonly missing: readonly string[];
   /** This tab had it before. */
@@ -192,6 +196,8 @@ let database: IDBDatabase | undefined;
 let collageId = "";
 /** Of this collage, like `KeptCollage.copiedWords`. */
 let copiedWords: string | undefined;
+/** Of this collage, like `KeptCollage.inFileAt`. */
+let inFileAt: number | undefined;
 /** Everything this tab has had. Undo can bring any of it back. */
 const known = new Map<string, { readonly picture: KeptPicture; readonly file: File | undefined }>();
 /** What is stored of this collage. */
@@ -298,6 +304,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       return tellState();
     case "pack collage": return void packForFile().then((packed) => tell({ packed }));
     case "check file": return void checkFile(data.size).catch(problemWithFile).then((checked) => tell({ checked }));
+    case "note file": return noteFile(data.changedAt);
     case "keep file": return void keepFile().catch(problemWithFile).then((keptFile) => tell({ keptFile }));
     case "remove kept file": return void removeCollage(data.id).catch(noteProblem).then(tellOthers);
     case "tell part": return onPart(data.part);
@@ -393,11 +400,11 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const behind = pictureIdOf(read.choices.background);
   if (behind?.startsWith("image-") && unreadable.has(behind)) throw new Error("The image behind it can’t be read now");
   const { nameOf } = read;
-  copiedWords = read.copiedWords;
+  ({ copiedWords, inFileAt } = read);
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
   const places = placesWithout(read.places, read.choices, choices);
-  latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords };
+  latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords, inFileAt };
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
   await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id))).catch(noteProblem);
@@ -419,7 +426,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   if (missing.length > 0 || read.isRepaired) waitingChoices = latest;
   const missingNames = missing.map((id) => nameOf.get(id) ?? "");
   if (choices.photoIds.length === 0) return { ...found, missing: missingNames, isRepaired: false };
-  return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired };
+  return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired, inFile: inFileAt === undefined ? "nothing" : inFileAt === read.changedAt && waitingChoices === undefined ? "this" : "earlier" };
 }
 
 /** The last changed first. Without reading what is in them, because there can be many. */
@@ -629,7 +636,7 @@ async function copyTo(copyId: string, id: string): Promise<CopiedCollage> {
     for (const original of originals) await copy("originals", [original]);
     const picture = await stored<Blob | undefined>("pictures", (files) => files.get([COLLAGE_PICTURE, id]));
     // As it is stored, with its places, so it looks the same.
-    const packed = pack({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
+    const packed = pack({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "", inFileAt: undefined });
     await keep("collages", [[copyId, packed]], (stores) => picture && stores("pictures").put(picture, [COLLAGE_PICTURE, copyId]));
     return { id: copyId, hasNoRoom: false };
   } catch (error) {
@@ -681,7 +688,7 @@ async function startAnew(): Promise<void> {
   if (waitingChoices) void writeChoices().catch(() => {}); // Still under its own id.
   const lettingGo = letGo();
   collageId = crypto.randomUUID();
-  copiedWords = undefined;
+  copiedWords = inFileAt = undefined;
   needed = new Set();
   waitingChoices = latest = waitingPicture = undefined;
   isFailing = !database;
@@ -708,7 +715,7 @@ function removeCollage(id: string): Promise<void> {
 function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { task: "keep choices" }>): void {
   const before = needed;
   needed = pictureIdsOf(choices);
-  waitingChoices = latest = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords };
+  waitingChoices = latest = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords, inFileAt };
   waitingPicture = undefined;
   // Photos that came or went can have changed what fits.
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
@@ -968,7 +975,7 @@ function tellState(): void {
 
 // Files
 
-async function packForFile(): Promise<{ file: Blob; incomplete: string[] } | undefined> {
+async function packForFile(): Promise<{ file: Blob; incomplete: string[]; collageId: string; changedAt: number } | undefined> {
   const collage = latest;
   if (!collage || collage.choices.photoIds.length === 0) return undefined;
   const owner = collageId;
@@ -983,7 +990,14 @@ async function packForFile(): Promise<{ file: Blob; incomplete: string[] } | und
     if (!isReadable) incomplete.push(picture?.name || collage.photoNames[collage.choices.photoIds.indexOf(id)] || "photo");
     pictures.push({ id, picture: picture && packPicture(picture), original: isReadable ? original : undefined });
   }
-  return { file: packCollageFile(collage, pictures), incomplete };
+  return { file: packCollageFile({ ...collage, inFileAt: undefined }, pictures), incomplete, collageId: owner, changedAt: collage.changedAt };
+}
+
+function noteFile(changedAt: number): void {
+  inFileAt = changedAt;
+  if (!latest) return;
+  waitingChoices = latest = { ...latest, inFileAt };
+  void work();
 }
 
 function problemWithFile(error: unknown): { problem: FileProblem } {
@@ -1029,7 +1043,7 @@ async function keepFile(): Promise<{ keptId: string }> {
         });
       }
       if (!hasPhoto) throw new UnusableFile("damaged");
-      await write(["collages"], (stores) => stores("collages").put(pack({ ...collage, format: KEPT_FORMAT, changedAt }), id));
+      await write(["collages"], (stores) => stores("collages").put(pack({ ...collage, format: KEPT_FORMAT, changedAt, inFileAt: changedAt }), id));
     } catch (error) {
       await removeCollage(id);
       if (error instanceof UnusableFile) throw error;
