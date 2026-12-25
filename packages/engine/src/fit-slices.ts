@@ -132,7 +132,6 @@ export function fitSlices(slice: Slice, photos: readonly Photo[], { count, shape
   // Whole rows are harder to move out of the way.
   const largeWeight = rowsStay ? 120 : 40;
   const rounds = isRough ? ROUGH_ROUNDS : rowsStay ? ROUNDS_WITH_ROWS : ROUNDS;
-  const amounts = shares.map(Math.exp); // The shares without the logarithm.
   const best = shares.slice();
   let least = Infinity;
   for (let round = 1; round <= rounds; round++) {
@@ -148,17 +147,14 @@ export function fitSlices(slice: Slice, photos: readonly Photo[], { count, shape
       for (let i = from; i < to; i++) slope += slopes[i] = byArea[i]! + (across[i] ? byRatio[i]! : -byRatio[i]!);
       for (let i = from; i < to; i++) {
         // What one part gets, the others lose.
-        const own = slopes[i]! - amounts[i]! * slope;
+        const own = slopes[i]! - Math.exp(shares[i]!) * slope;
         const mean = means[i] = 0.8 * means[i]! + 0.2 * own;
         const square = squares[i] = 0.95 * squares[i]! + 0.05 * own * own;
         const share = shares[i] = shares[i]! - (step * mean) / meansAreNow / (Math.sqrt(square / squaresAreNow) + 1e-6);
-        total += amounts[i] = Math.exp(share);
+        total += Math.exp(share);
       }
       const all = Math.log(total);
-      for (let i = from; i < to; i++) {
-        shares[i]! -= all;
-        amounts[i]! /= total;
-      }
+      for (let i = from; i < to; i++) shares[i]! -= all;
     }
   }
 
