@@ -120,27 +120,38 @@ export async function openCopy({ small, width, height }: KeptCopy): Promise<Imag
   return null;
 }
 
-/** Says how much room the small copies take, and removes them on request. Returns what to call when there are more. */
+/**
+ * Says how much room the small copies take, and removes them on request. For the person they are thumbnails, because a kept
+ * collage can also have "only a small copy" of a photo. Returns what to call when there are more.
+ */
 export function createSmallCopiesNote(announce: (text: string) => void): () => void {
   const store = window.smallCopies;
   if (!store) return () => {};
   const notes = [...document.querySelectorAll<HTMLElement>("[data-small-copies]")];
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  async function show(): Promise<void> {
+  /** `news` stands in the note that was used. */
+  async function show(news = "", used?: HTMLElement): Promise<void> {
     timer = undefined;
     const { count, bytes } = await store!.size().catch(() => ({ count: 0, bytes: 0 }));
+    const about = count === 0 ? "" : `Thumbnails of ${count === 1 ? "1 photo" : `${numbers.format(count)} photos`} stay on this device, with where the faces are, also after you delete a collage. So the same photos open faster. They take ${megabytes.format(Math.max(bytes / 1e6, 0.1))} MB, and your collages don’t need them.`;
     for (const note of notes) {
-      note.hidden = count === 0;
-      note.querySelector("span")!.textContent = `Small copies of ${count === 1 ? "1 photo" : `${numbers.format(count)} photos`} are kept on this device, with where the faces are, also after you delete the collage, so the same photos open faster. They take ${megabytes.format(Math.max(bytes / 1e6, 0.1))} MB.`;
+      const text = [note === used && news, about].filter(Boolean).join(" ");
+      note.hidden = text === "";
+      note.querySelector("span")!.textContent = text;
+      note.querySelector("button")!.hidden = count === 0;
     }
   }
 
+  // Without a question first: they are only copies, and are made again.
   for (const note of notes) {
-    note.querySelector("button")!.addEventListener("click", async () => {
-      const isGone = await removeAll(store).then(() => true, () => false);
-      await show();
-      announce(isGone ? "Small copies removed" : "The small copies could not be removed");
+    note.querySelector("button")!.addEventListener("click", async ({ currentTarget }) => {
+      clearTimeout(timer); // It would hide the news.
+      const hadFocus = document.activeElement === currentTarget;
+      const news = await removeAll(store).then(() => "The thumbnails are removed. Your collages are as before.", () => "The thumbnails couldn’t be removed.");
+      await show(news, note);
+      if (hadFocus && note.querySelector("button")!.hidden) note.focus({ preventScroll: true });
+      announce(news);
     });
   }
   void show();
