@@ -30,7 +30,8 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
   const canvas = document.querySelector<HTMLCanvasElement>("#caption-photo")!;
   const context = canvas.getContext("2d", { willReadFrequently: true })!; // Not on the graphics card, which can lose it.
   let shown: readonly unknown[] | undefined;
-  let drawnId: string | undefined;
+  /** The photo whose sharper picture is there. It stays until the next one, also when the frame gets another shape. */
+  let sharpId: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastRequest = 0;
 
@@ -45,7 +46,7 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
     timer = setTimeout(() => sharpen(photoId, part, width, height), SHARPER_AFTER_MS);
     // The small copy is there at once, though too coarse for a face.
     const image = await renderer.drawApart(width, height, collage, [photoId], Float32Array.of(0, 0, width, height), undefined, [part.crop]);
-    if (shown === now && image && drawnId !== photoId) put(image, photoId);
+    if (shown === now && image && sharpId !== photoId) put(image);
   }
 
   /** From the original, one at a time, because each takes a lot of memory. */
@@ -61,16 +62,16 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
         const image = drawing.getImageData(0, 0, width, height);
         const amounts = adjustmentAmounts(part.adjustments);
         if (amounts) adjustPixels(image.data, width, 0, 0, amounts);
-        put(image, photoId);
+        put(image);
+        sharpId = photoId;
       }
       bitmap?.close();
     });
   }
 
-  function put(image: ImageData, photoId: string): void {
+  function put(image: ImageData): void {
     [canvas.width, canvas.height] = [image.width, image.height];
     context.putImageData(image, 0, 0);
-    drawnId = photoId;
   }
 
   return {
@@ -79,8 +80,8 @@ export function createCaptionPhoto(renderer: Renderer, decoder: PhotoDecoder, pa
       const next = part && [photoId, ...Object.values(part)];
       if (isSame(next, shown)) return;
       clearTimeout(timer);
+      if (next?.[0] !== shown?.[0]) sharpId = undefined;
       shown = next;
-      drawnId = undefined;
       if (part) void draw(photoId!, part);
     },
   };
