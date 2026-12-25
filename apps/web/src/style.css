@@ -3553,13 +3553,13 @@ body[data-keyboard] {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #everybody-note):not([hidden]) {
+  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #everybody-note) > span {
+  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }
