@@ -1791,7 +1791,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
     await page.getByRole("radio", { name: background, exact: true }).click();
     if (pick) {
       const choice = page.locator("#background-choices").getByRole("radio", { name: pick }).first();
-      await choice.dispatchEvent("click"); // The choices can still move, and a click in their old place would miss it.
+      await choice.click(); // By force it isn't scrolled into view in every browser, and the row below it gets the click.
       await expect(choice).toBeChecked();
     }
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
