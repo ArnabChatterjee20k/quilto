@@ -470,7 +470,7 @@ canvas[data-is-lost] {
 }
 
 /* They would lie on top of each other, and what these change can't be seen. */
-#stage:has(#graphics-stopped:not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
+#stage:has(:is(#graphics-stopped, #no-graphics, #too-old):not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
   display: none;
 }
 
