@@ -5,7 +5,7 @@ const ALIKE = 0.72;
 /** So much of that is about small differences. A bright sky above something dark is the same in photos of many places, but not what is in it. */
 const DETAILS = 0.4;
 /** Only photos that are this similar where they fit best are laid exactly over each other. */
-const WORTH_A_CLOSER_LOOK = 0.7;
+const WORTH_LAYING_OVER = 0.7;
 /** Photos also count as alike only when this much of their colors is the same. Looking for the part that both show takes long, so this comes first. */
 const SAME_COLORS = 0.3;
 /** Both must show this much of the smaller one. */
@@ -141,9 +141,15 @@ function sameColorsIn(one: RoughPhoto, other: RoughPhoto): number {
 }
 
 function showTheSame(one: RoughPhoto, other: RoughPhoto): boolean {
-  const place = bestPlace(one, other);
-  if (!place || place.likeness < WORTH_A_CLOSER_LOOK) return false;
-  const { warp, likeness } = laidOver(one.fine, other.fine, [place.x - 0.5, place.y - 0.5, place.scale, 0, 0, place.scale]);
+  return bestPlaces(one, other).some((place) => {
+    const { scale, x, y, likeness } = closerLook(one, other, place);
+    return likeness >= WORTH_LAYING_OVER && isAlikeAt(one, other, [x - 0.5, y - 0.5, scale, 0, 0, scale]);
+  });
+}
+
+/** `start` is about where the first photo is in the other one. */
+function isAlikeAt(one: RoughPhoto, other: RoughPhoto, start: Warp): boolean {
+  const { warp, likeness } = laidOver(one.fine, other.fine, start);
   if (isStretched(warp) || likeness * (1 - DETAILS) + DETAILS < ALIKE) return false;
   return likeness * (1 - DETAILS) + compared(pointsInBoth(one.details, other.details, warp)).likeness * DETAILS >= ALIKE;
 }
@@ -153,8 +159,8 @@ function isStretched([, , a, b, c, d]: Warp): boolean {
   return (a * a + b * b + c * c + d * d) / Math.abs(a * d - b * c) > MOST_STRETCHED + 1 / MOST_STRETCHED;
 }
 
-/** Slides one photo over the other in many sizes and gives where they fit best, measured in the larger copy. */
-function bestPlace(one: RoughPhoto, other: RoughPhoto): Place | undefined {
+/** Slides one photo over the other in many sizes and gives where they fit best, in the small copies. */
+function bestPlaces(one: RoughPhoto, other: RoughPhoto): Place[] {
   const places: Place[] = [];
   for (const scale of SCALES) {
     let best: Place | undefined;
@@ -166,29 +172,30 @@ function bestPlace(one: RoughPhoto, other: RoughPhoto): Place | undefined {
     }
     if (best) places.push(best);
   }
-  places.sort((a, b) => b.likeness - a.likeness);
+  return places.sort((a, b) => b.likeness - a.likeness).slice(0, MOST_PLACES);
+}
+
+/** Looks around a place for a better one, in the larger copies. */
+function closerLook(one: RoughPhoto, other: RoughPhoto, { scale, x, y }: Place): Place {
   const finer = other.fine.width / other.coarse.width;
-  const closer = places.slice(0, MOST_PLACES).map(({ scale, x, y }) => {
-    let best: Place = { scale, x: x * finer, y: y * finer, likeness: 0 };
-    for (let [step, stretch] = [1, 0.07]; step > 0.2; step /= 2, stretch /= 2) {
-      const from = best;
-      for (const zoom of [1 - stretch, 1, 1 + stretch]) {
-        for (const down of [-step, 0, step]) {
-          for (const right of [-step, 0, step]) {
-            const next = { scale: from.scale * zoom, x: from.x + right, y: from.y + down };
-            const found = likenessAt(one.fine, other.fine, next.scale, next.x, next.y, 2);
-            if (found > best.likeness) best = { ...next, likeness: found };
-          }
+  let best: Place = { scale, x: x * finer, y: y * finer, likeness: 0 };
+  for (let [step, stretch] = [1, 0.07]; step > 0.2; step /= 2, stretch /= 2) {
+    const from = best;
+    for (const zoom of [1 - stretch, 1, 1 + stretch]) {
+      for (const down of [-step, 0, step]) {
+        for (const right of [-step, 0, step]) {
+          const next = { scale: from.scale * zoom, x: from.x + right, y: from.y + down };
+          const found = likenessAt(one.fine, other.fine, next.scale, next.x, next.y, 2);
+          if (found > best.likeness) best = { ...next, likeness: found };
         }
       }
     }
-    return best;
-  });
-  return closer.sort((a, b) => b.likeness - a.likeness)[0];
+  }
+  return best;
 }
 
 /** Colors of the points that are in both photos, how the second one changes there to the right and down, and where they are in the first one. All comparisons use the same memory. */
-const [ofOne, ofOther, toRight, toBottom] = [0, 1, 2, 3].map(() => new Float32Array(FINE * FINE * 3)) as [Float32Array, Float32Array, Float32Array, Float32Array];
+const [valuesOfOne, valuesOfOther, toRight, toBottom] = [0, 1, 2, 3].map(() => new Float32Array(FINE * FINE * 3)) as [Float32Array, Float32Array, Float32Array, Float32Array];
 const [across, down] = [new Float32Array(FINE * FINE), new Float32Array(FINE * FINE)];
 /** How much each point changes with each number of the warp, and at the end by how much the photos differ there. */
 const slopes = new Float64Array(7);
@@ -219,8 +226,8 @@ function pointsInBoth(one: RoughPicture, other: RoughPicture, [x, y, xAcross, xD
         const lowerChange = values[below + 3 + i]! - lowerLeft;
         const change = lowerLeft + lowerChange * right - upperLeft - upperChange * right;
         const to = count * 3 + i;
-        ofOne[to] = one.values[from + i]!;
-        ofOther[to] = upperLeft + upperChange * right + change * lower;
+        valuesOfOne[to] = one.values[from + i]!;
+        valuesOfOther[to] = upperLeft + upperChange * right + change * lower;
         toRight[to] = upperChange + (lowerChange - upperChange) * lower;
         toBottom[to] = change;
       }
@@ -238,8 +245,8 @@ function compared(count: number): { readonly likeness: number; readonly averages
   for (let i = 0; i < 3; i++) {
     let [ofA, ofB, aa, bb, ab] = [0, 0, 0, 0, 0];
     for (let at = i; at < count * 3; at += 3) {
-      const a = ofOne[at]!;
-      const b = ofOther[at]!;
+      const a = valuesOfOne[at]!;
+      const b = valuesOfOther[at]!;
       ofA += a;
       ofB += b;
       aa += a * a;
@@ -280,7 +287,7 @@ function laidOver(one: RoughPicture, other: RoughPicture, start: Warp): { readon
         slopes[3] = right * down[point]!;
         slopes[4] = bottom * across[point]!;
         slopes[5] = bottom * down[point]!;
-        slopes[6] = ofOne[at]! - average - strength * (ofOther[at]! - otherAverage);
+        slopes[6] = valuesOfOne[at]! - average - strength * (valuesOfOther[at]! - otherAverage);
         for (let row = 0; row < 6; row++) for (let k = row; k < 7; k++) sums[row * 7 + k]! += slopes[row]! * slopes[k]!;
       }
     }
@@ -298,28 +305,31 @@ function laidOver(one: RoughPicture, other: RoughPicture, start: Warp): { readon
   }
 }
 
+/** Places in both lists of values, across and down, that are compared. */
+const [inOne, inOther, rowsInOne, rowsInOther] = [0, 1, 2, 3].map(() => new Int32Array(FINE)) as [Int32Array, Int32Array, Int32Array, Int32Array];
+
 /** From -1 to 1, however bright or colorful each photo is as a whole. 0 when they share too little. */
 function likenessAt(one: RoughPicture, other: RoughPicture, scale: number, middleX: number, middleY: number, step: number): number {
-  const [startX, startY] = [middleX - ((one.width - 1) / 2) * scale - 0.5, middleY - ((one.height - 1) / 2) * scale - 0.5];
-  const count = countInside(startX, scale, one.width, step, other.width) * countInside(startY, scale, one.height, step, other.height);
+  const columnCount = pointsInside(middleX - ((one.width - 1) / 2) * scale - 0.5, scale, one.width, step, other.width, inOne, inOther);
+  const rowCount = pointsInside(middleY - ((one.height - 1) / 2) * scale - 0.5, scale, one.height, step, other.height, rowsInOne, rowsInOther);
+  const count = columnCount * rowCount;
   const smaller = Math.min(one.width * one.height, (other.width * other.height) / scale ** 2) / step ** 2;
   if (count === 0 || count < smaller * SHARED) return 0;
+  const [values, otherValues] = [one.values, other.values];
   let [oneLight, oneRed, oneGreen, otherLight, otherRed, otherGreen] = [0, 0, 0, 0, 0, 0];
   let [ofOne, ofOther, ofBoth] = [0, 0, 0];
-  for (let y = step >> 1; y < one.height; y += step) {
-    const otherY = Math.round(startY + y * scale);
-    if (otherY < 0 || otherY >= other.height) continue;
-    for (let x = step >> 1; x < one.width; x += step) {
-      const otherX = Math.round(startX + x * scale);
-      if (otherX < 0 || otherX >= other.width) continue;
-      const at = (y * one.width + x) * 3;
-      const otherAt = (otherY * other.width + otherX) * 3;
-      const a = one.values[at]!;
-      const b = one.values[at + 1]!;
-      const c = one.values[at + 2]!;
-      const d = other.values[otherAt]!;
-      const e = other.values[otherAt + 1]!;
-      const f = other.values[otherAt + 2]!;
+  for (let row = 0; row < rowCount; row++) {
+    const start = rowsInOne[row]! * one.width;
+    const otherStart = rowsInOther[row]! * other.width;
+    for (let column = 0; column < columnCount; column++) {
+      const at = (start + inOne[column]!) * 3;
+      const otherAt = (otherStart + inOther[column]!) * 3;
+      const a = values[at]!;
+      const b = values[at + 1]!;
+      const c = values[at + 2]!;
+      const d = otherValues[otherAt]!;
+      const e = otherValues[otherAt + 1]!;
+      const f = otherValues[otherAt + 2]!;
       oneLight += a;
       oneRed += b;
       oneGreen += c;
@@ -337,12 +347,14 @@ function likenessAt(one: RoughPicture, other: RoughPicture, scale: number, middl
   return (ofBoth - (oneLight * otherLight + oneRed * otherRed + oneGreen * otherGreen) / count) / Math.sqrt(contrast * otherContrast);
 }
 
-/** How many of the points in a row are also in the other photo. */
-function countInside(start: number, scale: number, size: number, step: number, otherSize: number): number {
+/** Lists the points of a row, or of a column, that are also in the other photo, and gives how many there are. */
+function pointsInside(start: number, scale: number, size: number, step: number, otherSize: number, places: Int32Array, otherPlaces: Int32Array): number {
   let count = 0;
   for (let at = step >> 1; at < size; at += step) {
     const other = Math.round(start + at * scale);
-    if (other >= 0 && other < otherSize) count++;
+    if (other < 0 || other >= otherSize) continue;
+    places[count] = at;
+    otherPlaces[count++] = other;
   }
   return count;
 }
