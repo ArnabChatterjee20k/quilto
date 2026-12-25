@@ -5,7 +5,7 @@ import {
 import { createBackgroundBlur } from "./background-blur.ts";
 import { BACKGROUND_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
 import { createBitmapUpload } from "./bitmap-upload.ts";
-import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms } from "./program.ts";
+import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 import { turnOf } from "./turn.ts";
 
 /** Longest side to give a background picture on screen. It takes up to 22 MB of GPU memory. */
@@ -50,6 +50,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   gl.uniform1i(main.uniform("colors"), colorsUnit);
   gl.uniform1i(main.uniform("picture"), pictureUnit);
   gl.uniform1i(main.uniform("blurredPicture"), blurredUnit);
+  let isBuilt = false;
   let colorsTexture: WebGLTexture | undefined;
   /** The stops or points in colorsTexture. */
   let colorsOf: GradientBackground["stops"] | MeshBackground["points"] | undefined;
@@ -97,7 +98,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
     return areaWidth / picture!.texels.width;
   }
 
-  return {
+  const drawing = {
     get textureBytes() {
       return (picture?.bytes ?? 0) + blur.textureBytes;
     },
@@ -124,6 +125,44 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
 
     /** Call it while a picture is still being read. */
     startBlur: blur.start,
+
+    /** Whether something was drawn with it, so that the graphics have built it. */
+    get isBuilt() {
+      return isBuilt;
+    },
+
+    /** Builds what `draw` and `fade` need. */
+    warmUps(): WarmUp[] {
+      const outside = (draw: () => void) => () => {
+        const [framebuffer, pixel] = [gl.createFramebuffer(), gl.createRenderbuffer()];
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, pixel);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pixel);
+        gl.viewport(0, 0, 1, 1);
+        gl.disable(gl.SCISSOR_TEST);
+        draw();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(framebuffer);
+        gl.deleteRenderbuffer(pixel);
+      };
+      const pixel = { width: 1, height: 1 };
+      return [
+        () => drawing.draw({ kind: "transparent" }, pixel, { scale: 1, offsetX: 0, offsetY: 0 }, 1, 0),
+        () => drawing.fade(1),
+      ].map((draw) => ({ program: main.program, draw: outside(draw) }));
+    },
+
+    /** The same for a blurred picture. */
+    blurWarmUps(): WarmUp[] {
+      return blur.warmUps().map(({ program, draw }) => ({
+        program,
+        draw() {
+          gl.bindVertexArray(vertexArray);
+          draw();
+        },
+      }));
+    },
 
     /** Work that needs its own render targets. Call it before drawing. With `isApart`, the element's own blur stays if it can. */
     prepare(background: Background, canvas: CanvasSize, isApart: boolean): void {
@@ -190,6 +229,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       gl.uniform1i(uniform("kind"), kind);
       gl.disable(gl.BLEND);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      isBuilt = true;
     },
 
     /** Leaves this share of what the scissored part of the element shows. */
@@ -213,6 +253,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
       blur.dispose();
     },
   };
+  return drawing;
 }
 
 /** The id of the picture a background needs, if it needs one. */
