@@ -2840,7 +2840,7 @@ test("another tab that opens while a picture is being finished doesn't remove it
   await other.waitForTimeout(500);
   await other.evaluate(() => new BroadcastChannel("go").postMessage(""));
   expect((await readFile(await (await download).path())).length).toBeGreaterThan(1000);
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage is now in Downloads");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
 });
 
 test("leaving asks while a picture is being saved", async ({ page }) => {

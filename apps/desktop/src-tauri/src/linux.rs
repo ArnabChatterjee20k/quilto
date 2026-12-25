@@ -75,8 +75,13 @@ fn choose(webview: &WebView, request: &FileChooserRequest, title: &str, action: 
         // By its ending, because the system may not know the type.
         let filter = FileFilter::new();
         filter.set_name(Some("Quilto collages"));
-        filter.add_pattern("*.quilto");
+        filter.add_pattern("*.[qQ][uU][iI][lL][tT][oO]");
         dialog.add_filter(filter);
+        // One that lost its ending opens all the same.
+        let all = FileFilter::new();
+        all.set_name(Some("All files"));
+        all.add_pattern("*");
+        dialog.add_filter(all);
     }
     dialog.set_modal(true);
     let request = request.clone();

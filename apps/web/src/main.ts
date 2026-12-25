@@ -526,6 +526,9 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   asFile: () => keeping.packed(),
+  get inFile() {
+    return keeping.inFile;
+  },
   get fileSize() {
     return [...pictureIdsOf(editing.choices)].reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, 0);
   },
@@ -732,7 +735,7 @@ const collageList = createCollageList({
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
-  keepingNotes.showState(state);
+  keepingNotes.showState(state, keeping.inFile);
   if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
     saysWhenKept = false;
     announce(keepingNotes.showKept());
