@@ -162,6 +162,8 @@ let isMosaicDue = false;
 let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 /** Before that is said aloud, in milliseconds. Most are made sooner. */
 const SAY_MOSAIC_DUE_AFTER = 1000;
+/** How long it says that a folder has no photos. */
+const FOLDER_NOTE_MS = 5000;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -699,15 +701,30 @@ const dropTargets: DropTargets = {
   },
   show: (photoId) => picking.showDropTarget(photoId),
 };
-listenForFiles(dropTargets, async (files, droppedOn) => {
+const folderNote = element("folder-note");
+let folderNoteTimer: ReturnType<typeof setTimeout> | undefined;
+function showFolderNote(text: string): void {
+  clearTimeout(folderNoteTimer);
+  folderNote.textContent = text;
+  folderNote.hidden = false;
+  announce(text);
+}
+let foldersBeingRead = 0;
+listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
-  (window as unknown as { tell?: (step: string) => void }).tell?.("asked for files");
-  void files.then((all) => (window as unknown as { tell?: (step: string) => void }).tell?.(`files are there: ${all.length}`), (error) => (window as unknown as { tell?: (step: string) => void }).tell?.(`files failed: ${error}`));
-  void Promise.resolve(comeBack).then(() => (window as unknown as { tell?: (step: string) => void }).tell?.("came back"));
+  if (isFolder) {
+    foldersBeingRead++;
+    showFolderNote("Reading the folder…");
+  }
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
-  (window as unknown as { tell?: (step: string) => void }).tell?.(`goes on with ${chosen.length}, closing ${isClosing()}`);
+  if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
-  if (chosen.length === 0) return;
+  if (chosen.length === 0) {
+    if (!isFolder || foldersBeingRead > 0) return;
+    showFolderNote("There are no photos in the folder");
+    folderNoteTimer = setTimeout(() => (folderNote.hidden = true), FOLDER_NOTE_MS);
+    return;
+  }
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];

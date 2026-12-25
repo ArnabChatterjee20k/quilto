@@ -1273,35 +1273,6 @@ test("photos added during an import go after the earlier ones", async ({ page })
 });
 
 test("a dropped folder is read in name order", async ({ page }) => {
-  await page.addInitScript(() => {
-    const story: string[] = [];
-    const tell = (step: string) => story.push(`${Math.round(performance.now())} ms: ${step}`);
-    Object.assign(window, { story, tell });
-    for (const type of ["dragenter", "dragover", "dragleave", "drop", "pagehide", "visibilitychange"]) addEventListener(type, (event) => tell(`${type} ${(event as DragEvent).dataTransfer ? [...(event as DragEvent).dataTransfer!.items].map(({ kind, type }) => `${kind}/${type}`).join() + " " + (event as DragEvent).dataTransfer!.types.join() : ""}`), { capture: true });
-    const ask = DataTransferItem.prototype.webkitGetAsEntry;
-    DataTransferItem.prototype.webkitGetAsEntry = function () {
-      const entry = ask.call(this);
-      tell(`entry ${entry ? `${entry.name}, folder ${entry.isDirectory}` : entry}`);
-      return entry;
-    };
-    const { createReader } = FileSystemDirectoryEntry.prototype;
-    FileSystemDirectoryEntry.prototype.createReader = function () {
-      const reader = createReader.call(this);
-      const { name } = this;
-      const read = reader.readEntries;
-      reader.readEntries = function (resolve, reject) {
-        tell(`reads ${name}`);
-        read.call(this, (entries) => { tell(`${name} has ${entries.map(({ name }) => name).join()}`); resolve(entries); }, (error) => { tell(`${name} failed: ${error.name} ${error.message}`); reject?.(error); });
-      };
-      return reader;
-    };
-    const { file } = FileSystemFileEntry.prototype;
-    FileSystemFileEntry.prototype.file = function (resolve, reject) {
-      tell(`opens ${this.name}`);
-      file.call(this, (found) => { tell(`opened ${this.name}`); resolve(found); }, (error) => { tell(`${this.name} failed: ${error.name} ${error.message}`); reject?.(error); });
-    };
-  });
-  await page.reload();
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
     const files = await solidPhotos(page, Array(3).fill([200, 200]));
@@ -1310,17 +1281,57 @@ test("a dropped folder is read in name order", async ({ page }) => {
     await writeFile(join(folder, "trip", "2.jpg"), files[0]!.buffer);
     await writeFile(join(folder, "trip", "9.jpg"), files[1]!.buffer);
     await writeFile(join(folder, "trip", "10-end", "1.jpg"), files[2]!.buffer);
-    const story = () => page.evaluate(() => (window as unknown as { story: string[] }).story.join("\n"));
-    try {
-      await drop(page, [join(folder, "trip")]);
-      await importFinished(page, "3 photos");
-    } catch (error) {
-      throw new Error(`STORY\n${await story()}\nTHE END\n${error}`);
-    }
+    await drop(page, [join(folder, "trip")]);
+    await importFinished(page, "3 photos");
     await expectPhotoColors(page, colors.slice(0, 3));
+    await expect(page.locator("#skipped")).toBeHidden();
   } finally {
     await rm(folder, { recursive: true });
   }
+});
+
+test("a drop counts also when something else has just come under the mouse", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [photo] = await solidPhotos(page, [[200, 200]]);
+    const path = join(folder, "photo.jpg");
+    await writeFile(path, photo!.buffer);
+    const session = await page.context().newCDPSession(page);
+    const send = (type: "dragEnter" | "dragOver" | "drop", y: number) => session.send("Input.dispatchDragEvent", { type, x: 700, y, data: { items: [], files: [path], dragOperationsMask: 1 } });
+    await page.evaluate(() => Object.assign(document.body.appendChild(document.createElement("div")), { id: "below" }).style.cssText = "position: fixed; inset: 400px 0 0; z-index: 9");
+    await send("dragEnter", 200);
+    await send("dragOver", 200);
+    await expect(page.locator("[data-dragging-files]")).toBeAttached();
+    await send("drop", 600);
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("a folder says at once that it is being read, and later that it is empty or can't be read", async ({ page }) => {
+  const dropFolder = () => page.evaluate(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["folder"], "trip"));
+    DataTransferItem.prototype.webkitGetAsEntry = () => ({
+      isDirectory: true, isFile: false, name: "trip",
+      createReader: () => ({ readEntries(onRead: (entries: []) => void, onError: () => void) {
+        addEventListener("read", () => onRead([]), { once: true });
+        addEventListener("fail", onError, { once: true });
+      } }),
+    }) as unknown as FileSystemEntry;
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  const [note, status] = [page.locator("#folder-note"), page.locator("#status")];
+  for (const end of ["read", "fail"]) {
+    await dropFolder();
+    for (const place of [note, status]) await expect(place).toHaveText("Reading the folder…");
+    await expect(note).toBeVisible();
+    await page.evaluate((end) => dispatchEvent(new Event(end)), end);
+    if (end === "read") for (const place of [note, status]) await expect(place).toHaveText("There are no photos in the folder");
+  }
+  await expect(note).toBeHidden();
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: trip");
 });
 
 test("choosing a folder skips hidden files and folders, and reads the rest in name order", async ({ page }) => {
