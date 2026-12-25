@@ -80,8 +80,7 @@ export interface PhotoPicking extends PhotoCommands {
   /** As if it was pressed, and moves the view until all of it is in sight. */
   pick(photoId: string): void;
   unpick(): void;
-  /** Also ones that aren't picked. One undo step for all of them. */
-  /** Tells what happened, in words. */
+  /** Also ones that aren't picked. One undo step for all of them. Tells what happened, in words. */
   remove(photoIds: readonly string[]): string;
   /** Gives what picks again what is picked now. */
   rememberPick(): () => void;
