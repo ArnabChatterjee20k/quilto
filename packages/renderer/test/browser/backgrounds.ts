@@ -414,6 +414,26 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
     }
   },
 
+  async "a new color shows through a single clear pixel of a blurred picture of any size"() {
+    const stage = openStage(40, 40);
+    const [blue, green]: Color[] = [[0, 0, 1, 1], [0, 1, 0, 1]];
+    for (const [width, height, x, y] of [[1537, 1027, 768, 513], [1534, 1022, 776, 417]] as const) {
+      const draw = (color: Color) => show(stage, { ...IMAGE, blur: 0.01, color }, width, height, 1, 20 - x, 20 - y);
+      const picture = await photo(width, height, (column, row) => column === x && row === y ? CLEAR : RED);
+      const give = () => stage.renderer.setBackgroundPicture({ request: stage.renderer.requestBackgroundPicture(), kind: "image", id: "sky", bitmap: picture, width, height });
+      draw(green!);
+      give();
+      const expected = draw(green!);
+      give();
+      draw(blue!);
+      await new Promise((resolve) => setTimeout(resolve, 50)); // the GPU tells later whether the picture is opaque
+      draw([0, 0, 0, 1]);
+      const pixels = draw(green!);
+      for (const [i, value] of pixels.entries()) expectNear(value, expected[i]!, 1, `${width} x ${height}, byte ${i}`);
+      picture.close();
+    }
+  },
+
   async "blurring keeps no more than it counts"() {
     const stage = openStage(60, 60);
     const { gl } = stage;

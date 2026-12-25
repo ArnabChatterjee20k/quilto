@@ -91,8 +91,9 @@ export function createBackgroundBlur(
 
   function askIfSeeThrough({ width, height }: CanvasSize): void {
     const { seeThrough } = programs!;
-    // Averages of 4 x 4 texels are enough to find anything that can be seen through.
-    const level = Math.min(2, Math.floor(Math.log2(Math.max(width, height))));
+    // Averages of 4 x 4 texels are enough to find anything that can be seen through. Where a side isn't even, halving it
+    // gives some texels nearly no weight.
+    const level = [2, 1].find((level) => width % 2 ** level === 0 && height % 2 ** level === 0) ?? 0;
     const size = { width: Math.max(1, width >> level), height: Math.max(1, height >> level) };
     seeThrough.use();
     gl.uniform1i(seeThrough.uniform("picture"), pictureUnit);
