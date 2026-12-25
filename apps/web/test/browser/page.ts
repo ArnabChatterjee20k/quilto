@@ -258,6 +258,37 @@ const checks: Record<string, () => Promise<void>> = {
       expect(clear < 0, `pixel ${((clear - 3) / 4) % canvas.width},${Math.floor(clear / 4 / canvas.width)} is see-through`);
     }
   },
+  "opens a photo once when it reaches into the next band": async () => {
+    const adjusted = { warmth: 60, contrast: 30 };
+    const pictures: Record<string, Picture> = {
+      rows: await pictureOf(), "whole pixels": await pictureOf({ layout: { kind: "grid", columns: 3 }, gap: 0, margin: 0 }), "round corners": await pictureOf({ cornerRadius: 30 }),
+      hexagons: await pictureOf({ layout: { kind: "honeycomb" } }), "by hand": await freeformPicture(), "with other colors": await freeformPicture({ adjustments: { ...noAdjustments, ...adjusted } }),
+      "shadows and frames": await styledPicture(),
+    };
+    for (const [name, picture] of Object.entries(pictures)) {
+      const whole = await drawn(picture, 1);
+      const before = open.size;
+      opened = 0;
+      const inBands = await drawn(picture, 1, 64 * CANVAS.width);
+      const files = new Set(picture.photos.map(({ file }) => file)).size;
+      expect(opened === files, `${name}: ${opened} originals were opened for ${files} photos`);
+      expect(open.size === before, `${name}: ${open.size - before} photos were not closed`);
+      const { count, most } = compare(whole, inBands, 0);
+      // Photos that fill whole pixels are rounded a little differently on another canvas.
+      expect(name === "whole pixels" ? most <= 1 : count === 0, `${name}: ${count} pixels are off, most ${most}`);
+    }
+  },
+  "opens a photo again when there is no memory to keep it": async () => {
+    const [width, height] = [7100, 7100]; // More than all that may be open at once.
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext("2d")!.fillRect(0, 0, width, height);
+    const huge = { file: new File([await canvas.convertToBlob({ type: "image/jpeg" })], "huge.jpg"), width, height };
+    canvas.width = canvas.height = 0;
+    const collage: Collage = { canvas: { width: 320, height: 192 }, layout: { kind: "grid", columns: 1 }, margin: 0, gap: 0, cornerRadius: 0, background: [1, 1, 1, 1] };
+    opened = 0;
+    await drawn({ collage, photos: [huge], placements: Float32Array.of(60, 0, 192, 192) }, 1, 64 * 320);
+    expect(opened === 3, `it was opened ${opened} times for three bands`);
+  },
   "holds few photos decoded, and closes them all": async () => {
     for (const [width, height, count, mostPhotos] of [[4000, 3000, 12, 4], [6000, 5000, 3, 1]] as const) {
       const canvas = new OffscreenCanvas(width, height);
