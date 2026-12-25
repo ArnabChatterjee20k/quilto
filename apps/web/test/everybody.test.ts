@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { arrangementFrom, placeTiles } from "@quilto/engine";
 import type { FaceBox, Photo } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
@@ -54,6 +54,16 @@ it("trades places in Freeform", () => {
   const { show, placeOf } = start(["0", "1", "2"]);
   const wide = placeOf("1");
   show();
+  expect(placeOf("0")).toEqual(wide);
+});
+
+it("trades places on a computer that is so slow that no time is left", () => {
+  const { show, placeOf } = start(["0", "1", "2"]);
+  const wide = placeOf("1");
+  let now = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+  show();
+  clock.mockRestore();
   expect(placeOf("0")).toEqual(wide);
 });
 

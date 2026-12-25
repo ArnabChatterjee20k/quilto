@@ -710,7 +710,7 @@ test("two collages are both there after going back and forth and after a reload"
   await page.locator("#new-collage").click(); // Nothing has to be waited for.
   await expect(page.locator("#empty")).toBeVisible();
   await expect(page.locator("#kept-collages-hint")).toContainText("“New” always leads back to this list.");
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await expect(listed).toContainText([/2 photos, today \d\d:\d\d/]);
   await expect(listed.locator(".collage-picture img")).toHaveCount(1);
   await page.reload();
@@ -776,7 +776,7 @@ test("the next visit opens the collage that was open last, or none after New, an
     await page.locator("#new-collage").click();
     await expect(page.locator("#empty")).toBeVisible();
   }
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await listed.nth(1).locator(".kept-collage").click();
   await expectPhotos(page, 3);
   await page.close();
@@ -880,7 +880,7 @@ test("a deleted collage can be brought back for 10 seconds", async ({ page, cont
   await choose(page, await photos(page, 2));
   await kept(page);
   await page.locator("#new-collage").click();
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await listed.getByRole("button", { name: /^Delete/ }).press("Enter");
   await expect(listed).toContainText("Deleted");
   await expect(listed.getByRole("button", { name: /^Undo/ })).toBeFocused();
@@ -930,7 +930,7 @@ test("a copy opens at once with everything, and neither it nor the first one cha
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await removeFirstPhoto(page);
   await page.locator("#new-collage").click();
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await expect(listed.locator("strong")).toHaveText(["Lisbon (copy)", "Lisbon"]);
   await expect(listed).toContainText(["2 photos", "3 photos"]);
   await expect(listed.locator(".collage-picture")).toHaveCount(2);
@@ -989,7 +989,7 @@ for (const [what, script] of [
     await expect(page.locator("#status")).toContainText("Nothing was copied.");
     await expect(copyButton(page)).toBeFocused();
     await expect(copyButton(page)).not.toHaveAttribute("aria-disabled");
-    await expect(page.locator("#kept-collages li")).toHaveCount(1);
+    await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(1);
     expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
     await page.locator(".kept-collage").click();
     await expectPhotos(page, 3);
@@ -1016,7 +1016,7 @@ test("while a copy is made, another tab leaves it alone, and new photos keep the
   await expect(copyButton(page)).toBeVisible();
   await fillDisk(page);
   await copyButton(page).press("Enter");
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await expect(listed).toContainText("Copying…");
   await expect(copyButton(page)).toBeFocused();
   await expect(copyButton(page)).toHaveAttribute("aria-disabled", "true");
@@ -1060,7 +1060,7 @@ test("another collage that is opened while a copy is made waits for it, and a pr
     await page.locator("#new-collage").click();
     await expect(page.locator("#empty")).toBeVisible();
   }
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await expect(listed).toContainText(["3 photos", "2 photos"]);
   await fillDisk(page);
   await copyButton(page).first().click();
@@ -1094,7 +1094,7 @@ test("a kept collage that is broken stays in the list, where it can be opened an
     for (const [id, collage] of Object.entries(broken)) stores("collages").put(collage, id);
     stores("pictures").put("no picture", ["collage picture", "wrong"]);`);
   await page.locator("#new-collage").click();
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await expect(listed).toHaveCount(5);
   await expect(listed.filter({ hasText: "Date unknown" })).toHaveCount(4);
   await expect(listed.first()).toContainText("2 photos");
@@ -1162,7 +1162,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
 
   // The list notices that a tab closes.
   await page.locator("#new-collage").click();
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await expect(listed).toContainText(["Open in another tab", "2 photos"]);
   await leave(second);
   await expect(listed).toContainText(["4 photos", "2 photos"]);
@@ -1234,7 +1234,7 @@ test("only a collage that is as it was listed is deleted", async ({ page, contex
   await choose(page, await photos(page, 2));
   await kept(page);
   await page.locator("#new-collage").click();
-  const listed = page.locator("#kept-collages li");
+  const listed = page.locator("#kept-collages li:not(.coming)");
   await expect(listed).toHaveCount(1);
   await change(page, `stores("collages").put({ format: 99 }, "newer");`);
   const other = await openTab(context);
@@ -1446,7 +1446,7 @@ test("on a phone the list fits, with long names and many collages", async ({ pag
     const collage = await ask(stores("collages").get(key));
     for (let i = 0; i < 12; i++) stores("collages").put({ ...collage, changedAt: i * 1e10 }, "copy-" + i);`);
   await page.locator("#new-collage").click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(13);
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(13);
   expect(await page.evaluate(() => [document.documentElement, document.querySelector("#empty")!].map(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth))).toEqual([0, 0]);
   await page.getByRole("button", { name: /^Delete/ }).last().scrollIntoViewIfNeeded();
   await expect(page.getByRole("button", { name: /^Delete/ }).last()).toBeInViewport({ ratio: 1 });
@@ -1591,7 +1591,7 @@ for (const [when, empty] of [
   }],
   ["New", async (page: Page) => {
     await page.locator("#new-collage").click();
-    await expect(page.locator("#kept-collages li")).toHaveCount(1);
+    await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(1);
   }],
 ] as const)
   test(`after ${when}, a slow storage doesn't speak of a last collage`, async ({ page }) => {
@@ -1753,7 +1753,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await expectPhotos(page, 2);
     await page.unroute(/keeping-worker/);
     await page.locator("#new-collage").click(); // Nothing is asked any more.
-    await expect(page.locator("#kept-collages li")).toHaveCount(2);
+    await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(2);
   });
 
   test("leaving photos before the storage answers asks first", async ({ page }) => {

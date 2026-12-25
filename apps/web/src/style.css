@@ -2000,7 +2000,9 @@ ui-checkbox svg {
 /* On phones two low rows that scroll together: most layouts are in sight, and the last column is cut, which shows that there are more. */
 @media (width < 600px), (height <= 520px) {
   #layout {
-    grid-template-columns: repeat(5, calc((100% + 30px) / 3.5));
+    --name: 9.4ch; /* The longest name, also with a larger smallest text size, which ch knows and em does not. */
+    font-size: 12px;
+    grid-template-columns: repeat(5, max(var(--name), calc((100% + 30px) / 3.5)));
     gap: 6px;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -2030,14 +2032,14 @@ ui-checkbox svg {
 
 @media (385px <= width < 480px) and (height > 520px) {
   #layout {
-    grid-template-columns: repeat(5, calc((100% + 24px) / 4.5));
+    grid-template-columns: repeat(5, max(var(--name), calc((100% + 24px) / 4.5)));
   }
 }
 
 /* Room for all. */
 @media (480px <= width < 600px) and (height > 520px) {
   #layout {
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(max(var(--name), calc((100% - 24px) / 5)), 1fr));
     padding-right: 20px;
     mask-image: none;
   }
@@ -2045,7 +2047,7 @@ ui-checkbox svg {
 
 @media (480px <= width < 620px) and (height <= 520px) {
   #layout {
-    grid-template-columns: repeat(5, calc((100% + 36px) / 2.5));
+    grid-template-columns: repeat(5, max(var(--name), calc((100% + 36px) / 2.5)));
   }
 }
 

@@ -2746,6 +2746,38 @@ test("on small phones held sideways, nothing lies over the choices beside Shuffl
   }
 });
 
+test("on a phone, the names of the layouts don't touch when the browser has a larger smallest text size", async ({ playwright, baseURL }) => {
+  test.slow(); // Three more browsers, because only the start of one sets this.
+  for (const [smallest, columns] of [[0, [4, 5]], [16, [3, 4]], [20, [3, 3]]] as const) {
+    const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader", `--blink-settings=minimumFontSize=${smallest}`] });
+    const page = await browser.newPage({ baseURL, viewport: { width: 320, height: 844 } });
+    await page.goto("/");
+    await choose(page, await solidPhotos(page, [[200, 200]]));
+    await importFinished(page, "1 photo");
+    await openSection(page, "Layout");
+    await page.evaluate(() => document.fonts.ready);
+    for (const [i, width] of [320, 390].entries()) {
+      await page.setViewportSize({ width, height: 844 });
+      const { room, seen } = await page.locator("#layout").evaluate((layout) => {
+        const boxes = [...layout.querySelectorAll("ui-segmented-control-item")].map((item) => {
+          const name = document.createRange();
+          name.selectNodeContents([...item.childNodes].findLast((node) => node.textContent!.trim())!);
+          return { item: item.getBoundingClientRect(), name: name.getBoundingClientRect() };
+        });
+        const { right } = layout.getBoundingClientRect();
+        return {
+          room: Math.min(...boxes.map(({ item, name }) => Math.min(name.left - item.left, item.right - name.right))),
+          seen: boxes.filter(({ item }) => item.top === boxes[0]!.item.top && item.left < right - 8).map(({ item }) => item.right <= right),
+        };
+      });
+      expect(room, `${smallest} px in ${width}`).toBeGreaterThanOrEqual(0);
+      expect(seen, `${smallest} px in ${width}`).toHaveLength(columns[i]!);
+      expect(seen.at(-1), `${smallest} px in ${width}`).toBe(false); // Cut, so there is more.
+    }
+    await browser.close();
+  }
+});
+
 test("on a phone the layouts are in two rows that show there are more, also the photomosaic, and the chosen one is always in sight", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
