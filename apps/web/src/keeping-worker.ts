@@ -323,7 +323,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   }
   collageId = mine?.id ?? crypto.randomUUID();
   if (!mine) await hold(collageId, false);
-  await removeOrphans();
+  await removeOrphans().catch(noteProblem); // The next visit tries again.
   const found = { collageId, isReload: collageId === wantedId, hasNewer: collages.some(({ isNewer }) => isNewer), otherCount: collages.filter(({ id, isNewer }) => id !== collageId && !isNewer).length, hasFailed: false };
   if (!mine) return { ...found, missing: [], isRepaired: false };
   tell({ isComing: true });
@@ -359,7 +359,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places };
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
-  await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id)));
+  await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id))).catch(noteProblem);
 
   const openedPictures = [...needed].filter((id) => usable.has(id)).map((id): OpenedPicture => {
     const picture = pictureOf.get(id);

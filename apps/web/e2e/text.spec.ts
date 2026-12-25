@@ -313,11 +313,13 @@ for (const [what, comeBack] of [
   }],
   ["another text is added", (page: Page) => addText(page, "")],
 ] as const)
-  test(`a font that failed is asked for once more when ${what}`, async ({ page }) => {
-    let [asked, isBroken] = [0, true];
-    await page.route(/pacifico-cyrillic-(?!ext)/, (route) => {
-      asked++;
-      return isBroken ? route.abort() : route.continue();
+  for (const [which, failsAfterwards] of [["that failed", false], ["that is still failing", true]] as const) test(`a font ${which} is asked for once more when ${what}`, async ({ page }) => {
+    let asked = 0;
+    let fail = () => {};
+    await page.route(/pacifico-cyrillic-(?!ext)/, async (route) => {
+      if (++asked > 1) return route.continue();
+      if (failsAfterwards) await new Promise<void>((resolve) => (fail = resolve));
+      return route.abort();
     });
     await addText(page, "ЛЕТО");
     await page.getByRole("radio", { name: "Pacifico" }).click();
@@ -327,11 +329,11 @@ for (const [what, comeBack] of [
       await page.locator("#collage").focus();
       await page.keyboard.press("Escape");
     }
-    const isThere = () => page.evaluate(() => [...document.fonts].some(({ family, status, unicodeRange }) => family.includes("pacifico") && status === "loaded" && /U\+0?4[0-9A-F]{2}/i.test(unicodeRange)));
-    expect(await isThere()).toBe(false);
-    isBroken = false;
+    const status = () => page.evaluate(() => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && /U\+0?400/i.test(unicodeRange))?.status);
+    await expect.poll(status).toBe(failsAfterwards ? "loading" : "error");
     await comeBack(page);
-    await expect.poll(isThere).toBe(true);
+    fail();
+    await expect.poll(status).toBe("loaded");
     expect(asked).toBe(2);
   });
 
@@ -723,6 +725,57 @@ test("presets, Shuffle and sizes keep the title in its strip, in a color that ca
   }
 });
 
+test("a text that undo just took away can't be removed, moved or typed in", async ({ page }) => {
+  for (const [act, selector] of [["Delete", ""], ["ArrowLeft", ""], ["Shift+ArrowUp", ""], ["Enter", ""], ["Remove", "[data-text=remove]"], ["Edit", "[data-text=edit]"]] as const) {
+    await addText(page, "Mira");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await page.evaluate(([act, selector]) => {
+      document.querySelector("#status")!.textContent = "";
+      document.querySelector<HTMLElement>("#undo")!.click(); // Before the next frame, which lets go of the text.
+      if (selector) document.querySelector<HTMLElement>(`#text-toolbar ${selector}`)!.click();
+      else document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent("keydown", { key: act.split("+").at(-1)!, shiftKey: act.startsWith("Shift"), bubbles: true, cancelable: true }));
+    }, [act, selector] as const);
+    await expect(page.locator("#text-ring"), act).toBeHidden();
+    await expect(page.locator("#text-words"), act).not.toBeFocused();
+    await expect(page.locator("#status"), act).not.toContainText(/Text|Moved/);
+    await expect(page.locator("#text-summary"), act).toHaveText("None");
+    await expect(page.locator("#redo"), act).toBeEnabled();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("while a title is dragged in a story, the shaded parts say what they are", async ({ page }) => {
+  for (const [width, height] of [[1280, 720], [390, 780]] as const) {
+    await page.setViewportSize({ width, height });
+    if (width === 1280) {
+      await page.locator("summary", { hasText: "Size" }).click();
+      await page.getByRole("radio", { name: "Story 9:16" }).click();
+      await addText(page, "Mira & Jonas");
+      await page.keyboard.press("Escape");
+    }
+    await nextFrame(page);
+    const words = page.locator("#covered-by-apps span");
+    const [text, collage] = [await ring(page), await edge(page)];
+    await page.mouse.move(text.x, text.y);
+    await page.mouse.down();
+    await page.mouse.move(text.x + 5, text.y + 30, { steps: 5 });
+    await expect(page.locator("#covered-by-apps")).toHaveCSS("opacity", "1");
+    await expect(words).toHaveText(["Apps cover this", "Apps cover this"]);
+    const covered = (collage.height * 250) / 1920;
+    for (const [i, top] of [collage.y, collage.y + collage.height - covered].entries()) {
+      const box = (await words.nth(i).boundingBox())!;
+      expect(box.y, `${width}, ${i}`).toBeGreaterThanOrEqual(top - 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(top + covered + 1);
+      expect(box.x).toBeGreaterThanOrEqual(collage.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(collage.x + collage.width);
+    }
+    await page.mouse.up();
+    await expect(page.locator("#covered-by-apps")).toHaveCSS("opacity", "0");
+  }
+});
+
 test("a story shows what apps will cover, but only during a drag", async ({ page }) => {
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
@@ -933,19 +986,21 @@ for (const [what, meanwhile] of [
   await expect(page.getByRole("radio", { name: isShadow ? "Shadow" : "Box", exact: true })).toBeChecked();
 });
 
-/** Holds back the file of the font Caveat, which the list of fonts asks for already. No picture can be taken until it is let in. */
-async function holdCaveat(page: Page): Promise<() => void> {
+/** Holds back the file of a font, which the list of fonts asks for already. No picture can be taken until it is let in. */
+async function holdFont(page: Page, file: RegExp): Promise<() => void> {
   let letIn = () => {};
   const isHeld = new Promise<void>((resolve) => (letIn = resolve));
-  await page.route(/caveat.*woff2/, async (route) => {
+  await page.route(file, async (route) => {
     await isHeld;
     await route.continue();
   });
   return letIn;
 }
 
+const hasFont = (page: Page, name: string) => page.evaluate((name) => [...document.fonts].some(({ family, status }) => family.includes(name) && status === "loaded"), name);
+
 test("in Freeform, a title's font that arrives after it was let go moves no photo", async ({ page }) => {
-  const letIn = await holdCaveat(page);
+  const letIn = await holdFont(page, /caveat.*woff2/);
   await startTitle(page);
   await page.keyboard.type("Mira & Jonas");
   await page.keyboard.press("Escape");
@@ -966,8 +1021,87 @@ test("in Freeform, a title's font that arrives after it was let go moves no phot
   expect(await photosOf(page)).toEqual(placed);
 });
 
+test("in Freeform, no photo moves when the usual font of a title that was typed before arrives, also with Undo and Redo after that", async ({ page }) => {
+  test.slow();
+  const letIn = await holdFont(page, /montserrat.*woff2/);
+  const [undo, redo] = [page.locator("#undo"), page.locator("#redo")];
+  await startTitle(page);
+  await page.keyboard.type("Mira and Jonas on the long road");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.locator("summary", { hasText: "Layout" }).click();
+  await page.getByRole("radio", { name: "Freeform" }).click();
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter"); // Picks a photo, so its ring shows where it is.
+  const ringOfPhoto = page.locator("#picked-ring");
+  await expect(ringOfPhoto).toBeVisible();
+  const place = async () => {
+    await nextFrame(page);
+    return ringOfPhoto.evaluate(({ style }: HTMLElement) => [style.transform, style.width, style.height]);
+  };
+  const before = await place();
+  await page.locator("summary", { hasText: "Background" }).click();
+  await page.getByRole("option", { name: "Navy" }).last().click();
+  const background = (await undo.getAttribute("title"))!;
+  await page.getByRole("option", { name: "Sky" }).last().click();
+  await undo.click();
+  expect(await place()).toEqual(before);
+
+  const arrived = page.waitForResponse(/montserrat.*woff2/);
+  letIn();
+  await arrived;
+  await expect.poll(() => hasFont(page, "montserrat")).toBe(true);
+  await nextFrame(page);
+  expect(await place()).toEqual(before);
+  await expect(undo).toHaveAttribute("title", background);
+  await undo.click();
+  expect(await place()).toEqual(before);
+  await redo.click();
+  expect(await place()).toEqual(before);
+  await redo.click();
+  expect(await place()).toEqual(before);
+  await expect(redo).toBeDisabled();
+});
+
+test("Undo and Redo give up a font that is still on its way, and what can be redone stays", async ({ page }) => {
+  test.slow();
+  const letIn = await holdFont(page, /caveat.*woff2/);
+  const [undo, redo] = [page.locator("#undo"), page.locator("#redo")];
+  const font = (name: string) => page.getByRole("radio", { name });
+  await addText(page, "Seaside");
+  await page.keyboard.press("Escape");
+  for (const name of ["Shadow", "Box"]) await page.getByRole("radio", { name, exact: true }).click();
+  await undo.click();
+  await undo.click();
+  const last = (await undo.getAttribute("title"))!;
+
+  await font("Caveat").click();
+  await expect(undo).toHaveAttribute("title", "Undo: Font");
+  await undo.click();
+  await expect(undo).toHaveAttribute("title", last);
+  await expect(font("Caveat")).not.toBeChecked();
+
+  // The font that it has already.
+  await font("Caveat").click();
+  await font("Montserrat").click();
+  await expect(undo).toHaveAttribute("title", last);
+
+  await font("Caveat").click();
+  await redo.click();
+  await expect(font("Caveat")).not.toBeChecked();
+  await expect(redo).toHaveAttribute("title", "Redo: Behind the text");
+  letIn();
+  await expect.poll(() => hasFont(page, "caveat")).toBe(true);
+  await nextFrame(page);
+  await expect(undo).toHaveAttribute("title", "Undo: Behind the text");
+  await expect(redo).toHaveAttribute("title", "Redo: Behind the text");
+  await font("Caveat").click();
+  await expect(undo).toHaveAttribute("title", "Undo: Font");
+  await expect(font("Caveat")).toBeChecked();
+});
+
 test("a font that arrives while another text is dragged stays when that drag is taken back, and is a step of its own", async ({ page }) => {
-  const letIn = await holdCaveat(page);
+  const letIn = await holdFont(page, /caveat.*woff2/);
   await addText(page, "Seaside");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -984,7 +1118,7 @@ test("a font that arrives while another text is dragged stays when that drag is 
   const arrived = page.waitForResponse(/caveat.*woff2/);
   letIn();
   await arrived;
-  await expect.poll(() => page.evaluate(() => [...document.fonts].some(({ family, status }) => /caveat/i.test(family) && status === "loaded"))).toBe(true);
+  await expect.poll(() => hasFont(page, "caveat")).toBe(true);
   await nextFrame(page);
   await page.keyboard.press("Escape");
   await page.mouse.up();
@@ -1046,7 +1180,7 @@ test("an open text offers the colors of new photos as soon as they are found", a
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message: { request?: { task?: string } }, ...rest: []) {
       // Until nothing else asks for a frame any more.
-      if (message.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
+      if (message?.request?.task === "find colors") setTimeout(() => (document.body.dataset.askedForColors = "", post.call(this, message, ...rest)), 3000);
       else post.call(this, message, ...rest);
     };
   });

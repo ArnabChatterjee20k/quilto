@@ -1,11 +1,13 @@
-import { arrangementFrom, matchPhotos, moveTile, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
+import { arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
 import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
-import { collageFrom } from "./collage-choices.ts";
+import { collageFrom, titleIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
+import { loadedFileCount } from "./text-fonts.ts";
 import { directionFrom } from "./tile-frame.ts";
 import type { FrameHandle } from "./tile-frame.ts";
+import { withEarlyRooms } from "./title-strip.ts";
 
 /** CSS pixels within which a photo jumps to a line. */
 const SNAP_DISTANCE = 7;
@@ -16,6 +18,8 @@ const KEY_STEP = 0.01;
 /** The collage as it is now. */
 export interface ArrangedCollage {
   readonly photos: readonly Photo[];
+  /** In their places with other choices, such as those of an undo step. */
+  photosOf(choices: CollageChoices): readonly Photo[];
   readonly collage: Collage;
   readonly view: View;
   readonly windowWidth: number;
@@ -39,6 +43,8 @@ export interface Freeform {
   readonly isOn: boolean;
   /** Where every photo is now, the bottom one first. Until something is changed by hand, that is where the layout has them. */
   readonly arrangement: Arrangement;
+  /** `after` is `before` with a title whose font has arrived. If that needs other room, photos that nobody moved stay where they were, written down. */
+  withPlacesFrom(before: CollageChoices, after: CollageChoices): CollageChoices;
   /** What to write down when photos come or go, so the others stay where they are. Null if nothing was changed by hand. */
   readonly kept: Arrangement | null;
   /** The lines that the dragged photo is snapped to. */
@@ -72,17 +78,22 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
   let guides: readonly SnapGuide[] = [];
   let drag: { tile: TileDrag; label: string; from: Point; step(to: Point): Arrangement } | undefined;
 
-  let laidOut: { choices: CollageChoices; photos: readonly Photo[]; arrangement: Arrangement } | undefined;
+  let laidOut: { choices: CollageChoices; fileCount: number; photos: readonly Photo[]; arrangement: Arrangement } | undefined;
 
   function fromLayout(): Arrangement {
     const { choices } = editing;
     const { photos } = now;
-    if (laidOut?.choices !== choices || laidOut.photos !== photos) {
+    const fileCount = loadedFileCount(); // The title of an opened collage can need other room then.
+    if (laidOut?.choices !== choices || laidOut.photos !== photos || laidOut.fileCount !== fileCount) laidOut = { choices, photos, fileCount, arrangement: layOut(choices, photos) };
+    return laidOut.arrangement;
+  }
+
+  function layOut(choices: CollageChoices, photos: readonly Photo[]): Arrangement {
+    return withEarlyRooms(() => {
       const collage = collageFrom(choices, photos.length); // `now.collage` can still be for the number drawn before.
       const { placements, angles } = places.place(photos, choices);
-      laidOut = { choices, photos, arrangement: arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage)) };
-    }
-    return laidOut.arrangement;
+      return arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage));
+    });
   }
 
   /** An arrangement that has exactly these photos, so a drag step doesn't go through all of them again. */
@@ -127,6 +138,10 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     },
     get arrangement() {
       return arrangementNow();
+    },
+    withPlacesFrom(before, after) {
+      if (!before.isFreeform || before.arrangement || isSame(withEarlyRooms(() => titleIn(before))?.room, titleIn(after)?.room)) return after;
+      return { ...after, arrangement: layOut(before, now.photosOf(before)) };
     },
     get kept() {
       return editing.choices.isFreeform ? handMade() : editing.choices.arrangement;
