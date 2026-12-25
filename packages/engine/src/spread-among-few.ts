@@ -93,9 +93,9 @@ function bestOf([inRows, inColumns]: readonly [Field[][], Field[][]], count: num
       let first = 0;
       let wholes: Whole[] = [NOTHING];
       for (const size of sizes) {
-        const rows = fields.slice(first, first += size).reduce<Row[]>((rows, ways) => fittest(rows.flatMap((row) => ways.map((way) => beside(row, way))), MOST_ROWS), [{ ...NOTHING, atRight: undefined, atTop: [] }])
+        const rows = fields.slice(first, first += size).reduce<Row[]>((rows, ways) => fittest(rows, ways, besideEachOther, MOST_ROWS), [{ ...NOTHING, atRight: undefined, atTop: [] }])
           .map((row) => asWideAsAll(row, fields === inRows));
-        wholes = fittest(wholes.flatMap((whole) => rows.map((row) => below(whole, row))), MOST_WHOLES);
+        wholes = fittest(wholes, rows, belowEachOther, MOST_WHOLES);
       }
       for (const whole of wholes) {
         const cost = costOf(whole) + Math.log(whole.length / wanted) ** 2 * CROPPING;
@@ -107,22 +107,49 @@ function bestOf([inRows, inColumns]: readonly [Field[][], Field[][]], count: num
 }
 
 /** With what it costs that a large photo doesn't stand out, or that the large ones are not alike. */
-function costOf({ cost, large, largest, small }: Together): number {
+const costOf = ({ cost, large, largest, small }: Together): number => costWith(cost, large, largest, small);
+
+function costWith(cost: number, large: number, largest: number, small: number): number {
   return cost + Math.max(0, Math.log((STANDS_OUT * small) / large)) * 16 + Math.max(0, Math.log(largest / large / ALIKE)) ** 2;
 }
 
-/** Those that cost least, and a few of every length and with every kind of edge. */
-function fittest<Kind extends Row | Whole>(all: readonly Kind[], most: number): Kind[] {
-  const sorted = all.map((each) => ({ each, cost: costOf(each) })).sort((one, other) => one.cost - other.cost);
+/** The numbers of the costs, from low to high. Usually the first tenth is enough, so the others are only put in order when they are needed. */
+function* byCost(costs: Float64Array): Generator<number, void> {
+  const sorted = costs.slice().sort();
+  let from = -Infinity;
+  for (let count = 150; from < Infinity; count *= 3) {
+    const to = count < sorted.length ? sorted[count]! : Infinity;
+    const next: number[] = [];
+    for (let i = 0; i < costs.length; i++) if (costs[i]! >= from && costs[i]! < to) next.push(i);
+    yield* next.sort((one, other) => costs[one]! - costs[other]!);
+    from = to;
+  }
+}
+
+/** How to put two together, and what is known of that before. */
+interface Joining<One, Other, Both> {
+  cost(one: One, other: Other): number;
+  length(one: One, other: Other): number;
+  edges(one: One, other: Other): number;
+  join(one: One, other: Other): Both;
+}
+
+/** Of all pairs those that cost least, and a few of every length and with every kind of edge. Only these are put together. */
+function fittest<One extends Together, Other extends Together, Both>(ones: readonly One[], others: readonly Other[], { cost, length, edges, join }: Joining<One, Other, Both>, most: number): Both[] {
+  const costs = new Float64Array(ones.length * others.length);
+  ones.forEach((one, i) => others.forEach((other, j) => {
+    costs[i * others.length + j] = costWith(cost(one, other), Math.min(one.large, other.large), Math.max(one.largest, other.largest), Math.max(one.small, other.small));
+  }));
   const seen = new Map<number, number>();
-  const chosen: Kind[] = [];
-  for (const { each } of sorted) {
+  const chosen: Both[] = [];
+  for (const pair of byCost(costs)) {
     if (chosen.length === most) break;
-    const kind = Math.round(Math.log(each.length) * 8) * 65536 + (each.edges % 65536);
+    const [one, other] = [ones[Math.floor(pair / others.length)]!, others[pair % others.length]!];
+    const kind = Math.round(Math.log(length(one, other)) * 8) * 65536 + (edges(one, other) % 65536);
     const alike = seen.get(kind) ?? 0;
     if (alike === 2) continue;
     seen.set(kind, alike + 1);
-    chosen.push(each);
+    chosen.push(join(one, other));
   }
   return chosen;
 }
@@ -131,19 +158,22 @@ const overlaps = (one: Span | undefined, other: Span | undefined): boolean => on
 
 const moved = ([from, to]: Span, by: number): Span => [from + by, to + by];
 
-function beside(row: Row, field: Field): Row {
-  const { length } = row;
-  const { atTop, atBottom, atRight } = field;
-  return {
-    large: Math.min(row.large, field.large), largest: Math.max(row.largest, field.largest), small: Math.max(row.small, field.small),
-    cost: row.cost + field.cost + (overlaps(row.atRight, field.atLeft) ? TOUCHING : 0),
-    length: length + field.width, atRight,
-    atTop: atTop ? [...row.atTop, moved(atTop, length)] : row.atTop,
-    atBottom: atBottom ? [...row.atBottom, moved(atBottom, length)] : row.atBottom,
-    edges: row.edges * 8 + Number(atTop !== undefined) + Number(atBottom !== undefined) * 2 + Number(atRight !== undefined) * 4,
-    slices: () => [...row.slices(), ...field.slices()],
-  };
-}
+const besideEachOther: Joining<Row, Field, Row> = {
+  cost: (row, field) => row.cost + field.cost + (overlaps(row.atRight, field.atLeft) ? TOUCHING : 0),
+  length: (row, field) => row.length + field.width,
+  edges: (row, { atTop, atBottom, atRight }) => row.edges * 8 + Number(atTop !== undefined) + Number(atBottom !== undefined) * 2 + Number(atRight !== undefined) * 4,
+  join: (row, field) => {
+    const { length } = row;
+    const { atTop, atBottom, atRight } = field;
+    return {
+      large: Math.min(row.large, field.large), largest: Math.max(row.largest, field.largest), small: Math.max(row.small, field.small),
+      cost: besideEachOther.cost(row, field), length: besideEachOther.length(row, field), edges: besideEachOther.edges(row, field), atRight,
+      atTop: atTop ? [...row.atTop, moved(atTop, length)] : row.atTop,
+      atBottom: atBottom ? [...row.atBottom, moved(atBottom, length)] : row.atBottom,
+      slices: () => [...row.slices(), ...field.slices()],
+    };
+  },
+};
 
 /** The same row 1 wide. Its length is then its height. */
 function asWideAsAll(row: Row, inRows: boolean): Row {
@@ -155,16 +185,20 @@ function asWideAsAll(row: Row, inRows: boolean): Row {
   };
 }
 
-function below(whole: Whole, row: Row): Whole {
-  let touching = 0;
-  for (const above of whole.atBottom) for (const span of row.atTop) if (overlaps(above, span)) touching++;
-  return {
+const belowEachOther: Joining<Whole, Row, Whole> = {
+  cost: (whole, row) => {
+    let touching = 0;
+    for (const above of whole.atBottom) for (const span of row.atTop) if (overlaps(above, span)) touching++;
+    return whole.cost + row.cost + touching * TOUCHING;
+  },
+  length: (whole, row) => whole.length + row.length,
+  edges: (_, row) => row.atBottom.reduce((sum, [from, to]) => sum * 9 + 1 + Math.floor((from + to) * 4), 0),
+  join: (whole, row) => ({
     large: Math.min(whole.large, row.large), largest: Math.max(whole.largest, row.largest), small: Math.max(whole.small, row.small),
-    cost: whole.cost + row.cost + touching * TOUCHING, length: whole.length + row.length, atBottom: row.atBottom,
-    edges: row.atBottom.reduce((sum, [from, to]) => sum * 9 + 1 + Math.floor((from + to) * 4), 0),
+    cost: belowEachOther.cost(whole, row), length: belowEachOther.length(whole, row), edges: belowEachOther.edges(whole, row), atBottom: row.atBottom,
     slices: () => [...whole.slices(), ...row.slices()],
-  };
-}
+  }),
+};
 
 const joined = (parts: readonly { readonly slice: Slice; readonly length: number }[], across: boolean): Slice =>
   parts.length === 1 ? parts[0]!.slice : cut(across, parts.map(({ slice }) => slice), parts.map(({ length }) => length));
