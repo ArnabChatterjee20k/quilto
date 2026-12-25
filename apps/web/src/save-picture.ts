@@ -1,3 +1,4 @@
+import { noteFailures } from "./new-version.ts";
 import { drawTilesFor } from "./page-tiles.ts";
 import { holdPictureFiles, newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { TakenPicture } from "./picture-file.ts";
@@ -29,7 +30,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
   /** Aborted when it is canceled or crashed. News that was already on its way no longer counts. */
   const stopping = new AbortController();
   const fileName = newPictureName();
-  const worker = new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" });
+  const worker = noteFailures(new Worker(new URL("./picture-worker.ts", import.meta.url), { type: "module" }));
   let stopTiles = () => {};
   const stopWorker = () => {
     worker.terminate();

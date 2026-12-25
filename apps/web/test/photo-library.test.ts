@@ -24,6 +24,7 @@ beforeEach(() => {
   msPerFile = now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now);
   vi.stubGlobal("Worker", class {
+    addEventListener() {}
     onmessage?: (event: { data: readonly ShapeResult[] | FacesOfPhoto }) => void;
     constructor() {
       answer = (data) => this.onmessage!({ data });

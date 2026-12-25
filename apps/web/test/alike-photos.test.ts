@@ -9,6 +9,7 @@ let answer: (found: AlikeAnswer["found"], isDone?: boolean) => void;
 beforeEach(() => {
   [asked, running] = [[], 0];
   vi.stubGlobal("Worker", class {
+    addEventListener() {}
     constructor() {
       running++;
     }

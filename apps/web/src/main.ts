@@ -1,3 +1,4 @@
+import "./own-start.ts";
 import "@ui-sdk/web/progress";
 import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
@@ -5,13 +6,14 @@ import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
 import { createAlikePhotos } from "./alike-photos.ts";
 import { createAllPhotos } from "./all-photos.ts";
+import { listenForBack } from "./back-button.ts";
 import { blendsWithPage, colorOf } from "./background-choices.ts";
 import { createBackgroundPanel } from "./background-panel.ts";
 import type { BackgroundPanel } from "./background-panel.ts";
 import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
-import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
+import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titlesIn, withSpacesFor } from "./collage-choices.ts";
 import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
@@ -33,6 +35,7 @@ import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
+import { listenForNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
@@ -57,6 +60,7 @@ import { createQuietTime } from "./quiet-time.ts";
 import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
+import { phone } from "./size-settings.ts";
 import { softPhotos } from "./soft-photos.ts";
 import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
@@ -162,6 +166,10 @@ let isMosaicDue = false;
 let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 /** Before that is said aloud, in milliseconds. Most are made sooner. */
 const SAY_MOSAIC_DUE_AFTER = 1000;
+/** What Undo or Redo said, until something else is said or changed. */
+let stepSaid: string | undefined;
+/** How long it says that a folder has no photos. */
+const FOLDER_NOTE_MS = 5000;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -186,7 +194,7 @@ let hasAnnouncedComingBack = false;
  * in a photomosaic that of one of its copies: the one that was picked, or else the last.
  */
 let drawn: DrawnLayout & { indexes: Map<string, number>; tints?: Float32Array | undefined; placements: Placements; angles: Float32Array; outline: Outline } = {
-  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true, *largeSizes() { return { min: 0, max: 0 }; },
+  ids: [], photoCount: 0, indexes: new Map(), placements: new Float32Array(), angles: new Float32Array(), outline: "rectangle", rowsOrColumns: 1, startsInCorner: true, *largeSizes() { return [0]; },
 };
 
 /** What the renderer was given last. */
@@ -252,12 +260,14 @@ const preparation = createGraphicsPreparation([
   () => renderer.prepareSharperCopies(),
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
+  () => renderer.prepareBlur(), // For the collage itself. The first preset with a blurred background would take a second.
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
+  stepSaid = undefined;
   noteLarge(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
     exporting.noteChange();
@@ -699,17 +709,36 @@ const dropTargets: DropTargets = {
   },
   show: (photoId) => picking.showDropTarget(photoId),
 };
-listenForFiles(dropTargets, async (files, droppedOn) => {
+const folderNote = element("folder-note");
+let folderNoteTimer: ReturnType<typeof setTimeout> | undefined;
+function showFolderNote(text: string): void {
+  clearTimeout(folderNoteTimer);
+  folderNote.textContent = text;
+  folderNote.hidden = false;
+  announce(text);
+}
+let foldersBeingRead = 0;
+listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
   const idsToComplete = () => {
     const { photoIds, background } = editing.choices;
     return [...photoIds, ...(background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [])];
   };
+  if (isFolder) {
+    foldersBeingRead++;
+    showFolderNote("Reading the folder…");
+  }
   const [chosen, marks] = await Promise.all([files, comeBack])
     .then(async ([chosen]) => [chosen, await library.marksOfTwins(chosen, idsToComplete())] as const)
     .finally(() => choicesBeingRead--);
+  if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
-  if (chosen.length === 0) return;
+  if (chosen.length === 0) {
+    if (!isFolder || foldersBeingRead > 0) return;
+    showFolderNote("There are no photos in the folder");
+    folderNoteTimer = setTimeout(() => (folderNote.hidden = true), FOLDER_NOTE_MS);
+    return;
+  }
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { completedIds, others } = library.complete(chosen, idsToComplete(), marks);
   if (others.length === 1 && droppedOn && editing.choices.photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
@@ -717,6 +746,19 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   if (completedIds.length > 0) finishPhotos(completedIds);
 });
 element<HTMLElementTagNameMap["ui-segmented-control"]>("panel-choice").addEventListener("valuechange", ({ detail }) => showPanel(detail.value ?? "presets"));
+const dialogClosedBy = (id: string, button: string) => {
+  const dialog = element<HTMLElementTagNameMap["ui-dialog"]>(id);
+  return { get isOpen() { return dialog.open; }, close: () => dialog.querySelector<HTMLElement>(button)!.click() };
+};
+const noteOpened = listenForBack([
+  { get isOpen() { return phone.matches && !document.body.hasAttribute("data-empty") && (document.body.dataset.panel ?? "presets") !== "presets"; }, close: () => showPanel("presets") },
+  { get isOpen() { return allPhotos.isOpen; }, close: allPhotos.close },
+  { get isOpen() { return allPhotos.isLooking; }, close: allPhotos.stepBack },
+  dialogClosedBy("export-dialog", "ui-dialog-close button"),
+  dialogClosedBy("open-file-dialog", "#stop-opening-file"),
+  dialogClosedBy("leave-dialog", "#stay"),
+], [document.body, element("photo-look"), ...document.querySelectorAll("ui-dialog-content")], () => isLeaving);
+phone.addEventListener("change", noteOpened);
 listenForViewInput(canvas, { pan, zoom, fit }, textPicking);
 makeRoomForKeyboard(element("text-words"), element("caption-words"), element("sticker-words"));
 element("new-collage").addEventListener("click", () => void leave(() => goTo()));
@@ -728,6 +770,16 @@ for (const [button, step] of [[undoButton, stepBack], [redoButton, stepForward]]
 });
 element("undo-removal").addEventListener("click", stepBack);
 withoutRoom.querySelector("button")!.addEventListener("click", () => keepFocus(() => (withoutRoom.hidden = true)));
+listenForNewVersion(() => {
+  element("new-version").hidden = false;
+  announce(element("new-version").querySelector("span")!.textContent!);
+});
+element("load-again").addEventListener("click", () => void leave(() => {
+  isLeaving = true; // The person was asked already.
+  askBeforeLosing();
+  location.reload();
+}));
+element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (element("new-version").hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
 }));
@@ -1136,6 +1188,7 @@ function settlePicked(): void {
 function afterStep(text: string): void {
   keepFocus(showScreen);
   announce(text);
+  stepSaid = text;
 }
 
 /** Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. */
@@ -1507,9 +1560,9 @@ function drawFrame(): void {
   viewMoved = false;
 }
 
-/** The title needs other room after typing, and also when its font arrives. */
+/** Texts beside the photos need other room after typing, and also when their font arrives. */
 function makeRoomForTitle(): void {
-  const room = titleIn(shownChoices())?.room;
+  const room = titlesIn(shownChoices())?.room;
   const isSameRoom = isSame(room, titleRoom);
   titleRoom = room;
   if (isSameRoom) return;
@@ -1581,7 +1634,7 @@ function drawCollageFrame(): void {
   renderer.setView(view);
   if (hasMoved) sharperPhotos.postpone();
   const hasMoreCopies = sharperPhotos.uploadNext();
-  renderer.draw();
+  if (!renderer.isUpToDate || picking.isCarrying) renderer.draw(); // The carried copy is read from what was just drawn.
   if (isComingBack && drawn.ids.length > 0 && performance.getEntriesByName("collage-back").length === 0) performance.mark("collage-back"); // For the benchmark.
   showPicked();
   showEdge();
@@ -1615,7 +1668,7 @@ function drawAllPhotos(isPlacedAnew: boolean): void {
     sharperPhotos.postpone();
   }
   const hasMoreCopies = sharperPhotos.uploadNext();
-  renderer.draw();
+  if (!renderer.isUpToDate) renderer.draw();
   allPhotos.drawNames();
   if (library.hasArrivals || hasMoreCopies) requestFrameForArrivals();
 }
@@ -1704,7 +1757,7 @@ function placeAll(): void {
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce(!isReady ? news! : news ? `The photomosaic is ready. ${news}` : "The photomosaic is ready");
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && "The photomosaic is ready", news].filter(Boolean).join(". "));
   keepFocus(showScreen);
 }
 
@@ -1887,5 +1940,6 @@ function letSkippedGiveWay(): void {
 }
 
 function announce(text: string): void {
+  stepSaid = undefined;
   element("status").textContent = text;
 }

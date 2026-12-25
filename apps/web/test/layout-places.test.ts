@@ -180,7 +180,7 @@ describe("layout places", () => {
     it("opens as it was while the rules are the same, and with a broken room by today's rules", async () => {
       const places = createLayoutPlaces().toKeep(inPlaces(titled), titled)!;
       expect((await openAgain(titled, places)).placed()).toEqual(today(titled));
-      for (const titleRoom of [null, 5, {}, { side: "left", height: 5 }, { side: "top" }, { side: "top", height: -1 }, { side: "top", height: Number.NaN }]) {
+      for (const titleRoom of [null, 5, {}, { side: "left", height: 5 }, { side: "top" }, { side: "top", height: -1 }, { side: "top", height: Number.NaN }, { side: "top", height: 5, other: { height: -1 } }, { side: "top", height: 5, other: null }]) {
         const { read, placed } = await openAgain(titled, { ...places, titleRoom } as never);
         expect(read, JSON.stringify(titleRoom)).toMatchObject({ places: undefined, isRepaired: true });
         expect(placed()).toEqual(today(titled));

@@ -292,8 +292,12 @@ test("the keys bring a sticker to the front and back, and stay on the button tha
   }
 });
 
-for (const layout of ["in rows", "in a photomosaic"]) {
-  test(`in other sizes a sticker beside the title stays beside it, and the first size gives back the first places, ${layout}`, async ({ page }) => {
+// In a photomosaic, which is made again for each size, each size has a test of its own.
+for (const [layout, ...sizes] of [
+  ["in rows", "Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"],
+  ...(["Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"] as const).map((size) => ["in a photomosaic", size] as const),
+] as const) {
+  test(`in other sizes a sticker beside the title stays beside it, and the first size gives back the first places, ${layout}, ${sizes.join(", ")}`, async ({ page }) => {
     const size = async (name: string) => {
       await page.locator("#size-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
       await page.getByRole("radio", { name }).click();
@@ -311,7 +315,8 @@ for (const layout of ["in rows", "in a photomosaic"]) {
     const title = await ring(page);
     await page.keyboard.press("Escape");
     await add(page, "Heart");
-    for (let i = 0; i < 40 && (await ring(page)).height > title.height; i++) await page.getByLabel("Sticker size").press("ArrowLeft");
+    await page.getByLabel("Sticker size").focus();
+    while ((await ring(page)).height > title.height) for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
     await drag(page, await ring(page), { x: (await edge(page)).x + 60, y: title.y });
     await add(page, "Ribbon");
     await drag(page, await ring(page), { x: (await edge(page)).x + 200, y: (await edge(page)).y + (await edge(page)).height - 20 });
@@ -332,7 +337,7 @@ for (const layout of ["in rows", "in a photomosaic"]) {
     };
     interface Place { x: number; y: number; height: number; bottom: number }
     const first = await placesOf();
-    for (const name of ["Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"]) {
+    for (const name of sizes) {
       await size(name);
       const [title, heart] = await placesOf();
       expect(Math.abs(heart.y - title.y), name).toBeLessThan((heart.height + title.height) / 2);

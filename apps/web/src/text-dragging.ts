@@ -46,7 +46,7 @@ export function resizedText(text: CollageText, frame: TextFrame, canvas: CanvasS
     const width = Math.max(narrowest * canvas.width, Math.min(textLimits.maxWidth * canvas.width, frame.width + widerBy));
     return { ...middleMoved(width, frame.height), width: width / canvas.width };
   }
-  const scale = Math.max(Math.min(1, SMALLEST_TEXT / text.size), textLimits.minWidth / text.width, Math.min(asked, textLimits.maxSize / text.size, textLimits.maxWidth / text.width));
+  const scale = Math.max(Math.min(1, SMALLEST_TEXT / text.size), textLimits.minSize / text.size, textLimits.minWidth / text.width, Math.min(asked, textLimits.maxSize / text.size, textLimits.maxWidth / text.width));
   return { ...middleMoved(frame.width * scale, frame.height * scale), width: text.width * scale, size: text.size * scale };
 }
 
