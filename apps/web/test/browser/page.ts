@@ -818,6 +818,16 @@ checks["zz grid"] = async () => {
   }
   throw new Error(out.join("\n     "));
 };
+checks["zz freeform"] = async () => {
+  const out: string[] = [];
+  for (const [changes, scale] of [[{}, 0.5], [{ cornerRadius: 40 }, 0.5], [{ background: { kind: "transparent" } }, 0.5], [{ outline: "hexagon" }, 1], [{ photoStyle: styles["a sharp shadow and a border"]! }, 1], [{ photoStyle: styles["a shadow and paper"]!, cornerRadius: 40, gap: 0 }, 0.5]] as const) {
+    const picture = await freeformPicture(changes as Partial<Collage>);
+    const { width } = pictureSize(picture.collage, scale);
+    const [saved, shown] = [premultiplied(await drawn(picture, scale)), premultiplied(await preview(picture, scale))];
+    out.push(`${JSON.stringify(changes).slice(0, 60)} ${scale}: ${edgeStats(picture, saved, shown, width, scale, 40)}`);
+  }
+  throw new Error(out.join("\n     "));
+};
 checks["zz borders"] = async () => {
   const out: string[] = [];
   const bordered = await borderedPhotos;
@@ -856,6 +866,7 @@ checks["zz shrinks"] = async () => {
       const c = new OffscreenCanvas(w, h); const x = c.getContext("2d", { willReadFrequently: isRead })!; x.imageSmoothingQuality = quality; x.drawImage(from, 0, 0, w, h); return c; };
     for (const q of ["low", "medium", "high"] as const) for (const r of [true, false]) ways[`${q}${r ? " in memory" : ""}`] = on(q, r);
     ways["high halved"] = on("high", true, true);
+    ways["bitmap medium"] = () => createImageBitmap(bitmap, { resizeWidth: w, resizeHeight: h, resizeQuality: "medium" });
     ways["bitmap high"] = () => createImageBitmap(bitmap, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
     const c0 = new OffscreenCanvas(900, 600).getContext("2d")!; c0.drawImage(bitmap, 0, 0); const src = c0.getImageData(0, 0, 900, 600).data; const k = 900 / w, kv = 600 / h;
     for (const [name, make] of Object.entries(ways)) {
