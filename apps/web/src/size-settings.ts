@@ -102,7 +102,9 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
       const { size } = editing.choices;
       typed = [...(typedFor === size ? typed.filter((number) => number.side !== side) : []), { side, value }];
       typedFor = size;
-      if (isStep) takeTyped(label);
+      if (!isStep) return;
+      takeTyped(label);
+      showHint();
     }, {
       with: Object.values(fields),
       goOn() {
@@ -138,7 +140,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
   sides.addEventListener("focusout", ({ relatedTarget }) => {
     if (Object.values(fields).some((field) => field.contains(relatedTarget as Node | null))) return;
     takeTyped();
-    if (relatedTarget) showHint();
+    if (relatedTarget && !(relatedTarget as Element).matches(":active")) showHint();
     else addEventListener("click", showHint, { once: true }); // What is being pressed must not move away before.
   });
 
