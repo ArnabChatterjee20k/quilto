@@ -327,7 +327,8 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
 }
 
 for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half see-through image", "#f7e393"]] as const)
-  test(`the ${kind} in the background has its colors in the margin, on the screen and in the saved picture`, async ({ page }) => {
+  test(`the ${kind} in the background has its colors in the margin, on the screen and in the saved picture`, async ({ page, browserName }) => {
+    test.slow(browserName === "firefox"); // A screenshot can take it 5 seconds on GitHub's Macs.
     await choose(page, await generatePhotos(page, [{ name: "red.jpg", width: 1600, height: 1200, color: "#d02020" }]));
     await page.locator("aside > details > summary", { hasText: "Background" }).click();
     await page.getByRole("radio", { name: kind === "photo" ? "Photo" : "Image", exact: true }).click();
@@ -347,9 +348,9 @@ for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half se
     await expect.poll(async () => {
       const stage = (await page.locator("#stage").boundingBox())!;
       const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
-      const screen = await openSaved(page, await page.locator("#collage").screenshot());
+      const screen = await openSaved(page, await page.locator("#collage").screenshot({ timeout: 15_000 }));
       return screen.wrongColors(inMargin(2400 * scale, 1600 * scale).map(([x, y]) => [28 + offsetX + x, 28 + offsetY + y, hex]));
-    }, { timeout: 15_000 }).toEqual([]);
+    }, { timeout: 30_000 }).toEqual([]);
     const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
     expect(await saved.wrongColors(inMargin(saved.width, saved.height), 254)).toEqual([]); // WebKit rounds the blurred photo down.
   });
