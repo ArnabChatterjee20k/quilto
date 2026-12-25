@@ -381,7 +381,7 @@ test("once a collage was saved as a file, it says when the file has an earlier s
   await expect(keeping).toHaveText("Kept on this device, not in your file", { timeout: 20_000 });
   await inDialog("Save the changes to a file…");
   await page.getByRole("button", { name: "Export" }).click();
-  await Promise.all([page.waitForEvent("download"), saveButton.click()]);
+  await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), saveButton.click()]);
   await kept(page);
   await page.reload();
   await kept(page);
@@ -745,7 +745,7 @@ test.describe("in a browser", () => {
     });
     await addPhotos(page, 2);
     await kept(page);
-    const [download] = await Promise.all([page.waitForEvent("download"), save()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     const { length } = await readFile(await download.path());
     await expect(news()).toHaveText("Your collage file is now in Downloads. Later changes stay on this device until you save the file again.");
     expect((await chosenFiles()).map(({ bytes }) => bytes.length)).toEqual([length]);
@@ -754,7 +754,7 @@ test.describe("in a browser", () => {
     await expect(news()).toHaveText("Sharing didn’t work, but it is now in Downloads.");
     await expect(share).toBeHidden();
 
-    await Promise.all([page.waitForEvent("download"), save()]);
+    await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     await share.click();
     await expect(page.locator("#status")).toHaveText("Shared");
     expect(await page.evaluate(() => (window as unknown as { shared: unknown }).shared)).toEqual([download.suggestedFilename(), length]);
@@ -776,7 +776,7 @@ test.describe("in a browser", () => {
       await route.fulfill({ response: answer, body: `StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));\n${await answer.text()}` });
     });
     await addPhotos(page, 2);
-    const [download] = await Promise.all([page.waitForEvent("download"), save()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), save()]);
     const path = `${await download.path()}.quilto`;
     await download.saveAs(path);
     await deleteAll(page);
@@ -814,7 +814,7 @@ async function kept(page: Page): Promise<void> {
 /** Gives the path of the file. */
 async function saveFile(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Export" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save as a file…" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save as a file…" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^Quilto \d{4}-\d\d-\d\d\.quilto$/);
   const path = `${await download.path()}.quilto`;
   await download.saveAs(path);
