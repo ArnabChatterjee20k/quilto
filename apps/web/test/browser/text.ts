@@ -206,6 +206,20 @@ export const textChecks: Record<string, () => Promise<void>> = {
       expect(count < (isChromium ? 1000 : 3000), `at ${small} and ${large}, ${count} pixels differ`);
     }
   },
+  "texts: yy places": async () => {
+    const out: string[] = [];
+    for (const [i, text] of mixedTexts.entries()) for (const [small, large] of [[0.4, 1], [1, 2], [1, 3]] as const) {
+      const one = { ...text, words: text.words };
+      const at = async (scale: number) => { const data = await drawn([one], scale); const width = Math.round(CANVAS.width * scale); let [sum, x, y] = [0, 0, 0]; for (let j = 0; j < data.length; j += 4) { const a = data[j + 3]!; sum += a; x += a * ((j / 4) % width + 0.5); y += a * (Math.floor(j / 4 / width) + 0.5); } return { data, sum: sum / scale / scale, x: x / sum / scale, y: y / sum / scale }; };
+      const [a, b] = [await at(small), await at(large)];
+      const width = CANVAS.width * large; const source = new OffscreenCanvas(width, CANVAS.height * large); source.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(b.data), width), 0, 0);
+      const context = new OffscreenCanvas(CANVAS.width * small, CANVAS.height * small).getContext("2d", { willReadFrequently: true })!; const picture = source.transferToImageBitmap();
+      drawShrunk(picture, large / small, (from) => context.drawImage(from, 0, 0, context.canvas.width, context.canvas.height)); picture.close();
+      const count = different(context.getImageData(0, 0, context.canvas.width, context.canvas.height).data, a.data, 90);
+      out.push(`${text.font} ${text.words.slice(0, 6)} (${i}, turned ${text.angle}) ${small}/${large}: ${count} differ, moved ${((b.x - a.x) * small).toFixed(3)}, ${((b.y - a.y) * small).toFixed(3)} px, ink ${(b.sum / a.sum).toFixed(3)}`);
+    }
+    throw new Error(out.join("\n     "));
+  },
   "texts: the largest shadow in the largest picture looks as on screen": async () => {
     const canvas = { width: 4961, height: 3508 }; // A3. A large print has twice as many pixels.
     for (const size of [0.08, 0.5]) {
