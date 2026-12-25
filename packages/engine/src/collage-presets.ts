@@ -24,7 +24,7 @@ export interface CollageLook {
 export type Backdrop = BackgroundGroup | "Pattern" | "Wood" | "From photos";
 
 /** To find one among many. In the order they are shown. */
-export const presetGroups = ["Occasions", "Calm", "Colorful", "Dark", "Paper"] as const;
+export const presetGroups = ["Occasions", "Calm", "Colorful", "Dark", "Handmade"] as const;
 export type PresetGroup = (typeof presetGroups)[number];
 
 /** `gap`, `margin` and `corners` are for up to 24 photos. `spacesOf` has them for more. */
@@ -78,7 +78,7 @@ const shadow = (strength: number, softness: number, distance: number): PhotoStyl
  */
 export const collagePresets: readonly CollagePreset[] = [
   preset("gallery", "Gallery", "Calm", rows, 14, 56, 0, solid("#ffffff"), ["Neutral", "Dark", "From photos"]),
-  preset("snapshots", "Snapshots", "Paper", scatter, 14, 40, 0, planks, ["Wood", "Neutral", "Dark"], {
+  preset("snapshots", "Snapshots", "Handmade", scatter, 14, 40, 0, planks, ["Wood", "Neutral", "Dark"], {
     shadow: { strength: 0.45, softness: 24, distance: 6 }, frame: { kind: "paper", width: 14 },
   }),
   preset("classic", "Classic", "Calm", grid, 8, 0, 0, solid("#ffffff"), ["Neutral", "Dark"]),
@@ -90,7 +90,7 @@ export const collagePresets: readonly CollagePreset[] = [
   }),
   preset("blush", "Blush", "Calm", columns, 16, 44, 26, builtIn("blush"), ["Soft", "From photos"]),
   preset("edge-to-edge", "Edge to edge", "Dark", mosaic(3), 0, 0, 0, solid("#000000"), []),
-  preset("prints", "Prints", "Paper", rows, 28, 70, 0, solid("#e9e4da", 0.25), ["Neutral", "Soft", "Wood"], {
+  preset("prints", "Prints", "Handmade", rows, 28, 70, 0, solid("#e9e4da", 0.25), ["Neutral", "Soft", "Wood"], {
     shadow: { strength: 0.35, softness: 36, distance: 9 }, frame: { kind: "print", width: 12 },
   }),
   preset("centerpiece", "Centerpiece", "Colorful", oneLarge("center"), 14, 50, 18, "photo-mesh", ["Soft", "Vivid", "From photos"], {
@@ -98,7 +98,7 @@ export const collagePresets: readonly CollagePreset[] = [
   }),
   preset("sunshine", "Sunshine", "Colorful", mosaic(5), 26, 40, 0, solid("#ffd447"), ["Vivid", "Warm"]),
   preset("aurora", "Aurora", "Dark", mosaic(7), 12, 52, 16, builtIn("aurora"), ["Dark", "Cool"]),
-  preset("photo-pile", "Photo pile", "Paper", scatter, 14, 0, 0, solid("#2b2724", 0.2), [], {
+  preset("photo-pile", "Photo pile", "Handmade", scatter, 14, 0, 0, solid("#2b2724", 0.2), [], {
     shadow: { strength: 0.6, softness: 30, distance: 6 }, frame: { kind: "print", width: 8 },
   }),
   preset("beehive", "Beehive", "Calm", { kind: "honeycomb" }, 12, 40, 0, solid("#f3dfae", 0.2), ["Neutral", "Dark", "Soft", "From photos"]),
@@ -127,7 +127,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("contact-sheet", "Contact sheet", "Dark", rows, 8, 34, 0, solid("#0f0f10"), ["Dark"], { frame: border(2, "#f1ede2") }),
   preset("magazine", "Magazine", "Calm", oneLarge("corner", 35), 10, 0, 0, solid("#ffffff"), []),
   preset("quiet", "Quiet", "Calm", rows, 30, 94, 0, solid("#f4f2ed"), ["Neutral", "Soft"]),
-  preset("scrapbook", "Scrapbook", "Paper", mosaic(8), 20, 46, 0, solid("#b88d5f", 0.6), ["Wood", "Neutral"], { frame: { kind: "print", width: 8 }, shadow: shadow(0.45, 14, 5) }),
+  preset("scrapbook", "Scrapbook", "Handmade", mosaic(8), 20, 46, 0, solid("#b88d5f", 0.6), ["Wood", "Neutral"], { frame: { kind: "print", width: 8 }, shadow: shadow(0.45, 14, 5) }),
   preset("neon", "Neon", "Dark", columns, 20, 52, 20, builtIn("night-out"), ["Dark"], { frame: border(5, "#ff3ea5") }),
   preset("sherbet", "Sherbet", "Colorful", { kind: "honeycomb" }, 16, 40, 0, builtIn("sorbet"), ["Soft", "Warm"], { frame: border(5, "#ffffff") }),
   preset("chalkboard", "Chalkboard", "Dark", mosaic(13), 26, 62, 10, solid("#2f3f39", 0.5), ["Dark"], { frame: border(5, "#e9ece4") }),
@@ -135,7 +135,7 @@ export const collagePresets: readonly CollagePreset[] = [
   preset("pop", "Pop", "Colorful", mosaic(12), 18, 26, 30, solid("#2f55e8"), ["Vivid"]),
   preset("theatre", "Theatre", "Dark", oneLarge("center", -40), 14, 96, 0, builtIn("velvet"), ["Dark"], { frame: border(3, "#d6b271"), shadow: shadow(0.6, 40, 10) }),
   preset("afterglow", "Afterglow", "Colorful", rows, 12, 74, 16, "photo-mesh", ["From photos", "Soft"], { shadow: shadow(0.35, 34, 9) }),
-  preset("notebook", "Notebook", "Paper", scatter, 14, 62, 0, pattern("lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"), ["Neutral", "Wood"], { frame: { kind: "print", width: 10 }, shadow: shadow(0.35, 16, 5) }),
+  preset("notebook", "Notebook", "Handmade", scatter, 14, 62, 0, pattern("lines", 30, 0.06, 0, "#a9c3da", "#fbfaf3"), ["Neutral", "Wood"], { frame: { kind: "print", width: 10 }, shadow: shadow(0.35, 16, 5) }),
   preset("citrus", "Citrus", "Colorful", { kind: "circles" }, 20, 50, 0, builtIn("honey"), ["Warm", "Vivid"], { frame: border(5, "#fffbe9") }),
 ];
 

@@ -2141,6 +2141,9 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
   await openSection(page, "Background");
   await expect(page.locator("#background-summary")).toHaveText("Sundown");
+  await page.setViewportSize({ width: 1000, height: 700 }); // Not all groups have room there, so the chosen one comes into sight.
+  await groups.getByRole("radio", { name: "Colorful" }).click();
+  await expect(groups.getByRole("radio", { name: "Dark" })).toBeInViewport({ ratio: 0.5 });
   await groups.getByRole("radio", { name: "Dark" }).click();
   await expect(shown).toHaveText(names("Dark"));
   await expect(page.locator("#preset-name")).toHaveText("Year in review");

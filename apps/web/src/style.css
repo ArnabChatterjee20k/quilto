@@ -1854,16 +1854,20 @@ details.names ul {
   white-space: nowrap;
 }
 
+/* On the line that is there anyway, so the collage keeps its size. */
 #preset-groups {
+  flex: 1 1 0;
   display: flex;
-  gap: 4px;
-  padding: 0 4px; /* So the first word starts where the previews do. */
+  gap: 2px;
+  min-width: 0;
+  padding-right: 24px;
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
   overflow-x: auto;
   scrollbar-width: none;
 
   & ui-segmented-control-item {
     flex: none;
-    padding: 6px 12px;
+    padding: 6px 10px;
     border-radius: 16px;
     color: var(--quiet);
     font-size: 14px;
@@ -1881,9 +1885,16 @@ details.names ul {
   }
 }
 
+/* The strip marks it too, and the groups need the room. */
+@media (width < 1240px) {
+  #preset-name {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
   #preset-groups ui-segmented-control-item {
-    padding-block: 12px;
+    padding: 12px;
     border-radius: 22px;
   }
 }
@@ -3034,13 +3045,25 @@ body[data-keyboard] {
   }
 
   #preset-controls {
+    display: grid;
+    grid-template-columns: auto auto auto;
     justify-content: space-between;
-    gap: 8px;
+    gap: 0 8px;
     padding: 0 12px;
     font-size: 14px;
   }
 
-  #preset-controls :is(h2, #preset-name, .spacer) {
+  /* A line of its own, from edge to edge. */
+  #preset-groups {
+    order: 1;
+    grid-column: 1 / -1;
+    width: 0; /* So its words don't take room from those above. */
+    min-width: calc(100% + 24px);
+    margin: 0 -12px;
+    padding: 0 24px 0 4px;
+  }
+
+  #preset-controls h2 {
     display: none;
   }
 
@@ -3237,8 +3260,8 @@ body[data-keyboard] {
   }
 }
 
-/* On a short phone, the collage needs every line that there is. */
-@media (width < 600px) and (520px < height < 700px) {
+/* The groups take a line there, so the rest is closer together. */
+@media (width < 680px) and (height > 520px) {
   #presets {
     gap: 0;
     padding: 2px 0 0;
@@ -3249,34 +3272,44 @@ body[data-keyboard] {
 @media (height <= 520px) {
   #presets {
     display: flex;
-    padding: 2px 0;
+    align-items: center;
+    gap: 12px;
+    padding: 2px 16px;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
   #preset-controls {
-    gap: 12px;
-    padding-right: 4px;
+    display: contents;
   }
 
-  #preset-controls :is(h2, #preset-name, .spacer),
+  #preset-controls :is(label, button) {
+    flex: none;
+  }
+
+  /* After the presets, so that some of those are in sight. */
+  #preset-groups {
+    order: 2;
+    flex: none;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    mask-image: none;
+  }
+
+  #preset-controls :is(h2, #preset-name),
   #preset-strip span {
     display: none;
   }
 
   #preset-strip {
     --preview-height: 40px;
-    flex: none;
-    align-items: center;
-    overflow: visible;
-    mask-image: none;
-  }
-
-  /* After the presets, so that some of those are in sight. */
-  #preset-groups {
     order: 1;
     flex: none;
     align-items: center;
+    padding: 6px 8px;
+    overflow: visible;
+    mask-image: none;
   }
 }
 

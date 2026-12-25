@@ -100,6 +100,7 @@ export function createPresetStrip(
     const group = String(event.detail.value);
     for (const { preset, item } of previews) item.hidden = item.disabled = group !== ALL && preset.group !== group; // Keys go past a disabled one.
     strip.scrollLeft = 0;
+    [...groups.children].find((item) => item.textContent === group)?.scrollIntoView({ inline: "center", block: "nearest" }); // So the ones beside it are in sight.
     previews.find(({ preset, item }) => preset.id === strip.value && !item.hidden)?.item.scrollIntoView({ inline: "nearest", block: "nearest" });
     isOutdated = true;
     showBusy();
@@ -265,8 +266,8 @@ export function createPresetStrip(
   keepLayout.addEventListener("checkedchange", (event) => editing.change("Keep layout", { keepLayout: event.detail.value === true }));
   keepBackground.addEventListener("checkedchange", (event) => editing.change("Keep background", { keepBackground: event.detail.value === true }));
   // A mouse wheel only turns up and down.
-  strip.addEventListener("wheel", (event) => {
-    if (event.deltaX === 0 && !event.ctrlKey) strip.scrollLeft += event.deltaY;
+  for (const line of [strip, groups]) line.addEventListener("wheel", (event) => {
+    if (event.deltaX === 0 && !event.ctrlKey) line.scrollLeft += event.deltaY;
   }, { passive: true });
 
   function show(choices: CollageChoices): void {
