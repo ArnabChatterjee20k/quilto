@@ -1518,8 +1518,13 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
 #stage:has(:is(#import-progress, #skipped):not([hidden])) #added-twice,
 #stage:has(#import-progress:not([hidden])) #removed,
 #stage:has(#removed:not([hidden])) :is(#skipped, #added-twice, #kept-note, #everybody-note, #photo-round),
-#stage:is([data-photos-coming-back], :has(:is(#import-progress, #added-twice):not([hidden]))) #kept-note {
+#stage:not([data-photos-coming-back]):has(:is(#import-progress, #added-twice):not([hidden])) #kept-note {
   display: none;
+}
+
+/* It keeps its room meanwhile, so that the collage doesn't move when it comes. */
+#stage[data-photos-coming-back] #kept-note {
+  visibility: hidden;
 }
 
 /* The other messages are about something that just happened. */
@@ -1710,17 +1715,29 @@ details.names ul {
   opacity: 1;
 }
 
-#drop-hint .on-photos {
+#drop-hint > span {
+  display: none;
+  padding: 20px;
+  text-align: center;
+}
+
+[data-dragging-files="more"] #drop-hint .add,
+[data-dragging-files="one photo"] #drop-hint .add,
+[data-dragging-files="collage"] #drop-hint .collage,
+[data-dragging-files="unknown"] #drop-hint .unknown {
+  display: block;
+}
+
+[data-empty] #drop-hint .unknown span {
   display: none;
 }
 
 /* One file can replace a photo, so the photos stay in sight. */
-[data-dragging-files="one"]:not([data-empty]) #drop-hint {
+:is([data-dragging-files="one photo"], [data-dragging-files="unknown"]):not([data-empty]) #drop-hint {
   align-content: start;
   background: none;
 
-  & .on-photos {
-    display: block;
+  & > span {
     margin: 12px;
     padding: 10px 16px;
     border-radius: 10px;
@@ -1728,9 +1745,13 @@ details.names ul {
     font-size: 16px;
   }
 
-  & :not(.on-photos) {
+  & .add {
     display: none;
   }
+}
+
+[data-dragging-files="one photo"]:not([data-empty]) #drop-hint .on-photos {
+  display: block;
 }
 
 /* Presets */
@@ -2031,10 +2052,44 @@ ui-checkbox svg {
   fill: #a9a7a3;
 }
 
+/* Three in a row, or fewer when the names need more room. */
+#layout {
+  --share: calc((100% - 16px) / 3);
+  --between: 6px;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+#layout ui-segmented-control-item {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: var(--share);
+  padding-inline: 0;
+  white-space: nowrap;
+}
+
+/* Makes all as wide as the longest name, in any font and text size. Which of these two that is depends on the font. */
+#layout ui-segmented-control-item::before {
+  content: "Photomosaic\a Large photos";
+  height: 0;
+  margin-bottom: calc(-1 * var(--between));
+  overflow: hidden;
+  white-space: pre;
+  visibility: hidden;
+}
+
 /* On phones two low rows that scroll together: most layouts are in sight, and the last column is cut, which shows that there are more. */
 @media (width < 600px), (height <= 520px) {
+  .controls:has(> #layout) {
+    container-type: inline-size; /* For cqi: its width inside is 100cqi, and the row has 28px less. */
+  }
+
   #layout {
-    grid-template-columns: repeat(5, calc((100% + 30px) / 3.5));
+    --share: calc((100cqi + 2px) / 3.5);
+    --between: 1px;
+    display: grid;
+    font-size: 12px;
+    grid-template-columns: repeat(5, max-content);
     gap: 6px;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -2045,11 +2100,9 @@ ui-checkbox svg {
   }
 
   #layout ui-segmented-control-item {
-    box-sizing: border-box;
-    gap: 1px;
-    padding: 4px 0 3px;
+    gap: var(--between);
+    padding-block: 4px 3px;
     font-size: 12px;
-    white-space: nowrap;
   }
 
   #layout ui-segmented-control-item:focus-visible {
@@ -2062,16 +2115,17 @@ ui-checkbox svg {
   }
 }
 
-@media (385px <= width < 480px) and (height > 520px) {
+@media (390px <= width < 480px) and (height > 520px) {
   #layout {
-    grid-template-columns: repeat(5, calc((100% + 24px) / 4.5));
+    --share: calc(100cqi / 4.5);
+    gap: 5px;
   }
 }
 
 /* Room for all. */
 @media (480px <= width < 600px) and (height > 520px) {
   #layout {
-    grid-template-columns: repeat(5, 1fr);
+    --share: calc((100cqi - 24px) / 5);
     padding-right: 20px;
     mask-image: none;
   }
@@ -2079,7 +2133,7 @@ ui-checkbox svg {
 
 @media (480px <= width < 620px) and (height <= 520px) {
   #layout {
-    grid-template-columns: repeat(5, calc((100% + 36px) / 2.5));
+    --share: calc((100cqi + 8px) / 2.5);
   }
 }
 

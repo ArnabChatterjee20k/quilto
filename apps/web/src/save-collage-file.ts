@@ -1,4 +1,4 @@
-import { COLLAGE_ENDING } from "./collage-file.ts";
+import { COLLAGE_ENDING, COLLAGE_TYPE } from "./collage-file.ts";
 import type { CopyNews, CopyRequest } from "./collage-file-worker.ts";
 import { newPictureName, removePicture, takePicture } from "./picture-file.ts";
 import type { PictureProblem } from "./picture-problem.ts";
@@ -61,7 +61,7 @@ export async function saveCollageFile(name: string, make: () => Promise<File | u
 /** Nothing when the browser has no way to ask, or doesn't allow it here, such as inside another page. */
 async function choosePlace(name: string): Promise<FileSystemFileHandle | "canceled" | undefined> {
   try {
-    return await window.showSaveFilePicker?.({ suggestedName: name, startIn: "downloads", types: [{ description: "Quilto collage", accept: { "application/x-quilto": [COLLAGE_ENDING] } }] });
+    return await window.showSaveFilePicker?.({ suggestedName: name, startIn: "downloads", types: [{ description: "Quilto collage", accept: { [COLLAGE_TYPE]: [COLLAGE_ENDING] } }] });
   } catch (error) {
     return error instanceof DOMException && error.name === "AbortError" ? "canceled" : undefined;
   }

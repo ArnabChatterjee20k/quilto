@@ -7,6 +7,8 @@ import type { KeptCollage } from "./kept-collage.ts";
 /** The digit goes up when an older Quilto would misread the file. */
 const MARK = "QUILTO1\n";
 export const COLLAGE_ENDING = ".quilto";
+/** Only some systems know it. */
+export const COLLAGE_TYPE = "application/x-quilto";
 /** For the text of 100,000 photos, which is more than anyone has, about 30 MB are enough. */
 const MOST_TEXT_BYTES = 32_000_000;
 /** How many objects and lists may be in each other. Quilto writes less than 10. */
