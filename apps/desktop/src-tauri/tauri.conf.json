@@ -18,6 +18,18 @@
     "category": "Photography",
     "shortDescription": "Makes collages of your photos",
     "targets": ["deb", "appimage", "dmg", "nsis"],
+    "fileAssociations": [
+      {
+        "ext": ["quilto"],
+        "name": "Quilto collage",
+        "description": "Quilto collage",
+        "mimeType": "application/x-quilto",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": { "identifier": "io.github.arnabchatterjee20k.quilto.collage", "conformsTo": ["public.data"] }
+      }
+    ],
+    "linux": { "deb": { "files": { "/usr/share/mime/packages/quilto.xml": "linux/quilto-mime.xml" } } },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

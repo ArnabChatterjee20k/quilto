@@ -1,7 +1,10 @@
 import { averageColor, cellColors, coverCrop, matchPhotomosaic } from "@quilto/engine";
-import type { CanvasSize, PhotoCrop, PhotomosaicGrid, Thumbnail } from "@quilto/engine";
+import type { CanvasSize, PhotomosaicGrid, Thumbnail } from "@quilto/engine";
 import type { PhotoShape } from "./photo-shape.ts";
 import { SHRINKING } from "./picture-shrinking.ts";
+
+/** Left, top, width and height of the part of a photo that shows, in its pixels. */
+export type ShownPart = readonly [number, number, number, number];
 
 export interface PhotomosaicRequest {
   /** In the order in which the answer counts them. */
@@ -9,7 +12,7 @@ export interface PhotomosaicRequest {
   /** Those that the worker doesn't have yet. It lets go of the ones that a request doesn't name. */
   readonly newSamples: ReadonlyMap<string, Thumbnail>;
   /** The photo that the others form. `size` is the upright original's. */
-  readonly formed: { readonly photoId: string; readonly file: File; readonly size: PhotoShape; readonly crop: PhotoCrop | undefined };
+  readonly formed: { readonly photoId: string; readonly file: File; readonly size: PhotoShape; readonly shown: ShownPart };
   readonly grid: PhotomosaicGrid;
   /** Only the shape counts. */
   readonly area: CanvasSize;
@@ -18,6 +21,8 @@ export interface PhotomosaicRequest {
   readonly seed: number;
   /** For `matchPhotomosaic`. */
   readonly alike: readonly (ReadonlySet<number> | undefined)[];
+  /** For `matchPhotomosaic`. */
+  readonly clearCells: ReadonlySet<number>;
   /** For `matchPhotomosaic`, to change as little as possible. */
   readonly before: Int32Array | undefined;
 }
@@ -52,22 +57,26 @@ addEventListener("message", async ({ data }: MessageEvent<PhotomosaicRequest>) =
   }
 });
 
-function answerTo({ photoIds, formed, grid, area, lockedCells, seed, before, alike }: PhotomosaicRequest, copy: Thumbnail | undefined) {
+function answerTo({ photoIds, formed, grid, area, lockedCells, seed, before, alike, clearCells }: PhotomosaicRequest, copy: Thumbnail | undefined) {
   const [cellWidth, cellHeight] = [area.width / grid.columns, area.height / grid.rows];
-  const looks = photoIds.map((id) => colorsIn(samples.get(id), cellWidth, cellHeight, undefined, ONE_CELL));
+  const looks = photoIds.map((id) => colorsIn(samples.get(id), ({ width, height }) => coverCrop(width, height, cellWidth, cellHeight, undefined, "rectangle"), ONE_CELL));
   const photos = new Float32Array(looks.length * (looks[0]?.length ?? 0));
   looks.forEach((colors, i) => photos.set(colors, i * colors.length));
-  const ofCells = colorsIn(copy, area.width, area.height, formed.crop, grid);
+  const ofCells = colorsIn(copy, ({ width, height }) => {
+    const [left, top, across, down] = formed.shown;
+    const [x, y] = [width / formed.size.width, height / formed.size.height];
+    return [left * x, top * y, across * x, down * y];
+  }, grid);
   return {
-    cells: matchPhotomosaic({ ...grid, cells: ofCells, photos, lockedCells, seed, alike, ...(before && { before }) }) as Int32Array<ArrayBuffer>,
+    cells: matchPhotomosaic({ ...grid, cells: ofCells, photos, lockedCells, seed, alike, clearCells, ...(before && { before }) }) as Int32Array<ArrayBuffer>,
     photoColors: averages(photos, photoIds.length), cellColors: averages(ofCells, grid.columns * grid.rows),
   };
 }
 
 /** Grey for a photo that can't be read. */
-function colorsIn(picture: Thumbnail | undefined, width: number, height: number, crop: PhotoCrop | undefined, grid: PhotomosaicGrid): Float32Array {
+function colorsIn(picture: Thumbnail | undefined, partOf: (picture: Thumbnail) => ShownPart, grid: PhotomosaicGrid): Float32Array {
   const shown = picture ?? { width: 1, height: 1, pixels: new Uint8ClampedArray([128, 128, 128, 255]) };
-  return cellColors(shown, coverCrop(shown.width, shown.height, width, height, crop, "rectangle"), grid);
+  return cellColors(shown, partOf(shown), grid);
 }
 
 function averages(colors: Float32Array, count: number): Float32Array<ArrayBuffer> {

@@ -48,6 +48,33 @@ test("photos of other things count as different, also in the same colors", () =>
   expect(pairsIn(photos).length).toBeLessThanOrEqual(4); // Of 435.
 });
 
+/** Something dark with a few windows before a bright sky, like a tower, a roof or a hill. */
+function beforeTheSky(seed: number, moved = 0, closer = 1): Thumbnail {
+  const random = randomFrom(seed * 7919);
+  const [middle, wide, high, ground] = [0.35 + random() * 0.3, 0.1 + random() * 0.2, 0.15 + random() * 0.35, 0.6 + random() * 0.2];
+  const windows = Array.from({ length: 40 }, () => ({ x: random(), y: 0.35 + random() * 0.65, radius: 0.02 + random() * 0.05, light: random() * 160 }));
+  const [width, height] = [48, 36];
+  const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [sceneX, sceneY] = [0.5 + ((x + 0.5) / width - 0.5) / closer + moved, 0.5 + ((y + 0.5) / height - 0.5) / closer];
+      const isDark = sceneY > ground || (sceneY > high && Math.abs(sceneX - middle) < wide);
+      const light = isDark ? (windows.find((one) => Math.hypot(one.x - sceneX, one.y - sceneY) < one.radius)?.light ?? 50) : 225;
+      pixels.set([light, light, light * (isDark ? 0.8 : 1.1)], (y * width + x) * 4);
+    }
+  }
+  return { width, height, pixels };
+}
+
+test("most things that only have a bright sky and a dark ground in common count as different", () => {
+  const seeds = Array.from({ length: 14 }, (_, i) => i + 1);
+  expect(pairsIn(seeds.map((seed) => beforeTheSky(seed))).length).toBeLessThanOrEqual(25); // Of 91. By the sky and the ground alone, it would be 81.
+  for (const [moved, closer] of [[0.03, 1], [0, 1.15], [-0.04, 1.1]]) {
+    const found = seeds.filter((seed) => pairsIn([beforeTheSky(seed), beforeTheSky(seed, moved, closer)]).length === 1);
+    expect(found.length, `${moved} ${closer}`).toBeGreaterThanOrEqual(12);
+  }
+});
+
 test("photos with hardly anything in them don't look like anything", () => {
   const sky = (brightest: number): Thumbnail => ({ width: 48, height: 32, pixels: Uint8ClampedArray.from({ length: 48 * 32 * 4 }, (_, i) => brightest - i / 300 - (i % 4 === 0 ? 60 : 0)) });
   expect(pairsIn([sky(220), sky(230), sky(200)])).toEqual([]);

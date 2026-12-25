@@ -16,10 +16,12 @@ test.beforeEach(async ({ page }) => {
 test("a size of one's own can be typed in every unit, turned, undone and found again", async ({ page }) => {
   const summary = page.locator("#size-summary");
   const tile = (name: string) => page.getByRole("radio", { name, exact: true });
+  await expect(page.locator("#size-sides input, #size-unit").filter({ visible: true })).toHaveCount(0);
+  await chooseOwn(page);
   await expectSides(page, "2400", "1600");
   await tile("Centimeters").click();
   await expectSides(page, "20.32", "13.55");
-  await expect(summary).toHaveText("Photo 3:2"); // Looking at it in cm changes nothing.
+  await expect(summary).toHaveText("2400 × 1600 px"); // Looking at it in cm changes nothing.
   await type(page, "Width", "40");
   await expect(page.getByRole("textbox", { name: "Height", exact: true })).toBeFocused();
   await type(page, "Height", "30");
@@ -37,9 +39,9 @@ test("a size of one's own can be typed in every unit, turned, undone and found a
   await expect(summary).toHaveText("40 × 30 cm");
   await expectSides(page, "40", "30");
 
-  // A size from the list shows its numbers, and the own one is still there afterwards.
+  // A size from the list has no numbers to change, and the own one is still there afterwards.
   await tile("A4").click();
-  await expectSides(page, "21", "29.7");
+  await expect(page.locator("#size-sides input, #size-unit").filter({ visible: true })).toHaveCount(0);
   await tile("Your own").click();
   await expect(summary).toHaveText("40 × 30 cm");
   await tile("Square").click();
@@ -51,7 +53,6 @@ test("a usual poster is one press away, and stays picked when it is turned", asy
   const tile = (name: string) => page.getByRole("group", { name: "To print" }).getByRole("radio", { name, exact: true });
   await tile("50 × 70 cm").click();
   await expect(summary).toHaveText("50 × 70 cm");
-  await expectSides(page, "50", "70");
   await expectShape(page, 5 / 7);
   const turn = page.getByRole("button", { name: "Turn" });
   await turn.click();
@@ -71,6 +72,7 @@ test("a usual poster is one press away, and stays picked when it is turned", asy
 });
 
 test("both numbers count together, so the collage never becomes a strip in between", async ({ page }) => {
+  await chooseOwn(page);
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await page.evaluate(() => {
     const seen = new Set<string>();
@@ -83,7 +85,7 @@ test("both numbers count together, so the collage never becomes a strip in betwe
   await page.keyboard.type("50");
   await height.click();
   await expect(width).toHaveValue("50");
-  await expect(page.locator("#size-summary")).toHaveText("Photo 3:2");
+  await expect(page.locator("#size-summary")).toHaveText("2400 × 1600 px");
   await page.keyboard.type("70");
   await page.locator("#size-section > summary").focus();
   await expect(page.locator("#size-summary")).toHaveText("50 × 70 cm");
@@ -91,7 +93,7 @@ test("both numbers count together, so the collage never becomes a strip in betwe
   const shapes = await page.evaluate(() => (window as unknown as { shapesSeen(): string[] }).shapesSeen());
   expect(shapes.filter((shape) => !["1.50", "0.71"].includes(shape))).toEqual([]);
   await page.getByRole("button", { name: "Undo" }).click(); // One step.
-  await expect(page.locator("#size-summary")).toHaveText("Photo 3:2");
+  await expect(page.locator("#size-summary")).toHaveText("2400 × 1600 px");
   await expectSides(page, "20.32", "13.55");
 
   // Turn and a size from the list don't lose what was typed, or bring it back later.
@@ -102,8 +104,7 @@ test("both numbers count together, so the collage never becomes a strip in betwe
   await height.focus();
   await page.getByRole("radio", { name: "Square" }).click();
   await expect(page.locator("#size-summary")).toHaveText("Square");
-  await height.focus();
-  await page.keyboard.press("Tab");
+  await page.locator("#size-section > summary").focus();
   await expect(page.locator("#size-summary")).toHaveText("Square");
 });
 
@@ -111,13 +112,14 @@ test("Ctrl+Z takes back a number that waits for the other side first, and then t
   const summary = page.locator("#size-summary");
   const [width, height] = ["Width", "Height"].map((name) => page.getByRole("textbox", { name, exact: true })) as [Locator, Locator];
   await page.getByRole("radio", { name: "Post 4:5" }).click();
+  await chooseOwn(page);
   await expectSides(page, "1080", "1350");
   await width.fill("1700");
   await width.press("Enter");
   await expect(height).toBeFocused();
   await page.keyboard.press("Control+z");
   await expectSides(page, "1080", "1350");
-  await expect(summary).toHaveText("Post 4:5");
+  await expect(summary).toHaveText("1080 × 1350 px");
   await expect(height).toBeFocused();
 
   // With two, the one that was typed last goes first.
@@ -129,7 +131,11 @@ test("Ctrl+Z takes back a number that waits for the other side first, and then t
   await expectSides(page, "1080", "1600");
   await page.keyboard.press("Control+z");
   await expectSides(page, "1080", "1350");
+  await expect(summary).toHaveText("1080 × 1350 px");
+  // The numbers stay there to go on typing, although the size is one of the list again.
+  await page.keyboard.press("Control+z");
   await expect(summary).toHaveText("Post 4:5");
+  await expect(height).toBeFocused();
   await page.keyboard.press("Control+z");
   await expect(summary).toHaveText("Photo 3:2");
   await expectSides(page, "2400", "1600");
@@ -147,12 +153,13 @@ test("two cells from a table fill both sides, and never become one number", asyn
     await page.evaluate((text) => navigator.clipboard.writeText(text), text);
     await page.keyboard.press("Control+v");
   };
+  await chooseOwn(page);
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await pasteIn(width, "21\t29,7\r\n");
   await expect(summary).toHaveText("21 × 29.7 cm");
   await expectSides(page, "21", "29.7");
   await page.getByRole("button", { name: "Undo" }).click(); // One step.
-  await expect(summary).toHaveText("Photo 3:2");
+  await expect(summary).toHaveText("2400 × 1600 px");
   await pasteIn(width, "300 mm\n8 1/2 in"); // One cell above the other.
   await expect(summary).toHaveText("30 × 21.59 cm");
 
@@ -175,11 +182,12 @@ test("two cells from a table fill both sides, and never become one number", asyn
   }
 });
 
-test("a size of one's own starts in the unit that is shown", async ({ page }) => {
+test("a size of one's own starts from the one before, in its unit", async ({ page }) => {
   const tile = (name: string) => page.getByRole("radio", { name, exact: true });
-  await tile("Centimeters").click();
+  await tile("A4").click();
   await tile("Your own").click();
-  await expectSides(page, "20.32", "13.55");
+  await expectSides(page, "21", "29.7");
+  await expect(tile("Centimeters")).toBeChecked();
   await type(page, "Width", "40");
   await type(page, "Height", "30");
   await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
@@ -187,6 +195,7 @@ test("a size of one's own starts in the unit that is shown", async ({ page }) =>
 
 test("sides stay within the limits, and it says what they changed", async ({ page }) => {
   const hint = page.locator("#size-hint");
+  await chooseOwn(page);
   await typeOnly(page, "Width", "90000");
   await expectSides(page, "10000", "2500");
   await expect(hint).toHaveText("A side can have 100 to 10000 px. A side can be 4 times as long as the other, not more. So the height is 2500 px now.");
@@ -221,8 +230,8 @@ test("sides stay within the limits, and it says what they changed", async ({ pag
 });
 
 test("a number that is typed before the page shows the size that was just chosen counts", async ({ page }) => {
-  await page.getByRole("radio", { name: "Centimeters" }).click();
-  await expectSides(page, "20.32", "13.55");
+  await page.getByRole("radio", { name: "A4" }).click();
+  await expect(page.locator("#size-summary")).toHaveText("A4 portrait");
   // Everything happens before the next frame.
   await page.evaluate(() => {
     const [width, height] = ["width", "height"].map((side) => document.querySelector<HTMLInputElement>(`#size-${side} input`)!) as [HTMLInputElement, HTMLInputElement];
@@ -237,7 +246,7 @@ test("a number that is typed before the page shows the size that was just chosen
     height.select();
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
-  await expectSides(page, "40", "13.55"); // It still waits for the other one.
+  await expectSides(page, "40", "29.7"); // It still waits for the other one.
   await page.keyboard.type("30");
   await page.keyboard.press("Enter");
   await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
@@ -246,8 +255,9 @@ test("a number that is typed before the page shows the size that was just chosen
 test("a number that waits never gets into another size, also not before the page shows that one", async ({ page }) => {
   await page.getByRole("radio", { name: "Square" }).click();
   await page.getByRole("radio", { name: "A4" }).click();
+  await chooseOwn(page);
   await expectSides(page, "21", "29.7");
-  for (const [how, summary, width, height] of [["undo", "Square", "2160", "2160"], ["redo", "A4 portrait", "21", "29.7"], ["turn", "A4 landscape", "29.7", "21"]] as const) {
+  for (const [how, summary, width, height] of [["undo", "A4 portrait", "21", "29.7"], ["undo", "Square", "2160", "2160"], ["redo", "A4 portrait", "21", "29.7"], ["turn", "A4 landscape", "29.7", "21"]] as const) {
     await page.getByRole("textbox", { name: "Width", exact: true }).fill("40");
     await page.keyboard.press("Enter");
     await page.evaluate((how) => {
@@ -262,6 +272,7 @@ test("a number that waits never gets into another size, also not before the page
 
 test("a side that was typed and taken back before the page draws doesn't stay in its field", async ({ page }) => {
   await page.getByRole("radio", { name: "Post 4:5" }).click();
+  await chooseOwn(page);
   await expectSides(page, "1080", "1350");
   await page.getByRole("textbox", { name: "Height", exact: true }).fill("1106");
   await page.evaluate(() => {
@@ -269,12 +280,14 @@ test("a side that was typed and taken back before the page draws doesn't stay in
     document.querySelector<HTMLElement>("#undo")!.click();
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
-  await expect(page.locator("#size-summary")).toHaveText("Post 4:5");
+  await expect(page.locator("#size-summary")).toHaveText("1080 × 1350 px");
   await expectSides(page, "1080", "1350");
 });
 
 test("a newly chosen size doesn't write over text that is half typed", async ({ page }) => {
+  await chooseOwn(page);
   await expectSides(page, "2400", "1600");
+  await page.getByRole("radio", { name: "Square" }).click();
   const chooseAndType = (value: string, text: string) => page.evaluate(([value, text]) => {
     const input = document.querySelector<HTMLInputElement>("#size-width input")!;
     document.querySelector<HTMLElement>(`ui-segmented-control-item[value="${value}"]`)!.click();
@@ -283,20 +296,22 @@ test("a newly chosen size doesn't write over text that is half typed", async ({ 
     document.execCommand("insertText", false, text);
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }, [value, text] as const);
-  await chooseAndType("Square", "15");
-  await expectSides(page, "15", "2160");
+  await chooseAndType("own", "15");
+  await expectSides(page, "15", "1600");
   await page.keyboard.type("00");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#size-summary")).toHaveText("1500 × 2160 px");
+  await expect(page.locator("#size-summary")).toHaveText("1500 × 1600 px");
   // Escape brings back the number of the new size, not the one before.
-  await chooseAndType("Post 4:5", "7");
-  await expectSides(page, "7", "1350");
+  await page.getByRole("radio", { name: "Square" }).click();
+  await chooseAndType("own", "7");
+  await expectSides(page, "7", "1600");
   await page.keyboard.press("Escape");
-  await expectSides(page, "1080", "1350");
+  await expectSides(page, "1500", "1600");
 });
 
 test("a number that is typed while the page is still drawing the one before counts", async ({ page }) => {
+  await chooseOwn(page);
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await expectSides(page, "20.32", "13.55");
   const [width, height] = ["Width", "Height"].map((name) => page.getByRole("textbox", { name, exact: true })) as [Locator, Locator];
@@ -337,6 +352,7 @@ test("a number that is typed while the page is still drawing the one before coun
 
 test("a comma means thousands in pixels only, whatever unit is chosen after typing", async ({ page }) => {
   await page.getByRole("radio", { name: "Square" }).click();
+  await chooseOwn(page);
   const width = page.getByRole("textbox", { name: "Width", exact: true });
   await page.getByRole("radio", { name: "Pixels" }).click();
   await width.fill("1,200");
@@ -350,6 +366,7 @@ test("a comma means thousands in pixels only, whatever unit is chosen after typi
 test("looking at a size in another unit doesn't change it", async ({ page }) => {
   const [summary, hint] = [page.locator("#size-summary"), page.locator("#size-hint")];
   const unit = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+  await chooseOwn(page);
   await unit("Centimeters");
   await type(page, "Width", "300");
   await type(page, "Height", "200");
@@ -373,6 +390,7 @@ test("looking at a size in another unit doesn't change it", async ({ page }) => 
 });
 
 test("holding an arrow key in a side is one undo step", async ({ page }) => {
+  await chooseOwn(page);
   await page.getByRole("textbox", { name: "Width", exact: true }).focus();
   for (let i = 0; i < 5; i++) await page.keyboard.down("ArrowUp");
   await page.keyboard.up("ArrowUp");
@@ -387,6 +405,7 @@ test("holding an arrow key in a side is one undo step", async ({ page }) => {
 });
 
 test("a size of one's own is back after a reload", async ({ page }) => {
+  await chooseOwn(page);
   await page.getByRole("radio", { name: "Centimeters" }).click();
   await type(page, "Width", "50");
   await type(page, "Height", "70");
@@ -404,6 +423,7 @@ test.describe("on a small phone", () => {
   test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
 
   test("the sides, units and Turn fit, and a typed comma counts", async ({ page }) => {
+    await chooseOwn(page);
     await page.getByRole("radio", { name: "Centimeters" }).click();
     await type(page, "Width", "20,5");
     await expect(page.getByRole("textbox", { name: "Width", exact: true })).toHaveValue("20.5");
@@ -483,6 +503,11 @@ test("on a phone, the Tab key gets to every section of the settings in the order
   await expect(headings).toHaveText(usual);
   await expect(headings.filter({ hasText: "Size" })).toBeFocused();
 });
+
+/** Only then are there numbers to change. */
+async function chooseOwn(page: Page): Promise<void> {
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
+}
 
 async function openLayout(page: Page): Promise<void> {
   await page.locator("aside > details > summary", { hasText: "Layout" }).click();
