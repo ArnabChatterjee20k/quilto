@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
 // What holds up the page while the previews are drawn: is it what was asked of the graphics after the fence?
-for (const round of [1, 2, 3, 4]) for (const way of ["new", "nothing behind"])
+for (const round of [1, 2, 3, 4]) for (const way of ["new", "in memory", "in memory, worker too"])
   test(`${way}, ${round}`, async ({ page }) => {
     test.setTimeout(300_000);
     await page.addInitScript((way) => {

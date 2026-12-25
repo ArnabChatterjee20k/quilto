@@ -317,9 +317,9 @@ export function createPresetStrip(
           ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }) : null;
         if (preview.drawnFor !== drawnFor) return behind?.close();
         if (behind) note(`${preview.preset.id} HAS ITS PICTURE BEHIND`);
-        preview.picture.width = image.width;
-        preview.picture.height = image.height;
-        preview.picture.getContext("2d")!.putImageData(image, 0, 0);
+        if (way === "new" || preview.picture.width !== image.width) preview.picture.width = image.width;
+        if (way === "new" || preview.picture.height !== image.height) preview.picture.height = image.height;
+        preview.picture.getContext("2d", { willReadFrequently: way !== "new" })!.putImageData(image, 0, 0);
         if (behind) drawBehind(preview.picture, behind, placed, collage);
         behind?.close();
         if (title.length > 0) drawTexts(preview.picture.getContext("2d")!, title, collage.canvas, { scale: image.width / collage.canvas.width, offsetX: 0, offsetY: 0 });
@@ -406,7 +406,7 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   const { width, height } = picture;
   const context = picture.getContext("2d")!;
   const front = new OffscreenCanvas(width, height);
-  front.getContext("2d")!.drawImage(picture, 0, 0);
+  front.getContext("2d", { willReadFrequently: (window as any).way !== "new" })!.drawImage(picture, 0, 0);
   context.save();
   context.drawImage(background, 0, 0);
   const photos = new Path2D();

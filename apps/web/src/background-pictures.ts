@@ -137,7 +137,7 @@ export function createBackgroundPictures(
   /** Null when it can't be done. */
   async function draw(swatch: Swatch): Promise<ImageBitmap | null> {
     if (!pageSwatches) {
-      const drawn = await ask<"draw swatch">({ task: "draw swatch", ...swatch });
+      const drawn = await ask<"draw swatch">({ task: "draw swatch", ...swatch, ...({ inMemory: String((window as any).way).includes("worker") }) });
       if (drawn !== "no graphics") return drawn;
     }
     await new Promise(requestAnimationFrame); // One in each frame.

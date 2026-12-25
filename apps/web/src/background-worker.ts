@@ -79,7 +79,12 @@ function drawSwatch(swatch: Swatch): ImageBitmap | "no graphics" {
     drawOnCanvas = createSwatchDrawing(swatchCanvas);
     drawOnCanvas(swatch);
   }
-  return swatchCanvas.transferToImageBitmap();
+  const drawn = swatchCanvas.transferToImageBitmap();
+  if (!(swatch as any).inMemory) return drawn;
+  const copy = new OffscreenCanvas(drawn.width, drawn.height);
+  copy.getContext("2d", { willReadFrequently: true })!.drawImage(drawn, 0, 0);
+  drawn.close();
+  return copy.transferToImageBitmap();
 }
 
 /** Graphics drivers build a part when something is first drawn with it. */
