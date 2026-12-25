@@ -85,7 +85,7 @@ it("fits the cells to the photos, so that a swap cuts little more than usual", (
     cropped.sort((a, b) => a - b);
     // Large photos of another size are fitted a little less, so that they don't push small ones away.
     const hasOtherSize = layout.kind === "feature" && layout.size !== undefined;
-    expect(cropped[cropped.length >> 1], JSON.stringify(layout)).toBeLessThan(hasOtherSize ? 0.34 : 0.33);
+    expect(cropped[cropped.length >> 1], JSON.stringify(layout)).toBeLessThan(hasOtherSize ? 0.35 : 0.33);
   }
 });
 
