@@ -13,6 +13,7 @@ import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
+import type { OpenedWithPictures } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -628,12 +629,12 @@ const leave = createLeaving({
 }, announce);
 // Its tab may be closed next. While somebody edits, no time goes into this picture.
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && !isLeaving && void keepPictureOfCollage());
-const showCollages = createCollageList({
+const collageList = createCollageList({
   open: (id) => void leave(() => goTo(id)),
   delete: (collage) => keeping.deleteOther(collage),
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, showCollages, (state) => {
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state);
   showKeptWithoutGraphics();
   askBeforeLosing();
@@ -651,15 +652,40 @@ async function bringBack(): Promise<void> {
       announce("Opening your collage…");
       hasSaidSo = true;
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
-  });
+  }, openLate);
   clearTimeout(timer);
   element("opening").hidden = true;
+  if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
+  if (opened.isStillOpening) for (const press of ["pointerdown", "keydown"]) addEventListener(press, () => (hasBegun = true), { capture: true, once: true });
+  bringBackOpened(opened, hasSaidSo);
+}
+
+/** Since the page started without waiting any longer for the storage, the person pressed something. */
+let hasBegun = false;
+
+/** The storage answered after all. What the person has begun meanwhile stays. */
+function openLate(opened: OpenedWithPictures): (() => void) | undefined {
+  const offer = () => announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
+  // The worker never got these photos.
+  if (isLeaving || keeping.hasMissedPictures || reachablePhotoIds(editing.history).size > 0) {
+    if (opened.choices) offer();
+    return undefined;
+  }
+  return () => {
+    keepingNotes.hideWaiting();
+    if (!opened.choices || !(hasBegun || choicesBeingRead > 0)) return bringBackOpened(opened, true);
+    void keeping.startAnew().then(() => keeping.listOthers());
+    offer();
+  };
+}
+
+function bringBackOpened(opened: OpenedWithPictures & { readonly isStillOpening?: boolean }, hasSaidSo: boolean): void {
   try {
     showOpened(opened);
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
-    return setAside("Your collage couldn’t be opened.");
+    return void setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
   if (!opened.choices) keeping.listOthers();
@@ -701,7 +727,7 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
+function showOpened({ choices, places, pictures }: OpenedWithPictures): void {
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
@@ -902,7 +928,7 @@ function afterStep(text: string): void {
 function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
-  if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
+  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !focused.checkVisibility()) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
@@ -1006,7 +1032,7 @@ function captionsNow() {
   const { captions } = editing.choices;
   return {
     captions: drawn.ids.map((id) => captions[id]?.words), captionSides: drawn.ids.map((id) => captions[id]?.side), captionFont: captionFont(textsOf(shownChoices())),
-    faces: drawn.ids.map((id, index) => (captions[id] ? [...facesAt(index), ...facesAt(index, EYES_TO_MOUTH)] : undefined)),
+    faces: drawn.ids.map((id, index) => (captions[id] ? [WHOLE_FACE, HEAD, EYES_TO_MOUTH].flatMap((part) => facesAt(index, part)) : undefined)),
   };
 }
 
@@ -1113,8 +1139,8 @@ function tileArea(index: number): Area {
 
 const facesOnCollage = (): Area[] => drawn.ids.flatMap((_, index) => facesAt(index));
 
-/** In a box around a face. */
-const [WHOLE_FACE, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
+/** In a box around a face. Hair and ears are outside. */
+const [WHOLE_FACE, HEAD, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: -0.15, y: -0.3, width: 1.3, height: 1.3 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
 
 /** Where found faces of the photo at this index can be seen, or this part of them, in canvas pixels. */
 function facesAt(index: number, part = WHOLE_FACE): Area[] {

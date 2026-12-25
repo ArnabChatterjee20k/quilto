@@ -16,8 +16,14 @@ export interface CollageListActions {
   bringBack(id: string): void;
 }
 
-/** The kept collages on the start screen, without the one of this tab. Returns what shows them. */
-export function createCollageList(actions: CollageListActions, announce: (text: string) => void): (collages: readonly OtherCollage[]) => void {
+export interface CollageList {
+  /** Holds a place for this many until the first `show`, so that nothing moves then. */
+  expect(count: number): void;
+  show(collages: readonly OtherCollage[]): void;
+}
+
+/** The kept collages on the start screen, without the one of this tab. */
+export function createCollageList(actions: CollageListActions, announce: (text: string) => void): CollageList {
   const section = element("kept-collages");
   const list = section.querySelector("ul")!;
   let shown = "";
@@ -59,7 +65,19 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
     return item;
   }
 
-  return (collages) => {
+  function expect(count: number): void {
+    if (shown || count === 0) return;
+    section.hidden = false;
+    explainOnce();
+    list.replaceChildren(...Array.from({ length: count }, () => {
+      const item = document.createElement("li");
+      item.className = "coming";
+      item.ariaHidden = "true";
+      return item;
+    }));
+  }
+
+  function show(collages: readonly OtherCollage[]): void {
     const now = JSON.stringify([new Date().toDateString(), ...collages.map(({ firstPhotos: _, picture, ...rest }) => ({ ...rest, hasPicture: picture !== undefined }))]);
     if (now === shown) return; // Nobody should lose a button that is about to be pressed.
     shown = now;
@@ -74,7 +92,9 @@ export function createCollageList(actions: CollageListActions, announce: (text: 
     const sameItem = [...list.children].find((item) => (item as HTMLElement).dataset.id === focusedId);
     // The last button, because Delete and Undo take each other's place.
     ([...(sameItem?.querySelectorAll("button") ?? [])].at(-1) ?? document.querySelector<HTMLElement>("#empty button")!).focus({ preventScroll: true });
-  };
+  }
+
+  return { expect, show };
 }
 
 function explainOnce(): void {
