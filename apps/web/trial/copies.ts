@@ -56,6 +56,18 @@ const ways: Record<string, (page: Page) => Promise<void>> = {
     await rows(page).last().getByRole("button", { name: /^Delete/ }).click();
     await wait(13_000);
   },
+  async "a copy, deleted at once by a reload"(page) {
+    await add(page, 3, "a");
+    await startNew(page);
+    await rows(page).getByRole("button", { name: /^Make a copy/ }).click();
+    await page.waitForFunction(() => document.querySelectorAll("#kept-collages li").length === 2 || document.querySelector("#photo-count")?.textContent === "3 photos", undefined, { timeout: 20_000 });
+    if ((await rows(page).count()) < 2) await page.locator("#new-collage").click(); // It was opened.
+    await rows(page).nth(1).waitFor();
+    await rows(page).last().getByRole("button", { name: /^Delete/ }).click();
+    await wait(100);
+    await page.reload(); // A start removes it.
+    await wait(3000);
+  },
   async "New, then another one is deleted"(page) {
     await add(page, 2, "b");
     await startNew(page);
@@ -71,13 +83,15 @@ const ways: Record<string, (page: Page) => Promise<void>> = {
     const path = join(tmpdir(), `${Date.now()}.quilto`);
     await file.saveAs(path);
     await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "Grid", exact: true }).click(); // Otherwise the kept one opens.
+    await wait(3000);
     await startNew(page);
     await page.locator("#choose-photos").setInputFiles(path).catch(() => page.locator("input[type=file]").last().setInputFiles(path));
     await shows(page, 3);
     await wait(5000);
     await startNew(page);
     await rows(page).nth(1).waitFor();
-    await rows(page).last().getByRole("button", { name: /^Delete/ }).click();
+    await rows(page).first().getByRole("button", { name: /^Delete/ }).click();
     await wait(13_000);
   },
 };

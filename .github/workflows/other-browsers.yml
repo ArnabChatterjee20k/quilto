@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { way: ["a copy", "New,"] }
+      matrix: { way: ["raw", "at once", "opened"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,5 +23,5 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps webkit
       - run: npm run build -w @quilto/web
-      - run: node trial/copies.ts 12 "${{ matrix.way }}"
+      - run: if [ "${{ matrix.way }}" = raw ]; then node trial/raw.ts; else node trial/copies.ts 12 "${{ matrix.way }}"; fi
         working-directory: apps/web
