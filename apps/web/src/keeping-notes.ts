@@ -225,7 +225,7 @@ function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>):
   if (state.partlyKept === 0) return "";
   return state.hasNoRoom
     ? `There isn’t enough room on this device to keep ${photos(state.partlyKept)}. Next time, only small copies of them will be here. Export the collage before you close Quilto.${state.hasRoomLater ? " Photos you removed still take up room. Load the page again to free it, then add the same files again." : ""}`
-    : `${photos(state.partlyKept)} couldn’t be kept in full, because the files were moved or changed. Next time, only small copies will be here.`;
+    : `${photos(state.partlyKept)} couldn’t be kept in full, because the files can’t be read now. They may have been moved or changed. Next time, only small copies will be here.`;
 }
 
 /** What is gone after leaving the collage in this state, or nothing. */
