@@ -1522,9 +1522,12 @@ test("turning the phone or another window keeps the photo in the middle", async 
     return `${columns} columns, rows of ${rowHeight}`;
   };
   for (const size of ["large", "small"]) {
+    // Right after a change of size, the button of a photo still reaches below the smaller list, and half of that height is the end.
+    await expect.poll(() => list(page).evaluate((element) => element.scrollHeight - element.firstElementChild!.clientHeight)).toBe(0);
     await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
     await page.waitForTimeout(300);
     const before = photoNumber(await nameInMiddle(page));
+    expect(Math.abs(before - 100), `${size}, starts in the middle, at photo ${before}`).toBeLessThan(25);
     let story = `photo ${before}, ${await placedNow(size)}\n${await happened()}`;
     for (const [width, height] of [[844, 390], [390, 844], [320, 568]] as const) {
       await page.setViewportSize({ width, height });
