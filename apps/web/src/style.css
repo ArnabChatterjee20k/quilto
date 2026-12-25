@@ -2164,26 +2164,35 @@ ui-checkbox svg {
 
 #size-sides {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 6px 10px;
-}
-
-#size-sides > :first-child {
-  grid-column: 1;
-}
-
-#size-sides > span:nth-child(2) {
-  grid-column: 2 / -1;
 }
 
 #size-sides[data-only-turn] > :not(#turn-size) {
   display: none;
 }
 
-#size-sides[data-only-turn] > #turn-size {
+/* Below the fields, so that large numbers fit in them. */
+#turn-size {
   grid-column: 1 / -1;
   justify-self: start;
+}
+
+/* A low screen has no height for that. */
+@media (height <= 520px) {
+  #size-sides:not([data-only-turn]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  #size-sides:not([data-only-turn]) > #turn-size {
+    grid-column: 3;
+    padding-inline: 8px; /* So that 10000 fits in a field. */
+  }
+
+  #size-sides > span:nth-child(2) {
+    grid-column: 2 / -1;
+  }
 }
 
 #size-unit ui-segmented-control-item {
