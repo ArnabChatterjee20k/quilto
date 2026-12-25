@@ -1,6 +1,6 @@
 import { coverCrop, isInOutline, photoArea, photoShadow, placePhotos, stackLevels, wholePhotoPlacement, type Collage, type PhotoFrame, type PhotoShadow, type PhotoStyle } from "@quilto/engine";
 import {
-  BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, WHITE, YELLOW, type Color, type Stage,
+  BLUE, collageOf, countCalls, expectEqual, expectNear, expectPixel, expectSame, giveCopy, GREEN, grid, ids, loseAndRestore, openStage, photo, RED, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
 
 const SHADOW: PhotoShadow = { strength: 0.5, softness: 16, distance: 6 };
@@ -315,7 +315,7 @@ export const photoStyleChecks: Record<string, () => Promise<void>> = {
     const [copy] = stage.renderer.updateSharperCopies();
     if (!copy) throw new Error("no sharper copy asked for");
     const bitmap = await photo(copy.copyWidth, copy.copyHeight, (x, y) => draw(copy.x + (x + 0.5) * copy.width / copy.copyWidth | 0, copy.y + (y + 0.5) * copy.height / copy.copyHeight | 0));
-    stage.renderer.setSharperCopy(copy, bitmap);
+    await giveCopy(stage.renderer, copy, bitmap);
     const sharp = stage.pixels();
     // Nothing moves: red and green tell the place in the photo.
     for (let y = 40; y < 230; y += 13) {

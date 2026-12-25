@@ -661,7 +661,7 @@ test("the small copy of a large photo is under it also when it comes later", asy
     const make = createImageBitmap;
     const waiting: (() => void)[] = [];
     Object.assign(window, {
-      giveSmallCopies: () => waiting.forEach((give) => give()),
+      giveSmallCopies: () => (waiting.forEach((give) => give()), waiting.length),
       createImageBitmap: async (...of: Parameters<typeof make>) => {
         if (of[0] instanceof ImageData && document.body.dataset.photoLook !== undefined) await new Promise<void>((resolve) => waiting.push(resolve));
         return make(...of);
@@ -677,7 +677,8 @@ test("the small copy of a large photo is under it also when it comes later", asy
   await expect(slot).toHaveAttribute("data-photo", "large");
   const small = page.locator("#look-photos .slot canvas:first-child:not([hidden])");
   await expect(small).toHaveCount(0);
-  await page.evaluate(() => (window as unknown as { giveSmallCopies(): void }).giveSmallCopies());
+  // On a slow machine the page asks for it only now.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { giveSmallCopies(): number }).giveSmallCopies())).toBeGreaterThan(0);
   await expect(small).toHaveCount(1);
   await expect(small).toBeHidden(); // The large one covers all of it.
   await expect(slot).toHaveAttribute("data-photo", "large");
@@ -993,9 +994,11 @@ test.describe("on a phone", () => {
     await expect(title).toContainText("2 of 3");
     expect((await now()).width).toBeCloseTo(closer.width, 0);
 
-    for (let i = 0; i < 2; i++) {
-      await fingers("touchStart", [200, 400]);
-      await fingers("touchEnd");
+    // With their own times, because a busy machine can take longer from one to the next than two taps may.
+    const start = Date.now() / 1000;
+    for (const at of [0, 0.15]) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 400 }], timestamp: start + at });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: start + at + 0.05 });
     }
     await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
     await fingers("touchStart", [300, 400]);
@@ -1740,6 +1743,7 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
   await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 4));
   await twoFrames();
   for (let i = 0; i < 2; i++) await page.locator("#photo-size").click();
+  await twoFrames();
   await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
   await twoFrames();
   const before = photoNumber(await nameInMiddle(page));
@@ -1748,6 +1752,30 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
     await twoFrames();
   }
   expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), "after another size").toBeLessThan(7);
+
+  // Also when the window was so low that nothing was left of the list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const beforeLow = photoNumber(await nameInMiddle(page));
+  await page.setViewportSize({ width: 390, height: 60 });
+  await twoFrames();
+  expect(await list(page).evaluate((element) => element.clientHeight)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  expect(Math.abs(photoNumber(await nameInMiddle(page)) - beforeLow), "after a very low window").toBeLessThan(7);
+
+  // And when only the height is another one, as far as it goes.
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const middle = () => list(page).evaluate((element) => element.scrollTop + element.clientHeight / 2);
+  const beforeHeight = await middle();
+  for (const height of [560, 844, 700, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await twoFrames();
+    expect(Math.abs(await middle() - beforeHeight), `${height} px high`).toBeLessThan(60); // Half a row.
+  }
 
   // At the start, it stays there.
   await list(page).evaluate((element) => element.scrollTo(0, 0));
@@ -1904,10 +1932,11 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await addPhotos(page, 60);
       const session = await page.context().newCDPSession(page);
       const twice = async (x: number, y: number) => {
+        const start = Date.now() / 1000; // Fingers have their own times, because a busy machine can take longer than two quick taps may.
         for (let i = 0; i < 2; i++) {
           if (hasTouch) {
-            await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-            await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }], timestamp: start + i * 0.1 });
+            await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: start + i * 0.1 + 0.03 });
           } else await page.mouse.click(x, y, { clickCount: i + 1 });
           await page.waitForTimeout(60);
         }
@@ -2010,3 +2039,28 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await expect.poll(() => scrolled(page)).toBeGreaterThan(50);
     });
   });
+
+test("when the dates can't be read, the list says so, and tries again after another order", async ({ page }) => {
+  const isWorker = /date-worker/;
+  await page.context().route(isWorker, (route) => route.fulfill({ status: 404, body: "" }));
+  const photos = await photosOf(page, 3);
+  await page.locator("#choose-photos").setInputFiles(photos.map((photo, i) => taken(photo, `20${40 - i}:01:01 12:00:00`)));
+  await expect(status(page)).toHaveText("Added 3 photos");
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.getByRole("radio", { name: "By date" }).click();
+  const note = page.locator("#photo-order-note");
+  await expect(note).toHaveText("No dates could be read. Switch the order to try again.");
+  await expect(status(page)).toHaveText("No dates could be read. Switch the order to try again.");
+  for (const [width, height] of [[1200, 800], [900, 700], [360, 640], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(note).toBeInViewport({ ratio: 1 });
+    expect(await note.evaluate((text) => [text.scrollWidth - text.clientWidth, text.scrollHeight - text.clientHeight])).toEqual([0, 0]); // Nothing is cut off.
+    await page.screenshot({ path: test.info().outputPath(`dates-${width}.png`) });
+  }
+  await page.context().unroute(isWorker);
+  await page.getByRole("radio", { name: "As in the collage" }).click();
+  await expect(note).toBeHidden();
+  await page.getByRole("radio", { name: "By date" }).click();
+  await expect(status(page)).toHaveText("Photos are in the order of their dates");
+  await expect(note).toBeHidden();
+});

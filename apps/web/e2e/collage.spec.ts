@@ -1290,6 +1290,50 @@ test("a dropped folder is read in name order", async ({ page }) => {
   }
 });
 
+test("a drop counts also when something else has just come under the mouse", async ({ page }) => {
+  const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+  try {
+    const [photo] = await solidPhotos(page, [[200, 200]]);
+    const path = join(folder, "photo.jpg");
+    await writeFile(path, photo!.buffer);
+    const session = await page.context().newCDPSession(page);
+    const send = (type: "dragEnter" | "dragOver" | "drop", y: number) => session.send("Input.dispatchDragEvent", { type, x: 700, y, data: { items: [], files: [path], dragOperationsMask: 1 } });
+    await page.evaluate(() => Object.assign(document.body.appendChild(document.createElement("div")), { id: "below" }).style.cssText = "position: fixed; inset: 400px 0 0; z-index: 9");
+    await send("dragEnter", 200);
+    await send("dragOver", 200);
+    await expect(page.locator("[data-dragging-files]")).toBeAttached();
+    await send("drop", 600);
+    await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("a folder says at once that it is being read, and later that it is empty or can't be read", async ({ page }) => {
+  const dropFolder = () => page.evaluate(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["folder"], "trip"));
+    DataTransferItem.prototype.webkitGetAsEntry = () => ({
+      isDirectory: true, isFile: false, name: "trip",
+      createReader: () => ({ readEntries(onRead: (entries: []) => void, onError: () => void) {
+        addEventListener("read", () => onRead([]), { once: true });
+        addEventListener("fail", onError, { once: true });
+      } }),
+    }) as unknown as FileSystemEntry;
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  const [note, status] = [page.locator("#folder-note"), page.locator("#status")];
+  for (const end of ["read", "fail"]) {
+    await dropFolder();
+    for (const place of [note, status]) await expect(place).toHaveText("Reading the folder…");
+    await expect(note).toBeVisible();
+    await page.evaluate((end) => dispatchEvent(new Event(end)), end);
+    if (end === "read") for (const place of [note, status]) await expect(place).toHaveText("There are no photos in the folder");
+  }
+  await expect(note).toBeHidden();
+  await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: trip");
+});
+
 test("choosing a folder skips hidden files and folders, and reads the rest in name order", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
@@ -1803,6 +1847,24 @@ test("Escape lets go of a photo from a slider too, and focus goes to the collage
   await page.keyboard.press("Enter");
   await page.keyboard.press("Delete");
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeFocused();
+});
+
+test("Escape on a button of a photo gives the focus to the collage before the next picture is drawn", async ({ page }) => {
+  await choose(page, await solidPhotos(page, [[200, 200]]));
+  await importFinished(page, "1 photo");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
+  // As on a busy device. The browser takes the focus from a hidden button by itself.
+  await page.evaluate(() => {
+    const draw = requestAnimationFrame;
+    window.requestAnimationFrame = (run) => setTimeout(() => draw(run), 1000) as unknown as number;
+  });
+  await page.getByRole("button", { name: "Lock place" }).press("Escape");
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#collage")).toBeFocused();
+  await page.keyboard.press("Enter"); // The next key counts.
+  await expect(page.locator("#photo-toolbar")).toBeVisible();
 });
 
 test("a small copy of a dragged photo travels with the pointer", async ({ page }) => {
@@ -2464,6 +2526,28 @@ test("previews are drawn again without drawing the collage each time, and wait w
   });
   expect(whileMoving).toBe(0);
   await previewsDrawn(page);
+});
+
+test("pressing where nothing changes doesn't draw the collage", async ({ page }) => {
+  await page.goto("/?stats");
+  await choose(page, await solidPhotos(page, Array(6).fill([200, 200])));
+  await importFinished(page, "6 photos");
+  await previewsDrawn(page);
+  await page.waitForTimeout(3000); // Faces are searched for, and photos get sharp.
+  await page.evaluate(() => {
+    const { renderer } = window;
+    const drawn = Object.assign(window, { drawn: { collage: 0 } }).drawn;
+    const { draw } = renderer;
+    renderer.draw = () => (drawn.collage++, draw());
+  });
+  const drawn = () => page.evaluate(() => (window as unknown as { drawn: { collage: number } }).drawn.collage);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(2000); // A second without input counts as quiet.
+  expect(await drawn()).toBe(0);
+  await page.locator("#collage").hover();
+  await page.mouse.wheel(0, 30);
+  await expect.poll(drawn).toBeGreaterThan(0);
 });
 
 test("only the collage is drawn while a slider is held, and previews and the background's small picture follow after", async ({ page }) => {
@@ -3289,6 +3373,49 @@ test("the large photo is back in the place and size it had last, also when the s
   await nextFrame(page);
   await expect(layout("Large photos")).toBeChecked();
   expect(await chosen()).toEqual(middle);
+});
+
+test("each step of the slider for the large photos makes them larger, by keyboard and by hand, and says how large they are", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, Array.from({ length: 30 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: [200, 400, 300][i % 3]!, color: i ? "#c0c0c0" : "#ff0000" }))));
+  await importFinished(page, "30 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  const size = page.getByRole("slider", { name: "Size of the large photos" });
+  const shownSize = page.locator("#large-size ui-slider-value");
+  await expect.poll(() => size.getAttribute("min")).not.toBe("-100");
+  const part = async () => (await whereColorsAre(page, ["#ff0000"]))[0]!.part;
+  await size.press("Home");
+  await nextFrame(page);
+  const [first, last] = [Number(await size.getAttribute("min")), Number(await size.getAttribute("max"))];
+  expect(last - first).toBeGreaterThan(2);
+  expect(last - first).toBeLessThan(25);
+  const seen: { shown: string; part: number }[] = [];
+  for (let step = first; step <= last; step++) {
+    await expect(size).toHaveValue(`${step}`);
+    seen.push({ shown: (await shownSize.textContent())!, part: await part() });
+    await size.press("ArrowRight");
+    await nextFrame(page);
+  }
+  for (const [i, { shown, part }] of seen.entries()) {
+    expect(shown).toMatch(first + i === 0 ? /^Usual$/ : first + i < 0 ? /^-\d+$/ : /^\+\d+$/);
+    if (i > 0) expect(part, `from ${seen[i - 1]!.shown} to ${shown}`).toBeGreaterThan(seen[i - 1]!.part * 1.02);
+  }
+  expect(new Set(seen.map(({ shown }) => shown)).size).toBe(seen.length);
+
+  // By hand it goes to the same sizes, in even steps.
+  const track = (await page.locator("#large-size ui-slider-track").boundingBox())!;
+  await page.mouse.move(track.x + track.width, track.y + track.height / 2);
+  await page.mouse.down();
+  for (const i of [seen.length - 2, 1]) {
+    await page.mouse.move(track.x + (track.width * (i + 0.3)) / (seen.length - 1), track.y + track.height / 2, { steps: 4 });
+    await expect(shownSize).toHaveText(seen[i]!.shown);
+    await nextFrame(page);
+    expect(await part()).toBeCloseTo(seen[i]!.part, 3);
+  }
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(shownSize).toHaveText(seen.at(-1)!.shown);
 });
 
 test("the slider for the large photos finds its ends only while it is in sight", async ({ page }) => {

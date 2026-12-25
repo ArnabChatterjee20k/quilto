@@ -38,6 +38,7 @@ npm test
 npm run dev -w @quilto/web
 npm run e2e -w @quilto/web
 npm run check:pictures -w @quilto/web   # saved pictures against the preview
+npm run check:site -w @quilto/web       # the built site (npm run build -w @quilto/web -- --base=/quilto/) in its folder of a server
 npm run bench -w @quilto/web
 npm run bench:keeping -w @quilto/web   # storing the collage, and opening it again
 npm run bench:gpu -w @quilto/web   # in a visible window, with the real graphics card

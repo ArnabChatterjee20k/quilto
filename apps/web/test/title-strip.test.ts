@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { textLimits } from "@quilto/engine";
 import type { CanvasSize, CollageText } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coveredByApps, forgetEarlyRooms, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -126,6 +127,31 @@ it("gives texts at both edges a strip each, without moving the one at the top", 
     }
 });
 
+it("leaves less free around several texts before their letters get too small to read", () => {
+  const wide = [[2500, 56], [3000, 56], [4000, 56], [1584, 56, 396]] as const;
+  const shapes = [...wide.map(([width, margin, height = 1000]) => [{ width, height }, margin] as const), ...Object.values(canvasSizes).flatMap((canvas) => [0, 56, 140].map((margin) => [canvas, margin] as const))];
+  for (const [canvas, marginOf1000] of shapes) {
+    const margin = (marginOf1000 * canvas.width) / 1000;
+    const shorter = Math.min(canvas.width, canvas.height);
+    const { texts, room } = placeTitles([title, details], canvas, margin);
+    const name = `${canvas.width} x ${canvas.height}, margin ${marginOf1000}`;
+    for (const [i, text] of texts.entries()) {
+      expect(text.size * canvas.width, name).toBeGreaterThan(0.0427 * shorter);
+      const { top, bottom } = edgesOf(text, canvas);
+      const [toEdge, toPhotos] = i === 0 ? [top, room.height + margin - bottom] : [canvas.height - bottom, top - (canvas.height - room.other!.height - margin)];
+      expect(Math.min(toEdge, toPhotos), name).toBeGreaterThanOrEqual(0.018 * shorter - 0.01);
+    }
+    expect(room.height + room.other!.height, name).toBeLessThanOrEqual((canvas.height - margin * 2) * 0.6 + 0.01);
+  }
+});
+
+it("knows which letters are too small to read, unless the person chose them", () => {
+  const wide = { width: 4000, height: 1000 };
+  expect(isTooSmallToRead(0.006, 0.045, wide)).toBe(true);
+  expect(isTooSmallToRead(0.011, 0.045, wide)).toBe(false);
+  expect(isTooSmallToRead(0.01, 0.01, { width: 1000, height: 1000 })).toBe(false);
+});
+
 it("puts texts at the same edge below each other, in their order, with nothing in common", () => {
   for (const canvas of [story, { width: 1600, height: 1600 }, { width: 4000, height: 1000 }])
     for (const titleAt of ["top", "bottom"] as const)
@@ -150,6 +176,24 @@ it("keeps the room at both edges that a kept collage had, and gives new room onl
   expect(placeTitles([{ ...title }, { ...details, words: "Saturday" }], story, 60).room.height).toBe(room.height);
   expect(placeTitles([{ ...title, words: "Mira" + "\nand all" }, { ...details }], story, 60).room.other!.height).toBe(room.other.height);
   noteOpenedTitles([], story, 60, undefined);
+});
+
+it("gives up the kept room at the bottom when the text at the top grew so much that both would leave too little for photos", () => {
+  const inner = story.height - 120;
+  const room = { side: "top", height: 200, keepsCornersOut: true, other: { height: inner * 0.38, keepsCornersOut: true } } as const;
+  noteOpenedTitles([title, details], story, 60, room);
+  expect(placeTitles([{ ...title }, { ...details }], story, 60).room).toEqual(room);
+  const { height, other } = placeTitles([{ ...title, words: "All of us by the sea\n".repeat(9) }, { ...details }], story, 60).room;
+  expect(height).toBeGreaterThan(inner * 0.3);
+  expect(height + other!.height).toBeLessThanOrEqual(inner * 0.6 + 0.01);
+  noteOpenedTitles([], story, 60, undefined);
+});
+
+it("draws one text alone never smaller than a person can choose, as before there could be several", () => {
+  const banner = { width: 4000, height: 1000 };
+  const long = { ...title, words: "All of us by the sea\n".repeat(20) };
+  expect(placeTitle(long, banner, 40).text.size).toBe(textLimits.minSize);
+  expect(placeTitles([long, details], banner, 40).texts[0]!.size).toBeLessThan(textLimits.minSize);
 });
 
 it("lays photos out with the first places until they are forgotten, also with two texts", () => {

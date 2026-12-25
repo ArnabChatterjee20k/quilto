@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, gradientPresets, meshPresets, noAdjustments, photoLooks, placePhotos, placeTiles } from "@quilto/engine";
+import { adjustmentAmounts, cellTint, FLOATS_PER_TINT, gradientPresets, meshPresets, noAdjustments, photoFilters, placePhotos, placeTiles } from "@quilto/engine";
 import { copyForGraphicsCard } from "../../src/picture-copy.ts";
 import type { Arrangement, Background, Collage, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, createRenderer } from "@quilto/renderer";
@@ -196,7 +196,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
     const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
-    renderer.setSharperCopy(copy, bitmap);
+    while (renderer.setSharperCopy(copy, bitmap)) await new Promise((resolve) => setTimeout(resolve));
     bitmap.close();
   }
   renderer.draw();
@@ -290,6 +290,8 @@ const checks: Record<string, () => Promise<void>> = {
     const boxes = Array.from({ length: picture.placements.length / 4 }, (_, i) => picture.placements.subarray(i * 4, i * 4 + 4));
     const canvases: OffscreenCanvas[] = [];
     const { OffscreenCanvas: Canvas } = window;
+    // Firefox also keeps smaller copies of one photo, until the next one.
+    const copies = "imageSmoothingQuality" in OffscreenCanvasRenderingContext2D.prototype ? 0 : 1_000_000;
     window.OffscreenCanvas = class extends Canvas {
       constructor(width: number, height: number) {
         super(width, height);
@@ -304,7 +306,7 @@ const checks: Record<string, () => Promise<void>> = {
         // Without the canvas of the band itself.
         const held = canvases.reduce((sum, { width, height }) => sum + width * height, 0) - size.width * 64;
         const needed = boxes.filter(([, y, , height]) => y! < bottom && y! + height! > bottom)
-          .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), 0);
+          .reduce((sum, [, y, width, height]) => sum + (width! + 4) * (height! + 4), copies);
         mostHeld = Math.max(mostHeld, held);
         if (held > needed) problems.push(`${held} pixels are held at row ${bottom}, and at most ${Math.round(needed)} are needed`);
       }, () => {}, 64 * size.width);
@@ -572,11 +574,44 @@ async function drawnWithPageTiles(picture: SimplePicture, scale: number): Promis
   }
 }
 
+/** Drawn as on the screen, in a view that jumps from the start of the collage to `from`. Returns whether anything is next to the collage. */
+function screenAfterJump({ collage, photos: all, placements, angles }: SimplePicture, width: number, from: number): { pixels: Uint8ClampedArray; isClearOutside: boolean } {
+  const scale = 2, height = CANVAS.height * scale, shown = Math.min(width, CANVAS.width * scale - from);
+  const element = document.createElement("canvas");
+  const renderer = createRenderer(element, { onRestored() {} });
+  renderer.resize(width, height, 1);
+  renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles);
+  for (const x of [0, from]) {
+    renderer.setView({ scale, offsetX: -x, offsetY: 0 });
+    renderer.draw();
+  }
+  const context = new OffscreenCanvas(width, height).getContext("2d")!;
+  context.drawImage(element, 0, 0);
+  renderer.dispose();
+  const isClearOutside = shown === width || context.getImageData(shown, 0, width - shown, height).data.every((value) => value === 0);
+  return { pixels: context.getImageData(0, 0, shown, height).data, isClearOutside };
+}
+
+// Firefox on a Mac left out shadows here when they were drawn with a scissor.
+checks["shadows are all there on the screen after a jump to the side of the collage, and nothing next to it"] = async () => {
+  const changes = { cornerRadius: 40, photoStyle: styles["a shadow"]! };
+  for (const [name, picture] of Object.entries({ grid: await pictureOf({ ...changes, layout: { kind: "grid", columns: 3 } }), "by hand": await freeformPicture(changes) })) {
+    const from = 2000, all = CANVAS.width * 2, width = all - from;
+    const whole = screenAfterJump(picture, all, 0);
+    const jumped = screenAfterJump(picture, 2048, from);
+    expect(jumped.isClearOutside, `${name}: something is next to the collage`);
+    const expected = new OffscreenCanvas(all, CANVAS.height * 2).getContext("2d")!;
+    expected.putImageData(new ImageData(new Uint8ClampedArray(whole.pixels), all), 0, 0);
+    const { count, most } = compare(jumped.pixels, expected.getImageData(from, 0, width, CANVAS.height * 2).data, 8);
+    // In Firefox an edge can start one column later.
+    expect(count <= (isChromium ? 0 : 2000), `${name}: ${count} pixels are off, most ${most}`);
+  }
+};
 checks["is the same when the page draws for a worker without WebGL2"] = async () => {
   await loadTextFonts(mixedTexts);
   const pictures = [["shadows, frames and texts", { ...(await styledPicture()), texts: mixedTexts }] as const, ...await Promise.all(Object.entries(backgrounds).map(async ([name, background]) => [name, await onlyBackground(background)] as const))];
   const { collage, ...turned } = await freeformPicture({ background: backgrounds.mesh!, photoStyle: styles["a sharp shadow and a border"]! });
-  for (const { name, adjustments } of photoLooks) pictures.push([name, { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments }]);
+  for (const { name, adjustments } of photoFilters) pictures.push([name, { ...turned, collage: { ...collage, adjustments }, adjustments: ownAdjustments }]);
   for (const [name, picture] of pictures) {
     // See-through shadows can be rounded differently. In the other browsers a border can start one column later.
     const { count, most } = compare(await drawnWithPageTiles(picture, 1), await drawn(picture, 1), isChromium ? 0 : 2);
@@ -682,9 +717,9 @@ for (const [name, photoStyle] of Object.entries(styles))
 for (const layout of ["Grid", "Freeform"])
   checks[`looks like the preview: ${layout} with adjusted colors`] = async () => {
     for (const [adjustments, photoStyle, cornerRadius, gap, scale, rows] of [
-      [photoLooks[3]!.adjustments, undefined, 0, 13.3, 1, 301],
-      [{ brightness: 60, contrast: -70, saturation: 50, warmth: 90, fade: 40 }, styles["a shadow and paper"], 30, 13.3, 0.5, 400],
-      [{ brightness: -40, contrast: 90, saturation: 100, warmth: -50, fade: 0 }, styles["a sharp shadow and a border"], 0, 0, 2, 700],
+      [photoFilters[3]!.adjustments, undefined, 0, 13.3, 1, 301],
+      [{ ...noAdjustments, brightness: 60, contrast: -70, saturation: 50, warmth: 90, fade: 40 }, styles["a shadow and paper"], 30, 13.3, 0.5, 400],
+      [{ ...photoFilters.find(({ id }) => id === "nightfall")!.adjustments, brightness: -40, contrast: 90, saturation: 100, warmth: -50 }, styles["a sharp shadow and a border"], 0, 0, 2, 700],
       [undefined, undefined, 20, 13.3, 1, 500],
     ] as const) {
       const changes: Partial<Collage> = { cornerRadius, gap, ...(adjustments ? { adjustments } : {}), ...(photoStyle ? { photoStyle } : {}) };
@@ -701,7 +736,7 @@ for (const layout of ["Grid", "Freeform"])
     }
   };
 checks["adjusted colors are the same whatever the height of the bands"] = async () => {
-  const picture = await pictureOf({ gap: 0, adjustments: photoLooks[1]!.adjustments });
+  const picture = await pictureOf({ gap: 0, adjustments: photoFilters[1]!.adjustments });
   const whole = await drawn(picture, 1);
   for (const rows of [64, 101, 400]) {
     // Rounded by place, so a wrong place shows as many pixels that are one step off.
@@ -710,7 +745,7 @@ checks["adjusted colors are the same whatever the height of the bands"] = async 
   }
 };
 checks["adjusted colors are the same from several workers, also when those fail"] = async () => {
-  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: photoLooks[3]!.adjustments })), adjustments: ownAdjustments };
+  const picture = { ...(await freeformPicture({ cornerRadius: 20, adjustments: photoFilters[3]!.adjustments })), adjustments: ownAdjustments };
   const alone = await drawn(picture, 1, undefined, undefined, 0);
   const { Worker } = window;
   const script = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -929,7 +964,7 @@ window.runChecks = async (only) => {
   return results;
 };
 /** On a plain color, which needs no graphics card by itself. */
-const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoLooks[4]!.adjustments })), crops: chosenCrops });
+const styledPicture = async () => ({ ...(await freeformPicture({ cornerRadius: 20, photoStyle: styles["a shadow and paper"]!, adjustments: photoFilters[4]!.adjustments })), crops: chosenCrops });
 const savedPicture = async () => ({ ...(await pictureOf({ cornerRadius: 20 })), crops: chosenCrops });
 async function saveAndDownload(picture: Picture, choices: PictureChoices): Promise<"saved" | PictureProblem> {
   const outcome = await savePicture(picture, choices, 300, "test", () => {}).result;
