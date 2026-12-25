@@ -77,6 +77,12 @@ pub fn ask_before_closing(window: &WebviewWindow) {
                     lost.contains("nothing") || wants_to_close(&window, lost.contains("picture"))
                 });
                 if closes {
+                    // From now on, starting Quilto opens another window: this one can't take a file any more.
+                    #[cfg(not(target_os = "macos"))]
+                    let _ = window.run_on_main_thread({
+                        let app = window.app_handle().clone();
+                        move || tauri_plugin_single_instance::destroy(&app)
+                    });
                     let _ = window.eval(PREPARE);
                     let start = Instant::now();
                     while start.elapsed() < WAIT_FOR_REMOVING
@@ -104,7 +110,7 @@ fn ask_page(window: &WebviewWindow, script: &str) -> Option<String> {
 fn wants_to_close(window: &WebviewWindow, is_saving: bool) -> bool {
     let (text, stay) = if is_saving {
         (
-            "Your picture is still being saved. If you close Quilto now, there won’t be a picture.",
+            "Your collage is still being saved as a file. If you close Quilto now, there won’t be a file.",
             "Keep saving",
         )
     } else {

@@ -19,7 +19,7 @@ addEventListener("message", async ({ data: { photoId, file, width, height } }: M
     original = await createImageBitmap(file);
     const scale = Math.min(1, width / original.width, height / original.height); // Never larger than it is.
     const side = (length: number) => Math.max(1, Math.round(length * scale));
-    const bitmap = copyForGraphicsCard(original, { x: 0, y: 0, width: original.width, height: original.height }, side(original.width), side(original.height));
+    const bitmap = await copyForGraphicsCard(original, { x: 0, y: 0, width: original.width, height: original.height }, side(original.width), side(original.height));
     postMessage({ photoId, width, height, bitmap } satisfies LargePhoto, { transfer: [bitmap] });
   } catch {
     postMessage({ photoId, width, height, bitmap: null } satisfies LargePhoto);

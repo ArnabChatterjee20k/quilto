@@ -1,6 +1,6 @@
 import { usableCanvasSide, usableMargin, usableTitleHeight } from "./canvas-side.ts";
 import type { Collage, Layout, Photo, Placements, TilePlacements } from "./collage.ts";
-import { featureSlices } from "./feature.ts";
+import { featureInPlaces, largeSizesIn } from "./feature.ts";
 import { honeycomb } from "./honeycomb.ts";
 import { justifiedRows } from "./justified-rows.ts";
 import { masonryColumns } from "./masonry.ts";
@@ -44,12 +44,29 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
   return place(photos, collage).placements;
 }
 
+/**
+ * From the smallest to the largest size of the large photos that this collage has room for, for a slider that never does
+ * nothing. Both are 0 when only the usual size fits, and in other layouts. Finding them takes as long as many layouts, so it
+ * pauses after each part. What is found stays for the next search and for layouts, as long as it is about the same photos.
+ */
+export function* largeSizesFor(photos: readonly Photo[], collage: Collage): Generator<undefined, { readonly min: number; readonly max: number }> {
+  return collage.layout.kind === "feature" ? yield* largeSizesIn(photos, collage.layout, roomFor(collage)) : { min: 0, max: 0 };
+}
+
+/** `shape` is the width over height that the photos are arranged for, and `untitledShape` what it would be without a title. */
+function roomFor(collage: Collage) {
+  const shapeOf = ({ width, height }: Area) => arrangementShape(usableCanvasSide(collage.canvas.width) / usableCanvasSide(collage.canvas.height), width / height);
+  const area = areaForPhotos(collage);
+  return { ...area, shape: shapeOf(area), untitledShape: collage.titleRoom ? shapeOf(areaForPhotos({ ...collage, titleRoom: undefined })) : shapeOf(area) };
+}
+
 function place(photos: readonly Photo[], collage: Collage): { placements: Float32Array; angles?: Float32Array } {
   const count = photos.length;
   const placements = new Float32Array(count * 4);
   if (count === 0) return { placements };
 
-  const { x: margin, y: top, width, height } = areaForPhotos(collage);
+  const room = roomFor(collage);
+  const { x: margin, y: top, width, height, shape } = room;
   const requestedGap = lengthOrZero(collage.gap);
 
   const { layout, titleRoom } = collage;
@@ -58,12 +75,13 @@ function place(photos: readonly Photo[], collage: Collage): { placements: Float3
     return { placements: honeycomb(count, layout.kind, margin, top, width, height, requestedGap) };
   }
   if (layout.kind !== "grid") {
-    const shape = arrangementShape(usableCanvasSide(collage.canvas.width) / usableCanvasSide(collage.canvas.height), width / height);
     if (layout.kind === "scatter") {
       const within = (inset: number) => scatterPhotos(photos, shape, margin, titleRoom?.side === "top" ? top + inset : top, width, height - inset);
       return titleRoom?.keepsCornersOut && titleRoom.height > 0 ? withoutCornersIn(titleRoom.side, titleRoom.side === "top" ? top : top + height, within) : within(0);
     }
-    const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape) : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
+    const slices = layout.kind === "mosaic" ? mosaicInPlaces(photos, layout, shape)
+      : layout.kind === "feature" ? featureInPlaces(photos, layout, room)
+      : arrangeInPlaces(photos, (as) => arrange(as, layout, shape));
     return { placements: placeSlices(slices, count, margin, top, width, height, requestedGap) };
   }
 
@@ -120,11 +138,10 @@ function hangingOver({ placements, angles }: TurnedPlacements, side: "top" | "bo
   return most;
 }
 
-function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "scatter" | "honeycomb" | "circles" | "photomosaic" }>, shape: number): Slice {
+function arrange(photos: readonly Photo[], layout: Exclude<Layout, { kind: "grid" | "mosaic" | "feature" | "scatter" | "honeycomb" | "circles" | "photomosaic" }>, shape: number): Slice {
   switch (layout.kind) {
     case "justified": return justifiedRows(photos, layout, shape);
     case "masonry": return masonryColumns(photos, layout, shape);
-    case "feature": return featureSlices(photos, layout, shape);
   }
 }
 

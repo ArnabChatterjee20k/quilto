@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -71,6 +71,10 @@ const MOST_PHOTOS = 100_000;
 const MOST_FACES = 2000;
 const LONGEST_NAME = 1000;
 const LARGEST_NUMBER = 1e7;
+/** In milliseconds from 1970. A later one is none for the browser. */
+const LAST_DATE = 8.64e15;
+/** Pixels. Quilto makes them smaller. */
+const LARGEST_SAMPLE = 128;
 
 class Unreadable extends Error {}
 
@@ -245,7 +249,7 @@ export function readPicture(value: unknown): KeptPicture | undefined {
     const boxes = faceBoxes(faces);
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
-      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -LAST_DATE, LAST_DATE),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
     };
   } catch {
@@ -288,6 +292,8 @@ export function pictureIdsOf({ photoIds, background }: CollageChoices): Set<stri
   const behind = pictureIdOf(background);
   return new Set(behind === undefined ? photoIds : [...photoIds, behind]);
 }
+
+export const isDate = (value: unknown): value is number => Number.isInteger(value) && Math.abs(value as number) <= LAST_DATE;
 
 function fieldsOf(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -357,7 +363,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, at, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -365,8 +371,8 @@ function layout(value: unknown): Layout {
     case "justified": return { kind, rows: count(rows) };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
     case "feature":
-      if (at !== "corner" && at !== "center") throw new Unreadable();
-      return { kind, at };
+      if (at !== "corner" && at !== "center" && at !== "spread") throw new Unreadable();
+      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }) };
     case "photomosaic": {
       const part = (from: unknown) => number(from, 0, 1);
       return {
@@ -458,7 +464,7 @@ function tile(value: unknown): Tile {
 
 function thumbnail(value: unknown): Thumbnail {
   const { width: across, height: down, pixels } = fieldsOf(value) ?? {};
-  const width = wholeNumber(across, 1, 4096), height = wholeNumber(down, 1, 4096);
+  const width = wholeNumber(across, 1, LARGEST_SAMPLE), height = wholeNumber(down, 1, LARGEST_SAMPLE);
   if (!(pixels instanceof Uint8ClampedArray) || pixels.length !== width * height * 4) throw new Unreadable();
   return { width, height, pixels };
 }

@@ -45,6 +45,10 @@
           <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
+          <div id="collage-file" hidden>
+            <p>To go on later or on another computer, save the collage itself, with all its photos.</p>
+            <button type="button" id="save-collage-file">Save collage file</button>
+          </div>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
             <ui-dialog-close><button type="button" class="quiet">Cancel</button></ui-dialog-close>
@@ -62,6 +66,15 @@
             <button type="button" id="leave-anyway" class="quiet">Leave anyway</button>
             <button type="button" id="stay" class="primary"></button>
           </div>
+        </ui-dialog-content>
+      </ui-dialog>
+      <ui-dialog id="open-file-dialog">
+        <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+        <ui-dialog-content aria-describedby="open-file-text" hidden>
+          <ui-dialog-title id="open-file-title"></ui-dialog-title>
+          <p id="open-file-text"></p>
+          <ui-progress aria-label="Opening the collage" value="0" max="1"><ui-progress-track><ui-progress-indicator></ui-progress-indicator></ui-progress-track></ui-progress>
+          <div class="dialog-buttons"><button type="button" id="stop-opening-file" class="primary"></button></div>
         </ui-dialog-content>
       </ui-dialog>
     </header>
@@ -85,11 +98,14 @@
           </ui-segmented-control>
           <span id="photo-order-note" hidden>Reading dates…</span>
           <div id="ticked-photos" role="group" aria-label="Ticked photos" hidden>
-            <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"></button>
+            <div id="ticked-actions">
+              <button type="button" id="remove-ticked" class="primary" aria-describedby="ticked-locks"><span></span> <small id="ticked-locks"></small></button>
+              <button type="button" id="keep-ticked"><span>Keep only these</span> <small></small></button>
+            </div>
             <button type="button" id="untick-photos" class="quiet" aria-label="Tick none">None</button>
             <button type="button" id="show-ticked" class="quiet" aria-label="Show only the ticked photos" aria-pressed="false"><span class="more">Show </span><span>ticked</span></button>
-            <span id="ticked-locks"></span>
           </div>
+          <button type="button" id="tick-all" class="quiet">Tick all</button>
           <button type="button" id="all-photos-done" class="quiet accent">Done</button>
         </div>
         <div id="photo-list" tabindex="0" role="application"><div><button type="button" id="look-closer" class="icon" hidden>
@@ -171,6 +187,7 @@
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
+          <button type="button" id="open-collage-file" hidden>Open a collage file</button>
         </div>
         <section id="kept-collages" aria-labelledby="kept-collages-title" hidden>
           <h2 id="kept-collages-title">Your collages</h2>
@@ -435,8 +452,19 @@
             <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photos" default-value="corner">
               <ui-segmented-control-item value="corner">In the corner</ui-segmented-control-item>
               <ui-segmented-control-item value="center">In the middle</ui-segmented-control-item>
+              <ui-segmented-control-item value="spread">Spread</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="stays-in-corner" hidden>These photos fit better around the corner, so that is where the large part stays.</p>
+            <p id="spreads-several" hidden>One large photo alone is in the middle. Two or more are spread over the collage.</p>
+            <ui-slider id="large-size" min="-100" max="100" default-value="0">
+              <div class="row"><span>Size of the large photos</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size of the large photos"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
             <p>Up to 6 photos can be large, but not more than a third of them. Pick one and choose Make large or Make small.</p>
           </div>
           <ui-slider id="count" min="0" max="2" default-value="0">
@@ -901,5 +929,6 @@
     <input type="file" id="choose-photos" accept="image/*" multiple hidden />
     <input type="file" id="choose-replacement" accept="image/*" hidden />
     <input type="file" id="choose-folder" webkitdirectory hidden />
+    <input type="file" id="choose-collage-file" accept=".quilto,application/x-quilto" hidden />
   </body>
 </html>
