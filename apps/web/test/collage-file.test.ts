@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { startingChoices } from "../src/collage-choices.ts";
 import { packCollageFile, readCollageFile, UnusableFile } from "../src/collage-file.ts";
-import { KEPT_FORMAT } from "../src/kept-collage.ts";
+import { KEPT_FORMAT, NEWEST_FORMAT } from "../src/kept-collage.ts";
 
 const collage = { format: KEPT_FORMAT, changedAt: 1234, choices: { ...startingChoices, photoIds: ["photo-0", "photo-7"], background: { kind: "image", imageId: "image-1", fit: "cover", color: [1, 1, 1, 1], blur: 0, grain: 0 } }, photoNames: ["a.jpg", "b.jpg"] } as const;
 const original = new File(["original of a"], "a.jpg", { type: "image/jpeg", lastModified: 99 });
@@ -40,7 +40,7 @@ test("a file that was cut anywhere, or has something at its end, is damaged", as
 test("other files and newer ones are told apart", async () => {
   expect(await problemOf(new Blob(["\x89PNG\r\n\x1a\n and more of a picture"]))).toBe("foreign");
   expect(await problemOf(fileWith({}, "", undefined, "QUILTO2\n"))).toBe("newer");
-  expect(await problemOf(fileWith({ collage: { ...collage, format: KEPT_FORMAT + 1 }, pictures: [] }))).toBe("newer");
+  expect(await problemOf(fileWith({ collage: { ...collage, format: NEWEST_FORMAT + 1 }, pictures: [] }))).toBe("newer");
 });
 
 test("what a stranger may have written is refused without reading it all", async () => {
