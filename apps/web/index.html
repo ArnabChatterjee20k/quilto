@@ -72,7 +72,7 @@
       <canvas id="captions" aria-hidden="true" hidden></canvas>
       <canvas id="dragged-caption" aria-hidden="true" hidden></canvas>
       <canvas id="upper-captions" aria-hidden="true" hidden></canvas>
-      <div id="covered-by-apps" aria-hidden="true"></div>
+      <div id="covered-by-apps" aria-hidden="true"><span>Apps cover this</span><span>Apps cover this</span></div>
       <canvas id="texts" aria-hidden="true" hidden></canvas>
       <canvas id="lock-marks" aria-hidden="true" hidden></canvas>
       <canvas id="photo-names" aria-hidden="true" hidden></canvas>
@@ -459,6 +459,7 @@
                   <ui-number-input min="1" max="120" step="0.1" small-step="0.1">
                     <ui-number-input-control><input aria-label="Photo width in percent" enterkeyhint="done" /></ui-number-input-control>
                   </ui-number-input>
+                  <button type="button" class="unit quiet" hidden></button>
                 </div>
                 <ui-slider id="tile-width" min="1" max="120" data-max="120" step="0.1" default-value="1">
                   <ui-slider-control>
@@ -479,6 +480,7 @@
                   <ui-number-input min="1" max="120" step="0.1" small-step="0.1">
                     <ui-number-input-control><input aria-label="Photo height in percent" enterkeyhint="done" /></ui-number-input-control>
                   </ui-number-input>
+                  <button type="button" class="unit quiet" hidden></button>
                 </div>
                 <ui-slider id="tile-height" min="1" max="120" data-max="120" step="0.1" default-value="1">
                   <ui-slider-control>

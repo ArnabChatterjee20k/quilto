@@ -47,6 +47,8 @@ export interface AllPhotos {
 const HOLD_MS = 450;
 /** Until it has moved this far. Then it scrolls. */
 const HOLD_REACH = 10;
+/** It has to go this far towards an edge before the list scrolls, because it can rest close to one. */
+const TOWARDS_EDGE = 12;
 /** So close to the top or bottom, in CSS pixels, a finger that ticks scrolls the list too. */
 const SCROLL_REACH = 70;
 /** At the very edge, in CSS pixels per millisecond. */
@@ -105,7 +107,7 @@ export function createAllPhotos(
   /** A finger rests on a photo and can still turn out to scroll. */
   let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
   /** A finger that ticks photos, from this one on. */
-  let ticking: { readonly from: string; readonly pointerId: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
+  let ticking: { readonly from: string; readonly pointerId: number; readonly startY: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
   /** Letting go after that is no tap. */
   let wasHeld = false;
   /** Were removed while they were shown large, so Undo shows them again. */
@@ -116,6 +118,10 @@ export function createAllPhotos(
   let locked = new Set<string>();
   /** They stay ticked while the list is closed, so that people can look at one in the collage. */
   let ticked = new Set<string>();
+  /** Were ticked when they were removed or replaced. They are ticked again if they come back. */
+  let tickedBefore = new Set<string>();
+  /** What was removed by keeping only the ticked ones, for Undo and Redo. */
+  let keptOnly: { readonly goneIds: readonly string[]; readonly ticked: ReadonlySet<string>; isUndone: boolean }[] = [];
   /** With Shift, everything from here is ticked, on top of what was ticked before. */
   let range: { readonly from: string; readonly before: ReadonlySet<string> } | undefined;
   /** Where Shift and a click begin. */
@@ -140,7 +146,7 @@ export function createAllPhotos(
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
     element("photo-order-note").hidden = !isByDate() || !dates.isReading;
     allInOrder = isByDate() ? dates.sorted(listed.photos) : listed.photos;
-    ticked = new Set(allInOrder.map(({ id }) => id).filter((id) => ticked.has(id)));
+    noteWhatIsThere();
     const isListed = ({ id }: Photo) => onlyIds!.has(id);
     const isNoneListed = onlyIds !== undefined && !allInOrder.some(isListed);
     // The person looked through the ticked ones, so it doesn't go on with others.
@@ -188,6 +194,23 @@ export function createAllPhotos(
     bringIntoSight(indexOf(currentId));
     say(currentId, `${before}. `);
     return false;
+  }
+
+  /** Photos that went take their ticks with them, and bring them back. */
+  function noteWhatIsThere(): void {
+    const present = new Set(allInOrder.map(({ id }) => id));
+    for (const step of keptOnly) {
+      const isBack = step.goneIds.every((id) => present.has(id));
+      if (isBack === step.isUndone || (!isBack && step.goneIds.some((id) => present.has(id)))) continue;
+      step.isUndone = isBack;
+      for (const id of step.ticked) {
+        if (isBack) ticked.add(id);
+        else ticked.delete(id);
+      }
+    }
+    const here = allInOrder.map(({ id }) => id).filter((id) => ticked.has(id) || tickedBefore.has(id));
+    tickedBefore = new Set([...ticked, ...tickedBefore].filter((id) => !present.has(id)));
+    ticked = new Set(here);
   }
 
   /** Its date, and whether that is only the date of its file. */
@@ -247,7 +270,8 @@ export function createAllPhotos(
 
   function remove(photoIds: readonly string[]): void {
     if (ticked.size > 0) marked = undefined; // The next Delete reads a photo out first, not the one that was looked at before.
-    for (const id of photoIds) ticked.delete(id);
+    for (const id of photoIds) if (ticked.delete(id)) tickedBefore.add(id);
+    keptOnly = keptOnly.filter(({ isUndone }) => !isUndone); // They can't be redone any more.
     range = undefined;
     saidRemoved = listed.remove(photoIds);
     showTicked();
@@ -277,9 +301,11 @@ export function createAllPhotos(
     if (isDue) placePhotos();
     const goneIds = idsNotTicked();
     if (ticked.size === 0 || goneIds.length === 0) return;
+    const wereTicked = new Set(ticked);
     ticked.clear();
     marked = undefined;
     remove(goneIds);
+    keptOnly.push({ goneIds, ticked: wereTicked, isUndone: false });
   }
 
   function tickAll(): void {
@@ -453,6 +479,7 @@ export function createAllPhotos(
 
   function tickNone(): void {
     ticked.clear();
+    tickedBefore.clear();
     range = undefined;
     noteTicked("No photo is ticked");
   }
@@ -483,7 +510,7 @@ export function createAllPhotos(
     if (!ticked.has(from)) tick(index);
     currentId = from;
     range = undefined;
-    ticking = { from, pointerId, clientX, clientY, scrolledAt: performance.now() };
+    ticking = { from, pointerId, startY: clientY, clientX, clientY, scrolledAt: performance.now() };
   }
 
   /** As with Shift: all from the first one on, and going back unticks again. */
@@ -507,7 +534,8 @@ export function createAllPhotos(
     ticking!.scrolledAt = now;
     const below = Math.min(1, (ticking!.clientY - (bottom - SCROLL_REACH)) / SCROLL_REACH);
     const above = Math.min(1, (top + SCROLL_REACH - ticking!.clientY) / SCROLL_REACH);
-    const speed = below > 0 ? below : above > 0 ? -above : 0;
+    const moved = ticking!.clientY - ticking!.startY;
+    const speed = below > 0 && moved > TOWARDS_EDGE ? below : above > 0 && moved < -TOWARDS_EDGE ? -above : 0;
     if (speed === 0) return;
     const before = scroller.scrollTop;
     scroller.scrollTop += speed * SCROLL_SPEED * passed;
@@ -527,7 +555,13 @@ export function createAllPhotos(
     if (id === undefined) return;
     hold = { timer: setTimeout(() => startTicking(id, event), HOLD_MS), x: event.clientX, y: event.clientY };
   });
-  for (const type of ["pointerup", "pointercancel"] as const) scroller.addEventListener(type, stopTicking);
+  for (const type of ["pointerup", "pointercancel"] as const) scroller.addEventListener(type, () => {
+    stopTicking();
+    // After a finger that moved there is no click, and the next one means something.
+    if (wasHeld) setTimeout(() => {
+      wasHeld = false;
+    }, 300);
+  });
   // Else the list would scroll under a finger that ticks.
   scroller.addEventListener("touchmove", (event) => {
     if (ticking && event.cancelable) event.preventDefault();
@@ -621,6 +655,7 @@ export function createAllPhotos(
     placeAnew();
   });
   addEventListener("resize", () => {
+    stopTicking(); // Another photo is under the finger now.
     if (look.isOpen) spreadStage();
   });
   element("all-photos-done").addEventListener("click", () => close());
@@ -681,6 +716,10 @@ export function createAllPhotos(
     noteReplaced(goneId, newId) {
       if (marked === goneId) marked = newId;
       if (currentId === goneId) currentId = newId;
+      if (ticked.delete(goneId) || tickedBefore.has(goneId)) {
+        tickedBefore.add(goneId);
+        ticked.add(newId);
+      }
       if (onlyIds?.has(goneId)) onlyIds = new Set([...onlyIds, newId]);
     },
     place: placeAnew,
