@@ -52,7 +52,7 @@ import { removeOwnPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
-import { createSettings, layoutWithLarge } from "./settings.ts";
+import { createSettings, layoutNames, layoutWithLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
@@ -243,6 +243,8 @@ const preparation = createGraphicsPreparation([
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
+/** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
+const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -369,9 +371,9 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
-const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
+const { showEverybody, layoutForEverybody } = createShowEverybody(layoutPlaces, freeform, library, cropOf);
 const presetStrip = createPresetStrip(canvas, renderer, editing, layoutPlaces, freeform, settings.joinDrags, library, backgroundPictures, cropOf, alikePhotos.to, showEverybody, announce, requestPreviewFrame, () => photomosaics.madeCount, () => backgroundPanel.stopOpening(), requestFrame);
-const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, () => showPanel("settings"),
+const photoColorsPanel = createPhotoColorsPanel(editing, settings.joinDrags, settings.changesInDrags, (id) => library.pictureOf(id)?.sample, cropOf, () => showPanel("settings"),
   () => setTimeout(() => void renderer.prepareAdjustments(), 300)); // Once the opened section is on screen. Drawing it would wait for the graphics.
 const freeformSettings = createFreeformSettings(editing, freeform, settings.changesInDrags, settings.joinDrags);
 const cropping = createPhotoCropping(editing, {
@@ -630,6 +632,12 @@ const everybodyNote = createEverybodyNote({
     sharperPhotos.postpone(); // The next frame sees no change to the layout any more.
     requestFrame();
   },
+  betterLayout() {
+    const layout = layoutForEverybody(editing.choices);
+    const name = layout && layoutNames[layout.layout.kind];
+    return layout && { name: name!, use: () => editing.change(`${name} layout`, { ...layout, isFreeform: false, arrangement: freeform.kept }) };
+  },
+  isLocked: (id) => editing.choices.lockedPhotoIds.includes(id),
   lookAtThem: () => cutPhotos.start(),
 }, () => photoRounds.follow(), keepFocus, announce);
 /** The choice in Export whose print the small photos are too small for. */
@@ -698,7 +706,7 @@ addEventListener("keydown", (event) => {
     if (allPhotos.isOpen) allPhotos.stepBack();
     else if (!editing.cancelDrag() && !textPicking.stepBack() && !picking.stepBack()) return;
   } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || (key === "y" && !event.shiftKey))) {
-    if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input:not([data-typed]) input)")) return; // Undoes typing.
+    if ((event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio], ui-number-input input)")) return; // Undoes typing.
     if (key === "y" || event.shiftKey) stepForward();
     else stepBack();
   } else return;
@@ -828,6 +836,7 @@ function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
     return void setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
+  if (news) makeRoomForMessages(); // Before the first frame, so that the collage doesn't move right after it.
   if (!opened.choices) keeping.listOthers();
   if (!library.isImporting) {
     if (news || hasSaidSo) announce(news || (opened.choices ? "Your collage is open" : "Add your photos"));
@@ -918,6 +927,7 @@ function startRenderer(): Renderer {
         isBringingBack = true;
         backgroundPictures.showAgain();
         preparation.startAgain();
+        tintsPreparation.startAgain();
         textPicking.drawAgain();
         presetStrip.drawAllAgain();
         sharperPhotos.postpone();
@@ -1613,7 +1623,7 @@ function placeAll(): void {
   const wasDue = isMosaicDue;
   const mosaic = photos.length > 0 ? photomosaicIn(shownChoices()) : undefined;
   isMosaicDue = mosaic !== undefined && (library.isImporting || !photomosaics.make(photos, shownChoices()));
-  if (isMosaicDue) void renderer.prepareTints();
+  if (isMosaicDue) requestAnimationFrame(() => setTimeout(tintsPreparation.goOn)); // Once this frame is on screen.
   if (isMosaicDue && canStayMeanwhile(photos)) {
     settings.show(editing.choices, drawn);
     presetStrip.show(editing.choices);

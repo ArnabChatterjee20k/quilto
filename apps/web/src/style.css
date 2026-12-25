@@ -2119,6 +2119,7 @@ ui-checkbox svg {
 
 #size-hint {
   margin: 0;
+  scroll-margin-bottom: 16px;
   color: var(--quiet);
 }
 
@@ -2170,6 +2171,7 @@ ui-checkbox svg {
   height: 48px;
   border-radius: 6px;
   object-fit: cover;
+  object-position: var(--part);
 }
 
 /* A small photo on a light sheet, because a shadow and white paper need one to show. */

@@ -317,7 +317,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     await loadTextFonts([{ font: "montserrat", words: "A" }]);
     const faces = [0.02, 0.84].map((y) => ({ x: 0.4, y, width: 0.14, height: 0.14 }));
     const places = { place: (_: unknown, { photoIds }: CollageChoices) => ({ photoIds, placements: Float32Array.from(photoIds.flatMap((_, i) => [(i % 2) * 700, Math.floor(i / 2) * 700, 600, 600])), angles: undefined }) } as unknown as LayoutPlaces;
-    const show = createShowEverybody(places, {} as Freeform, { photosOf: (ids: readonly string[]) => ids.map((id) => photos.find((photo) => photo.id === id)!) } as unknown as PhotoLibrary, (id) => (id === "cut" ? { zoom: 1, faces } : undefined));
+    const { showEverybody: show } = createShowEverybody(places, {} as Freeform, { photosOf: (ids: readonly string[]) => ids.map((id) => photos.find((photo) => photo.id === id)!) } as unknown as PhotoLibrary, (id) => (id === "cut" ? { zoom: 1, faces } : undefined));
     const { photoIds } = show(choices, 10_000);
     expect(photoIds.indexOf("cut") >= 2 && photoIds.indexOf("captioned") < 2, `they are in the order ${photoIds}`);
     const onPhotos = { ...choices, captionLook: { place: "photo" } } as const;

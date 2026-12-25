@@ -218,17 +218,37 @@ test("typing words and taking them back leaves no step, and a drawing without ro
 
 test("a sticker goes to the front and to the back", async ({ page }) => {
   await add(page, "Heart");
-  await expect(page.locator("#sticker-to-front")).toBeHidden();
+  await expect(page.locator("#sticker-pile [data-to=front]")).toBeHidden();
   const heart = await ring(page);
   await add(page, "Star");
   await drag(page, await ring(page), heart);
   const covered = await count(page, RED);
-  await expect(page.locator("#sticker-to-front")).toBeDisabled();
+  await expect(page.locator("#sticker-pile [data-to=front]")).toBeDisabled();
   await page.getByRole("button", { name: "To back" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Sticker to the back");
   await expect.poll(() => count(page, RED)).toBeGreaterThan(covered + 100);
   await page.getByRole("button", { name: "To front" }).click();
   await expect.poll(() => count(page, RED)).toBe(covered);
+});
+
+test("the keys bring a sticker to the front and back, and stay on the button that has nothing left to do", async ({ page }) => {
+  await add(page, "Heart");
+  await add(page, "Star");
+  const [front, back] = [page.locator("#sticker-pile [data-to=front]"), page.locator("#sticker-pile [data-to=back]")];
+  await expect(back).toBeVisible(); // With the next frame. A hidden button takes no focus.
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(back).toBeDisabled();
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter"); // No step.
+  await page.keyboard.press("Shift+Tab");
+  await expect(front).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(front).toBeDisabled();
+  for (const label of ["Undo: Sticker to the front", "Undo: Sticker to the back", "Undo: Add sticker"]) {
+    await expect(page.locator("#undo")).toHaveAttribute("title", label);
+    await page.locator("#undo").click();
+  }
 });
 
 for (const layout of ["in rows", "in a photomosaic"]) {
