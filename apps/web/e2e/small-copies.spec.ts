@@ -50,7 +50,7 @@ test("photos that were added before come from their small copies, and a broken c
   await choose(page, files);
   await expect(page.locator("#photo-count")).toHaveText("3 photos");
   await expect.poll(() => page.evaluate(() => [...window.copies.values()].map((copy) => copy[1])), { timeout: 20_000 }).toEqual([1, 1, 1]); // With their faces.
-  await expect(note(page)).toContainText("Small copies of 3 photos are kept on this device, with where the faces are, also after you delete the collage, so the same photos open faster. They take 3.8 MB.");
+  await expect(note(page)).toContainText("Thumbnails of 3 photos stay on this device, with where the faces are, also after you delete a collage. So the same photos open faster. They take 3.8 MB, and your collages don’t need them.");
 
   const broken = await page.evaluate(() => {
     const [key, copy] = [...window.copies][0]!;
@@ -117,10 +117,30 @@ test("the small copies are removed on request, also from the start screen", asyn
   await choose(page, await photosOnDisk(page));
   await expect(note(page)).toBeVisible();
   await removeAllPhotos(page);
-  await note(page).getByRole("button", { name: "Remove them" }).click();
-  await expect(note(page)).toBeHidden();
-  await expect(page.locator("#status")).toHaveText("Small copies removed");
+  const remove = note(page).getByRole("button", { name: "Remove the thumbnails" });
+  await page.evaluate(() => {
+    const { removeAll } = window.smallCopies!;
+    window.smallCopies!.removeAll = () => {
+      window.smallCopies!.removeAll = removeAll;
+      return Promise.reject(new Error("The disk is busy"));
+    };
+  });
+  await remove.click();
+  await expect(note(page)).toContainText("The thumbnails couldn’t be removed. Thumbnails of 3 photos");
+  await expect(page.locator("#status")).toHaveText("The thumbnails couldn’t be removed.");
+
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  await expect(note(page)).toHaveText("The thumbnails are removed. Your collages are as before.");
+  await expect(page.locator("#status")).toHaveText("The thumbnails are removed. Your collages are as before.");
+  await expect(remove).toBeHidden();
+  await expect(note(page)).toBeFocused(); // Tab goes on from here.
   expect(await page.evaluate(() => window.copies.size)).toBe(0);
+
+  await choose(page, await photosOnDisk(page));
+  await expect(note(page)).toContainText("Thumbnails of 3 photos");
+  await expect(note(page)).not.toContainText("removed");
+  await expect(remove).toBeVisible();
 });
 
 test("a browser has no such place, so nothing about it is shown", async ({ page }) => {
