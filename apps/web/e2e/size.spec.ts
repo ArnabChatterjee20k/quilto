@@ -29,7 +29,8 @@ test("a size of one's own can be typed in every unit, turned, undone and found a
   await expect(summary).toHaveText("40 × 30 cm");
   await expectShape(page, 4 / 3);
 
-  await page.getByRole("button", { name: "Turn" }).click();
+  await page.getByRole("button", { name: "Turn upright", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Turn sideways", exact: true })).toBeVisible();
   await expectSides(page, "30", "40");
   await expectShape(page, 3 / 4);
   await tile("Inches").click();
@@ -647,6 +648,12 @@ for (const [width, height] of [[390, 844], [844, 390]] as const)
     for (const part of [unit, sides, hint]) await expect(part).toBeInViewport({ ratio: 1 });
     const [above, below] = [(await sides.boundingBox())!, (await hint.boundingBox())!];
     expect(below.y - above.y - above.height).toBeLessThan(24);
+    await page.getByRole("textbox", { name: "Width" }).fill("9000");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("10000");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Turn sideways" })).toBeVisible(); // The longer of its two names.
+    expect(await page.getByRole("textbox", { name: "Height" }).evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)).toBe(0);
   });
 
 test("on a phone, the unit that is pressed after typing doesn't move away under the finger", async ({ browser, baseURL }) => {

@@ -12,6 +12,7 @@ import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
+import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
@@ -50,14 +51,14 @@ import { createPhotosAddedTwice } from "./photos-added-twice.ts";
 import { createGraphicsPreparation } from "./graphics-preparation.ts";
 import { listenForPress } from "./pointer-press.ts";
 import { removeOwnPictures } from "./picture-file.ts";
-import { pictureDpi, pictureScales } from "./picture.ts";
+import { paperScaleOf, pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
-import { createSettings, layoutNames, layoutWithLarge } from "./settings.ts";
+import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
-import { createSmallCopiesNote, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
+import { createSmallCopiesNote, keepFacesWithCopy, keepSmallCopy, readSmallCopy } from "./small-copies.ts";
 import { wordsOnStickers } from "./sticker-drawing.ts";
 import { createStickerPanel } from "./sticker-panel.ts";
 import { createTextPanel, isTyping } from "./text-panel.ts";
@@ -206,17 +207,25 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
-const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, faces, ...copy }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
   keeping.addPicture(photoId, copy, file);
   if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
-  library.findFacesIn(photoId, facePicture ?? file);
+  const known = faces && library.knowFaces(photoId, faces);
+  if (known) keeping.addFaces(photoId, faces);
+  else library.findFacesIn(photoId, facePicture ?? file);
+  if (known !== "now" || faces?.length === 0) return;
+  timesFacesCame++;
+  cropsChanged = true; // Its thumbnail comes right after this.
 }, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
   layoutChanged = true;
   requestFrame();
-}, (photoId, faces) => keeping.addFaces(photoId, faces), useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
+}, (photoId, faces) => {
+  keeping.addFaces(photoId, faces);
+  keepFacesWithCopy(library.fileOf(photoId), faces);
+}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
 const searchPause = createQuietTime(500, () => {
@@ -249,6 +258,7 @@ const preparation = createGraphicsPreparation([
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
+  noteLarge(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
     exporting.noteChange();
     keepingNotes.noteChange();
@@ -371,6 +381,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   cropOf: (id) => cropOf(id),
   nameOf: (id) => library.fileOf(id).name,
+  shapeOf: (id) => photosNow().find((photo) => photo.id === id),
   known(layout) {
     const photos = photosNow();
     return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
@@ -674,7 +685,7 @@ const smallPhotos = photoRounds.add({
     const { choices } = editing;
     const collage = collageNow();
     const factor = pictureScales[smallFor](collage.canvas);
-    const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size)));
+    const soft = softPhotos({ collage, photos: library.photosOf(drawn.ids), placements: drawn.placements, crops: drawn.ids.map((id) => cropOf(id)) }, factor, pictureDpi(collage, factor, sheetOf(choices.size), paperScaleOf(smallFor, factor)));
     const softIds = new Set(soft.map((index) => drawn.ids[index]!));
     return choices.photoIds.filter((id) => softIds.has(id)); // In Freeform the drawn ones are in another order.
   },
@@ -691,7 +702,7 @@ const dropTargets: DropTargets = {
 listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
-  if (document.body.inert) return; // Quilto is closing.
+  if (isClosing()) return; // Quilto is closing.
   if (chosen.length === 0) return;
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
@@ -1675,10 +1686,11 @@ function placeAll(): void {
   findEdge();
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
-  photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), !isMosaicDue);
+  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), !isMosaicDue);
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
-  if (wasDue && !isMosaicDue && mosaic && isSameCount) announce("The photomosaic is ready");
+  const isReady = wasDue && !isMosaicDue && mosaic;
+  if (isSameCount && (isReady || news)) announce(!isReady ? news! : news ? `The photomosaic is ready. ${news}` : "The photomosaic is ready");
   keepFocus(showScreen);
 }
 
@@ -1772,11 +1784,11 @@ function showMosaicDue(count: number): void {
 
 /** Nothing can be changed or undone after this, so the removed photos go at once. */
 async function prepareToClose(): Promise<void> {
-  document.body.inert = true;
-  addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true }); // The page listens for some everywhere.
+  switchPageOff();
   if (exporting.isSaving) element("cancel-saving").click();
   const timer = setTimeout(() => {
     removed.hidden = true;
+    for (const dialog of document.querySelectorAll("ui-dialog")) dialog.open = false; // The message is behind it.
     announce(keepingNotes.showClosing(editing.choices.photoIds.length > 0));
   }, SAY_CLOSING_AFTER_MS);
   await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);

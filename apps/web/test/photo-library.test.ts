@@ -113,6 +113,42 @@ test("photos are searched one at a time, and their faces are used when the page 
   expect(onArrival).not.toHaveBeenCalled();
 });
 
+test("faces that are known already aren't looked for, count at once in a photo that isn't there yet, and never replace others", () => {
+  const onSearched = vi.fn();
+  const decoder = { makeThumbnails: () => {} } as unknown as PhotoDecoder;
+  const library = createPhotoLibrary({} as Renderer, decoder, () => {}, () => {}, () => {}, onSearched, () => false);
+  const [coming, later, found] = library.add(files(3)) as [string, string, string];
+  vi.runAllTimers();
+  const face = { x: 0, y: 0, width: 1, height: 1 };
+  library.findFacesIn(found, new Blob());
+  answer({ photoId: found, faces: [face] });
+  library.takeFaces();
+  onSearched.mockClear();
+  library.show([coming], undefined);
+  expect(library.knowFaces(coming, [face])).toBe("now");
+  expect(library.facesOf(coming)).toEqual([face]);
+  // It is on screen, so it moves together with the others.
+  expect(library.knowFaces(later, [face])).toBe("later");
+  expect(library.facesOf(later)).toBeUndefined();
+  expect(onSearched).toHaveBeenCalledTimes(1);
+  expect(library.takeFaces()).toEqual([later]);
+  for (const id of [coming, later, found]) {
+    expect(library.knowFaces(id, [])).toBeUndefined();
+    library.findFacesIn(id, new Blob());
+    expect(library.facesOf(id)).toEqual([face]);
+  }
+  expect(searched).toEqual([found]);
+});
+
+test("whoever waits for the faces of a photo gets the ones that are known already", async () => {
+  const library = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
+  const [id] = library.add(files(1)) as [string];
+  const searching = library.findFacesFirst(id);
+  library.knowFaces(id, []);
+  await searching;
+  expect(library.facesOf(id)).toEqual([]);
+});
+
 test("no photo is searched while the page is in use, and all others are afterwards", () => {
   let isInUse = true;
   const onSearched = vi.fn();

@@ -19,6 +19,9 @@ export function likenessOf({ name, size, lastModified }: FileTraits): string {
   return `${size} ${lastModified} ${name}`;
 }
 
+/** It may have been cut off, because WebKit gives no finer dates. */
+export const isWholeSecond = ({ lastModified }: FileTraits) => lastModified % 1000 === 0;
+
 /** For a photo whose date was lost in an earlier visit and is stored as 0. Its name and size have to do then. */
 export const undated = ({ name, size }: FileTraits) => ({ name, size, lastModified: 0 });
 
@@ -34,9 +37,8 @@ export function pairedBySecond<One, Other>(ones: Iterable<readonly [One, FileTra
     groups.set(key, group);
     return group;
   };
-  const isWhole = ({ lastModified }: FileTraits) => lastModified % 1000 === 0;
-  for (const [of, traits] of ones) groupOf(traits).ones.push({ of, isWhole: isWhole(traits) });
-  for (const [of, traits] of others) groupOf(traits).others.push({ of, isWhole: isWhole(traits) });
+  for (const [of, traits] of ones) groupOf(traits).ones.push({ of, isWhole: isWholeSecond(traits) });
+  for (const [of, traits] of others) groupOf(traits).others.push({ of, isWhole: isWholeSecond(traits) });
   const pairs = new Map<One, Other>();
   for (const group of groups.values()) {
     const whole = { ones: group.ones.filter(({ isWhole }) => isWhole), others: group.others.filter(({ isWhole }) => isWhole) };

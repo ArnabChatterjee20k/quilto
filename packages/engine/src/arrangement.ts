@@ -192,9 +192,13 @@ export function shortestSide({ halfWidth, halfHeight }: CanvasArea): number {
   return Math.min(halfWidth, halfHeight) * 2 * minTileShare;
 }
 
-/** The same angle, from -180 up to 180 degrees. */
+/** The same angle, from -180 up to 180 degrees. One that already is comes back exactly as it was. */
 export function usualAngle(degrees: number): number {
-  return (((degrees + 180) % 360) + 360) % 360 - 180;
+  if (degrees >= -180 && degrees < 180) return degrees + 0; // Not -0.
+  // Going around leaves a rounding error, and 33.3 has to stay readable in a file.
+  const around = (((degrees + 180) % 360) + 360) % 360 - 180;
+  const rounded = Math.round(around * 1e9) / 1e9;
+  return rounded === 180 ? -180 : rounded + 0;
 }
 
 export function clamp(value: number, min: number, max: number): number {
