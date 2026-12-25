@@ -4,6 +4,7 @@ import type { SharperCopy } from "@quilto/renderer";
 import { FACE_PICTURE_SIZE } from "./face-picture.ts";
 import { sampleOf } from "./photo-sample.ts";
 import { copyForGraphicsCard } from "./picture-copy.ts";
+import { drawShrunk } from "./picture-shrinking.ts";
 import { readPhotoShape } from "./photo-shape.ts";
 import type { PhotoShape } from "./photo-shape.ts";
 import { hasWebGL } from "./picture-tiles.ts";
@@ -76,7 +77,7 @@ async function decode({ photoId, file, copy }: PhotoRequest): Promise<[DecodedPh
     // One decode gives both the size and the pixels. It is upright: EXIF rotation is already applied.
     decoded = await createImageBitmap(file, shape && resizedTo(shape, FACE_PICTURE_SIZE));
     const { width, height } = shape ?? decoded;
-    if (copy) return [{ photoId, bitmap: copyForGraphicsCard(decoded, copy, copy.copyWidth, copy.copyHeight), width, height }];
+    if (copy) return [{ photoId, bitmap: await copyForGraphicsCard(decoded, copy, copy.copyWidth, copy.copyHeight), width, height }];
     const larger = shrink(decoded, FACE_PICTURE_SIZE);
     // The default quality skips pixels when shrinking this much, which makes fine detail shimmer.
     const bitmap = await createImageBitmap(larger, resizedTo(larger, THUMBNAIL_SIZE));
@@ -99,6 +100,7 @@ function shrink(picture: ImageBitmap, longerSide: number): OffscreenCanvas {
   const canvas = new OffscreenCanvas(resizeWidth, resizeHeight);
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
   context.imageSmoothingQuality = "high";
-  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  drawShrunk(picture, picture.width / canvas.width, (source, scale) =>
+    context.drawImage(source, 0, 0, picture.width * scale, picture.height * scale, 0, 0, canvas.width, canvas.height), true);
   return canvas;
 }

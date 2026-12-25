@@ -1,6 +1,6 @@
 export type * from "./collage.ts";
-export { areaForPhotos, placeLayout, placePhotos } from "./place-photos.ts";
-export { largeCount, mostLarge } from "./feature.ts";
+export { areaForPhotos, largeSizesFor, placeLayout, placePhotos } from "./place-photos.ts";
+export { largeCount, largeSizeLimits, mostLarge } from "./feature.ts";
 export type * from "./background.ts";
 export { backgroundLimits } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
@@ -38,7 +38,7 @@ export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePho
 export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "./outline.ts";
 export type { PlacedTile } from "./outline.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
-export { captionPlace, captionPlacesOnPhoto } from "./caption-place.ts";
+export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";
 export { addText, captionLimits, changeText, textFonts, textLimits, usableCaption, usableWords } from "./text.ts";
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";

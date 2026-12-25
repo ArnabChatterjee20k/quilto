@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -9,6 +9,9 @@ import type { KeptCells } from "./photomosaics.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
 export const KEPT_FORMAT = 1;
+/** The same, stored as bytes. Older versions can't read those, and would start over with the usual settings. */
+export const KEPT_AS_BYTES_FORMAT = 2;
+export const NEWEST_FORMAT = KEPT_AS_BYTES_FORMAT;
 
 /** The collage as it is stored. */
 export interface KeptCollage {
@@ -19,6 +22,8 @@ export interface KeptCollage {
   readonly photoNames: readonly string[];
   /** Missing in Freeform once a photo was moved by hand, and in collages that were kept before there was this. */
   readonly places?: KeptPlaces | undefined;
+  /** Only in a copy: the words both were called by, or "" without any. While it has the same, the list says that it is a copy. */
+  readonly copiedWords?: string | undefined;
 }
 
 /** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
@@ -54,6 +59,7 @@ export type ReadCollage =
     readonly kind: "collage";
     readonly choices: CollageChoices;
     readonly places?: KeptPlaces | undefined;
+    readonly copiedWords?: string | undefined;
     readonly changedAt: number;
     readonly nameOf: ReadonlyMap<string, string>;
     /** Something could not be read and has its usual value. */
@@ -135,7 +141,7 @@ function knownLook(value: unknown): string | null {
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
-  if (typeof format === "number" && format > KEPT_FORMAT) return { kind: "newer" };
+  if (typeof format === "number" && format > NEWEST_FORMAT) return { kind: "newer" };
   const fields = fieldsOf(stored);
   let isRepaired = !fields;
   const read = { ...startingChoices } as Record<string, unknown>;
@@ -198,6 +204,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   return {
     kind: "collage",
     places,
+    copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
     choices: {
       ...opened,
       presetId: isPresetAsStored ? opened.presetId : null,
@@ -350,7 +357,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, known, at, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -358,8 +365,8 @@ function layout(value: unknown): Layout {
     case "justified": return { kind, rows: count(rows) };
     case "mosaic": return { kind, seed: wholeNumber(seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) };
     case "feature":
-      if (at !== "corner" && at !== "center") throw new Unreadable();
-      return { kind, at };
+      if (at !== "corner" && at !== "center" && at !== "spread") throw new Unreadable();
+      return { kind, at, ...(size !== undefined && { size: wholeNumber(size, largeSizeLimits.min, largeSizeLimits.max) }) };
     case "photomosaic": {
       const part = (from: unknown) => number(from, 0, 1);
       return {

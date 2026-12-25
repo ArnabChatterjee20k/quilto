@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionLimits, captionPlace, captionPlacesOnPhoto, isInOutline, photoArea, usableCaption } from "@quilto/engine";
+import { captionLimits, captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, isInOutline, photoArea, usableCaption } from "@quilto/engine";
 import type { CanvasSize, CaptionPlace, Outline, PhotoFrame } from "@quilto/engine";
 
 const canvas: CanvasSize = { width: 2400, height: 1600 };
@@ -137,6 +137,15 @@ describe("captionPlace", () => {
       expect(captionPlace(tile, 0, 0, undefined, "rectangle", canvas), String(tile)).toBeUndefined();
     expect(captionPlace([0, 0, 100, 100], NaN, NaN, undefined, "rectangle", canvas)).toEqual(captionPlace([0, 0, 100, 100], 0, 0, undefined, "rectangle", canvas));
   });
+});
+
+it("finds each place on a photo again by its part of the way up", () => {
+  for (const outline of outlines) for (const [width, height] of [[600, 400], [200, 700], [90, 90], [4, 900]] as const) {
+    const where = [[10, 20, width, height], 15, outline === "circle" ? ROUND : 8, paper, outline, canvas] as const;
+    const places = captionPlacesOnPhoto(...where);
+    for (const [i, place] of places.entries()) expect(captionPlaceOnPhoto(i / Math.max(1, places.length - 1), ...where)!.y).toBeCloseTo(place.y);
+  }
+  expect(captionPlaceOnPhoto(0.5, [0, 0, 0, 100], 0, 0, undefined, "rectangle", canvas)).toBeUndefined();
 });
 
 describe("usableCaption", () => {

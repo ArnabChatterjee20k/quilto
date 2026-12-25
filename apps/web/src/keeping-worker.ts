@@ -1,7 +1,7 @@
 import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withoutPhotos } from "./collage-choices.ts";
-import { KEPT_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
+import { KEPT_FORMAT, NEWEST_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
@@ -10,9 +10,9 @@ export type KeepingRequest =
   /**
    * `wantedId` is the collage this tab had before a reload, or the one the person chose. When it isn't stored, the tab starts with an
    * empty one. A new tab has none: it opens `lastOpenId`, or without that the last changed one, but only when no other tab has a
-   * collage. With `asksForRoom`, only the page can find out how much room there is.
+   * collage. With `asksForRoom`, only the page can find out how much room there is. With `isWebKit`, the choices are kept as bytes.
    */
-  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean }
+  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean; readonly isWebKit: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
@@ -34,6 +34,8 @@ export type KeepingRequest =
   /** Only as it was when it was listed. It can be brought back for a moment. Both are answered with the new list. */
   | { readonly task: "delete other collage"; readonly other: OtherCollage }
   | { readonly task: "bring back other collage"; readonly id: string }
+  /** Only one at a time. Answered with `copied`, and with the list before and after. */
+  | { readonly task: "copy other collage"; readonly id: string }
   /** Answered with `settled` once everything is kept that can be. */
   | { readonly task: "tell when settled" }
   /** The page couldn't show what was opened. It stays stored, and the next collage is another one. Answered with `othersAfterStart`. */
@@ -52,6 +54,7 @@ export type KeepingNews =
   /** The kept collages besides the one of this tab, the last changed first. */
   | { readonly others: readonly OtherCollage[] }
   | { readonly otherCountAfterStart: number }
+  | { readonly copied: CopiedCollage }
   | { readonly settled: true }
   /** The collage of this tab from now on. */
   | { readonly collageId: string }
@@ -70,6 +73,12 @@ export interface OpenedPicture extends Partial<Omit<KeptPicture, "small">> {
   readonly isUnreadable?: true;
 }
 
+/** Without an `id`, nothing was copied. */
+export interface CopiedCollage {
+  readonly id?: string;
+  readonly hasNoRoom: boolean;
+}
+
 /** A kept collage besides the one of this tab, as it was when it was listed. */
 export interface OtherCollage {
   readonly id: string;
@@ -77,6 +86,8 @@ export interface OtherCollage {
   readonly photoCount: number;
   /** The words of its title, or else of its first text. */
   readonly words: string | undefined;
+  /** Until its words change. */
+  readonly isCopy: boolean;
   /** Small copies of its first photos. */
   readonly firstPhotos: readonly Blob[];
   /** What it looks like. Missing when it was closed before that could be drawn. */
@@ -85,6 +96,8 @@ export interface OtherCollage {
   readonly isOpen: boolean;
   /** Deleted a moment ago, and can still be brought back. */
   readonly isDeleted: boolean;
+  /** A copy of it is being made. */
+  readonly isCopying: boolean;
 }
 
 export interface OpenedCollage {
@@ -114,8 +127,11 @@ export type KeepingState =
    * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
   | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
-  /** Not even the choices can be written. */
-  | { readonly kind: "not kept" };
+  /**
+   * Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before,
+   * `quittingHelps` when quitting the browser usually makes the storage answer again.
+   */
+  | { readonly kind: "not kept"; readonly waiting?: { readonly wasUsed: boolean; readonly isLong: boolean; readonly quittingHelps: boolean } };
 
 /** Someone who removes a photo by mistake undoes it soon. Then nothing has to be copied again. */
 const REMOVE_AFTER_MS = 60_000;
@@ -154,6 +170,8 @@ const lockName = (collageId: string) => LOCK_NAME + collageId;
 
 let database: IDBDatabase | undefined;
 let collageId = "";
+/** Of this collage, like `KeptCollage.copiedWords`. */
+let copiedWords: string | undefined;
 /** Everything this tab has had. Undo can bring any of it back. */
 const known = new Map<string, { readonly picture: KeptPicture; readonly file: File | undefined }>();
 /** What is stored of this collage. */
@@ -189,7 +207,11 @@ let lastPictureAt = 0;
 let isWorking = false;
 let isClosing = false;
 /** Ends when the deleted collages are gone, while it closes. */
-let isDeleting: Promise<void> = Promise.resolve();
+let isDeleting: Promise<unknown> = Promise.resolve();
+/** The other collage of which a copy is being made. */
+let copyingId: string | undefined;
+/** Ends when that is done. */
+let copying: Promise<void> = Promise.resolve();
 let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 let toldState = "";
 let isAskedWhenSettled = false;
@@ -197,12 +219,15 @@ let isAskedWhenSettled = false;
 const watched = new Set<string>();
 let deleteTimer: ReturnType<typeof setTimeout> | undefined;
 let asksForRoom = false;
+let isWebKit = false;
+const pack = (collage: KeptCollage) => packCollage(collage, isWebKit);
 let onRoom = (_bytes: number | undefined) => {};
+let toldRoom: Promise<number | undefined> | undefined;
 
 addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
   switch (data.task) {
     case "open":
-      asksForRoom = data.asksForRoom;
+      ({ asksForRoom, isWebKit } = data);
       return void open(data.wantedId, data.lastOpenId);
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
@@ -241,6 +266,9 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
     case "list other collages": return void tellOthers();
     case "delete other collage": return void deleteOther(data.other).catch(noteProblem).then(tellOthers);
     case "bring back other collage": return void bringBackOther(data.id).catch(noteProblem).then(tellOthers);
+    case "copy other collage":
+      if (copyingId === undefined) copying = copyOther(data.id);
+      return;
     case "tell when settled":
       isAskedWhenSettled = true;
       return tellState();
@@ -276,11 +304,13 @@ async function open(wantedId: string | undefined, lastOpenId: string | undefined
 }
 
 async function sendThumbnails(ids: readonly string[]): Promise<void> {
+  const sentFor = collageId;
   for (let i = 0; i < ids.length; i += THUMBNAILS_PER_MESSAGE) {
     const thumbnails = await Promise.all(ids.slice(i, i + THUMBNAILS_PER_MESSAGE).map(async (id) => {
       const bytes = known.get(id)?.picture.small;
       return { id, bitmap: bytes ? await createImageBitmap(imageOf(bytes)).catch(() => null) : null };
     }));
+    if (collageId !== sentFor) return thumbnails.forEach(({ bitmap }) => bitmap?.close());
     postMessage({ thumbnails } satisfies KeepingNews, { transfer: thumbnails.flatMap(({ bitmap }) => bitmap ?? []) });
   }
 }
@@ -334,6 +364,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const behind = pictureIdOf(read.choices.background);
   if (behind?.startsWith("image-") && unreadable.has(behind)) throw new Error("The image behind it can’t be read now");
   const { nameOf } = read;
+  copiedWords = read.copiedWords;
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
   const places = placesWithout(read.places, read.choices, choices);
@@ -355,7 +386,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
-  if (missing.length > 0 || read.isRepaired) waitingChoices = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places };
+  if (missing.length > 0 || read.isRepaired) waitingChoices = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords };
   const missingNames = missing.map((id) => nameOf.get(id) ?? "");
   if (choices.photoIds.length === 0) return { ...found, missing: missingNames, isRepaired: false };
   return { ...found, choices, places, missing: missingNames, isRepaired: read.isRepaired };
@@ -374,7 +405,7 @@ const keptCollages = async () => (await allCollages()).filter(({ isDeleted }) =>
 /** Of a stored collage, without its data. */
 function headOf(packed: Partial<PackedCollage> | undefined): { isNewer: boolean; changedAt: number } {
   const { format, changedAt } = packed ?? {};
-  return { isNewer: typeof format === "number" && format > KEPT_FORMAT, changedAt: Number.isFinite(changedAt) ? changedAt! : 0 };
+  return { isNewer: typeof format === "number" && format > NEWEST_FORMAT, changedAt: Number.isFinite(changedAt) ? changedAt! : 0 };
 }
 
 /** Of the deleted collages that can still be brought back. */
@@ -451,7 +482,7 @@ async function removeOrphans(): Promise<void> {
 
 // The list of the others
 
-type ListedContents = Omit<OtherCollage, "id" | "isOpen" | "isDeleted" | "picture">;
+type ListedContents = Omit<OtherCollage, "id" | "isOpen" | "isDeleted" | "isCopying" | "picture">;
 
 /** What was read for the list. Reading them all again would take seconds with many collages. */
 const listed = new Map<string, ListedContents>();
@@ -471,7 +502,7 @@ async function otherCollages(): Promise<OtherCollage[]> {
     const contents = isUsable ? before : await contentsOf(id, picture ? 0 : LISTED_PHOTOS);
     if (!contents) continue;
     listed.set(id, contents);
-    others.push({ ...contents, id, picture, isOpen: open.has(id), isDeleted });
+    others.push({ ...contents, id, picture, isOpen: open.has(id) && id !== copyingId, isDeleted, isCopying: id === copyingId });
   }
   return others;
 }
@@ -488,11 +519,14 @@ async function contentsOf(id: string, listedPhotos: number): Promise<ListedConte
   if (!collage) return undefined;
   const read = readCollage(collage.value, new Set());
   const { photoIds, texts } = read.kind === "collage" ? read.choices : { photoIds: [], texts: [] };
+  const words = wordsOf(texts);
   return {
-    changedAt: collage.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), words: (texts.find(({ titleAt }) => titleAt) ?? texts[0])?.words,
+    changedAt: collage.changedAt, photoCount: photoIds.length || (await storedPhotoCount(id)), words, isCopy: read.kind === "collage" && read.copiedWords === (words ?? ""),
     firstPhotos: await smallCopiesOf(id, photoIds.slice(0, listedPhotos)),
   };
 }
+
+const wordsOf = (texts: CollageChoices["texts"]) => (texts.find(({ titleAt }) => titleAt) ?? texts[0])?.words;
 
 /** Leaves out what can't be read. */
 async function smallCopiesOf(id: string, photoIds: readonly string[]): Promise<Blob[]> {
@@ -515,6 +549,63 @@ async function deleteOther({ id, changedAt }: OtherCollage): Promise<void> {
 
 function bringBackOther(id: string): Promise<void> {
   return whileFree(id, () => write(["pictures"], (stores) => stores("pictures").delete([DELETED, id])));
+}
+
+async function copyOther(id: string): Promise<void> {
+  copyingId = id;
+  void tellOthers();
+  const copyId = crypto.randomUUID();
+  let copied: CopiedCollage = { hasNoRoom: false };
+  try {
+    // Another tab that starts now would delete files without a collage, if nobody had the new one.
+    await navigator.locks.request(lockName(copyId), () => whileFree(id, async () => void (copied = await copyTo(copyId, id))));
+  } catch (error) {
+    noteProblem(error);
+  }
+  copyingId = undefined;
+  if (isClosing) return;
+  await tellOthers();
+  tell({ copied });
+  tellState();
+}
+
+/** The collage comes last. Before that, the next start deletes what is there. */
+async function copyTo(copyId: string, id: string): Promise<CopiedCollage> {
+  const collage = await lookAt(id);
+  if (collage?.value === undefined || collage.isNewer || collage.isDeleted) return { hasNoRoom: false };
+  const filesIn = async (name: "pictures" | "originals") => {
+    const ids = (await stored<[string, string][]>(name, (files) => files.getAllKeys(ofCollage(id)))).map(([, fileId]) => fileId);
+    const files = await stored<unknown[]>(name, (all) => all.getAll(ofCollage(id)));
+    return ids.flatMap((fileId, i) => (files[i] instanceof Blob ? [[fileId, files[i]] as const] : []));
+  };
+  const all = { pictures: await filesIn("pictures"), originals: await filesIn("originals") };
+  const read = readCollage(collage.value, new Set([...all.pictures, ...all.originals].map(([fileId]) => fileId)));
+  if (read.kind === "newer") return { hasNoRoom: false };
+  // Not what left the collage a moment ago.
+  const neededThere = pictureIdsOf(read.choices);
+  const pictures = all.pictures.filter(([fileId]) => neededThere.has(fileId));
+  const originals = all.originals.filter(([fileId]) => neededThere.has(fileId));
+  if (!(await hasRoomFor([...pictures, ...originals].reduce((bytes, [, file]) => bytes + file.size, 0)))) return { hasNoRoom: true };
+  let last: Blob | undefined;
+  const copy = async (name: "pictures" | "originals", files: typeof pictures) => {
+    if (isClosing) throw new Error("Quilto is closing");
+    last = files.at(-1)![1];
+    await keep(name, files.map(([fileId, file]) => [[copyId, fileId], file]));
+  };
+  try {
+    for (let i = 0; i < pictures.length; i += SMALL_COPIES_PER_WRITE) await copy("pictures", pictures.slice(i, i + SMALL_COPIES_PER_WRITE));
+    for (const original of originals) await copy("originals", [original]);
+    const picture = await stored<Blob | undefined>("pictures", (files) => files.get([COLLAGE_PICTURE, id]));
+    // As it is stored, with its places, so it looks the same.
+    const packed = pack({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
+    await keep("collages", [[copyId, packed]], (stores) => picture && stores("pictures").put(picture, [COLLAGE_PICTURE, copyId]));
+    return { id: copyId, hasNoRoom: false };
+  } catch (error) {
+    noteProblem(error);
+    await removeCollage(copyId).catch(noteProblem);
+    // Browsers have several names for a full disk. Then the file itself can still be read.
+    return { hasNoRoom: !isClosing && !(error instanceof NotReadBack) && last !== undefined && (await canRead(last)) };
+  }
 }
 
 /** Removes what was deleted that long ago, and comes back for the rest. */
@@ -558,12 +649,14 @@ async function startAnew(): Promise<void> {
   if (waitingChoices) void writeChoices().catch(() => {}); // Still under its own id.
   const lettingGo = letGo();
   collageId = crypto.randomUUID();
+  copiedWords = undefined;
   needed = new Set();
   waitingChoices = waitingPicture = undefined;
   isFailing = !database;
   writeAgainAt = undefined;
   for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt]) memory.clear();
   tell({ collageId });
+  toldState = ""; // The page didn't take it for the next collage.
   await hold(collageId, false);
   await lettingGo; // Before that, it would seem open in another tab.
 }
@@ -583,7 +676,7 @@ function removeCollage(id: string): Promise<void> {
 function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { task: "keep choices" }>): void {
   const before = needed;
   needed = pictureIdsOf(choices);
-  waitingChoices = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places };
+  waitingChoices = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords };
   waitingPicture = undefined;
   // Photos that came or went can have changed what fits.
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
@@ -606,7 +699,7 @@ function prepareToClose(): void {
   isClosing = true;
   writeFacesAt = 0;
   for (const id of removeAt.keys()) removeAt.set(id, 0);
-  isDeleting = !database ? Promise.resolve() : removeDeleted(0).catch(noteProblem);
+  isDeleting = !database ? Promise.resolve() : Promise.all([removeDeleted(0).catch(noteProblem), copying]);
   if (!isWorking) void work();
 }
 
@@ -686,7 +779,7 @@ async function doNext(): Promise<boolean> {
   if (hasNoRoom && nextId !== undefined) {
     if (Date.now() >= lookForRoomAt) {
       lookForRoomAt = Date.now() + LOOK_FOR_ROOM_MS;
-      hasNoRoom = !(await hasRoomFor(known.get(nextId)!.file!));
+      hasNoRoom = !(await hasRoomFor(known.get(nextId)!.file!.size));
     }
     lookIn = hasNoRoom ? lookForRoomAt - Date.now() : 0;
   }
@@ -734,7 +827,7 @@ async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const owner = collageId;
   const leave = (stores: Stores) => deletePictures(stores, owner, leaving);
   let haveLeft = true;
-  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
+  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, pack(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
   else await write(ALL_STORES, (stores) => { // Nothing to come back to.
     stores("collages").delete(owner);
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
@@ -751,7 +844,7 @@ async function keepOriginal(id: string): Promise<void> {
     lost.add(id);
     return;
   }
-  const hasRoom = await hasRoomFor(file);
+  const hasRoom = await hasRoomFor(file.size);
   if (owner !== collageId) return; // The page started another collage.
   if (!hasRoom) {
     hasNoRoom = true;
@@ -776,19 +869,20 @@ async function keepOriginal(id: string): Promise<void> {
   }
 }
 
-const canRead = (file: File) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+const canRead = (file: Blob) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
 
-async function hasRoomFor(file: File): Promise<boolean> {
+async function hasRoomFor(bytes: number): Promise<boolean> {
   if (asksForRoom) {
-    const room = await new Promise<number | undefined>((resolve) => {
+    // One question for a photo and a copy that ask at once, or one of them would get no answer.
+    const room = await (toldRoom ??= new Promise<number | undefined>((resolve) => {
       onRoom = resolve;
       tell({ needsRoom: true });
-    });
-    return room !== undefined && room >= file.size;
+    }).finally(() => (toldRoom = undefined)));
+    return room !== undefined && room >= bytes;
   }
   if (!navigator.storage?.estimate) return true; // Nothing to ask here. Without room, the storage refuses the file.
   const { usage = 0, quota = 0 } = await navigator.storage.estimate();
-  return quota - usage - file.size >= Math.min(MOST_ROOM_LEFT, quota / 10);
+  return quota - usage - bytes >= Math.min(MOST_ROOM_LEFT, quota / 10);
 }
 
 /** It can have left the collage while it was written. */
@@ -835,7 +929,7 @@ function tellState(): void {
     toldState = JSON.stringify(state);
     tell({ state });
   }
-  if (!isAskedWhenSettled || state.kind === "keeping" || (waitingPicture && state.kind === "kept")) return;
+  if (!isAskedWhenSettled || state.kind === "keeping" || copyingId !== undefined || (waitingPicture && state.kind === "kept")) return;
   isAskedWhenSettled = false;
   tell({ settled: true });
 }
@@ -930,7 +1024,9 @@ async function lookFor(name: StoreName, key: IDBValidKey, value: Blob | PackedCo
 function fileIn(found: unknown, written: Blob | PackedCollage): Blob | undefined {
   if (written instanceof Blob) return found instanceof Blob && found.size === written.size ? found : undefined;
   const { changedAt, data } = (found ?? {}) as Partial<PackedCollage>;
-  return changedAt === written.changedAt && data instanceof Blob && data.size === written.data.size ? data : undefined;
+  if (changedAt !== written.changedAt) return undefined;
+  const file = data instanceof Uint8Array ? new Blob([data]) : data;
+  return file instanceof Blob && file.size === (written.data instanceof Blob ? written.data.size : written.data.length) ? file : undefined;
 }
 
 /** All of it or nothing. */

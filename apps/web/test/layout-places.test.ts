@@ -26,7 +26,7 @@ const inPlaces = (choices: CollageChoices, photos = library) => photosInPlaces(c
 const today = (choices: CollageChoices) => placeLayout(inPlaces(choices), collageFrom(choices, choices.photoIds.length));
 /** Through the same file as in the browser. */
 async function openAgain(choices: CollageChoices, places: KeptPlaces | undefined) {
-  const read = readCollage(await unpackCollage(packCollage({ format: KEPT_FORMAT, changedAt: 1, choices, photoNames: [], places })), new Set(ids));
+  const read = readCollage(await unpackCollage(packCollage({ format: KEPT_FORMAT, changedAt: 1, choices, photoNames: [], places }, false)), new Set(ids));
   if (read.kind !== "collage") throw new Error("not a collage");
   const opened = createLayoutPlaces();
   opened.open(read.choices, read.places);
@@ -161,7 +161,7 @@ describe("layout places", () => {
   it("changes nothing about a collage while the rules are the same", async () => {
     const layouts: Layout[] = [
       { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: 2 }, { kind: "mosaic", seed: 9 }, { kind: "feature", at: "corner" },
-      { kind: "feature", at: "center" }, { kind: "scatter" }, { kind: "honeycomb" }, { kind: "circles" },
+      { kind: "feature", at: "center" }, { kind: "feature", at: "spread", size: -40 }, { kind: "scatter" }, { kind: "honeycomb" }, { kind: "circles" },
     ];
     for (const layout of layouts) {
       const first: CollageChoices = { ...choices, layout, ...photosSwapped(choices, "photo-1", "photo-2") };

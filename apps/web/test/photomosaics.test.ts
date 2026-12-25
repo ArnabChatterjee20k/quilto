@@ -339,7 +339,7 @@ describe("photomosaics", () => {
     first.make(choices);
     first.worker().answer();
     const places = createLayoutPlaces(first.mosaics).toKeep(photosIn(choices), choices);
-    const stored = await unpackCollage(packCollage({ format: KEPT_FORMAT, changedAt: 1, choices, photoNames: [], places }));
+    const stored = await unpackCollage(packCollage({ format: KEPT_FORMAT, changedAt: 1, choices, photoNames: [], places }, false));
     const read = readCollage(stored, new Set(choices.photoIds));
     if (read.kind !== "collage") throw new Error("not a collage");
     expect(read.isRepaired).toBe(false);
