@@ -116,6 +116,10 @@ export function createPresetStrip(
     showBusy();
     requestFrame();
   }
+  // The end fades only while more of them follow.
+  const noteMore = () => groups.toggleAttribute("data-more", groups.scrollLeft + groups.clientWidth < groups.scrollWidth - 1);
+  groups.addEventListener("scroll", noteMore, { passive: true });
+  new ResizeObserver(noteMore).observe(groups);
   /** Those in sight first. The others of a group follow, so they are there when somebody scrolls. */
   function previewsInTurn(): typeof previews {
     const shown = previews.filter(({ item }) => !item.hidden);
@@ -187,12 +191,13 @@ export function createPresetStrip(
   element("shuffle").addEventListener("click", () => {
     const { choices } = editing;
     const photos = library.photosOf(choices.photoIds);
-    const keep = { layout: choices.keepLayout, background: choices.keepBackground };
+    const large = largeInFront(choices.photoIds, choices.largePhotoIds);
+    const keep = { layout: choices.keepLayout, background: choices.keepBackground, large: large.length > 0 };
     const keepsPlaces = choices.isFreeform && choices.keepLayout; // The person put each photo where it is.
     // The space between photos means nothing then, so it mustn't keep them from getting round corners.
     const mosaic = choices.keepLayout ? photomosaicIn(choices) : undefined;
     const gap = keepsPlaces ? Math.max(1, gapFor(choices, photos.length)) : gapFor(choices, photos.length);
-    const staying = [...choices.lockedPhotoIds, ...largeInFront(choices.photoIds, choices.largePhotoIds)];
+    const staying = [...choices.lockedPhotoIds, ...large];
     const look = () => shuffledLook({ ...choices, gap }, photosToSuit(photos), keep, Math.random);
     // The order of the photos doesn't count in a photomosaic, and it has no shadows, frames or corners from a preset.
     const shuffled = (): Partial<CollageChoices> => mosaic ? { layout: { ...mosaic, seed: Math.floor(Math.random() * 1_000_000) }, ...(!keep.background && { background: look().background }) } : ({

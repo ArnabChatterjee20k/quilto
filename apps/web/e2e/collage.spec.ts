@@ -236,7 +236,7 @@ test("a broken file is listed by name and the rest are kept in order", async ({ 
 test("leaving asks first while there are photos to lose, and not on an empty start screen", async ({ page }) => {
   const [photo] = await solidPhotos(page, [[60, 60]]);
   await watchPictures(page); // Nothing is decoded until letFilesDecode().
-  const heading = page.getByRole("heading", { name: "Add your photos" });
+  const heading = page.getByRole("heading", { name: "Make a collage from your photos" });
   await heading.click(); // Browsers only ask after the person has done something on the page.
   expect(await asksBeforeReload(page)).toBe(false);
 
@@ -256,14 +256,14 @@ test("leaving asks first while there are photos to lose, and not on an empty sta
 test("leaving doesn't ask after an import in which nothing opened", async ({ page }) => {
   await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
   await expect(page.locator("#skipped")).toBeVisible();
-  await page.getByRole("heading", { name: "Add your photos" }).click();
+  await page.getByRole("heading", { name: "Make a collage from your photos" }).click();
   expect(await asksBeforeReload(page)).toBe(false);
 });
 
 test("only broken files leads back to the start", async ({ page }) => {
   await choose(page, [{ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no") }]);
   await expect(page.locator("#skipped-summary")).toHaveText("1 photo couldn’t be opened: broken.png");
-  await expect(page.getByRole("heading", { name: "Add your photos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
   await expect(page.locator("#status")).toHaveText("1 photo couldn’t be opened");
   await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
   const choosePhotos = page.getByRole("button", { name: "Choose photos" });
@@ -1164,7 +1164,7 @@ test("undoing an import cancels it", async ({ page }) => {
   const progress = page.getByText(/^\d+ of 150$/);
   await expect(progress).toBeVisible();
   await page.locator("#undo").click();
-  await expect(page.getByRole("heading", { name: "Add your photos" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Make a collage from your photos" })).toBeVisible();
   await expect(page.locator("#import-progress")).toBeHidden();
 
   // Redo brings it back, and it carries on by itself.
@@ -2141,7 +2141,7 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
   await openSection(page, "Background");
   await expect(page.locator("#background-summary")).toHaveText("Sundown");
-  await page.setViewportSize({ width: 1000, height: 700 }); // Not all groups have room there, so the chosen one comes into sight.
+  await page.setViewportSize({ width: 320, height: 568 }); // Not all groups have room there, so the chosen one comes into sight.
   await groups.getByRole("radio", { name: "Colorful" }).click();
   await expect(groups.getByRole("radio", { name: "Dark" })).toBeInViewport({ ratio: 0.5 });
   await groups.getByRole("radio", { name: "Dark" }).click();
@@ -2183,6 +2183,44 @@ test("on a phone held sideways, presets are found by group without going past al
   await page.setViewportSize({ width: 390, height: 844 }); // Held upright again, it is the same group.
   await expect(group).toBeHidden();
   await expect(page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "Dark" })).toBeChecked();
+});
+
+test("three groups of presets or more are in sight in a window of any width, also with large text, and keys go through the page as it is seen", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
+  await groups.getByRole("radio", { name: "Calm" }).click();
+  for (const [size, order] of [[{ width: 1280, height: 720 }, ["shuffle", "Calm", "Gallery"]], [{ width: 844, height: 390 }, ["shuffle", "preset-group", "Gallery"]], [{ width: 390, height: 844 }, ["shuffle", "Calm", "Gallery"]]] as const) {
+    await page.setViewportSize(size);
+    if (size.height < 520) await expect(page.getByRole("combobox", { name: "Kind of presets" })).toHaveValue("Calm");
+    else await expect(groups.getByRole("radio", { name: "Calm" })).toBeChecked();
+    await page.locator("#shuffle").focus();
+    const seen: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      seen.push(await page.evaluate(() => document.activeElement!.id || document.activeElement!.textContent!.trim()));
+      await page.keyboard.press("Tab");
+    }
+    expect(seen).toEqual(order);
+  }
+
+  await groups.getByRole("radio", { name: "All", exact: true }).click();
+  /** Without those under the faded end. */
+  const inSight = () => groups.evaluate((line) => {
+    const { left, right } = line.getBoundingClientRect();
+    const end = right - (line.hasAttribute("data-more") ? 48 : 0);
+    return [...line.children].filter((item) => item.getBoundingClientRect().left >= left && item.getBoundingClientRect().right <= end).length;
+  });
+  for (const isLarge of [false, true]) {
+    // As with a smallest text size of 24 px in the browser.
+    if (isLarge) await page.addStyleTag({ content: "#presets, #presets * { font-size: 24px !important; line-height: 30px !important; }" });
+    for (const width of [680, 879, 880, 900, 1000, 1100, 1239, 1240, 1600]) {
+      await page.setViewportSize({ width, height: 760 });
+      const label = `${width} px, ${isLarge ? "large" : "usual"} text`;
+      await expect.poll(inSight, label).toBeGreaterThanOrEqual(3);
+      await expect.poll(() => groups.evaluate((line) => line.hasAttribute("data-more") === line.scrollWidth > line.clientWidth + 1), label).toBe(true);
+      expect(await page.locator("#shuffle").evaluate((button) => button.getBoundingClientRect().right <= document.querySelector("#presets")!.getBoundingClientRect().right), `${width}`).toBe(true);
+    }
+  }
 });
 
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {

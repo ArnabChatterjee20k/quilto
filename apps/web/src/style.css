@@ -229,9 +229,15 @@ header > strong {
   color: inherit;
 }
 
-/* The start screen would only flash before the last collage is there. */
-[data-opening] #empty {
+/* The start screen would only flash before the last collage is there. Without one, nobody has to wait for the scripts to see it. */
+[data-opening]:not([data-first-visit]) #empty {
   visibility: hidden;
+}
+
+/* In the same place, so the buttons hardly move, and it is in sight next to them on a small phone. */
+#before-start:empty,
+p:has(+ #before-start:not(:empty)) {
+  display: none;
 }
 
 #opening:not([hidden]) {
@@ -464,7 +470,7 @@ canvas[data-is-lost] {
 }
 
 /* They would lie on top of each other, and what these change can't be seen. */
-#stage:has(#graphics-stopped:not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
+#stage:has(:is(#graphics-stopped, #no-graphics, #too-old):not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
   display: none;
 }
 
@@ -1836,8 +1842,9 @@ details.names ul {
 
 #preset-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 4px 16px;
   padding: 0 16px;
 }
 
@@ -1854,14 +1861,12 @@ details.names ul {
   white-space: nowrap;
 }
 
-/* On the line that is there anyway, so the collage keeps its size. */
+/* On the line that is there anyway, so the collage keeps its size. On one of their own where that leaves hardly any of them in sight. */
 #preset-groups {
-  flex: 1 1 0;
+  flex: 1 1 250px;
   display: flex;
   gap: 2px;
   min-width: 0;
-  padding-right: 24px;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
   overflow-x: auto;
   scrollbar-width: none;
 
@@ -1900,6 +1905,11 @@ details.names ul {
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+/* Wider than the space between two words, so it always reaches one. */
+#preset-groups[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
 }
 
 /* The strip marks it too, and the groups need the room. */
@@ -3072,12 +3082,11 @@ body[data-keyboard] {
 
   /* A line of its own, from edge to edge. */
   #preset-groups {
-    order: 1;
     grid-column: 1 / -1;
     width: 0; /* So its words don't take room from those above. */
     min-width: calc(100% + 24px);
     margin: 0 -12px;
-    padding: 0 24px 0 4px;
+    padding: 0 4px;
   }
 
   #preset-controls h2 {
@@ -3326,7 +3335,6 @@ body[data-keyboard] {
 
   #preset-strip {
     --preview-height: 40px;
-    order: 1;
     flex: none;
     align-items: center;
     padding: 6px 8px;
