@@ -175,7 +175,7 @@ const FLOATS_PER_CROP = 16;
 /** Where the photo is in its tile, its shadow and the radius of its corners. */
 const FLOATS_PER_STYLING = 7;
 /** Those of `AdjustmentAmounts`. */
-const FLOATS_PER_ADJUSTMENT = 15;
+const FLOATS_PER_ADJUSTMENT = 16;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
@@ -1327,7 +1327,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     perPhotoAttribute(adjustmentBuffer, 8, 4, FLOATS_PER_ADJUSTMENT, 0);
     perPhotoAttribute(adjustmentBuffer, 9, 4, FLOATS_PER_ADJUSTMENT, 4);
     perPhotoAttribute(adjustmentBuffer, 12, 4, FLOATS_PER_ADJUSTMENT, 8);
-    perPhotoAttribute(adjustmentBuffer, 13, 3, FLOATS_PER_ADJUSTMENT, 12);
+    perPhotoAttribute(adjustmentBuffer, 13, 4, FLOATS_PER_ADJUSTMENT, 12);
   }
   let tintBuffer: WebGLBuffer | undefined;
   if (partsOf[kind].isTinted) {

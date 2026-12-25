@@ -1,6 +1,6 @@
 import type { CanvasSize } from "./collage.ts";
 
-/** Changes to a photo's colors, each from -100 to 100. Fade, vignette, grain and strength go from 0 to 100. 0 leaves it as it is. */
+/** Changes to a photo's colors, each from -100 to 100. Fade, vignette, grain and strength go from 0 to 100, and so does how much skin is kept. 0 leaves it as it is. */
 export interface PhotoAdjustments {
   /** Lighter or darker. Black stays black and white stays white. */
   readonly brightness: number;
@@ -29,6 +29,11 @@ export interface PhotoAdjustments {
   readonly vignette: number;
   /** Specks as on film. They have one size in the whole collage, whatever size it is shown or saved at. */
   readonly grain: number;
+  /**
+   * How much less of the colors of the shade and of the light goes to what looks like skin. Only for collages from before the filters had
+   * a vignette: one pixel can't tell skin from a wall, so faces got patches (#1080). 100 is what those have.
+   */
+  readonly skinKept: number;
   /** How much of all of the above. 100 is all of it. */
   readonly strength: number;
 }
@@ -37,8 +42,11 @@ export const adjustmentLimits = { min: -100, max: 100, minOfThoseWithoutLess: 0 
 
 export const noAdjustments: PhotoAdjustments = {
   brightness: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, warmth: 0, tint: 0, fade: 0,
-  shadowWarmth: 0, shadowTint: 0, highlightWarmth: 0, highlightTint: 0, deepBlues: 0, vignette: 0, grain: 0, strength: 100,
+  shadowWarmth: 0, shadowTint: 0, highlightWarmth: 0, highlightTint: 0, deepBlues: 0, vignette: 0, grain: 0, skinKept: 0, strength: 100,
 };
+
+/** Whether it has colors of its own in the shade or in the light. */
+export const hasTones = ({ shadowWarmth, shadowTint, highlightWarmth, highlightTint }: PhotoAdjustments): boolean => shadowWarmth !== 0 || shadowTint !== 0 || highlightWarmth !== 0 || highlightTint !== 0;
 
 export type FilterGroup = "natural" | "warm" | "cool" | "film" | "black and white" | "bold";
 
@@ -61,33 +69,33 @@ export const photoFilters: readonly PhotoFilter[] = [
   filter("natural", "crisp", "Crisp", { brightness: 2, contrast: 90, highlights: 10, shadows: -30, saturation: -46, deepBlues: 20 }),
   filter("natural", "soft", "Soft", { brightness: 76, contrast: 10, highlights: -20, saturation: -30, tint: 9, highlightTint: 50 }),
   filter("warm", "warm", "Warm", { brightness: 8, contrast: 5, warmth: 28 }),
-  filter("warm", "honey", "Honey", { brightness: 28, contrast: 4, saturation: 0, warmth: 66, tint: 12, shadowWarmth: 60, shadowTint: 0, highlightWarmth: 100, highlightTint: 0 }),
-  filter("warm", "late-sun", "Late sun", { brightness: -8, contrast: 30, highlights: -40, saturation: 20, warmth: 54, tint: 26, shadowWarmth: -40, shadowTint: 90, highlightWarmth: 80, highlightTint: 80, vignette: 46 }),
+  filter("warm", "honey", "Honey", { brightness: 28, contrast: 4, saturation: 4, warmth: 50, tint: 16, shadowWarmth: 100, shadowTint: 16, highlightWarmth: 70, highlightTint: 10 }),
+  filter("warm", "late-sun", "Late sun", { brightness: -8, contrast: 30, highlights: -40, saturation: 20, warmth: 38, tint: 24, shadowWarmth: -60, shadowTint: 80, highlightWarmth: 56, highlightTint: 58, vignette: 46 }),
   filter("warm", "clay", "Clay", { brightness: -26, contrast: 10, saturation: -40, warmth: 34, tint: 22, shadowWarmth: 60, shadowTint: 80, highlightWarmth: 50, highlightTint: 50, fade: 36 }),
   filter("cool", "cool", "Cool", { brightness: 5, contrast: 10, warmth: -25 }),
-  filter("cool", "frost", "Frost", { brightness: 60, contrast: 20, highlights: -30, saturation: -50, warmth: -14, shadowWarmth: -90, highlightWarmth: -80 }),
-  filter("cool", "lagoon", "Lagoon", { brightness: -26, contrast: 30, shadows: 0, saturation: 0, warmth: -20, tint: -16, shadowWarmth: -60, shadowTint: -56, highlightWarmth: -56, highlightTint: -60, vignette: 24 }),
-  filter("cool", "dawn", "Dawn", { brightness: 30, contrast: 4, saturation: -14, warmth: -4, tint: 5, shadowWarmth: -70, shadowTint: 70, highlightWarmth: -24, highlightTint: 100, fade: 10 }),
+  filter("cool", "frost", "Frost", { brightness: 60, contrast: 20, highlights: -30, saturation: -30, warmth: -10, tint: 8, shadowWarmth: -100, highlightWarmth: -60 }),
+  filter("cool", "lagoon", "Lagoon", { brightness: -26, contrast: 34, saturation: 10, warmth: -10, tint: -4, shadowWarmth: -90, shadowTint: -90, highlightWarmth: -40, highlightTint: -40, vignette: 24 }),
+  filter("cool", "dawn", "Dawn", { brightness: 30, contrast: 4, saturation: -8, warmth: -4, tint: 8, shadowWarmth: -90, shadowTint: 76, highlightWarmth: -30, highlightTint: 90, fade: 10 }),
   filter("film", "faded", "Faded", { contrast: -5, saturation: -20, warmth: 15, fade: 65 }),
-  filter("film", "album", "Album", { brightness: 4, contrast: 20, saturation: -34, warmth: 24, tint: -8, shadowWarmth: 20, shadowTint: -94, highlightWarmth: 100, highlightTint: -40, fade: 86, vignette: 30, grain: 36 }),
-  filter("film", "matinee", "Matinee", { brightness: -24, contrast: 60, highlights: -30, saturation: -6, warmth: 10, shadowWarmth: -100, shadowTint: -100, highlightWarmth: 100, highlightTint: 60, fade: 44, vignette: 60, grain: 30 }),
-  filter("film", "postcard", "Postcard", { brightness: 34, contrast: 36, saturation: 20, warmth: 20, tint: 18, shadowWarmth: 10, shadowTint: 100, highlightWarmth: 100, highlightTint: 30, fade: 74, vignette: 20, grain: 30 }),
+  filter("film", "album", "Album", { brightness: 4, contrast: 20, saturation: -36, warmth: 26, shadowWarmth: 40, shadowTint: -100, highlightWarmth: 66, highlightTint: -26, fade: 86, vignette: 36, grain: 36 }),
+  filter("film", "matinee", "Matinee", { brightness: -24, contrast: 60, highlights: -30, saturation: -6, warmth: 14, tint: 4, shadowWarmth: -84, shadowTint: -80, highlightWarmth: 80, highlightTint: 50, fade: 44, vignette: 60, grain: 30 }),
+  filter("film", "postcard", "Postcard", { brightness: 34, contrast: 36, saturation: 12, warmth: 16, tint: 18, shadowWarmth: -10, shadowTint: 100, highlightWarmth: 80, highlightTint: 34, fade: 74, vignette: 20, grain: 30 }),
   filter("black and white", "black-and-white", "Black and white", { brightness: 17, contrast: 25, saturation: -100 }),
   filter("black and white", "pencil", "Pencil", { brightness: 42, contrast: 14, highlights: 10, saturation: -100, fade: 12 }),
   filter("black and white", "ink", "Ink", { brightness: -6, contrast: 87, shadows: -40, saturation: -100, deepBlues: 80, vignette: 46, grain: 44 }),
   filter("black and white", "sepia", "Sepia", { brightness: 8, contrast: 10, saturation: -100, shadowWarmth: 70, shadowTint: 14, highlightWarmth: 72, highlightTint: 4, fade: 18, vignette: 26 }),
   filter("black and white", "moonlight", "Moonlight", { brightness: -6, contrast: 30, saturation: -100, shadowWarmth: -80, shadowTint: 4, highlightWarmth: -36, deepBlues: 25, vignette: 30 }),
   filter("bold", "vivid", "Vivid", { brightness: 22, contrast: 30, saturation: 30 }),
-  filter("bold", "poster", "Poster", { brightness: 40, contrast: 92, shadows: 20, saturation: 46, warmth: 28, tint: 12 }),
-  filter("bold", "jungle", "Jungle", { brightness: -24, contrast: 50, highlights: -30, saturation: 20, warmth: 12, tint: -6, shadowWarmth: 10, shadowTint: -100, highlightWarmth: 60, highlightTint: -50, vignette: 40 }),
-  filter("bold", "nightfall", "Nightfall", { brightness: -44, contrast: 40, saturation: 20, warmth: -10, tint: 8, shadowWarmth: -100, shadowTint: 90, highlightWarmth: 0, highlightTint: 70, vignette: 60 }),
+  filter("bold", "poster", "Poster", { brightness: 40, contrast: 86, shadows: 20, saturation: 39, warmth: 28, tint: 12 }),
+  filter("bold", "jungle", "Jungle", { brightness: -24, contrast: 50, highlights: -30, saturation: 20, warmth: 8, tint: 0, shadowWarmth: 20, shadowTint: -90, highlightWarmth: 44, highlightTint: -44, vignette: 40 }),
+  filter("bold", "nightfall", "Nightfall", { brightness: -40, contrast: 40, saturation: 20, warmth: -8, tint: 8, shadowWarmth: -90, shadowTint: 76, highlightWarmth: -20, highlightTint: 66, vignette: 60 }),
 ];
 
 /** From -1 to 1. What `adjustPixels` and the renderer's shader take. The first five are as old as the saved collages, and the rest does nothing at 0. */
 export type AdjustmentAmounts = readonly [
   warmth: number, brightness: number, contrast: number, saturation: number, fade: number, highlights: number, shadows: number, tint: number,
   shadowTint: number, shadowWarmth: number, highlightTint: number, highlightWarmth: number, deepBlues: number,
-  vignette: number, grain: number,
+  vignette: number, grain: number, skinKept: number,
 ];
 
 /**
@@ -102,9 +110,9 @@ export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: P
   const amounts: AdjustmentAmounts = [
     amount(from.warmth), amount(from.brightness), amount(from.contrast), amount(from.saturation), amount(from.fade, 0), amount(from.highlights), amount(from.shadows), amount(from.tint),
     amount(from.shadowTint), amount(from.shadowWarmth), amount(from.highlightTint), amount(from.highlightWarmth), amount(from.deepBlues),
-    amount(from.vignette, 0), amount(from.grain, 0),
+    amount(from.vignette, 0), amount(from.grain, 0), Math.max(0, Math.min(1, from.skinKept / 100)) || 0,
   ];
-  return amounts.some((value) => value !== 0) ? amounts : undefined;
+  return amounts.slice(0, -1).some((value) => value !== 0) ? amounts : undefined;
 }
 
 /*
@@ -118,9 +126,8 @@ export function adjustmentAmounts(collage: PhotoAdjustments | undefined, own?: P
  * - Highlights and shadows are curves on top, each only for its end. Next to black, shadows does little, or noise would show. Both leave black, white and the order of greys.
  * - Grain makes the light uneven. The colors go along, and black, white and small photos have none.
  * - Saturation scales the color. Above 0, strong colors get less of it, and so do the hues of skin.
- * - The colors of the shade and of the light come after it, so that they are there in black and white, too. Colors like skin,
- *   whether dark or light, take little of them, and so does what is nearly black. That goes by the photo's own color and begins
- *   softly, or the noise in grey walls and shade would become colored blotches.
+ * - The colors of the shade and of the light come after it, so that they are there in black and white, too. They go by the light
+ *   alone and are gentle in the middle, where most of a face is, unless the photo has no color of its own, as in a sepia. So two places next to each other always change together.
  * - Fade lifts black to dark grey, and adds a little light as well. Lifting alone would show steps between dark greys that
  *   nobody sees next to black, such as the blocks of a JPEG.
  * What is too light for the screen gets darker, and what is too colorful loses color. Clipping would turn bright skin
@@ -147,13 +154,13 @@ function lookUp(table: Float64Array, light: number): number {
  * Without `place` there is no vignette and no grain.
  */
 export function adjustPixels(pixels: Uint8ClampedArray, width: number, left: number, top: number, amounts: AdjustmentAmounts, place?: PhotoPlace): void {
-  const [warmth, brightness, contrast, saturation, fade, highlights, shadows, tint, shadowTint, shadowWarmth, highlightTint, highlightWarmth, deepBlues, vignette, grainOfAll] = amounts;
+  const [warmth, brightness, contrast, saturation, fade, highlights, shadows, tint, shadowTint, shadowWarmth, highlightTint, highlightWarmth, deepBlues, vignette, grainOfAll, skinKept] = amounts;
   const grain = place ? grainOfAll * roomForGrain((2 * Math.min(place.halfWidth, place.halfHeight)) / place.speckPx) : 0;
   const [lightA, lightB] = [0.018 * warmth + 0.045 * tint, 0.055 * warmth - 0.015 * tint];
   const [shadeA, shadeB] = [0.12 * shadowWarmth + 0.3 * shadowTint, 0.37 * shadowWarmth - 0.1 * shadowTint];
   const [brightA, brightB] = [0.12 * highlightWarmth + 0.3 * highlightTint, 0.37 * highlightWarmth - 0.1 * highlightTint];
-  const hasTones = shadowWarmth !== 0 || shadowTint !== 0 || highlightWarmth !== 0 || highlightTint !== 0;
-  const skinKept = 0.92 * Math.min(1, 4 + 4 * saturation); // Without color there is no skin to keep, and all of a sepia is brown.
+  const isToned = shadowWarmth !== 0 || shadowTint !== 0 || highlightWarmth !== 0 || highlightTint !== 0;
+  const inMiddle = Math.max(skinKept, Math.min(0, saturation) ** 4);
   const lift = 1.7 ** brightness;
   const added = (0.2 * fade) ** 3;
   const [perX, perY] = place ? [1 / place.halfWidth, 1 / place.halfHeight] : [0, 0];
@@ -172,9 +179,8 @@ export function adjustPixels(pixels: Uint8ClampedArray, width: number, left: num
     const m = lookUp(CUBE_ROOT, 0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
     const s = lookUp(CUBE_ROOT, 0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
     const lightness = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
-    const ownA = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, ownB = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-    let a = ownA + lightA * lightness;
-    let b = ownB + lightB * lightness;
+    let a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s + lightA * lightness;
+    let b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s + lightB * lightness;
 
     let base = lightness * (1 + 1.6 * deepBlues * Math.min(0, b));
     if (place && vignette > 0) {
@@ -197,11 +203,17 @@ export function adjustPixels(pixels: Uint8ClampedArray, width: number, left: num
     }
     a *= color;
     b *= color;
-    if (hasTones) {
-      const likeSkin = Math.min(1, Math.max(0, ((ownA * 0.574 + ownB * 0.819 - 0.5 * Math.abs(ownB * 0.574 - ownA * 0.819)) / (lightness + 0.0001) - 0.008) / Math.min(0.072, 0.03 + 0.1 * lightness)));
-      const part = light * Math.min(1, 5 * light * light) * (1 - light) * (1 - skinKept * likeSkin * likeSkin * (3 - 2 * likeSkin));
-      a += (shadeA * (1 - light) + brightA * light) * part;
-      b += (shadeB * (1 - light) + brightB * light) * part;
+    if (isToned) {
+      const dark = 1 - light, dark4 = dark * dark * dark * dark, light2 = light * light;
+      let shade = 408 * light2 * light * dark4 * dark4 * dark4 * dark * dark, bright = 2.2 * light2 * light2 * light * dark;
+      if (inMiddle > 0) {
+        const skin = Math.max(0, a * 0.574 + b * 0.819 - Math.abs(b * 0.574 - a * 0.819));
+        const part = light * Math.min(1, 4 * light) * dark * (1 - 0.85 * skinKept * Math.min(1, (18 * skin) / Math.max(light, 0.0001)));
+        shade += (dark * part - shade) * inMiddle;
+        bright += (light * part - bright) * inMiddle;
+      }
+      a += shadeA * shade + brightA * bright;
+      b += shadeB * shade + brightB * bright;
     }
     if (fade > 0) {
       const lit = lookUp(CUBE_ROOT, light * light * light * (1 - added) + added);
