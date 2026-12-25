@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cornerRadiusOf, hexagonCorners, outlineOf, photoArea, visiblePhotoStyle } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, visiblePhotoStyle } from "@quilto/engine";
 import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
@@ -19,6 +19,8 @@ const STRIP_ROWS = 64;
 const MOST_DECODED_PIXELS = 50_000_000;
 const MOST_DECODED_PHOTOS = 4;
 const SPARE_ROWS = 8;
+/** After so long without waiting for anything, the worker takes a break. Without one, browsers need up to two seconds to stop it after Cancel. */
+const BREAK_MS = 50;
 
 /**
  * Draws the picture from the original files and hands it over from top to bottom, in strips of straight RGBA rows.
@@ -28,7 +30,11 @@ export async function drawPicture(
   picture: Picture, size: PictureSize, onStrip: (rgba: Uint8ClampedArray) => void, onProgress: (part: number) => void, bandPixels = BAND_PIXELS,
   openTiles?: OpenTiles, adjustingWorkers = adjustingWorkersFor(size),
 ): Promise<void> {
-  await checkFiles(picture.backgroundPhoto ? [...picture.photos, picture.backgroundPhoto] : picture.photos);
+  // A photomosaic has photos more than once. Each is then drawn everywhere in the band before the next, so its original is decoded once.
+  const firstWith = new Map<File, number>();
+  picture.photos.forEach(({ file }, i) => firstWith.has(file) || firstWith.set(file, i));
+  const firstOf = picture.photos.map(({ file }) => firstWith.get(file)!);
+  await checkFiles([...[...firstWith.values()].map((i) => picture.photos[i]!), ...(picture.backgroundPhoto ? [picture.backgroundPhoto] : [])]);
   const bandRows = Math.min(size.height, Math.max(STRIP_ROWS, Math.floor(bandPixels / size.width)));
   const boxes = picture.photos.map((_, i) => boxOf(picture, i, size));
   const bands = Array.from({ length: Math.ceil(size.height / bandRows) }, (_, band) => {
@@ -60,12 +66,12 @@ export async function drawPicture(
       const drawUpTo = async (nextLevel: number) => {
         while (level < nextLevel) await background.draw(context, top, ++level);
       };
-      indexes.sort((a, b) => levels[a]! - levels[b]! || a - b);
+      indexes.sort((a, b) => levels[a]! - levels[b]! || firstOf[a]! - firstOf[b]! || a - b);
       await inOrder(indexes.map((i) => picture.photos[i]!), async (bitmap, at) => {
         await drawUpTo(levels[indexes[at]!]!);
         // Whole rows only, so a photo comes out the same in every band.
         context.setTransform(1, 0, 0, 1, 0, -top);
-        await drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[indexes[at]!]), adjusting, top, bottom);
+        await drawPhoto(context, bitmap, boxes[indexes[at]!]!, picture.crops[indexes[at]!], adjustmentAmounts(picture.collage.adjustments, picture.adjustments[indexes[at]!]), adjusting, top, bottom, picture.tints?.subarray(indexes[at]! * FLOATS_PER_TINT, (indexes[at]! + 1) * FLOATS_PER_TINT));
         context.resetTransform();
         advance(photoSteps);
       });
@@ -147,11 +153,12 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
 }
 
 /** Draws the rows of a photo that are in the band from `bandTop` to `bandBottom`. */
-async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, adjusting: PhotoAdjusting, bandTop: number, bandBottom: number): Promise<void> {
+async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: ImageBitmap, box: PhotoBox, photoCrop: PhotoCrop | undefined, amounts: AdjustmentAmounts | undefined, adjusting: PhotoAdjusting, bandTop: number, bandBottom: number, tint?: Float32Array): Promise<void> {
   const crop = coverCrop(bitmap.width, bitmap.height, box.width, box.height, photoCrop, box.outline);
   const { x, y, width, height, radius, outline, reach, turn: [cos, sin] } = box;
   const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
-  if (!amounts && radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger)) {
+  const fillsWholePixels = radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger);
+  if (!amounts && !tint && fillsWholePixels) {
     context.imageSmoothingQuality = "high";
     drawShrunk(bitmap, timesSmaller, (source, scale) => context.drawImage(source, ...scaled(crop, scale), x, y, width, height));
     return;
@@ -171,7 +178,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   const reachX = width / 2 + 1, reachY = height / 2 + 1;
   drawShrunk(bitmap, timesSmaller, (source, scale) => {
     const part = scaled(crop, scale);
-    shape.drawImage(source, ...part, -reachX, -reachY, reachX * 2, reachY * 2);
+    if (!fillsWholePixels) shape.drawImage(source, ...part, -reachX, -reachY, reachX * 2, reachY * 2);
     // Then once more at its real size. Only the smoothed edge keeps the larger one. Copied, because a see-through photo
     // would get stronger from a second drawing.
     shape.save();
@@ -185,43 +192,72 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     shape.restore();
   });
   // At the file's size, as the screen does it after shrinking the photo.
+  if (tint) {
+    const pixels = shape.getImageData(0, 0, cutOut.width, cutOut.height);
+    tintPixels(pixels.data, tint);
+    shape.putImageData(pixels, 0, 0);
+  }
   if (amounts) await adjusting.adjust(shape, left, top, amounts);
-  shape.globalCompositeOperation = "destination-in";
-  shape.beginPath();
-  if (outline === "hexagon") {
-    // Its slanted sides move out by as much as its upright ones.
-    const halfWidth = width / 2 + reach, halfHeight = height / 2 + (reach * Math.hypot(width, height / 2)) / width;
-    for (const [cornerX, cornerY] of hexagonCorners) shape.lineTo(cornerX * halfWidth, cornerY * halfHeight);
-  } else shape.roundRect(-width / 2, -height / 2, width, height, radius);
-  shape.fill();
+  if (!fillsWholePixels) {
+    shape.globalCompositeOperation = "destination-in";
+    shape.beginPath();
+    if (outline === "hexagon") {
+      // Its slanted sides move out by as much as its upright ones.
+      const halfWidth = width / 2 + reach, halfHeight = height / 2 + (reach * Math.hypot(width, height / 2)) / width;
+      for (const [cornerX, cornerY] of hexagonCorners) shape.lineTo(cornerX * halfWidth, cornerY * halfHeight);
+    } else shape.roundRect(-width / 2, -height / 2, width, height, radius);
+    shape.fill();
+  }
   context.drawImage(cutOut, left, top);
   cutOut.width = cutOut.height = 0; // Frees it now instead of at some later moment.
 }
 
 const scaled = (part: readonly [number, number, number, number], scale: number) => part.map((side) => side * scale) as [number, number, number, number];
 
-/** Decodes a few photos ahead, but draws them in order and closes each at once. */
+/** What the renderer does with a tint, for straight colors. */
+function tintPixels(pixels: Uint8ClampedArray, tint: Float32Array): void {
+  for (let channel = 0; channel < 3; channel++) {
+    const [multiply, screen] = [tint[channel]!, tint[channel + 3]!];
+    const tinted = Uint8ClampedArray.from({ length: 256 }, (_, value) => 255 * (1 - (1 - (value / 255) * multiply) * (1 - screen)));
+    for (let i = channel; i < pixels.length; i += 4) pixels[i] = tinted[pixels[i]!]!;
+  }
+}
+
+/** Decodes a few photos ahead, but draws them in order and closes each at once. The same file again right after itself isn't decoded again. */
 async function inOrder(photos: readonly PhotoToDraw[], draw: (bitmap: ImageBitmap, index: number) => Promise<void>): Promise<void> {
   const ahead: { decoded: Promise<ImageBitmap | undefined>; pixels: number }[] = [];
   let pixels = 0;
   let started = 0;
   const unreadable: string[] = [];
+  const isSameAsBefore = (i: number) => i > 0 && photos[i]!.file === photos[i - 1]!.file;
+  let bitmap: ImageBitmap | undefined;
+  let lastBreak = performance.now();
   for (let i = 0; i < photos.length; i++) {
     while (started < photos.length && unreadable.length === 0) {
       const photo = photos[started]!;
+      if (isSameAsBefore(started)) {
+        started++;
+        continue;
+      }
       const photoPixels = photo.width * photo.height;
       if (ahead.length > 0 && (ahead.length >= MOST_DECODED_PHOTOS || pixels + photoPixels > MOST_DECODED_PIXELS)) break;
       ahead.push({ decoded: decode(photo), pixels: photoPixels });
       pixels += photoPixels;
       started++;
     }
-    const next = ahead.shift();
-    if (!next) break;
-    const bitmap = await next.decoded;
-    pixels -= next.pixels;
-    if (!bitmap) unreadable.push(photos[i]!.file.name);
-    else if (unreadable.length === 0) await draw(bitmap, i);
-    bitmap?.close();
+    if (!isSameAsBefore(i)) {
+      const next = ahead.shift();
+      if (!next) break;
+      bitmap = await next.decoded;
+      pixels -= next.pixels;
+      if (!bitmap) unreadable.push(photos[i]!.file.name);
+      lastBreak = performance.now();
+    } else if (performance.now() - lastBreak > BREAK_MS) {
+      await new Promise((resolve) => setTimeout(resolve));
+      lastBreak = performance.now();
+    }
+    if (bitmap && unreadable.length === 0) await draw(bitmap, i);
+    if (i + 1 === photos.length || !isSameAsBefore(i + 1)) bitmap?.close();
   }
   if (unreadable.length > 0) throw new UnreadablePhotos(unreadable);
 }

@@ -1,6 +1,10 @@
 /** Whether this browser skips pixels when it draws a picture much smaller, also with "high" smoothing. Firefox does. */
 let skipsPixels: boolean | undefined;
 
+/** A photomosaic draws one photo many times in the same small size. */
+const MOST_KEPT_PIXELS = 1_000_000;
+let kept: { readonly picture: ImageBitmap; readonly source: OffscreenCanvas; readonly scale: number } | undefined;
+
 /**
  * Gives `draw` the picture to draw from: itself, or a copy that is `scale` times its size. Where the browser skips pixels,
  * the copy was halved until at most half of it is left to do, because fine lines would come out as stripes otherwise.
@@ -8,6 +12,8 @@ let skipsPixels: boolean | undefined;
  */
 export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (source: ImageBitmap | OffscreenCanvas, scale: number) => void, isQuick = false): void {
   if (timesSmaller <= 2 || !(skipsPixels ??= doesSkipPixels())) return draw(picture, 1);
+  const needed = timesSmaller * (kept?.scale ?? 0);
+  if (kept?.picture === picture && needed > 1 && needed <= 2) return draw(kept.source, kept.scale);
   let source: ImageBitmap | OffscreenCanvas = picture;
   let scale = 1;
   while (timesSmaller * scale > 2) {
@@ -18,7 +24,10 @@ export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (so
     scale *= by;
   }
   draw(source, scale);
-  free(source);
+  if (kept) free(kept.source);
+  kept = undefined;
+  if (!isQuick && source instanceof OffscreenCanvas && source.width * source.height <= MOST_KEPT_PIXELS) kept = { picture, source, scale };
+  else free(source);
 }
 
 /** At exactly half, each pixel is the middle of four. */
