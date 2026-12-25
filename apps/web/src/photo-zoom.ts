@@ -25,9 +25,17 @@ const MARGIN = 0.125;
 
 const fitting = (photo: Size, area: Size) => Math.min(area.width / photo.width, area.height / photo.height);
 
-/** Up to the pixels of the original. Areas are in pixels of the screen. */
+/** Every photo can be zoomed this far, also one with fewer pixels than the screen. */
+export const LEAST_LARGEST_FACTOR = 3;
+
+/** Up to the pixels of the original, or further when that is little. Areas are in pixels of the screen. */
 export function largestFactor(photo: Size, area: Size): number {
-  return Math.max(1, 1 / fitting(photo, area));
+  return Math.max(LEAST_LARGEST_FACTOR, 1 / fitting(photo, area));
+}
+
+/** Whether a pixel of the photo takes more than one of the screen. A hundredth more can't be seen. */
+export function isBeyondDetail(photo: Size, area: Size, zoom: Zoom): boolean {
+  return placeInArea(photo, area, zoom).width > photo.width * 1.01;
 }
 
 /** Where the whole photo lies in the area. It leaves no room at an edge that it can fill. */

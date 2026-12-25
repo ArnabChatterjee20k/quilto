@@ -996,6 +996,7 @@ button.kept-collage:hover {
 }
 
 #look-hint,
+#look-no-more,
 #look-note {
   position: absolute;
   inset: auto 0 12px;
@@ -1008,8 +1009,15 @@ button.kept-collage:hover {
   font-size: 14px;
 }
 
-#look-hint {
+#look-hint,
+#look-no-more {
   pointer-events: none;
+}
+
+/* One at a time, in the same place. */
+#look-hint:not([hidden]) ~ #look-no-more,
+#look-no-more:has(~ #look-note:not([hidden])) {
+  display: none;
 }
 
 /* Fingers pinch instead. */

@@ -161,7 +161,7 @@ describe("layout places", () => {
   it("changes nothing about a collage while the rules are the same", async () => {
     const layouts: Layout[] = [
       { kind: "grid", columns: "auto" }, { kind: "justified", rows: "auto" }, { kind: "masonry", columns: 2 }, { kind: "mosaic", seed: 9 }, { kind: "feature", at: "corner" },
-      { kind: "feature", at: "center" }, { kind: "scatter" }, { kind: "honeycomb" }, { kind: "circles" },
+      { kind: "feature", at: "center" }, { kind: "feature", at: "spread", size: -40 }, { kind: "scatter" }, { kind: "honeycomb" }, { kind: "circles" },
     ];
     for (const layout of layouts) {
       const first: CollageChoices = { ...choices, layout, ...photosSwapped(choices, "photo-1", "photo-2") };

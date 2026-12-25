@@ -111,6 +111,7 @@
           <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
           <div class="slot" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
           <span id="look-hint" aria-hidden="true" hidden>Pinch to zoom</span>
+          <span id="look-no-more" hidden>This photo has no more detail</span>
           <span id="look-note" hidden>The original can’t be read now. This is its small copy.</span>
         </div>
         <div id="look-zoom" role="group" aria-label="Zoom">
@@ -445,8 +446,19 @@
             <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photos" default-value="corner">
               <ui-segmented-control-item value="corner">In the corner</ui-segmented-control-item>
               <ui-segmented-control-item value="center">In the middle</ui-segmented-control-item>
+              <ui-segmented-control-item value="spread">Spread</ui-segmented-control-item>
             </ui-segmented-control>
             <p id="stays-in-corner" hidden>These photos fit better around the corner, so that is where the large part stays.</p>
+            <p id="spreads-several" hidden>One large photo alone is in the middle. Two or more are spread over the collage.</p>
+            <ui-slider id="large-size" min="-100" max="100" default-value="0">
+              <div class="row"><span>Size of the large photos</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Size of the large photos"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
             <p>Up to 6 photos can be large, but not more than a third of them. Pick one and choose Make large or Make small.</p>
           </div>
           <ui-slider id="count" min="0" max="2" default-value="0">
