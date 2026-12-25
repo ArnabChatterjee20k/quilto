@@ -839,6 +839,20 @@ for (const [how, touch] of [
     await expectPhotos(await openTab(context), 4);
   });
 
+test("when the browser quits, the next visit opens the tab that was in front", async ({ page, context }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  const inFront = await openTab(context);
+  await choose(inFront, await photos(inFront, 4, "other"));
+  await kept(inFront);
+  // The tabs in the background may go after the one in front.
+  await leave(inFront);
+  await page.evaluate(() => Object.defineProperty(document, "visibilityState", { value: "hidden" }));
+  await leave(page);
+  await expectPhotos(await openTab(context), 4);
+});
+
 test("only a collage that is as it was listed is deleted", async ({ page, context }) => {
   test.slow();
   await choose(page, await photos(page, 2));

@@ -107,7 +107,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   addEventListener("focus", () => noteOpen());
   addEventListener("pagehide", () => {
     write();
-    noteOpen();
+    if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
     ask({ task: "finish" });
   });
 
