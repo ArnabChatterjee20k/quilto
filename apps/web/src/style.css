@@ -728,7 +728,7 @@ button.kept-collage:hover {
 #stage {
   position: relative;
   container-type: size;
-  overflow: hidden;
+  overflow: clip; /* With "hidden" it could still be scrolled, by the pixel that #status adds. */
 }
 
 #collage {
@@ -767,6 +767,7 @@ button.kept-collage:hover {
 }
 
 #all-photos {
+  isolation: isolate; /* All of it is below a large photo. */
   display: flex;
   flex-direction: column;
 }
@@ -819,16 +820,20 @@ button.kept-collage:hover {
   }
 }
 
-#keep-ticked small {
-  color: var(--soft);
+#ticked-actions small {
   font-size: 13px;
   font-weight: 400;
 }
 
-#ticked-locks {
-  color: var(--quiet);
-  font-size: 14px;
-  line-height: 18px;
+#keep-ticked small {
+  color: var(--soft);
+}
+
+/* Over everything, for the moment in which a second tap can come. */
+#second-tap {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
 }
 
 /* What is done with the ticked photos lies over the end of the list there, where a thumb reaches it. The list stays at its place. */
@@ -852,7 +857,7 @@ button.kept-collage:hover {
     bottom: 84px;
   }
 
-  #keep-ticked :is(span, small) {
+  #ticked-actions :is(span, small) {
     display: block;
     line-height: 17px;
   }
@@ -3047,8 +3052,7 @@ body[data-keyboard] {
     gap: 8px;
     padding: 0 4px 0 12px;
 
-    & h2,
-    &:has(#ticked-photos:not([hidden])) #all-photos-done {
+    & h2 {
       display: none;
     }
   }
@@ -3254,11 +3258,6 @@ body[data-keyboard] {
 }
 
 @container (width < 400px) {
-  #ticked-locks {
-    font-size: 13px;
-    line-height: 15px;
-  }
-
   #ticked-photos {
     gap: 4px;
 
