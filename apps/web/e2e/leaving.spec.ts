@@ -1,0 +1,218 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { generatePhotos } from "./generated-photos.ts";
+
+// What somebody did right before the page went. WebKit loses everything that begins to be written to the database then
+// (#779). Here every browser takes itself for WebKit, and the frame that keeps the collage goes at `pagehide`.
+test.beforeEach(async ({ context, page }) => {
+  test.slow();
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
+  await page.goto("/");
+});
+
+const layout = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
+
+/** The clicks and the end of the page in one go, so nothing else runs between them. A browser can take long until it ends it. */
+async function clickAndReload(page: Page, ...names: string[]): Promise<void> {
+  const buttons = await Promise.all(names.map((name) => layout(page, name).elementHandle()));
+  await Promise.all([page.waitForEvent("load"), page.evaluate((buttons) => {
+    for (const button of buttons) (button as HTMLElement).click();
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    location.reload();
+  }, buttons)]);
+}
+
+async function pickFirst(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+}
+
+const notes = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("left-choices-")).length);
+
+test("the last of several quick changes is there after a reload at once", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await clickAndReload(page, "Patchwork", "Grid", "Rows");
+  await expectPhotos(page, 3);
+  await expect(layout(page, "Rows")).toBeChecked();
+  await kept(page, 3);
+  expect(await notes(page)).toBe(0);
+});
+
+test("a photo that is removed right before the tab closes is gone at the next start, with its files, whichever collage that opens", async ({ page, context }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await pickFirst(page);
+  // Its frame gets nothing any more.
+  await page.evaluate(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+  });
+  expect(await notes(page)).toBe(1);
+  expect(await fileCount(page)).toBe(3);
+  await page.close();
+  const next = await context.newPage();
+  await next.addInitScript(() => sessionStorage.getItem("collage") ?? sessionStorage.setItem("collage", "a new one"));
+  await next.goto("/");
+  await expect(next.locator("#kept-collages li")).toContainText(["2 photos"]);
+  await expect.poll(() => fileCount(next)).toBe(2);
+  expect(await notes(next)).toBe(0);
+  await next.locator("#kept-collages .kept-collage").click();
+  await expectPhotos(next, 2);
+  await expect(next.locator("#kept-note")).not.toContainText("couldn’t");
+});
+
+test("a collage whose last photo is removed right before a reload is gone", async ({ page }) => {
+  await choose(page, 1);
+  await kept(page, 1);
+  await pickFirst(page);
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    location.reload();
+  })]);
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect.poll(() => fileCount(page)).toBe(0);
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(0);
+});
+
+test("what is noted right before leaving never removes a photo when it is old, broken or about another collage", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  const later = Date.now() + 1e6;
+  for (const [id, note] of [
+    ["", "{"], ["", "null"], ["", {}], ["", { changedAt: later }], ["", { changedAt: later, choices: null }], ["", { changedAt: later, choices: { photoIds: "photo-0" } }],
+    ["", { changedAt: later, choices: { photoIds: ["photo-0", 7] } }], ["", { changedAt: 1, choices: { photoIds: [] } }], ["", { changedAt: "later", choices: { photoIds: [] } }], ["another", { changedAt: later, choices: { photoIds: ["photo-0"] } }],
+  ] as const) {
+    await page.evaluate(([id, note]) => localStorage.setItem(`left-choices-${id || sessionStorage.getItem("collage")}`, typeof note === "string" ? note : JSON.stringify(note)), [id, note] as const);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await kept(page, 3);
+    expect(await notes(page)).toBe(0);
+  }
+});
+
+test("a tab that is hidden with a change notes it until it is stored, and another tab leaves it alone", async ({ page, context }) => {
+  await choose(page, 2);
+  await kept(page, 2);
+  await layout(page, "Patchwork").click();
+  await layout(page, "Rows").click();
+  const noted = page.evaluate(() => {
+    document.querySelector<HTMLElement>("#undo")!.click();
+    Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return Object.keys(localStorage).filter((key) => key.startsWith("left-choices-")).length;
+  });
+  expect(await noted).toBe(1);
+  await expect.poll(() => notes(page)).toBe(0);
+
+  await page.evaluate(() => localStorage.setItem(`left-choices-${sessionStorage.getItem("collage")}`, JSON.stringify({ changedAt: Date.now() + 1e6, choices: { photoIds: [] } })));
+  const second = await context.newPage();
+  await second.goto("/");
+  await expect(second.locator("#kept-collages li")).toContainText(["Open in another tab"]);
+  expect(await fileCount(second)).toBe(2);
+  await layout(page, "Rows").click(); // What this tab stores is newer.
+  await expect.poll(() => notes(page)).toBe(0);
+});
+
+test("photos that wait for a storage that doesn't answer are still there after Back", async ({ page }) => {
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
+      const { open } = IDBFactory.prototype;
+      const goes = new Promise((resolve) => (new BroadcastChannel("storage answers").onmessage = resolve));
+      IDBFactory.prototype.open = function (...args) {
+        const request = {};
+        goes.then(() => {
+          const real = open.apply(this, args);
+          for (const type of ["onupgradeneeded", "onsuccess", "onerror"]) real[type] = () => { request.result = real.result; request.error = real.error; request[type](); };
+        });
+        return request;
+      };
+    }\n${await answer.text()}` });
+  });
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer yet.", { timeout: 15_000 });
+  await choose(page, 2);
+  await expectPhotos(page, 2);
+  await page.evaluate(() => {
+    Object.assign(window, { isSamePage: true });
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => "isSamePage" in window)).toBe(true);
+  await expectPhotos(page, 2);
+  await page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
+  await kept(page, 2);
+});
+
+/** Adds photos while their files take long to store, and hides the tab before they are kept. */
+async function addAndHide(page: Page, count: number): Promise<void> {
+  await choose(page, count);
+  await expect.poll(() => read(page, `ask(all.objectStore("collages").count())`)).toBe(2); // The other one and this one.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.locator("#keeping")).not.toHaveText("Kept on this device");
+}
+const slowPhotos = `{ const { setTimeout: later } = self; const { slice } = Blob.prototype;
+  Blob.prototype.slice = function (...range) { const part = slice.apply(this, range); if (range[1] === 1) { const { arrayBuffer } = part; part.arrayBuffer = async () => { await new Promise((resolve) => later(resolve, 3000)); return arrayBuffer.call(part); }; } return part; }; }`;
+
+for (const isOtherInFront of [false, true])
+  test(`photos added right before the tab is hidden: the next visit opens ${isOtherInFront ? "the other tab that came to the front" : "them"}`, async ({ page, context }) => {
+    await choose(page, 2);
+    await kept(page, 2);
+    await context.route(/keeping-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${slowPhotos}\n${await answer.text()}` });
+    });
+    const second = await context.newPage();
+    await second.goto("/");
+    await addAndHide(second, 4);
+    if (isOtherInFront) await page.evaluate(() => dispatchEvent(new Event("focus")));
+    await expect(second.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
+    await context.unroute(/keeping-worker/);
+    // Both are hidden when the browser quits.
+    for (const each of [page, second]) {
+      await each.evaluate(() => Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true }));
+      await each.goto("about:blank");
+      await each.close();
+    }
+    const next = await context.newPage();
+    await next.goto("/");
+    await expectPhotos(next, isOtherInFront ? 2 : 4);
+  });
+
+async function choose(page: Page, count: number): Promise<void> {
+  const files = await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `photo-${count}-${i}.jpg`, width: i % 2 ? 600 : 900, height: 700, color: ["#c02020", "#20a040", "#2050d0", "#e0b020"][i % 4]!, topColor: "#f4f0e0" })));
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#collage")).toBeVisible();
+}
+
+const expectPhotos = (page: Page, count: number) => expect(page.locator("#photo-count")).toHaveText(count === 1 ? "1 photo" : `${count} photos`, { timeout: 15_000 });
+
+/** With their originals. */
+async function kept(page: Page, count: number): Promise<void> {
+  await expect.poll(() => fileCount(page), { timeout: 15_000 }).toBe(count);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+}
+
+/** Of the original photos that are stored. */
+const fileCount = (page: Page) => read(page, `ask(all.objectStore("originals").count())`);
+
+/** Reads from what Quilto has stored. */
+function read(page: Page, script: string): Promise<unknown> {
+  return page.evaluate((script) => new Promise((resolve, reject) => {
+    const opening = indexedDB.open("quilto");
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = async () => {
+      const all = opening.result.transaction(["collages", "pictures", "originals"]);
+      const ask = (request: IDBRequest) => new Promise((answer) => (request.onsuccess = () => answer(request.result)));
+      const answer = await new Function("all", "ask", `return ${script}`)(all, ask);
+      opening.result.close();
+      resolve(answer);
+    };
+  }), script);
+}

@@ -3272,7 +3272,8 @@ for (const [what, store] of [["an original", "originals"], ["a small copy", "pic
     await choose(page, await photos(page, 3));
     await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
-    expect(await page.evaluate(() => localStorage.getItem("last-open-collage"))).toBeNull();
+    // With its small copies, the next visit can open it. Without them, it must not look for it.
+    expect(await page.evaluate(() => localStorage.getItem("last-open-collage") !== null)).toBe(store === "originals");
     // A change doesn't make it sound better, and New doesn't wait for what doesn't come.
     await page.getByRole("radio", { name: "Grid" }).click();
     await page.waitForTimeout(6000); // It is written again, and read back until that ends.
