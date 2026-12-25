@@ -3,16 +3,23 @@ import { SPARE, SHARPER_MIP_LEVELS } from "./sharper-copies.ts";
 import { LAYER_SIZE, MAX_CHUNKS, MIP_LEVELS, SLOT_SIZE } from "./thumbnail-atlas.ts";
 
 // Lengths ending in Px are device pixels. The view uniforms turn canvas pixels into them.
-// STYLED adds shadows and frames, and ADJUSTED changes the colors of photos. Without them nothing of that is in the shader,
-// so plain photos cost what they always did.
+// STYLED adds shadows and frames, ADJUSTED changes the colors of photos, and TINTED brings them closer to a photomosaic's.
+// Without them nothing of that is in the shader, so plain photos cost what they always did.
 
 /** Vertices of one photo or shadow. A shadow is a ring, because nothing of it shows under its own photo. */
 export const VERTICES = { plain: 4, styled: 10 };
 
-export function vertexShader(isStyled: boolean, isAdjusted: boolean): string {
+export interface ShaderParts {
+  readonly isStyled: boolean;
+  readonly isAdjusted: boolean;
+  readonly isTinted: boolean;
+}
+
+export function vertexShader({ isStyled, isAdjusted, isTinted }: ShaderParts): string {
   return `#version 300 es
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
+${isTinted ? "#define TINTED" : ""}
 layout(location = 0) in vec4 cell;
 layout(location = 1) in vec4 crop;
 layout(location = 2) in vec2 chunkAndLayer;
@@ -41,6 +48,12 @@ layout(location = 8) in vec4 adjustmentOfPhoto;
 layout(location = 9) in float fadeOfPhoto;
 flat out vec4 adjustment;
 flat out float fade;
+#endif
+#ifdef TINTED
+layout(location = 10) in vec3 multiplyOfTile;
+layout(location = 11) in vec3 screenOfTile;
+flat out vec3 multiplyBy;
+flat out vec3 screenWith;
 #endif
 out vec2 fromCenterPx;
 out vec2 atlasPoint;
@@ -135,6 +148,10 @@ void main() {
   fade = adjustmentOfPhoto == vec4(0) && fadeOfPhoto == 0.0 ? -1.0 : fadeOfPhoto;
 #endif
   layer = chunkAndLayer.y;
+#ifdef TINTED
+  multiplyBy = multiplyOfTile;
+  screenWith = screenOfTile;
+#endif
 
 #ifdef STYLED
   if (shadowPx.x < 0.0 || min(cell.z, cell.w) <= 0.0) return;
@@ -154,10 +171,11 @@ void main() {
 }`;
 }
 
-export function fragmentShader(isStyled: boolean, isAdjusted: boolean): string {
+export function fragmentShader({ isStyled, isAdjusted, isTinted }: ShaderParts): string {
   return `#version 300 es
 ${isStyled ? "#define STYLED" : ""}
 ${isAdjusted ? "#define ADJUSTED" : ""}
+${isTinted ? "#define TINTED" : ""}
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray chunks[${MAX_CHUNKS}];
@@ -227,6 +245,15 @@ vec4 photoColor() {
   return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
 }
 ${isAdjusted ? ADJUSTING : ""}
+#ifdef TINTED
+flat in vec3 multiplyBy;
+flat in vec3 screenWith;
+/** As in \`cellTint\`, with premultiplied colors. */
+vec4 tinted(vec4 photo) {
+  vec3 darker = photo.rgb * multiplyBy;
+  return vec4(darker + screenWith * (photo.a - darker), photo.a);
+}
+#endif
 #ifdef STYLED
 /** How far outside a rounded rectangle or a hexagon around 0 a point is. Negative inside. */
 float outsideOf(vec2 point, vec2 halfSize, float radius) {
@@ -336,7 +363,13 @@ void main() {
   bool showsPhoto = hexagonReach == 0.0 || coverage > 0.0;
 #endif
   vec4 photo = vec4(0);
-  if (showsPhoto) photo = ${isAdjusted ? "adjusted(photoColor())" : "photoColor()"};
+  if (showsPhoto) photo = photoColor();
+#ifdef TINTED
+  if (showsPhoto) photo = tinted(photo);
+#endif
+#ifdef ADJUSTED
+  if (showsPhoto) photo = adjusted(photo);
+#endif
 #ifdef STYLED
   if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);
 #endif

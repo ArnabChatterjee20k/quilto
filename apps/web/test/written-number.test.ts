@@ -17,6 +17,15 @@ it("reads numbers, units, fractions and feet as people write them", () => {
   expect(writtenNumber("300 px", unitsFor("px"))).toBe(300);
 });
 
+it("reads a comma or point before three digits as a thousand only in pixels", () => {
+  const pixels = unitsFor("px");
+  for (const [text, value] of [["1,080", 1080], ["1.350 px", 1350], ["10,000", 10000], ["1,000,000", 1e6], ["1,234.5", 1234.5], ["1,08", 1.08], ["0,500", 0.5], ["1080,5", 1080.5], ["1,0800", 1.08]] as const)
+    expect(writtenNumber(text, pixels), text).toBe(value);
+  for (const text of ["1,080.000,5", "1,080,00", "1,,080"]) expect(writtenNumber(text, pixels), text).toBeUndefined();
+  expect(writtenNumber("1,080", cm)).toBe(1.08);
+  expect(writtenNumber("1.080 in", inches)).toBe(1.08);
+});
+
 it("doesn't read what it doesn't understand", () => {
   for (const text of ["", ".", "10 kg", "10 px", "cm", "10 cm 5", "1 cm 2 mm", "abc", "8 12 in", "1 0", "8.5 1/2", "1/2/3", "1/0", "8 12/2", "1/", "/2", "10x15 cm", "10-12 cm", "1e1", "1.2.3", "1,234.5", "4'-", "4'6 cm", "4 cm 6 in", "--5", "2 constructor", "4'\"", "½½", "7\t000", "210\t297", "10\n000", "8\t1/2", "10\tcm"])
     expect(writtenNumber(text, cm), text).toBeUndefined();

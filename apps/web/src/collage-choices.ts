@@ -1,11 +1,11 @@
-import { arrangementOf, collagePresets, isSame, noAdjustments, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotoStyle } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
-import { coloredTitle, placeTitle } from "./title-strip.ts";
+import { coloredTitle, noteOpenedTitle, placeTitle } from "./title-strip.ts";
 import type { PlacedTitle } from "./title-strip.ts";
 
 export interface PhotoCaption {
@@ -201,6 +201,11 @@ export function withKeepLayout(after: CollageChoices, before: CollageChoices): C
   return after.arrangement === before.arrangement ? after : { ...after, keepLayout: after.arrangement !== null };
 }
 
+/** The photomosaic, while that is what is shown. In Freeform it is only the layout from before. */
+export function photomosaicIn({ layout, isFreeform }: Pick<CollageChoices, "layout" | "isFreeform">): PhotomosaicLayout | undefined {
+  return layout.kind === "photomosaic" && !isFreeform ? layout : undefined;
+}
+
 export const widestGap = 50;
 export const widestMargin = 140;
 export const roundestCorners = 80;
@@ -210,7 +215,9 @@ export function mostSpacing(choices: CollageChoices, photoCount: number): { marg
   const height = heightInThousandths(choices);
   const margin = marginFor(choices);
   const titleHeight = ((titleIn(choices)?.room.height ?? 0) / canvasOf(choices.size).width) * 1000;
-  const averageCell = Math.sqrt(((1000 - margin * 2) * (height - margin * 2 - titleHeight)) / Math.max(1, photoCount));
+  const area = { width: 1000 - margin * 2, height: height - margin * 2 - titleHeight };
+  const { columns, rows } = photomosaicIn(choices) ? photomosaicGrid(photoCount, area) : { columns: Math.max(1, photoCount), rows: 1 };
+  const averageCell = Math.sqrt((area.width * area.height) / (columns * rows));
   return {
     margin: mostMargin(choices),
     gap: Math.max(1, Math.min(widestGap, Math.floor(averageCell / 3))),
@@ -240,7 +247,7 @@ function shrinkFor(photoCount: number): number {
 
 /** The space between photos that is drawn. */
 export function gapFor(choices: CollageChoices, photoCount: number): number {
-  const chosen = choices.gap === "auto" ? spacesOf(collagePresets[0]!, photoCount).gap : choices.gap;
+  const chosen = photomosaicIn(choices)?.gap ?? (choices.gap === "auto" ? spacesOf(collagePresets[0]!, photoCount).gap : choices.gap);
   return Math.min(chosen, mostSpacing(choices, photoCount).gap);
 }
 
@@ -264,7 +271,7 @@ export function formerAutoGap(photoCount: number): number {
 
 /** How round the corners are drawn. */
 export function cornersFor(choices: CollageChoices, photoCount: number): number {
-  return Math.min(Math.round(choices.corners * shrinkFor(photoCount)), mostSpacing(choices, photoCount).corners);
+  return Math.min(photomosaicIn(choices)?.corners ?? Math.round(choices.corners * shrinkFor(photoCount)), mostSpacing(choices, photoCount).corners);
 }
 
 /** The choice that draws corners this round with this many photos. */
@@ -272,8 +279,12 @@ export function cornersChoice(drawn: number, photoCount: number): number {
   return drawn / shrinkFor(photoCount);
 }
 
-/** The layout with the number of photos that the person made large, if it's more than the one that always is. */
-export function drawnLayout({ layout, photoIds, largePhotoIds }: Pick<CollageChoices, "layout" | "photoIds" | "largePhotoIds">): Layout {
+/**
+ * The layout with the number of photos that the person made large, if it's more than the one that always is. Freeform has each photo once, so from
+ * a photomosaic it starts with rows.
+ */
+export function drawnLayout({ layout, photoIds, largePhotoIds, isFreeform }: Pick<CollageChoices, "layout" | "photoIds" | "largePhotoIds" | "isFreeform">): Layout {
+  if (layout.kind === "photomosaic" && isFreeform) return startingChoices.layout;
   const large = largeInFront(photoIds, largePhotoIds).length;
   return layout.kind === "feature" && large > 1 ? { ...layout, large } : layout;
 }
@@ -291,10 +302,21 @@ function withFirst(photoIds: readonly string[], first: readonly string[]): reado
 
 /** The title in its strip, if there is one. */
 export function titleIn(choices: CollageChoices): PlacedTitle | undefined {
+  const strip = stripOf(choices);
+  return strip && placeTitle(...strip);
+}
+
+/** Call it with a collage that was kept, before its title is placed. `titleRoom` is what its photos left free, if that is known. */
+export function noteOpened(choices: CollageChoices, titleRoom: TitleRoom | undefined): void {
+  const strip = stripOf(choices);
+  if (strip) noteOpenedTitle(...strip, titleRoom);
+}
+
+function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSize, margin: number] | undefined {
   const title = choices.texts.find(({ titleAt }) => titleAt);
   if (!title) return undefined;
   const canvas = canvasOf(choices.size);
-  return placeTitle(title, canvas, (marginFor(choices) * canvas.width) / 1000);
+  return [title, canvas, (marginFor(choices) * canvas.width) / 1000];
 }
 
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
@@ -323,7 +345,8 @@ export function collageFrom(choices: CollageChoices, photoCount: number): Collag
     gap: pixels(gapFor(choices, photoCount)),
     margin: pixels(marginFor(choices)),
     cornerRadius: pixels(cornersFor(choices, photoCount)),
-    photoStyle: styleInCanvasPixels(choices.photoStyle, pixels),
+    // Around thousands of small photos, shadows and frames would hide the picture.
+    photoStyle: photomosaicIn(choices) ? {} : styleInCanvasPixels(choices.photoStyle, pixels),
     adjustments: choices.adjustments,
     background: inCanvasPixels(choices.background, canvas),
   };
@@ -374,7 +397,7 @@ export function entriesWithout<Value>(entries: Readonly<Record<string, Value>>, 
 export function photoReplaced(choices: CollageChoices, goneId: string, newId: string, shape: number | undefined): CollageChoices {
   const after = (id: string) => (id === goneId ? newId : id);
   const { [goneId]: shapeBefore = shape, ...replacedShapes } = choices.replacedShapes;
-  const { arrangement, background } = choices;
+  const { arrangement, background, layout } = choices;
   return {
     ...choices,
     photoIds: choices.photoIds.map(after),
@@ -385,6 +408,9 @@ export function photoReplaced(choices: CollageChoices, goneId: string, newId: st
     placesTaken: Object.fromEntries(Object.entries(choices.placesTaken).map(([id, place]) => [after(id), after(place)])),
     replacedShapes: shapeBefore === undefined ? replacedShapes : { ...replacedShapes, [newId]: shapeBefore },
     largePhotoIds: choices.largePhotoIds.map(after),
+    layout: layout.kind !== "photomosaic" ? layout : {
+      ...layout, photoId: after(layout.photoId), lockedAt: Object.fromEntries(Object.entries(layout.lockedAt).map(([id, at]) => [after(id), at])),
+    },
     background: background.kind === "photo" && background.photoId === goneId ? { ...background, photoId: newId } : background,
     arrangement: arrangement && { ...arrangement, tiles: arrangement.tiles.map((tile) => (tile.photoId === goneId ? { ...tile, photoId: newId } : tile)) },
   };
