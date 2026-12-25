@@ -2,6 +2,7 @@ import type { CanvasSize, CollageText } from "@quilto/engine";
 import { changeText, textLimits } from "@quilto/engine";
 import { EDGE_MARGIN, placeOnCanvas, SMALLEST_TEXT } from "./text-dragging.ts";
 import { textFit, textFrame } from "./text-drawing.ts";
+import { hasTextFonts, loadedFileCount } from "./text-fonts.ts";
 
 /** As wide as a text gets by itself, as a share of the canvas's width. Only the person makes it wider. */
 export const WIDEST = 0.92;
@@ -105,6 +106,31 @@ export function snug(text: CollageText, canvas: CanvasSize): CollageText {
   const by = (text.align === "left" ? -lost : lost) / 2;
   const turn = (text.angle * Math.PI) / 180;
   return { ...text, width, x: text.x + by * Math.cos(turn), y: text.y + (by * Math.sin(turn) * canvas.width) / canvas.height };
+}
+
+/** Texts whose size and width were chosen while another font could stand in for theirs. */
+const fittedOnScreen = new Set<string>();
+const shapeOf = ({ id, words, font, size, width }: CollageText) => JSON.stringify([id, words, font, size, width]);
+const onScreen = new WeakMap<CollageText, { readonly key: string; readonly text: CollageText }>();
+
+/** From now on, `withWordsWhole` makes room for its words as long as nobody changes its shape. What is kept stays as it is. */
+export function fitOnScreen(text: CollageText): void {
+  fittedOnScreen.add(shapeOf(text));
+}
+
+/** The text as it is drawn: with room for its longest word, which another font could have made shorter. The same one until its font arrives. */
+export function withWordsWhole(text: CollageText, canvas: CanvasSize): CollageText {
+  if (fittedOnScreen.size === 0 || text.titleAt) return text;
+  const key = [canvas.width, canvas.height, loadedFileCount(), fittedOnScreen.size].join(" ");
+  const last = onScreen.get(text);
+  if (last?.key === key) return last.text;
+  let fitted = text;
+  if (fittedOnScreen.has(shapeOf(text)) && hasTextFonts([text])) {
+    const whole = withWholeWords(text, Math.max(WIDEST, text.width));
+    if (whole !== text) fitted = onCanvas(text, whole, canvas);
+  }
+  onScreen.set(text, { key, text: fitted });
+  return fitted;
 }
 
 /** The text made wide enough for its longest word, or smaller when that is too wide. */

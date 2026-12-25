@@ -59,7 +59,7 @@ import { createTextPanel, isTyping } from "./text-panel.ts";
 import { createCaptionField } from "./caption-field.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
-import { captionFont } from "./captions.ts";
+import { captionFont, captionsAsText } from "./captions.ts";
 import { listenForFontFiles } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
@@ -441,10 +441,11 @@ const textPanel = createTextPanel(editing, textPicking, settings.joinDrags, () =
 
 const captionLayer = createCaptionLayer({ canvas: element("captions"), draggedCanvas: element("dragged-caption"), upperCanvas: element("upper-captions") }, stage, requestFrame);
 
-listenForFontFiles((font) => {
+listenForFontFiles((hasLettersIn) => {
   const { choices } = editing;
   const texts = textsOf(choices);
-  if (texts.some((text) => text.font === font) || (Object.keys(choices.captions).length > 0 && captionFont(texts) === font)) exporting.noteChange();
+  const captions = captionsAsText({ captions: Object.values(choices.captions).map(({ words }) => words), captionFont: captionFont(texts) });
+  if (hasLettersIn([...texts, ...captions])) exporting.noteChange();
   requestFrame();
 });
 

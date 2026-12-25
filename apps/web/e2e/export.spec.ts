@@ -1371,6 +1371,21 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toContainText(outdated);
   });
 
+  test("a font file without letters of the text leaves the picture ready", async ({ page }) => {
+    await typeText(page, "МОРЕ");
+    await page.waitForTimeout(1200); // A change is written half a second later.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await page.reload();
+    await expect(page.locator("#collage")).toBeVisible();
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("ready to share");
+    const latin = page.waitForResponse(/montserrat-latin-(?!ext)/);
+    await page.locator("#panel-choice [value=text]").tap(); // Its buttons show each font.
+    await latin;
+    await page.waitForTimeout(500);
+    await expect(page.locator(result)).toContainText("ready to share");
+  });
+
   test("picking a photo, locking it and moving the view leave the picture ready", async ({ page }) => {
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");

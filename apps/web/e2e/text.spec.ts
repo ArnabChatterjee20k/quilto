@@ -243,6 +243,15 @@ test("a text whose font comes after typing gets the lines it would have had", as
   await context.close();
 });
 
+/** As they are written to the device. */
+const keptTexts = (page: Page) => page.evaluate(async () => {
+  const done = <Result>(request: IDBRequest<Result>) => new Promise<Result>((resolve, reject) => Object.assign(request, { onsuccess: () => resolve(request.result), onerror: () => reject(request.error) }));
+  const database = await done(indexedDB.open("quilto"));
+  const [kept] = (await done(database.transaction("collages").objectStore("collages").getAll())) as { data: Blob }[];
+  database.close();
+  return (JSON.parse(await kept!.data.text()) as { choices: { texts: unknown } }).choices.texts;
+});
+
 test("a word that was fitted to the device's font is whole when the font comes after a reload", async ({ page }) => {
   test.slow();
   await page.route(/montserrat-cyrillic/, (route) => route.abort());
@@ -251,6 +260,7 @@ test("a word that was fitted to the device's font is whole when the font comes a
   const before = (await ring(page)).width / (await edge(page)).width;
   await page.waitForTimeout(600); // It is written half a second after a change.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  const kept = await keptTexts(page);
   await page.unroute(/montserrat-cyrillic/);
   await page.reload();
   await expect(page.locator("#text-summary")).toHaveText("ПУТЕШЕСТВИЕ НА МОРЕ");
@@ -260,6 +270,12 @@ test("a word that was fitted to the device's font is whole when the font comes a
   // Our letters are wider, so a frame that kept its width cuts the word.
   expect((await ring(page)).width / (await edge(page)).width).toBeGreaterThan(before * 1.02);
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  // That is only how it is drawn.
+  await page.getByRole("radio", { name: "Red", exact: true }).click();
+  await page.locator("#undo").click();
+  await page.waitForTimeout(1200);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  expect(await keptTexts(page)).toEqual(kept);
 });
 
 test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
@@ -374,16 +390,46 @@ test("letters are drawn in their font as soon as its file is there, also when an
   await page.waitForTimeout(1000);
   expect(await drawn()).toBe(before);
 
+  const { width } = await ring(page);
   letIn();
   await expect.poll(drawn).not.toBe(before); // Nobody touches the page.
-  await nextFrame(page);
-  const arrived = await drawn();
-  // As it would be with the file there from the beginning, so the long word is whole.
-  await page.keyboard.press("End");
-  await page.keyboard.type("!");
-  await page.keyboard.press("Backspace");
-  await nextFrame(page);
-  expect(await drawn()).toBe(arrived);
+  expect((await ring(page)).width).toBeCloseTo(width, 1); // That would be kept.
+});
+
+test("a kept text stays as it was made after a visit in which one of its font files is missing", async ({ page }) => {
+  test.slow();
+  await addText(page, "ПУТЕШЕСТВИЕ\nMira");
+  await page.getByRole("radio", { name: "Oswald" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  const size = page.locator("#text-size").getByRole("slider");
+  await size.focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+  const now = async () => {
+    const { width, height } = await ring(page);
+    return { size: await size.inputValue(), width: Math.round(width), height: Math.round(height) };
+  };
+  const keep = async () => {
+    await page.waitForTimeout(1200); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  };
+  const visit = async (missing: string) => {
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => [...document.fonts].filter(({ family }) => family.includes("oswald")).map(({ status }) => status).sort().join(" "))).toContain(missing);
+    await nextFrame(page);
+    await page.locator("#text-section > summary").click();
+    await page.locator("#text-list button").click();
+  };
+  const made = await now();
+  await keep();
+  const kept = await keptTexts(page);
+  await page.route(/oswald-cyrillic-(?!ext)/, (route) => route.abort());
+  await visit("error loaded");
+  expect(await size.inputValue()).toBe(made.size);
+  await keep();
+  expect(await keptTexts(page)).toEqual(kept);
+  await page.unroute(/oswald-cyrillic-(?!ext)/);
+  await visit("loaded loaded");
+  expect(await now()).toEqual(made);
 });
 
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {

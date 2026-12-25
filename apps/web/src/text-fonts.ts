@@ -107,10 +107,20 @@ export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "
   }));
 }
 
-let onFontFile = (_font: TextFont) => {};
-/** `run` gets the font each time one of its files has arrived, also when others are missing or still on their way. */
-export function listenForFontFiles(run: (font: TextFont) => void): void {
+/** Whether any of these texts has a letter that is drawn from the file. */
+type HasLettersIn = (texts: readonly Pick<CollageText, "font" | "words">[]) => boolean;
+let onFontFile = (_hasLettersIn: HasLettersIn) => {};
+/** `run` is called each time a file has arrived, also when others of its font are missing or still on their way. */
+export function listenForFontFiles(run: (hasLettersIn: HasLettersIn) => void): void {
   onFontFile = run;
+}
+
+function isInRange(letter: string, unicodeRange: string): boolean {
+  const code = letter.codePointAt(0)!;
+  return unicodeRange.split(",").some((range) => {
+    const [from, to = from] = range.slice("U+".length).split("-").map((hex) => parseInt(hex, 16)) as [number, number?];
+    return code >= from && code <= to;
+  });
 }
 
 let comeBacks = 0;
@@ -133,7 +143,8 @@ function addFaces(font: TextFont, replaced: (face: FontFace) => boolean): void {
     if (added) known.delete(added); // It never tries again.
     const face = new FontFace(familyOf(font), `url(${JSON.stringify(url)})`, { weight: `${fontShapes[font].weight}`, unicodeRange });
     known.add(face);
-    void face.loaded.then(() => onFontFile(font), () => undefined);
+    const hasLettersIn: HasLettersIn = (texts) => texts.some((text) => text.font === font && Array.from(text.words).some((letter) => letter !== "\n" && isInRange(letter, unicodeRange)));
+    void face.loaded.then(() => onFontFile(hasLettersIn), () => undefined);
     askedAfter.set(face, comeBacks);
     faces.set(`${font} ${letters}`, face);
   }
