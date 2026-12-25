@@ -243,9 +243,11 @@ test("a collage of which no photo can be shown isn't opened, and one with a sing
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   expect(await storedKeys(page)).toEqual(before);
 
-  // Only the original of the last photo is good.
+  // Only the original of the last photo is good. The other one counts until it was tried.
   await open(Buffer.from(good).fill(0, picturesStart, good.length - pictures[1]!.originalBytes));
-  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#kept-note")).toContainText("1 photo can’t be shown now.", { timeout: 20_000 });
+  await expect(page.locator("#kept-note li")).toHaveText(["photo-0.jpg"]);
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
 });
 
 test("the open collage is kept whole before a file opens, also right after a change", async ({ page }) => {
@@ -710,7 +712,9 @@ test.describe("in a browser", () => {
   const givePlaces = (how: "works" | "is full" | "is slow" | "changed their mind") => page.evaluate((how) => {
     window.showSaveFilePicker = async ({ suggestedName }) => {
       if (how === "changed their mind") throw new DOMException("", "AbortError");
-      const handle = await (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true });
+      const folder = await navigator.storage.getDirectory();
+      const handle = await folder.getFileHandle(suggestedName, { create: true });
+      handle.remove ??= () => folder.removeEntry(suggestedName); // WebKit has none, but it can't ask for a place either.
       const { createWritable } = handle;
       handle.createWritable = async () => {
         const writing = await createWritable.call(handle);
@@ -862,7 +866,7 @@ test.describe("in a browser", () => {
     await expect(page.locator("#status")).toHaveText("Shared");
     expect(await page.evaluate(() => (window as unknown as { shared: unknown }).shared)).toEqual([download.suggestedFilename(), length]);
     await page.evaluate(() => {
-      navigator.storage.estimate = async () => ({ usage: 0, quota: 1000 });
+      StorageManager.prototype.estimate = async () => ({ usage: 0, quota: 1000 });
     });
     await page.getByRole("button", { name: "Export" }).click();
     await expect(page.locator("#collage-file-size")).toHaveText("The file has about 1 MB. This device hasn’t enough room for it now.");
