@@ -39,7 +39,7 @@ import { listenForNewVersion } from "./new-version.ts";
 import { makeRoomForKeyboard } from "./phone-keyboard.ts";
 import { createPhotoColorsPanel } from "./photo-colors-panel.ts";
 import { createPhotoCropping } from "./photo-cropping.ts";
-import { createPhotomosaicPanel } from "./photomosaic-panel.ts";
+import { createPhotomosaicPanel, PHOTOMOSAIC_FAILED } from "./photomosaic-panel.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { createPhotomosaics, formedPhotoId, photoToForm } from "./photomosaics.ts";
 import { createPhotoDecoder } from "./photo-decoder.ts";
@@ -1726,7 +1726,7 @@ function placeAll(): void {
   if (isMosaicDue && canStayMeanwhile(photos)) {
     settings.show(editing.choices, drawn);
     presetStrip.show(editing.choices);
-    photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), false);
+    photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), "being made");
     keepFocus(showScreen);
     return;
   }
@@ -1749,11 +1749,12 @@ function placeAll(): void {
   findEdge();
   settings.show(editing.choices, drawn);
   presetStrip.show(editing.choices);
-  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), !isMosaicDue);
+  const hasFailed = mosaic !== undefined && !isMosaicDue && photomosaics.hasFailed(photos, shownChoices());
+  const news = photomosaicPanel.show(editing.choices, photos.map(({ id }) => id), isMosaicDue ? "being made" : hasFailed ? "failed" : "made");
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && "The photomosaic is ready", news].filter(Boolean).join(". "));
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && (hasFailed ? PHOTOMOSAIC_FAILED.slice(0, -1) : "The photomosaic is ready"), news].filter(Boolean).join(". "));
   keepFocus(showScreen);
 }
 
