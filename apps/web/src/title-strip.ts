@@ -18,6 +18,10 @@ const PART_BETWEEN = 0.5;
 /** Free above and below the title, as a part of the margin and at least as a share of the canvas's width. */
 const PART_OF_MARGIN = 0.65;
 const LEAST_BESIDE = 0.018;
+/** Parts of the canvas's shorter side. Before letters get smaller than the first, less is left free around several texts. Below the second, they are hard to read. */
+const [READABLE_SIZE, HARD_TO_READ] = [0.045, 0.03];
+/** As a part of the canvas's shorter side. */
+const LEAST_BESIDE_SMALL = 0.02;
 /** What letters that need more than that leave free, above and below together. */
 const LEAST_BESIDE_LETTERS = 0.004;
 /** Canvas pixels. Browsers can calculate a little differently. */
@@ -118,7 +122,7 @@ function placeNew(titles: readonly CollageText[], canvas: CanvasSize, margin: nu
   for (const side of sides) {
     const there = titles.filter(({ titleAt }) => titleAt === side);
     if (there.length === 0) continue;
-    const { texts, strip } = placeInStrip(there, side, canvas, margin, strips.top ? inner * MOST_FOR_BOTH - strips.top.height : Infinity, titles.length > 1 ? LEAST_SIZE : textLimits.minSize);
+    const { texts, strip } = placeInStrip(there, side, canvas, margin, strips.top ? inner * MOST_FOR_BOTH - strips.top.height : Infinity, titles.length > 1);
     strips[side] = strip;
     for (const text of texts) placed.set(text.id, text);
   }
@@ -129,9 +133,9 @@ function placeNew(titles: readonly CollageText[], canvas: CanvasSize, margin: nu
   };
 }
 
-function placeInStrip(titles: readonly CollageText[], side: TitleRoom["side"], canvas: CanvasSize, margin: number, left: number, leastSize: number): { readonly texts: readonly CollageText[]; readonly strip: TitleStrip } {
+function placeInStrip(titles: readonly CollageText[], side: TitleRoom["side"], canvas: CanvasSize, margin: number, left: number, hasOthers: boolean): { readonly texts: readonly CollageText[]; readonly strip: TitleStrip } {
   let texts = titles.map((title) => withWholeWords({ ...title, x: 0.5, angle: 0, width: WIDEST }, WIDEST));
-  const beside = Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE);
+  let beside = Math.max(margin * PART_OF_MARGIN, canvas.width * LEAST_BESIDE);
   const keepsCornersOut = isClearOfApps(titles);
   const covered = keepsCornersOut ? coveredByApps(canvas) : 0;
   const known = keptStrips[side]?.for === heightGoesBy(titles, canvas, margin) ? keptStrips[side].strip : undefined;
@@ -143,7 +147,15 @@ function placeInStrip(titles: readonly CollageText[], side: TitleRoom["side"], c
     const least = texts.reduce((sum, text) => sum + textFrame(text, canvas).height, beside * 2 + beside * PART_BETWEEN * (texts.length - 1));
     return least > highest || heightNow() > highest; // The first is much faster.
   };
-  while (isTooHigh() && texts.some(({ size }) => size > leastSize)) texts = texts.map((text) => ({ ...text, size: Math.max(leastSize, text.size * 0.95) }));
+  // The words of one title alone stay as they were in collages that people have kept.
+  const shorter = Math.min(canvas.width, canvas.height);
+  const leastSize = hasOthers ? LEAST_SIZE : textLimits.minSize;
+  const readableSize = hasOthers ? (READABLE_SIZE * shorter) / canvas.width : 0;
+  const leastBeside = Math.min(beside, LEAST_BESIDE_SMALL * shorter);
+  while (isTooHigh() && texts.some(({ size }) => size > leastSize)) {
+    if (beside > leastBeside && texts.some(({ size }) => size * 0.95 < readableSize)) beside = Math.max(leastBeside, beside * 0.9);
+    else texts = texts.map((text) => ({ ...text, size: Math.max(leastSize, text.size * 0.95) }));
+  }
   const { middles, height } = middlesOf(texts, side, canvas, beside, covered);
   const free = kept && kept.height > 0 ? Math.max(0, kept.height + margin - height) : 0; // In another font they can be lower than their room.
   return {
@@ -186,6 +198,11 @@ function halfOf(text: CollageText, canvas: CanvasSize, beside: number): { readon
   const reach = Math.max(height / 2, ...words.map(reachOf));
   const isCut = words.some((word) => reachOf(word) * 2 > strip.height && isWordCutOff(inside, word, strip));
   return { half: isCut ? reach + (LEAST_BESIDE_LETTERS * canvas.width) / 2 : strip.height / 2, reach };
+}
+
+/** `size` is what a text beside the photos is drawn in, and `chosen` what the person chose. */
+export function isTooSmallToRead(size: number, chosen: number, { width, height }: CanvasSize): boolean {
+  return size < chosen * 0.99 && size * width < HARD_TO_READ * Math.min(width, height);
 }
 
 /** Whether the photos keep about half of the canvas with these texts beside them. */

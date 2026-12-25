@@ -497,6 +497,30 @@ test("a see-through picture for messages stays a PNG", async ({ page }) => {
   await expect(dialog.getByRole("radio", { name: "PNG" })).toBeChecked();
 });
 
+test("Export says that a see-through background turns white in a JPEG, while JPEG is chosen", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const dialog = page.getByRole("dialog", { name: "Export your collage" });
+  const format = (name: string) => dialog.getByRole("radio", { name });
+  const note = dialog.getByText("A JPEG can’t be see-through, so the background turns white.");
+  await page.getByRole("button", { name: "Export" }).click();
+  await format("JPEG").click();
+  await expect(format("JPEG")).toBeChecked();
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "None", exact: true }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(format("JPEG")).toBeChecked(); // As the last time.
+  await expect(note).toBeInViewport({ ratio: 1 });
+  await format("PNG").click();
+  await expect(note).toBeHidden();
+  await dialog.getByRole("radio", { name: "Quick share" }).click();
+  await expect(format("PNG")).toBeChecked();
+  await format("JPEG").click();
+  await expect(note).toBeVisible();
+});
+
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
@@ -1269,13 +1293,16 @@ test.describe("on a phone that can share files", () => {
   test.use({ viewport: { width: 360, height: 640 }, hasTouch: true });
   const result = "#saving-result";
 
-  /** Stands in for the phone. Like the real one, it only answers right after a tap. */
+  /** Stands in for the phone. Like the real one, it only answers right after a tap. After "never" it answers once `answerLate` runs, and "busy" is what browsers say meanwhile. */
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      const phone = Object.assign(window, { shared: [] as { name: string; type: string; base64: string }[], answer: "shared" });
+      const phone = Object.assign(window, { shared: [] as { name: string; type: string; base64: string }[], answer: "shared", sheets: 0, answerLate: (_isShared: boolean) => {} });
       navigator.canShare = ({ files = [] } = {}) => files.length > 0 && files.every(({ name, type }) => (type === "image/png" && name.endsWith(".png")) || (type === "image/jpeg" && name.endsWith(".jpg")));
       navigator.share = async ({ files = [] } = {}) => {
         if (!navigator.userActivation.isActive || phone.answer === "too large") throw new DOMException("no", "NotAllowedError");
+        if (phone.answer === "busy") throw new DOMException("busy", "InvalidStateError");
+        phone.sheets++;
+        if (phone.answer === "never") return new Promise<void>((resolve, reject) => (phone.answerLate = (isShared) => (isShared ? resolve() : reject(new DOMException("closed", "AbortError")))));
         if (phone.answer === "closed") throw new DOMException("closed", "AbortError");
         for (const file of files) {
           const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1294,6 +1321,22 @@ test.describe("on a phone that can share files", () => {
     await page.getByRole("radio", { name: type }).tap();
     for (const name of ["Cancel", "Share", "Save image"]) await expect(page.getByRole("dialog").getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
     await page.getByRole("dialog").getByRole("button", { name: "Share", exact: true }).tap();
+  };
+  const sheets = (page: Page) => page.evaluate(() => (window as unknown as { sheets: number }).sheets);
+  const answerLate = (page: Page, isShared: boolean) => page.evaluate((isShared) => (window as unknown as { answerLate: (isShared: boolean) => void }).answerLate(isShared), isShared);
+  /** The phone opens its sheet and never says how it went. */
+  const shareWithoutAnswer = async (page: Page) => {
+    await answerWith(page, "never");
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("ready to share");
+    const before = await sheets(page);
+    await page.locator("#share-saved").tap();
+    expect(await sheets(page)).toBe(before + 1);
+  };
+  const saveInstead = async (page: Page) => {
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#save-instead").tap()]);
+    expect((await openSaved(page, await readFile(await download.path()))).width).toBe(1620);
+    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
   };
   const downloadsOf = (page: Page) => {
     const names: string[] = [];
@@ -1350,10 +1393,9 @@ test.describe("on a phone that can share files", () => {
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
     await page.locator("#share-saved").tap();
-    await expect(page.locator("#share-saved")).toHaveText("Save");
-    await page.locator("#share-saved").tap(); // The dialog for the place is closed.
+    await page.locator("#save-instead").tap(); // The dialog for the place is closed.
     await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it");
-    await page.locator("#share-saved").tap();
+    await page.locator("#save-instead").tap();
     await expect(page.locator(result)).toContainText("Your picture is now in Holidays");
     expect(downloads).toEqual([]);
   });
@@ -1468,16 +1510,25 @@ test.describe("on a phone that can share files", () => {
   });
 
   test("a font file without letters of the text leaves the picture ready", async ({ page }) => {
+    test.slow(); // It loads the page twice.
     await typeText(page, "МОРЕ");
     await page.waitForTimeout(1200); // A change is written half a second later.
     await expect(page.locator("#keeping")).toHaveText("Kept on this device");
-    await page.reload();
+    let letIn = () => {};
+    const isHeld = new Promise<void>((resolve) => (letIn = resolve));
+    await page.route(/montserrat-latin-(?!ext)/, async (route) => { // The page can ask for it at any time.
+      await isHeld;
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "domcontentloaded" }); // The rest of the page would wait for that file.
     await expect(page.locator("#collage")).toBeVisible();
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
-    const latin = page.waitForResponse(/montserrat-latin-(?!ext)/);
     await page.locator("#panel-choice [value=text]").tap(); // Its buttons show each font.
-    await latin;
+    const hasLatin = () => page.evaluate(() => [...document.fonts].some(({ family, unicodeRange, status }) => family.includes("quilto-montserrat") && /^U\+0+-0*FF\b/i.test(unicodeRange) && status === "loaded"));
+    expect(await hasLatin()).toBe(false);
+    letIn();
+    await expect.poll(hasLatin).toBe(true);
     await page.waitForTimeout(500);
     await expect(page.locator(result)).toContainText("ready to share");
   });
@@ -1558,13 +1609,199 @@ test.describe("on a phone that can share files", () => {
     await answerWith(page, "too large");
     await prepare(page, "PNG");
     await page.locator("#share-saved").tap();
-    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
-    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#share-saved").filter({ hasText: "Save" }).tap()]);
-    expect((await openSaved(page, await readFile(await download.path()))).width).toBe(1620);
-    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it instead.");
+    await saveInstead(page);
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work, but it is in Downloads.");
     await expect(page.locator("#share-saved")).toBeHidden();
+  });
+
+  test("a smaller size is only advised if there is one", async ({ page }) => {
+    await answerWith(page, "too large");
+    const shareAtFullQuality = async () => {
+      await page.getByRole("button", { name: "Export" }).tap();
+      await page.getByRole("radio", { name: "Full quality" }).tap();
+      await page.getByRole("dialog").getByRole("button", { name: "Share", exact: true }).tap();
+      await page.locator("#share-saved").tap();
+    };
+    await shareAtFullQuality();
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
+    await page.locator("#dismiss-saving-result").tap();
+
+    // This one has no more pixels than are sent in messages, so full quality is the smallest.
+    await page.getByRole("radio", { name: "Settings" }).tap();
+    await page.locator("details").filter({ hasText: "To share" }).locator("summary").tap();
+    await page.getByRole("radio", { name: "Post 4:5" }).tap();
+    await shareAtFullQuality();
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it instead.");
+  });
+
+  test("a picture that the browser refuses once it is finished can be saved from its message", async ({ page }) => {
+    await page.evaluate(() => {
+      const { canShare } = navigator;
+      navigator.canShare = (shown) => canShare.call(navigator, shown) && shown!.files!.every(({ size }) => size <= 1000);
+    });
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it instead.");
+    await expect(page.locator("#share-saved")).toBeHidden();
+    await saveInstead(page);
+    await expect(page.locator("#share-saved")).toBeHidden();
+    expect(await sheets(page)).toBe(0);
+  });
+
+  const unanswered = "If it wasn’t shared, share it again or save it.";
+  const SECOND_LOOK_MS = 2500;
+
+  test("when the phone never says how sharing went, Share asks first, and then it can be shared again or saved", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await shareWithoutAnswer(page);
+    await page.locator("#share-saved").tap(); // By accident, in the same moment.
+    await expect(page.locator(result)).toContainText("ready to share");
+    await page.waitForTimeout(SECOND_LOOK_MS);
+    await page.locator("#share-saved").dblclick(); // The second one is on what is there by then.
+    await expect(page.locator(result)).toContainText(unanswered);
+    expect(await sheets(page)).toBe(1);
+    expect(await page.locator("#saving-result-text").evaluate((text) => text.scrollHeight - text.clientHeight)).toBe(0);
+    for (const name of ["Share again", "Save", "Dismiss"]) await expect(page.locator(result).getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await saveInstead(page);
+
+    // Also of a saved one.
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText("It is in Downloads. If it wasn’t shared, share it again.");
+    await expect(page.locator("#save-instead")).toBeHidden();
+    await page.waitForTimeout(SECOND_LOOK_MS);
+    await answerWith(page, "shared");
+    await page.locator("#share-saved").tap();
+    await expect(page.locator("#status")).toHaveText("Shared");
+    expect(await sheets(page)).toBe(2);
+    expect(await shared(page)).toHaveLength(1);
+  });
+
+  test("a picture made after a sheet that never answered is shared at once, and its message goes", async ({ page }) => {
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
+    await withClock(page);
+    await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+    await shareWithoutAnswer(page);
+    await removePhoto(page);
+    await expect(page.locator(result)).toContainText(outdated);
+    await exportPicture(page, "PNG", "Quick share");
+    await page.clock.runFor(14_000);
+    await expect(page.locator(result)).toBeHidden();
+    await answerWith(page, "shared");
+    await prepare(page, "PNG");
+    await expectSharedAsNow(page);
+  });
+
+  test("an answer that comes late counts: shared, or closed and ready again", async ({ page }) => {
+    await shareWithoutAnswer(page);
+    await page.waitForTimeout(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText(unanswered);
+    await page.waitForTimeout(SECOND_LOOK_MS);
+    await answerWith(page, "busy"); // The first sheet is still open.
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it");
+    await answerLate(page, false);
+    await expect(page.locator(result)).toContainText("Your picture is ready to share");
+    await expect(page.locator("#save-instead")).toBeHidden();
+
+    await answerWith(page, "never");
+    await page.locator("#share-saved").tap();
+    await page.waitForTimeout(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText(unanswered);
+    await answerLate(page, true);
+    await expect(page.locator(result)).toBeHidden();
+    await expect(page.locator("#status")).toHaveText("Shared");
+    expect(await sheets(page)).toBe(2);
+  });
+
+  test("a browser that still waits for its first sheet refuses every other, and the picture can be saved", async ({ page }) => {
+    await shareWithoutAnswer(page);
+    await removePhoto(page);
+    await answerWith(page, "busy");
+    await again(page).tap();
+    await expect(page.locator(result)).toContainText("ready to share");
+    await page.locator("#share-saved").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it");
+    await expect(page.locator("#save-instead")).toBeFocused();
+    await saveInstead(page);
+  });
+
+  /** A place that takes a while: the picture is there once `finishSaving` runs. */
+  const saveSlowly = async (page: Page) => {
+    await page.evaluate(() => {
+      const saved: { finish?: (folder: string | undefined) => void; times: number } = Object.assign(window, { times: 0 });
+      window.saveFile = () => (saved.times++, new Promise<string | undefined>((resolve) => (saved.finish = resolve)));
+    });
+    await page.locator("#save-instead").tap();
+  };
+  const finishSaving = (page: Page, folder?: string) => page.evaluate((folder) => (window as unknown as { finish(folder?: string): void }).finish(folder), folder);
+  const askedAfterShare = async (page: Page) => {
+    await shareWithoutAnswer(page);
+    await page.waitForTimeout(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText(unanswered);
+  };
+
+  test("a picture saved while the first sheet is closed is said to be saved, and Save asks once for a place", async ({ page }) => {
+    await askedAfterShare(page);
+    await saveSlowly(page);
+    await page.locator("#save-instead").tap(); // By accident.
+    expect(await page.evaluate(() => (window as unknown as { times: number }).times)).toBe(1);
+    await answerLate(page, false);
+    await expect(page.locator(result)).toContainText("ready to share");
+    await finishSaving(page, "Trips");
+    await expect(page.locator(result)).toContainText("Your picture is now in Trips");
+  });
+
+  test("a picture saved while it is shared is said to be saved, and can be shared again", async ({ page }) => {
+    await askedAfterShare(page);
+    await saveSlowly(page);
+    await answerLate(page, true);
+    await expect(page.locator("#status")).toHaveText("Shared");
+    await expect(page.locator(result)).toBeHidden();
+    await finishSaving(page, "Holidays");
+    await expect(page.locator(result)).toContainText("Your picture is now in Holidays");
+    await answerWith(page, "shared");
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toBeHidden();
+    expect((await openSaved(page, Buffer.from((await shared(page))[0]!.base64, "base64"))).width).toBe(1620);
+  });
+
+  test("a picture saved while the collage changes is said to be saved", async ({ page }) => {
+    await askedAfterShare(page);
+    await saveSlowly(page);
+    await removePhoto(page);
+    await expect(page.locator(result)).toContainText(outdated);
+    await finishSaving(page, "Trips");
+    await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
+  });
+
+  test("a message stays while the sheet that was opened after the question can still answer", async ({ page }) => {
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
+    await withClock(page);
+    await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+    await exportPicture(page, "PNG", "Quick share");
+    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
+    await answerWith(page, "never");
+    await page.locator("#share-saved").tap();
+    await page.clock.runFor(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText("share it again");
+    await page.clock.runFor(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    expect(await sheets(page)).toBe(2);
+    await page.locator("#collage").focus();
+    await page.mouse.move(1, 1); // A message under the pointer stays anyway.
+    await page.clock.runFor(100_000);
+    await expect(page.locator(result)).toBeVisible();
+    expect(await storedPictures(page)).toBe(1);
+    await answerLate(page, true);
+    await expect(page.locator("#status")).toHaveText("Shared");
+    await expect(page.locator(result)).toBeHidden();
   });
 
   test("the file stays while it can be shared, and goes a minute later", async ({ page }) => {

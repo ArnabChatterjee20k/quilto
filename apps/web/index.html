@@ -32,6 +32,7 @@
             <ui-segmented-control-item value="png"><strong>PNG</strong><span class="note">Sharpest, larger file</span></ui-segmented-control-item>
             <ui-segmented-control-item value="jpeg"><strong>JPEG</strong><span class="note">Smaller, easy to share</span></ui-segmented-control-item>
           </ui-segmented-control>
+          <p id="jpeg-note" aria-live="polite"></p>
           <ui-segmented-control id="export-scale" aria-label="Picture size" orientation="vertical" default-value="full-quality">
             <ui-segmented-control-item value="quick-share"><span></span><span class="note"></span></ui-segmented-control-item>
             <ui-segmented-control-item value="smaller-print"><span></span><span class="note"></span></ui-segmented-control-item>
@@ -204,7 +205,7 @@
       </section>
 
       <section id="empty">
-        <div id="sample-photos" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="sample-photos" aria-hidden="true"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <div>
           <h1>Add your photos</h1>
           <p>One photo or a thousand. They never leave your device, and your collage is still here next time.</p>
@@ -236,6 +237,12 @@
         <button type="button" id="dismiss-skipped" class="quiet accent">Dismiss</button>
       </div>
 
+      <div id="new-version" class="message" hidden>
+        <span>There is a new version of Quilto. Load the page again, or some things won’t work.</span>
+        <button type="button" id="load-again" class="quiet accent">Load again</button>
+        <button type="button" id="dismiss-new-version" class="quiet">Dismiss</button>
+      </div>
+
       <div id="without-room" class="message" hidden>
         <span></span>
         <button type="button" class="quiet accent">Dismiss</button>
@@ -251,6 +258,7 @@
         <button type="button" id="dismiss-added-twice" class="quiet accent">Dismiss</button>
       </div>
 
+      <p id="folder-note" hidden></p>
       <p id="mosaic-note" hidden>Making the photomosaic…</p>
 
       <div id="removed" class="message" hidden>
@@ -295,6 +303,7 @@
           <summary>Show file names</summary>
           <ul></ul>
         </details>
+        <button type="button" id="save-instead" class="quiet accent" hidden>Save</button>
         <button type="button" id="share-saved" class="quiet accent" hidden>Share</button>
         <button type="button" id="remake-picture" class="quiet accent" aria-label="Make the picture again" hidden>Make <span class="more">the picture </span>again</button>
         <button type="button" id="dismiss-saving-result" class="quiet accent">Dismiss</button>
@@ -921,6 +930,7 @@
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
+            <p id="small-text-note" class="note" hidden>Drawn very small, because there is little room beside the photos. Use fewer lines or put it on the photos.</p>
             <div class="swatch-group">
               <h2>Behind the text</h2>
               <ui-segmented-control id="text-backing" class="tabs" aria-label="Behind the text" default-value="box">
