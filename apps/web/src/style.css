@@ -1970,6 +1970,17 @@ aside > details > summary:focus-visible {
   color: var(--quiet);
 }
 
+/* One line, and still as high as a finger needs. */
+#cut-by-shape:not([hidden]) {
+  display: flex;
+  align-items: center;
+  margin: -10px 0;
+}
+
+#cut-by-shape button {
+  padding: 0 8px;
+}
+
 /* One is over the other, so nothing moves under a click that takes the focus from the collage. */
 #freeform-hints {
   display: grid;
