@@ -50,21 +50,23 @@ const MOST_MOVED = 0.1;
 export type Swap = readonly [photoId: string, otherId: string];
 
 /**
- * Swaps, one after the other, after which more photos show everybody. None if there are no such swaps. `staying` are the photos that must not move.
+ * Looks for swaps, one after the other, after which more photos show everybody. None if there are no such swaps. `staying` are the photos that must not move.
  * Layouts fit their cells a little to swapped photos, so `placedAfter` tells where all are after some swaps. It goes on as long as that helps and `hasTime`.
+ * It can be left alone for a while after each step.
  */
-export function swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<string>, placedAfter: (swaps: readonly Swap[]) => PhotosInPlaces, hasTime: () => boolean): readonly Swap[] {
+export function* swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<string>, placedAfter: (swaps: readonly Swap[]) => PhotosInPlaces, hasTime: () => boolean): Generator<void, readonly Swap[]> {
   let cut = photosCuttingFaces(before);
   let [swaps, now]: [readonly Swap[], PhotosInPlaces] = [[], before];
-  const goOnWith = (more: readonly Swap[]) => {
+  function* goOnWith(more: readonly Swap[]): Generator<void, boolean> {
     if (more.length === 0) return false;
+    yield;
     const next = [...swaps, ...more];
     const after = placedAfter(next);
     const stillCut = photosCuttingFaces(after);
     if (stillCut.length >= cut.length || !areStill(staying, before, after)) return false;
     [swaps, now, cut] = [next, after, stillCut];
     return true;
-  };
+  }
   // In a grid or among hexagons, all places are alike.
   const isUneven = before.ids.some((_, i) => [2, 3].some((side) => Math.abs(before.placements[i * 4 + side]! - before.placements[side]!) > 1));
   /** What the fitted cells still make possible: the swaps that suit the photos best come first. */
@@ -76,12 +78,22 @@ export function swapsToShowFaces(before: PhotosInPlaces, staying: ReadonlySet<st
       .flatMap((from) => ids.flatMap((_, to) => (to !== from && canMove[to] ? [{ from, to, cost: misfit(from, to) + misfit(to, from) - misfit(from, from) - misfit(to, to) }] : [])));
     return pairs.sort((one, other) => one.cost - other.cost).map(({ from, to }) => [ids[from]!, ids[to]!]);
   };
-  const tryOneOf = (some: readonly Swap[]) => some.some((swap) => hasTime() && goOnWith([swap]));
+  function* tryOneOf(some: readonly Swap[]): Generator<void, boolean> {
+    for (const swap of some) if (hasTime() && (yield* goOnWith([swap]))) return true;
+    return false;
+  }
   for (let hasChanged = true; hasChanged && cut.length > 0 && hasTime();) {
     const inPlaces = swapsInPlaces(now, cut, staying);
-    hasChanged = goOnWith(inPlaces) || (inPlaces.length > 1 && tryOneOf(inPlaces)) || (isUneven && hasTime() && tryOneOf(otherSwaps()));
+    hasChanged = (yield* goOnWith(inPlaces)) || (inPlaces.length > 1 && (yield* tryOneOf(inPlaces))) || (isUneven && hasTime() && (yield* tryOneOf(otherSwaps())));
   }
   return swaps;
+}
+
+/** Goes through a search without a pause. */
+export function inOneGo<Found>(search: Generator<void, Found>): Found {
+  let step = search.next();
+  while (!step.done) step = search.next();
+  return step.value;
 }
 
 /** Whether these photos are where they were, but for a little. */
