@@ -202,7 +202,10 @@ test("leaving asks while a photo is still being replaced", async ({ page }) => {
   await page.addInitScript(() => {
     const { postMessage } = Worker.prototype;
     const held: (() => void)[] = [];
-    Object.assign(window, { goOn: () => held.splice(0).forEach((send) => send()) });
+    Object.assign(window, { goOn: () => {
+      delete (window as { holdsPhotos?: true }).holdsPhotos; // What is only sent now goes too.
+      for (const send of held.splice(0)) send();
+    } });
     Worker.prototype.postMessage = function (this: Worker, ...input: [unknown]) {
       if ("holdsPhotos" in window && (input[0] as { file?: File }).file) held.push(() => postMessage.apply(this, input));
       else postMessage.apply(this, input);
@@ -221,6 +224,15 @@ test("leaving asks while a photo is still being replaced", async ({ page }) => {
   await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
   await expect(page.locator("#status")).toHaveText("Photo replaced");
   await expect.poll(() => asks(page), { timeout: 15_000 }).toBe(false);
+
+  await page.evaluate(() => Object.assign(window, { holdsPhotos: true }));
+  const next = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace with another photo" }).click();
+  await (await next).setFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") });
+  await expect.poll(() => asks(page)).toBe(true);
+  await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+  await expect(page.locator("#skipped-summary")).toContainText("couldn’t be opened");
+  await expect.poll(() => asks(page)).toBe(false);
 });
 
 test("a file that can't be opened while the storage doesn't answer never costs the last collage", async ({ page }) => {
