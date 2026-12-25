@@ -9,15 +9,16 @@ const thumbnail = (photoId: string) => ({ photoId, file });
 const sharper = (photoId: string, request: number) => ({ photoId, file, copy: { photoId, request } as SharperCopy });
 
 /** What the workers were asked for and have not answered, oldest first. */
-let decoding: { name: string; answer(sample?: Thumbnail): void; sendSmallCopy(sample: Thumbnail): void; fail(): void; crash(): void }[];
+let decoding: { name: string; kept: PhotoRequest["kept"]; answer(sample?: Thumbnail): void; sendSmallCopy(sample: Thumbnail): void; fail(): void; crash(): void }[];
 let leavingPage: EventTarget;
 
 class FakeWorker {
   onmessage?: (event: { data: DecodedPhoto | SmallCopy }) => void;
   onerror?: () => void;
   terminate() {}
-  postMessage({ photoId, copy }: PhotoRequest) {
+  postMessage({ photoId, copy, kept }: PhotoRequest) {
     const entry = {
+      kept,
       name: copy ? `copy ${copy.request}` : photoId,
       answer: (sample?: Thumbnail) => (remove(), this.onmessage!({ data: { photoId, bitmap: {} as ImageBitmap, width: 1, height: 1, ...(sample && { sample }) } })),
       sendSmallCopy: (sample: Thumbnail) => this.onmessage!({ data: { photoId, small: new Uint8Array(1), width: 1, height: 1, sample, facePicture: undefined, wasKept: false } }),
@@ -176,6 +177,30 @@ test("a photo whose small copy from an earlier import came before its thumbnail 
     worker!.answer(sample);
     vi.advanceTimersByTime(60_000);
     expect(small).toEqual([true]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a photo that is read again after a refused read gets the small copy and the faces of its earlier import", async () => {
+  vi.useFakeTimers();
+  try {
+    let isRefused = true;
+    const read = async () => { if (isRefused) throw new DOMException("The I/O read operation failed.", "NotReadableError"); };
+    vi.stubGlobal("Blob", class { arrayBuffer = read; });
+    const kept = { small: new Uint8Array(1), width: 1, height: 1, faces: [{ x: 0, y: 0, width: 1, height: 1 }] };
+    const decoded: boolean[] = [];
+    createPhotoDecoder(() => {}, () => read().then(() => kept)).makeThumbnails([thumbnail("a")], ({ bitmap }) => decoded.push(bitmap !== null));
+    await settle();
+    expect(decoding[0]!.kept).toBeUndefined();
+    decoding[0]!.fail();
+    await settle();
+    expect(names()).toEqual([]);
+    isRefused = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(decoding[0]!.kept).toBe(kept);
+    decoding[0]!.answer();
+    expect(decoded).toEqual([true]);
   } finally {
     vi.useRealTimers();
   }
