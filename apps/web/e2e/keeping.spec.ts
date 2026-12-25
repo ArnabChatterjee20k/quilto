@@ -2873,27 +2873,6 @@ for (const areGone of [false, true]) test(`files that are added while their phot
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
   await kept(page);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 4 });
-  await page.waitForTimeout(3000);
-  console.log("LOOK diff", await page.evaluate(async (files) => {
-    const [a, b] = await Promise.all(files.map(async (file) => {
-      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob());
-      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
-      context.drawImage(bitmap, 0, 0);
-      return context.getImageData(0, 0, bitmap.width, bitmap.height);
-    }));
-    const { width, height } = a!;
-    const cells = new Map<string, number>();
-    const examples: string[] = [];
-    let [left, top, right, bottom] = [1e9, 1e9, 0, 0];
-    for (let i = 0; i < a!.data.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a!.data[i + c]! - b!.data[i + c]!) > 40)) {
-      const x = (i / 4) % width, y = Math.floor(i / 4 / width);
-      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
-      const cell = `${Math.floor(x / 50) * 50},${Math.floor(y / 50) * 50}`;
-      cells.set(cell, (cells.get(cell) ?? 0) + 1);
-      if (examples.length < 12 && cells.get(cell) === 5) examples.push(`${x},${y}: ${[...a!.data.slice(i, i + 3)]} > ${[...b!.data.slice(i, i + 3)]}`);
-    }
-    return JSON.stringify({ width, height, box: [left, top, right, bottom], cells: [...cells], examples });
-  }, [before, await screenshotOf(page)].map((picture) => picture.toString("base64"))));
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   await page.unroute(/keeping-worker/);
   await page.reload();
