@@ -696,18 +696,24 @@ const checks: Record<string, () => Promise<void>> = {
   },
 
   async "a large copy comes in parts, and the photo looks as before until all are in"() {
-    for (const opacity of [1, 0.5]) {
-      const { stage, originalOf } = await openFitted([smoothOriginal(4032, 3024, opacity)], 1, 1);
+    for (const isSeeThrough of [false, true]) {
+      const photo = detailedOriginal(4032, 3024, 40);
+      if (isSeeThrough) photo.getContext("2d")!.clearRect(1000, 1000, 200, 100);
+      const { stage, originalOf } = await openFitted([photo], 1, 1);
       const { renderer } = stage;
       await sharpen(stage, originalOf);
-      renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      renderer.setView({ scale: 1, offsetX: -900, offsetY: -700 });
       const [copy] = renderer.updateSharperCopies();
       if (!copy || copy.copyWidth <= 2048) throw new Error(`a copy ${copy?.copyWidth} pixels wide, not a large one`);
       const bitmap = copyOf(originalOf(copy.photoId), copy);
       const [before, { textureBytes }] = [stage.pixels(), renderer.stats];
       const uploaded: number[] = [];
       const { texSubImage2D } = stage.gl;
-      stage.gl.texSubImage2D = (...args: unknown[]) => (uploaded.push(Number(args[4]) * Number(args[5])), (texSubImage2D as (...args: unknown[]) => void).apply(stage.gl, args));
+      stage.gl.texSubImage2D = (...args: unknown[]) => {
+        const { width, height } = args.length === 9 ? { width: Number(args[4]), height: Number(args[5]) } : (args.at(-1) as ImageData);
+        uploaded.push(width * height);
+        (texSubImage2D as (...args: unknown[]) => void).apply(stage.gl, args);
+      };
       for (let calls = 1; renderer.setSharperCopy(copy, bitmap); calls++) {
         if (calls % 4 === 1) expectSame(stage.pixels(), before);
         if (calls === 2) renderer.updateSharperCopies(); // The same goes on after the view moved a little.
@@ -716,11 +722,19 @@ const checks: Record<string, () => Promise<void>> = {
       if (Math.max(...uploaded) > 2 ** 20) throw new Error(`a part has ${Math.max(...uploaded)} pixels`);
       expectEqual(uploaded.reduce((sum, pixels) => sum + pixels, 0), copy.copyWidth * copy.copyHeight, "pixels uploaded");
       expectEqual(renderer.stats.textureBytes, textureBytes, "texture bytes once all are in");
-      const after = stage.pixels();
-      const worst = after.reduce((most, value, i) => Math.max(most, Math.abs(value - before[i]!)), 0);
-      if (worst > 6) throw new Error(`the copy changed a pixel by ${worst} at opacity ${opacity}`);
-      if (worst === 0) throw new Error("nothing got sharper");
       expectEqual(renderer.updateSharperCopies().length, 0, "copies asked for after it");
+      const { width, height } = stage.element;
+      const expected = new OffscreenCanvas(width, height).getContext("2d")!;
+      expected.fillStyle = "white";
+      expected.fillRect(0, 0, width, height);
+      expected.imageSmoothingQuality = "high";
+      // Between margins of 24, as wide as all of the photo.
+      const scale = (4000 - 48) / photo.width;
+      expected.drawImage(photo, 24 - 900, 24 - 700 - (photo.height * scale - (3000 - 48)) / 3, photo.width * scale, photo.height * scale);
+      const wanted = expected.getImageData(0, 0, width, height).data;
+      const [was, is] = [meanDifference(before, wanted), meanDifference(stage.pixels(), wanted)];
+      sharpness.push(`large copy ${copy.copyWidth} x ${copy.copyHeight} : ${was.toFixed(2)} -> ${is.toFixed(2)}`);
+      if (is > was / 4) throw new Error(`the copy differs by ${is.toFixed(2)}, and before it was ${was.toFixed(2)}`);
     }
   },
 
@@ -1612,6 +1626,7 @@ async function measureCopies(): Promise<Record<string, string>> {
         const partAt = performance.now();
         isMore = stage.renderer.setSharperCopy(copy!, bitmap);
         longest = Math.max(longest, performance.now() - partAt);
+        if (size > 1024) times[`steps ${size}${id}`] = `${times[`steps ${size}${id}`] ?? ""} ${(performance.now() - partAt).toFixed(0)}`;
         if (isMore) await new Promise(requestAnimationFrame);
       }
       stage.pixels();
