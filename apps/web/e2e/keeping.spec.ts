@@ -1783,10 +1783,17 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
     const names = page.locator("aside > details > summary");
-    const openAll = () => names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
+    const openAll = async () => {
+      await names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
+      await nextFrame(page); // Only then a section shows what is in it.
+    };
     await openAll();
     await page.getByRole("radio", { name: background, exact: true }).click();
-    if (pick) await page.locator("#background-choices").getByRole("radio", { name: pick }).first().click({ force: true });
+    if (pick) {
+      const choice = page.locator("#background-choices").getByRole("radio", { name: pick }).first();
+      await choice.dispatchEvent("click"); // The choices can still move, and a click in their old place would miss it.
+      await expect(choice).toBeChecked();
+    }
     else if (background !== "Color") await page.locator("#background-choices label").first().click();
     if (layout !== "Photomosaic") { // Its photos are too small for one.
       await page.locator("#frame").getByRole("radio", { name: "Border" }).click(); // Only a frame has a width.
