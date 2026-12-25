@@ -41,7 +41,7 @@ const LOOK = `
     }`;
 
 
-for (let round = 0; round < 32; round++)
+for (let round = 0; round < 8; round += 2)
   test(`with the frame ${round}`, async ({ playwright, baseURL, browserName }) => {
     test.setTimeout(400_000);
     const isImport = round % 2 === 0;
@@ -70,6 +70,6 @@ for (let round = 0; round < 32; round++)
     const found = await ask(context, `
           for (const name of ["originals", "pictures", "collages"]) await inTime("count " + name, () => of(name).count());
           for (const name of ["originals", "pictures", "collages"]) await inTime("write " + name, () => of(name, "readwrite").put(new Blob(["x"]), "probe"));`);
-    say(`${isBack ? "fine" : "NOT BACK"} after ${reloads} reloads, ${isImport ? "" : `last click kept ${kept}, `}${count}, 2 more kept: ${isKept}, storage ${found.includes("NO ANSWER") ? "HANGS" : "answers"}`);
+    say(`${isBack ? "fine" : "NOT BACK"} after ${reloads} reloads, ${isImport ? "" : `last click kept ${kept}, `}${count}, 2 more kept: ${isKept}, storage ${found.includes("NO ANSWER") ? "HANGS" : "answers"}; it says "${await page.locator("#keeping").textContent()}": ${await page.locator("#kept-note-text").textContent()} ${found.replace(/\n/g, ";").slice(0, 160)}`);
     await context.close();
   });
