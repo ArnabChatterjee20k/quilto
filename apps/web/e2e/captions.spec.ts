@@ -37,6 +37,23 @@ test("a caption stays on its photo through a reload, Shuffle, other layouts and 
   await expectOnPhoto(page, colors[2]!);
 });
 
+test("the heading of the texts counts the captions too", async ({ page }) => {
+  const heading = page.locator("#text-summary");
+  await expect(heading).toHaveText("None");
+  await openWithCaption(page, 2, "Grandma");
+  await expect(heading).toHaveText("1 caption");
+  await page.getByRole("button", { name: "Next photo" }).click();
+  await page.keyboard.type("Uncle Rob");
+  await expect(heading).toHaveText("2 captions");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Our summer");
+  await expect(heading).toHaveText("1 text, 2 captions");
+  await page.locator("#undo").click();
+  await expect(heading).toHaveText("2 captions");
+});
+
 test("a photomosaic shows none, says so, and leaves them to the other layouts", async ({ page }) => {
   test.slow();
   await openWithCaption(page, 2, "Grandma");
