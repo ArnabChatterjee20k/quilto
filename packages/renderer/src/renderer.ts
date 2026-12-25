@@ -92,8 +92,11 @@ export interface Renderer {
    * OffscreenCanvas in ordinary memory with high smoothing quality, and handing that over: cropping and shrinking in one
    * createImageBitmap call skips pixels in Chromium. The caller still owns the bitmap and closes it. Ignored unless it is
    * the latest request for its photo and not done yet. Draw afterwards.
+   *
+   * All of a large one at once would hold up the page. Returns whether there is more of it: call it again with the same,
+   * in the next frame. Until all is in, the photo looks as before.
    */
-  setSharperCopy(copy: SharperCopy, bitmap: ImageBitmap): void;
+  setSharperCopy(copy: SharperCopy, bitmap: ImageBitmap): boolean;
   /** CSS size and device pixel ratio of the canvas element. */
   resize(width: number, height: number, pixelRatio: number): void;
   /**
@@ -177,6 +180,8 @@ const FLOATS_PER_ADJUSTMENT = 5;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
+/** Pixels of a sharper copy uploaded in one go: 4 MB. */
+const LARGEST_PART = 2 ** 20;
 /** The photo shader may use 16 units, but every WebGL2 device has 32 for different shaders. */
 const BACKGROUND_UNIT = SHARPER_UNIT + 1;
 /** In CSS pixels. */
@@ -267,6 +272,8 @@ export function createRenderer(
   /** How often the graphics were given something to do that takes them a while. */
   let askedCount = 0;
   let sharper: SharperTexture | undefined;
+  /** The large copy whose parts are being uploaded, in a texture of its own. */
+  let incoming: { readonly request: number; readonly texture: WebGLTexture; readonly width: number; readonly height: number; rowsIn: number; lastPart: WebGLSync } | undefined;
   let hasRoomForSharper = true;
 
   /** The photo is gone or looks different now. */
@@ -280,6 +287,7 @@ export function createRenderer(
     sharperCopies.clear();
     requestedCopies.clear();
     sharperSides = new Map();
+    releaseIncoming();
     if (!sharper) return;
     gl!.deleteTexture(sharper.texture);
     gl!.deleteFramebuffer(sharper.from);
@@ -299,6 +307,63 @@ export function createRenderer(
       return undefined;
     }
     return { texture, from: gl!.createFramebuffer(), to: gl!.createFramebuffer() };
+  }
+
+  /** Tells when the graphics have done all that they were asked for so far. */
+  function fence(): WebGLSync {
+    const sync = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+    gl!.flush();
+    return sync;
+  }
+
+  function releaseIncoming(): void {
+    if (!incoming) return;
+    gl!.deleteTexture(incoming.texture);
+    gl!.deleteSync(incoming.lastPart);
+    incoming = undefined;
+  }
+
+  /**
+   * Uploads the next rows of a large copy once the graphics are done with the ones before, which it never waits for.
+   * Returns whether all are in, or undefined when there is no memory for a second texture.
+   */
+  function uploadPart({ request }: SharperCopy, bitmap: ImageBitmap, mayBeSeeThrough: boolean): boolean | undefined {
+    const { width, height } = bitmap;
+    if (incoming?.request !== request) {
+      releaseIncoming();
+      const texture = gl!.createTexture();
+      gl!.activeTexture(gl!.TEXTURE0 + SHARPER_UNIT);
+      gl!.bindTexture(gl!.TEXTURE_2D, texture);
+      gl!.texStorage2D(gl!.TEXTURE_2D, 1, gl!.RGBA8, width, height);
+      incoming = { request, texture, width, height, rowsIn: 0, lastPart: fence() };
+    } else {
+      if (gl!.clientWaitSync(incoming.lastPart, 0, 0) === gl!.TIMEOUT_EXPIRED) return false;
+      if (incoming.rowsIn === height) return true;
+      if (incoming.rowsIn === 0 && gl!.getError() === gl!.OUT_OF_MEMORY) {
+        releaseIncoming();
+        return undefined;
+      }
+      gl!.activeTexture(gl!.TEXTURE0 + SHARPER_UNIT);
+      gl!.bindTexture(gl!.TEXTURE_2D, incoming.texture);
+      const rows = Math.min(Math.floor(LARGEST_PART / width), height - incoming.rowsIn);
+      uploadBitmap(bitmap, mayBeSeeThrough, 0, incoming.rowsIn, { top: incoming.rowsIn, rows });
+      incoming.rowsIn += rows;
+      gl!.deleteSync(incoming.lastPart);
+      incoming.lastPart = fence();
+    }
+    gl!.bindTexture(gl!.TEXTURE_2D, sharper!.texture);
+    return false;
+  }
+
+  function moveIncomingTo({ x, y }: Square): void {
+    const { texture, width, height } = incoming!;
+    gl!.disable(gl!.SCISSOR_TEST);
+    for (const [target, framebuffer, from] of [[gl!.READ_FRAMEBUFFER, sharper!.from, texture], [gl!.DRAW_FRAMEBUFFER, sharper!.to, sharper!.texture]] as const) {
+      gl!.bindFramebuffer(target, framebuffer);
+      gl!.framebufferTexture2D(target, gl!.COLOR_ATTACHMENT0, gl!.TEXTURE_2D, from, 0);
+    }
+    gl!.blitFramebuffer(0, 0, width, height, x, y, x + width, y + height, gl!.COLOR_BUFFER_BIT, gl!.NEAREST);
+    releaseIncoming();
   }
 
   /** Copies a square's pixels from one mipmap level to another, averaging when the target is smaller. */
@@ -662,8 +727,7 @@ export function createRenderer(
 
   /** Waits until the graphics have done everything so far, without holding up the page. False when the context was lost. */
   async function finished(): Promise<boolean> {
-    const done = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
-    gl!.flush();
+    const done = fence();
     // It isn't known any more once the context was lost, even if it has come back.
     while (gl!.isSync(done) && gl!.clientWaitSync(done, 0, 0) === gl!.TIMEOUT_EXPIRED) await pause();
     if (!gl!.isSync(done)) return false;
@@ -822,7 +886,7 @@ export function createRenderer(
     chunks = [];
     isFull = false;
     thumbnails.clear();
-    sharper = undefined;
+    sharper = incoming = undefined;
     hasRoomForSharper = true;
     releaseSharperTexture();
     placementsChanged = cropsChanged = true;
@@ -934,6 +998,7 @@ export function createRenderer(
         const isGoodEnough = earlier && squareFor(earlier) <= side && isSharpEnough(earlier, photo, side);
         requestedCopies.set(photoId, isGoodEnough ? earlier : copyToMake(++requestCount, photoId, photo, side));
       }
+      if (![...requestedCopies.values()].some(({ request }) => request === incoming?.request)) releaseIncoming();
       return [...requestedCopies.values()]
         .sort((a, b) => b.copyWidth * b.copyHeight - a.copyWidth * a.copyHeight);
     },
@@ -943,11 +1008,17 @@ export function createRenderer(
     setSharperCopy(copy, bitmap) {
       askedCount++;
       const { photoId, copyWidth, copyHeight } = copy;
-      if (disposed || gl.isContextLost()) return;
+      if (disposed || gl.isContextLost()) return false;
       if (bitmap.width !== copyWidth || bitmap.height !== copyHeight) {
         throw new Error(`The sharper copy is ${bitmap.width} x ${bitmap.height}, expected ${copyWidth} x ${copyHeight}`);
       }
-      if (!sharper || requestedCopies.get(photoId)?.request !== copy.request) return;
+      if (!sharper || requestedCopies.get(photoId)?.request !== copy.request) {
+        if (incoming?.request === copy.request) releaseIncoming();
+        return false;
+      }
+      const mayBeSeeThrough = thumbnails.get(photoId)?.isSeeThrough ?? true;
+      const isAllIn = copyWidth * copyHeight > LARGEST_PART ? uploadPart(copy, bitmap, mayBeSeeThrough) : undefined;
+      if (isAllIn === false) return true;
       requestedCopies.delete(photoId);
       const side = squareFor(copy);
       const place = placeInTexture(side, sharperTextureSize, sharperCopies.values(), ({ copy: other, side: otherSide }) => {
@@ -955,15 +1026,20 @@ export function createRenderer(
         if (other.photoId === photoId || !sharperSides.has(other.photoId)) return 1;
         return otherSide < side ? otherSide ** 2 : Infinity;
       });
-      if (!place) return;
+      if (!place) {
+        if (isAllIn) releaseIncoming();
+        return false;
+      }
       for (const { copy: other } of place.inTheWay) sharperCopies.delete(other.photoId);
       const square = { x: place.x, y: place.y, side };
       gl.activeTexture(gl.TEXTURE0 + SHARPER_UNIT);
-      uploadBitmap(bitmap, thumbnails.get(photoId)?.isSeeThrough ?? true, square.x, square.y);
+      if (isAllIn) moveIncomingTo(square);
+      else uploadBitmap(bitmap, mayBeSeeThrough, square.x, square.y);
       makeSharperMipmaps(sharper, square, copyWidth, copyHeight);
       sharperCopies.set(photoId, { copy, ...square });
       cropsChanged = true;
       isUpToDate = false;
+      return false;
     },
 
     resize(width, height, nextPixelRatio) {
@@ -1002,7 +1078,8 @@ export function createRenderer(
         drawCalls,
         thumbnailCount: thumbnails.size,
         sharperCopyCount: sharperCopies.size,
-        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0),
+        textureBytes: chunkLayers().reduce((total, layers) => total + layers * LAYER_BYTES, 0) + backgroundDrawing.textureBytes + (sharper ? sharperBytes(sharperTextureSize) : 0)
+          + (incoming ? incoming.width * incoming.height * 4 : 0),
         drawMs,
         gpuName,
       };

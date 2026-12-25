@@ -1,5 +1,5 @@
 import type { Collage } from "@quilto/engine";
-import { createRenderer, type Renderer } from "../../src/index.ts";
+import { createRenderer, type Renderer, type SharperCopy } from "../../src/index.ts";
 
 export type Color = readonly [number, number, number, number];
 export const RED: Color = [255, 0, 0, 255];
@@ -40,6 +40,11 @@ export interface Stage {
   set(photoId: string, bitmap: Promise<ImageBitmap>, photoSize?: { width: number; height: number }): Promise<boolean>;
   /** Draws and returns every pixel, top row first, premultiplied. */
   pixels(): Uint8Array;
+}
+
+/** All parts of it. */
+export async function giveCopy(renderer: Renderer, copy: SharperCopy, bitmap: ImageBitmap): Promise<void> {
+  while (renderer.setSharperCopy(copy, bitmap)) await new Promise((resolve) => setTimeout(resolve));
 }
 
 let openRenderer: Renderer | undefined;
