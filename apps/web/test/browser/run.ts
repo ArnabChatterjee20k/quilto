@@ -21,6 +21,7 @@ try {
   ownWindow = QUILTO_BROWSER ? await kind.launchPersistentContext(profile) : undefined;
   const page = await (ownWindow ?? browser).newPage();
   const errors: string[] = [];
+  page.on("console", (m) => m.text().startsWith("yy") && console.log(m.text()));
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${server.resolvedUrls!.local[0]}test/browser/index.html`);
   await page.waitForFunction(() => "compareSaved" in window);
