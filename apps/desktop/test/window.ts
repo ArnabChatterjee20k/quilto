@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -52,14 +52,15 @@ let session = "";
 /** For when something goes wrong. */
 const seenPictures: string[] = [];
 const messages: string[] = [];
-/** The app ends a moment after its session. */
+/** The app ends a moment after its session. While it ends, it has no command line any more, but its driver still has it. */
 const hasEnded = () => until(async () => {
-  try {
-    execFileSync("pgrep", ["-f", `^${APP}`]);
-    return false;
-  } catch {
-    return true; // There is none.
+  for (const which of [["-f", `^${APP}`], ["-x", "-P", String(driver.pid), "quilto-desktop"]]) {
+    try {
+      execFileSync("pgrep", which);
+      return false;
+    } catch {} // There is none.
   }
+  return true;
 }, "the app before this one doesn't end");
 const open = async (...args: string[]) => {
   await hasEnded(); // Until then, a new one would only hand over to it.
@@ -406,7 +407,40 @@ try {
   // With graphics from before WebGL2, a message comes instead of the start screen.
   await endSession();
   session = "";
-  await new Promise((done) => setTimeout(done, 1000));
+  await hasEnded();
+
+  // The person closes the window and starts Quilto again at once, the last time with a file.
+  for (const name of await readdir(folder)) await rm(join(folder, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  const isOpen = () => titles().includes("Quilto");
+  const start = (...files: string[]) => spawn(APP, files, { cwd: outside, env: appEnvironment, stdio: "ignore" });
+  const running = () => {
+    try {
+      return execFileSync("pgrep", ["-f", `^${APP}`], { encoding: "utf8" }).trim().split("\n");
+    } catch {
+      return []; // There is none.
+    }
+  };
+  start();
+  await until(async () => isOpen(), "a start without the driver opens no window");
+  for (const [delay, ...files] of [[0], [0], [20], [100], [300], [0, basename(collageFile)]] as [number, ...string[]][]) {
+    await new Promise((done) => setTimeout(done, 3000)); // Until the page can answer.
+    const before = running();
+    closeTopmost("Quilto");
+    await new Promise((done) => setTimeout(done, delay));
+    start(...files);
+    await until(async () => isOpen() && !running().some((app) => before.includes(app)), `a start ${delay} ms after closing opens no window`);
+  }
+  const sizeOf = async () => (await Promise.all((await readdir(folder, { recursive: true })).map((name) => stat(join(folder, name)).then(({ size }) => size, () => 0)))).reduce((sum, size) => sum + size, 0);
+  const { size: collageSize } = await stat(collageFile);
+  await until(async () => (await sizeOf()) > collageSize, "a start with a file right after closing keeps nothing of it");
+  await new Promise((done) => setTimeout(done, 5000));
+  closeTopmost("Quilto");
+  await hasEnded();
+  await open();
+  await until(hasSix, "a file that was opened right after closing got lost");
+  await endSession();
+  session = "";
+  await hasEnded();
   driver.kill();
   port = await freePort();
   driver = startDriver({ MESA_GL_VERSION_OVERRIDE: "2.1", MESA_GLES_VERSION_OVERRIDE: "2.0" });
