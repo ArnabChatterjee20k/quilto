@@ -206,11 +206,11 @@ for (const button of document.querySelectorAll(".no-drawing button")) button.add
 const renderer = startRenderer();
 watchGraphics();
 const noteSmallCopy = createSmallCopiesNote(announce);
-const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, ...copy }) => {
+const decoder = createPhotoDecoder(({ photoId, facePicture, wasKept, small, ...size }) => {
   if (!library.has(photoId)) return;
   const file = library.fileOf(photoId);
-  keeping.addPicture(photoId, copy, file);
-  if (!wasKept) keepSmallCopy(file, copy, noteSmallCopy);
+  keeping.addPicture(photoId, { ...size, ...(small && { small }) }, file);
+  if (small && !wasKept) keepSmallCopy(file, { ...size, small }, noteSmallCopy);
   library.findFacesIn(photoId, facePicture ?? file);
 }, window.smallCopies && readSmallCopy);
 const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, () => {
@@ -579,7 +579,9 @@ const exporting = createExporting({
     return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
   },
   get smallCopyCount() {
-    return editing.choices.photoIds.filter((id) => isStandIn(library.fileOf(id))).length;
+    const { background, photoIds } = editing.choices;
+    const behind = background.kind === "photo" && photoIds.includes(background.photoId) ? undefined : backgroundPictures.originalOf(background)?.file;
+    return photoIds.filter((id) => isStandIn(library.fileOf(id))).length + (behind && isStandIn(behind) ? 1 : 0);
   },
   get graphicsStops() {
     return graphicsStops;
@@ -688,7 +690,11 @@ const dropTargets: DropTargets = {
 };
 listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
+  askBeforeLosing();
+  const [chosen] = await Promise.all([files, comeBack]).finally(() => {
+    choicesBeingRead--;
+    askBeforeLosing();
+  });
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
@@ -898,7 +904,8 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, places, pictures }: OpenedWithPictures): void {
+function showOpened({ choices, places, pictures, numbersUsed = 0 }: OpenedWithPictures): void {
+  for (const each of [library, backgroundPictures]) each.countFrom(numbersUsed);
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
@@ -1011,7 +1018,10 @@ function finishReplacing(): void {
     if (!library.hasThumbnail(newId)) continue;
     if (!textPanel.pauseTyping()) return;
     replacements.delete(newId);
-    if (!editing.choices.photoIds.includes(goneId)) continue; // Removed meanwhile.
+    if (!editing.choices.photoIds.includes(goneId)) { // Removed meanwhile.
+      askBeforeLosing();
+      continue;
+    }
     const shown = library.photosOf(editing.choices.photoIds).find(({ id }) => id === goneId); // It can still be on its way itself.
     const hadCaption = goneId in editing.choices.captions;
     editing.change("Replace photo", photoReplaced({ ...editing.choices, arrangement: freeform.kept }, goneId, newId, shown && shown.width / shown.height));
@@ -1784,8 +1794,9 @@ async function prepareToClose(): Promise<void> {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   noteWhatIsLost();
+  const isAdding = choicesBeingRead > 0 || replacements.size > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }

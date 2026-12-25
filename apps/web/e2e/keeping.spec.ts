@@ -1279,7 +1279,7 @@ test("a collage that was deleted before Quilto was closed is gone at the next st
 });
 
 test("two tabs keep a collage each, and neither opens or deletes the other's", async ({ page, context }) => {
-  test.slow();
+  test.setTimeout(120_000); // It opens nine pages.
   await choose(page, await photos(page, 2));
   await kept(page);
   const second = await openTab(context);
@@ -1295,7 +1295,9 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   // The list notices that a tab closes.
   await page.locator("#new-collage").click();
   const listed = page.locator("#kept-collages li:not(.coming)");
-  await expect(listed).toContainText(["Open in another tab", "2 photos"]);
+  // The page starts anew first. For one that another tab has, it also waits 3 seconds, in case that tab is just closing.
+  const starting = { timeout: 15_000 };
+  await expect(listed).toContainText(["Open in another tab", "2 photos"], starting);
   await leave(second);
   await expect(listed).toContainText(["4 photos", "2 photos"]);
 
@@ -1303,7 +1305,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   const third = await openTab(context);
   await expectPhotos(third, 4);
   await listed.first().locator(".kept-collage").click();
-  await expect(listed).toContainText(["Open in another tab", "2 photos"]);
+  await expect(listed).toContainText(["Open in another tab", "2 photos"], starting);
   await expect(page.locator("#collage")).toBeHidden();
   await expectPhotos(third, 4);
 
@@ -1312,12 +1314,13 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await listed.nth(1).locator(".kept-collage").click();
   await expectPhotos(page, 2);
   const fourth = await openTab(context);
-  await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"]);
+  await expect(fourth.locator("#kept-collages li")).toContainText(["4 photos", "Open in another tab"], starting);
   await expect(fourth.locator("#collage")).toBeHidden();
-  await fourth.close();
 
-  // The next visit gets the one that was open last, although the other one was changed later.
+  // The next visit gets the one that was open last, although the other one was changed later. A tab that is still closing would count as open.
   await page.close();
+  await expect.poll(() => fourth.evaluate(async () => (await navigator.locks.query()).held!.filter(({ name }) => name!.startsWith("quilto-collage-")).length)).toBe(1); // Its own.
+  await fourth.close();
   const later = await openTab(context);
   await expectPhotos(later, 2);
   await expect(later.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device. “New” leads to the others.");
@@ -1527,7 +1530,7 @@ test("New asks when photos couldn't be kept, or a picture is still being saved",
   await expect(dialog).toContainText("Your collage is still being saved as a file, and leaving stops that. Of 2 photos, only a small copy could be kept.");
   await dialog.getByRole("button", { name: "Leave anyway" }).click(); // The browser doesn't ask again, which would fail here.
   await page.locator("button.kept-collage").click();
-  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 2 photos was kept");
+  await expect(page.locator("#kept-note")).toContainText("Of 2 photos only small copies are here");
 
   await page.unroute(/keeping-worker/);
   await page.locator("#new-collage").click(); // Nothing more is lost now.
@@ -1656,7 +1659,7 @@ test("photos whose originals were not copied in time are shown and named", async
   await expectPhotos(page, 2);
   const note = page.locator("#kept-note");
   await expect(note).toContainText("1 photo couldn’t be brought back.");
-  await expect(note).toContainText("Only a small copy of 1 photo was kept");
+  await expect(note).toContainText("Of 1 photo only a small copy is here");
   await expect(note.locator("li")).toHaveText(["photo-1.jpg", "photo-0.jpg"]);
   await setSlider(page, "Space around the edge", 2);
   await page.waitForTimeout(9500);
@@ -1681,7 +1684,7 @@ test("adding the files again completes photos of which only a small copy was kep
   await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
   await page.reload();
   await expectPhotos(page, 4);
-  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 2 photos was kept: Quilto was closed too soon or ran out of room. Add the same files again to complete them.");
+  await expect(page.locator("#kept-note")).toContainText("Of 2 photos only small copies are here. Add the photos again to have them whole.");
   await startExport(page);
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Only a small copy of 2 photos was kept. Add the same files again, then export.");
   await expect(page.locator("#unreadable-names li")).toHaveText(["photo-0.jpg", "photo-1.jpg"]);
@@ -2003,10 +2006,10 @@ test("photos added while the storage didn't answer stay in this window when it f
 for (const [where, breakIt] of [
   ["the worker", (page: Page) => beforeKeepingWorker(page, `Blob.prototype.text = () => Promise.reject(new Error("no")); TextDecoder.prototype.decode = () => { throw new Error("no"); };`)],
   ["the page", (page: Page) => page.addInitScript(() => {
-    const { lastIndexOf } = String.prototype;
-    String.prototype.lastIndexOf = function (...args) {
-      if (String(this) === "photo-1") throw new Error("no");
-      return lastIndexOf.apply(this, args);
+    const { set } = Map.prototype;
+    Map.prototype.set = function (key, value) {
+      if (key === "photo-1") throw new Error("no");
+      return set.call(this, key, value);
     };
   })],
 ] as const)
@@ -2805,10 +2808,37 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await page.unroute(/keeping-worker/);
   await page.reload();
   await expectPhotos(page, 4);
-  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 2 photos was kept");
+  await expect(page.locator("#kept-note")).toContainText("Of 2 photos only small copies are here");
   await page.locator("#choose-photos").setInputFiles(paths);
   await expectPhotos(page, 4);
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+});
+
+test("files that are added while their photos can't be shown bring them back in their places", async ({ page }) => {
+  const files = await photos(page, 4);
+  const folder = test.info().outputPath("photos");
+  await writeFiles(files, folder);
+  const paths = files.map(({ name }) => join(folder, name));
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await kept(page);
+  const before = await screenshotOf(page);
+  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
+  await page.locator("#choose-photos").setInputFiles(paths);
+  await expectPhotos(page, 4);
+  await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 4, originals: 4 });
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 4);
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
 });
 
 test("photos stay the same ones for the page when their small copies are made again in a visit that can't read them", async ({ page }) => {
@@ -2859,7 +2889,7 @@ test("photos that are complete again are told of once the import beside them is 
   });
   await page.reload();
   const [note, bar] = [page.locator("#kept-note"), page.locator("#import-progress")];
-  await expect(note).toContainText("Only a small copy of 1 photo was kept");
+  await expect(note).toContainText("Of 1 photo only a small copy is here");
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     if (width === 390) await page.locator("#choose-photos").setInputFiles(paths);
@@ -3051,7 +3081,7 @@ for (const width of [390, 360])
     const next = await context.newPage();
     await next.setViewportSize({ width, height: 844 });
     await next.goto("/");
-    await expect(next.locator("#kept-note")).toContainText("Only a small copy of 1 photo was kept");
+    await expect(next.locator("#kept-note")).toContainText("Of 1 photo only a small copy is here");
     // The outline also has the collage's place while it isn't shown.
     const collage = () => next.locator("#collage-edge").evaluate(({ style }) => {
       const top = document.querySelector("#stage")!.getBoundingClientRect().top + new DOMMatrix(style.transform).f;

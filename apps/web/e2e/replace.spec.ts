@@ -117,7 +117,7 @@ test("the file of a photo that was only kept small completes it, wherever it is 
     };
   }));
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 1 photo was kept");
+  await expect(page.locator("#kept-note")).toContainText("Of 1 photo only a small copy is here");
   const [, second] = await middles(page, 2);
   await dragFiles(page, files.slice(0, 1), second!, ["dragEnter", "dragOver", "drop"]);
   await expect(page.locator("#kept-note")).toContainText("1 photo is complete again.");

@@ -7,9 +7,12 @@ mod linux;
 mod page_bytes;
 mod picture_file;
 mod room;
+#[cfg_attr(target_os = "macos", allow(dead_code))] // A Mac opens no second one by itself.
+mod second_start;
 mod small_copies;
 #[cfg(target_os = "linux")]
 mod starting;
+mod unfinished_files;
 
 use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;
@@ -20,17 +23,15 @@ fn main() {
     // The first, so that a second start ends before it does anything else.
     #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
-        if let Some(path) = collage_file::among(arguments, folder.as_ref()) {
-            collage_file::give(app, &path);
-        }
+        let folder = folder.into();
+        second_start::take(app, second_start::Start { arguments, folder });
     }));
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(starting::PageIsShown::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(closing::Questions::default())
+        .manage(second_start::WaitingStarts::default())
         .manage(picture_file::OpenPicture::default())
         .manage(collage_file::GivenFile::default())
         .manage(small_copies::SmallCopies::default())
@@ -45,12 +46,16 @@ fn main() {
             small_copies::read_small_copy,
             small_copies::keep_small_copy,
             small_copies::small_copies_size,
-            small_copies::remove_small_copies
+            small_copies::remove_small_copies,
+            #[cfg(target_os = "linux")]
+            starting::page_is_shown
         ])
         .setup(|app| {
             if let Some(path) = collage_file::among(std::env::args_os(), &std::env::current_dir().unwrap_or_default()) {
                 collage_file::give(app.handle(), &path);
             }
+            #[cfg(target_os = "linux")]
+            second_start::wait_for_storage(app.handle());
             let security = &app.config().app.security;
             let rules = HeaderValue::from_str(&security.csp.as_ref().ok_or("no rules for the page")?.to_string())?;
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -78,6 +83,10 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
+        .inspect_err(|_error| {
+            #[cfg(target_os = "linux")]
+            second_start::try_again(_error);
+        })
         .expect("Quilto could not open its window")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
@@ -88,6 +97,7 @@ fn main() {
             }
             if let RunEvent::Exit = event {
                 app.state::<picture_file::OpenPicture>().discard_any();
+                second_start::app_closes(app); // Those that came too late for closing.rs.
             }
         });
 }

@@ -27,6 +27,12 @@ async function pickFirst(page: Page): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
+/** Of three in a row. */
+async function pickLast(page: Page): Promise<void> {
+  await pickFirst(page);
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowRight");
+}
+
 const notes = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("left-choices-")).length);
 
 test("the last of several quick changes is there after a reload at once", async ({ page }) => {
@@ -89,6 +95,39 @@ test("a collage whose last photo is removed right before a reload is gone", asyn
   await choose(page, 3);
   await kept(page, 3);
   expect(await read(page, `ask(all.objectStore("collages").count())`)).toBe(1);
+});
+
+test("a photo that is added after one was removed right before leaving never gets the place of that one", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await pickLast(page);
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    location.reload();
+  })]);
+  await expectPhotos(page, 2);
+  const ids = `ask(all.objectStore("originals").getAllKeys()).then((keys) => keys.map(([, id]) => id))`;
+  await expect.poll(() => read(page, ids)).toEqual(["photo-0", "photo-1", "photo-2"]);
+  await choose(page, 1);
+  await expectPhotos(page, 3);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await expect.poll(async () => (await read(page, ids) as string[]).includes("photo-3")).toBe(true);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  expect(await read(page, ids)).toEqual(["photo-0", "photo-1", "photo-3"]);
+  // Nor does a later one get the number of one whose files are gone.
+  await pickLast(page);
+  await page.keyboard.press("Delete");
+  await expectPhotos(page, 2);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.waitForTimeout(500);
+  await page.reload();
+  await kept(page, 2);
+  await choose(page, 1);
+  await kept(page, 3);
+  expect(await read(page, ids)).toEqual(["photo-0", "photo-1", "photo-4"]);
 });
 
 test("a photo that is replaced right before leaving stays when the new one isn't stored", async ({ page }) => {
@@ -172,6 +211,69 @@ test("photos that wait for a storage that doesn't answer are still there after B
   await kept(page, 2);
 });
 
+const asks = (page: Page) => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+
+test("leaving asks while chosen photos are still being read, and not any more once they are kept", async ({ page }) => {
+  await choose(page, 2);
+  await kept(page, 2);
+  await expect.poll(() => asks(page)).toBe(false);
+  await page.evaluate(async () => {
+    const picture = await new Promise<Blob>((resolve) => {
+      const canvas = document.createElement("canvas");
+      canvas.getContext("2d")!.fillRect(0, 0, 300, 150);
+      canvas.toBlob((blob) => resolve(blob!), "image/jpeg");
+    });
+    const slow = { name: "slow.jpg", isFile: true, file: (resolve: (file: File) => void) => Object.assign(window, { finishReading: () => resolve(new File([picture], "slow.jpg", { type: "image/jpeg" })) }) };
+    const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    document.body.dispatchEvent(drop);
+  });
+  expect(await asks(page)).toBe(true);
+  await page.waitForTimeout(1000);
+  expect(await asks(page)).toBe(true);
+  await page.evaluate(() => (window as unknown as { finishReading(): void }).finishReading());
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await expect.poll(() => asks(page)).toBe(false);
+});
+
+test("leaving asks while a photo is still being replaced", async ({ page }) => {
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype;
+    const held: (() => void)[] = [];
+    Object.assign(window, { goOn: () => {
+      delete (window as { holdsPhotos?: true }).holdsPhotos; // What is only sent now goes too.
+      for (const send of held.splice(0)) send();
+    } });
+    Worker.prototype.postMessage = function (this: Worker, ...input: [unknown]) {
+      if ("holdsPhotos" in window && (input[0] as { file?: File }).file) held.push(() => postMessage.apply(this, input));
+      else postMessage.apply(this, input);
+    };
+  });
+  await page.reload();
+  await choose(page, 2);
+  await kept(page, 2);
+  await expect.poll(() => asks(page)).toBe(false);
+  await page.evaluate(() => Object.assign(window, { holdsPhotos: true }));
+  await pickFirst(page);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace with another photo" }).click();
+  await (await chooser).setFiles(await files(page, 1));
+  await expect.poll(() => asks(page)).toBe(true);
+  await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+  await expect(page.locator("#status")).toHaveText("Photo replaced");
+  await expect.poll(() => asks(page), { timeout: 15_000 }).toBe(false);
+
+  await page.evaluate(() => Object.assign(window, { holdsPhotos: true }));
+  const next = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace with another photo" }).click();
+  await (await next).setFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("no photo") });
+  await expect.poll(() => asks(page)).toBe(true);
+  await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+  await expect(page.locator("#skipped-summary")).toContainText("couldn’t be opened");
+  await expect.poll(() => asks(page)).toBe(false);
+});
+
 test("a file that can't be opened while the storage doesn't answer never costs the last collage", async ({ page }) => {
   await choose(page, 3);
   await kept(page, 3);
@@ -224,6 +326,27 @@ test("a change right before leaving is kept with an image behind the collage, an
   await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
 });
 
+for (const [how, times] of [["once, when the page is about to go", 1], ["always", 1e6]] as const)
+  test(`photos are kept although reading their small copies fails ${how}`, async ({ page }) => {
+    await page.route(/photo-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
+        const { arrayBuffer } = Blob.prototype;
+        let left = ${times};
+        Blob.prototype.arrayBuffer = function () { return this.type === "image/jpeg" && !(this instanceof File) && left-- > 0 ? Promise.reject(new DOMException("The I/O read operation failed.", "NotReadableError")) : arrayBuffer.call(this); };
+      }\n${await answer.text()}` });
+    });
+    await page.reload();
+    await choose(page, 2);
+    await kept(page, 2);
+    const smallCopies = () => read(page, `ask(all.objectStore("pictures").getAll()).then((all) => Promise.all(all.filter((one) => one instanceof Blob).map((one) => one.text()))).then((texts) => texts.filter((text) => text.includes('"hasSmall":true')).length)`);
+    expect(await smallCopies()).toBe(times === 1 ? 2 : 0);
+    await page.reload();
+    await expectPhotos(page, 2);
+    await kept(page, 2);
+    await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
+  });
+
 /** Adds photos while their files take long to store, and hides the tab before they are kept. */
 async function addAndHide(page: Page, count: number, beforeItHears = async () => {}): Promise<void> {
   await choose(page, count);
@@ -264,9 +387,10 @@ for (const otherComes of ["never", "after", "before"])
     await expectPhotos(next, otherComes === "never" ? 4 : 2);
   });
 
+const files = (page: Page, count: number) => generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `photo-${count}-${i}.jpg`, width: i % 2 ? 600 : 900, height: 700, color: ["#c02020", "#20a040", "#2050d0", "#e0b020"][i % 4]!, topColor: "#f4f0e0" })));
+
 async function choose(page: Page, count: number): Promise<void> {
-  const files = await generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `photo-${count}-${i}.jpg`, width: i % 2 ? 600 : 900, height: 700, color: ["#c02020", "#20a040", "#2050d0", "#e0b020"][i % 4]!, topColor: "#f4f0e0" })));
-  await page.locator("#choose-photos").setInputFiles(files);
+  await page.locator("#choose-photos").setInputFiles(await files(page, count));
   await expect(page.locator("#collage")).toBeVisible();
 }
 

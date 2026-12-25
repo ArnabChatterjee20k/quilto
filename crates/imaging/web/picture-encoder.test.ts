@@ -63,7 +63,7 @@ test("PNG keeps every pixel for any strip size", async () => {
       const png = decodePng(await encode({ width, height, dpi: 300, format: "png" }, rgba, stripRows));
       assert.deepEqual([png.width, png.height], [width, height]);
       assert.deepEqual(png.pixels, rgba);
-      assert.ok(png.kinds.includes("sRGB") && png.kinds.includes("pHYs"));
+      assert.ok(png.kinds.includes("iCCP") && png.kinds.includes("pHYs"));
       assert.equal(png.kinds.at(-1), "IEND");
     }
   }
@@ -75,6 +75,7 @@ test("JPEG has the right size, resolution and ending, whatever the strips", asyn
   const file = await encode(settings, rgba, 5);
   assert.deepEqual(file, await encode(settings, rgba, 47));
   assert.equal(file.readUInt16BE(14), 300);
+  assert.ok(file.includes("ICC_PROFILE\0"));
   const frame = file.indexOf(Buffer.from([0xff, 0xc0, 0, 17, 8]));
   assert.deepEqual([file.readUInt16BE(frame + 5), file.readUInt16BE(frame + 7)], [47, 61]);
   assert.equal(file.readUInt16BE(file.length - 2), 0xffd9);
