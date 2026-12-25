@@ -61,6 +61,7 @@ const ways: Record<string, (page: Page) => Promise<void>> = {
     await startNew(page);
     await rows(page).getByRole("button", { name: /^Make a copy/ }).click();
     await page.waitForFunction(() => document.querySelectorAll("#kept-collages li").length === 2 || document.querySelector("#photo-count")?.textContent === "3 photos", undefined, { timeout: 20_000 });
+    await wait(1500);
     if ((await rows(page).count()) < 2) await page.locator("#new-collage").click(); // It was opened.
     await rows(page).nth(1).waitFor();
     await rows(page).last().getByRole("button", { name: /^Delete/ }).click();
