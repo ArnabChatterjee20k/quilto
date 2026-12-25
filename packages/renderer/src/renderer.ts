@@ -520,7 +520,8 @@ export function createRenderer(
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
       const lowest = Math.ceil(bottom);
-      const keepToCanvas = () => onlyOnePixel ? gl!.scissor(0, 0, 1, 1) : gl!.scissor(left, heightPx - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
+      const keepTo = (...part: [x: number, y: number, width: number, height: number]) => gl!.scissor(...(onlyOnePixel ? [0, 0, 1, 1] as const : part));
+      const keepToCanvas = () => keepTo(left, heightPx - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
       keepToCanvas();
       if (levelToDraw) {
         // The background is on level 0.
@@ -539,12 +540,12 @@ export function createRenderer(
 
       // Fading the finished picture once, not each photo, keeps what is covered from showing through.
       for (const { at, covered } of partlyCovered(offsetX, right)) {
-        gl!.scissor(at, 0, 1, heightPx);
+        keepTo(at, 0, 1, heightPx);
         backgroundDrawing.fade(covered);
         drawCalls++;
       }
       for (const { at, covered } of partlyCovered(offsetY, bottom)) {
-        gl!.scissor(0, heightPx - at - 1, widthPx, 1);
+        keepTo(0, heightPx - at - 1, widthPx, 1);
         backgroundDrawing.fade(covered);
         drawCalls++;
       }
