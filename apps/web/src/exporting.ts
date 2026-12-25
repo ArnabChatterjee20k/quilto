@@ -554,11 +554,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (shareableOf(shownOutcome) !== picture) picture.release();
   }
 
-  const verb = () => (choices.forSharing ? "Preparing" : "Saving");
+  const verb = () => (isTryingAgain ? "Retrying" : choices.forSharing ? "Preparing" : "Saving");
 
   function showWhichCollage(): void {
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
-    const text = isTryingAgain ? "Trying a slower way" : `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`;
+    const text = `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`;
     element("saving-text").textContent = `${text}.`;
     progress.ariaLabel = text;
   }
