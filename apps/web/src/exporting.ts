@@ -373,7 +373,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
 
   /** The start screen has no Export button. */
   function focusNext(): void {
-    (button.checkVisibility() ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
+    (button.getClientRects().length > 0 ? button : document.querySelector<HTMLElement>("#empty button")!).focus();
   }
 
   function showResult(outcome: Outcome): void {
