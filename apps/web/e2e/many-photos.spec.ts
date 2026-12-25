@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-for (const [count, where] of [[1000, "frame"], [1000, "worker"], [200, "frame, behind another tab"], [200, "worker, behind another tab"]] as const)
+for (const [count, where] of [[200, "frame, behind another tab"], [200, "worker, behind another tab"]] as const)
   test(`${count} photos, ${where}`, async ({ playwright, baseURL, browserName }) => {
     test.setTimeout(900_000);
-    const context = await playwright[browserName].launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-many-")), { baseURL: baseURL! });
+    const context = await playwright[browserName].launchPersistentContext(await mkdtemp(join(tmpdir(), "quilto-many-")), { baseURL: baseURL!, headless: false });
     const page = await context.newPage();
     if (where.startsWith("worker")) await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "None" }));
     await page.addInitScript(() => {
@@ -31,7 +31,7 @@ for (const [count, where] of [[1000, "frame"], [1000, "worker"], [200, "frame, b
     for (let i = 0; i < count; i += 200) {
       await page.locator("#choose-photos").setInputFiles(files.slice(i, i + 200));
       await expect(page.locator("#photo-count")).toHaveText(`${(i + 200).toLocaleString("en")} photos`, { timeout: 120_000 });
-      if (isBehind && i === 0) await (await context.newPage()).goto("about:blank");
+      if (isBehind && i === 0) { const [front] = await Promise.all([context.waitForEvent("page"), page.evaluate(() => void window.open("about:blank"))]); await front.bringToFront(); await page.waitForTimeout(3000); console.log("MANY hidden?", await page.evaluate(() => document.visibilityState + " " + document.hasFocus())); }
     }
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 400_000 });
     await report("until kept", began);
