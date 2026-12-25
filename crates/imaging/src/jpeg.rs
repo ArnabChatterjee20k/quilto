@@ -6,7 +6,7 @@ use jpeg_encoder::{
     ChromaSubsamplingMethod, ColorType, Encoder, EncodingError, PixelDensity, SamplingFactor,
 };
 
-use crate::{BYTES_PER_PIXEL, ImagingError};
+use crate::{BYTES_PER_PIXEL, ImagingError, SRGB_PROFILE};
 
 const MARKER: u8 = 0xFF;
 const FRAME_HEADER: u8 = 0xC0;
@@ -79,6 +79,7 @@ impl JpegEncoder {
         encoder.set_restart_interval(usize::from(self.width).div_ceil(self.block_side) as u16);
         if first {
             encoder.add_exif_metadata(&exif(self.width, self.height, self.dpi))?;
+            encoder.add_icc_profile(SRGB_PROFILE)?;
         }
         let rows = self.waiting.len() / (usize::from(self.width) * 3);
         encoder.encode(&self.waiting, self.width, rows as u16, ColorType::Rgb)?;

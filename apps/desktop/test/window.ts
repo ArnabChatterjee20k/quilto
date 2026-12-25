@@ -4,6 +4,7 @@
  * With `debug` it opens the debug app, which must have been built with test/reach-network.js in apps/web/dist.
  */
 import { execFileSync, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -49,17 +50,19 @@ let driver = startDriver();
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
 let session = "";
+let screen: ChildProcess | undefined;
 /** For when something goes wrong. */
 const seenPictures: string[] = [];
 const messages: string[] = [];
-/** The app ends a moment after its session. */
+/** The app ends a moment after its session. While it ends, it has no command line any more, but its driver still has it. */
 const hasEnded = () => until(async () => {
-  try {
-    execFileSync("pgrep", ["-f", `^${APP}`]);
-    return false;
-  } catch {
-    return true; // There is none.
+  for (const which of [["-f", `^${APP}`], ["-x", "-P", String(driver.pid), "quilto-desktop"]]) {
+    try {
+      execFileSync("pgrep", which);
+      return false;
+    } catch {} // There is none.
   }
+  return true;
 }, "the app before this one doesn't end");
 const open = async (...args: string[]) => {
   await hasEnded(); // Until then, a new one would only hand over to it.
@@ -189,14 +192,16 @@ try {
   const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
   await inPage((url) => fetch(url, { mode: "no-cors" }).then(() => {}, () => {}), address);
   expect(visits === 0, "the page reached the network");
-  const worker = await inPage((url) => new Promise<string>((tell) => {
-    const started = new Worker("/reach-network.js");
-    started.onmessage = ({ data }) => tell(data);
-    started.onerror = () => tell("not started");
-    started.postMessage(url);
-  }), address);
-  if (PROFILE === "debug") expect(worker === "refused", `the worker that tries the network: ${worker}`);
-  expect(visits === 0, "a worker reached the network");
+  if (PROFILE === "debug") { // An installer has no such file, and the page would write an error.
+    const worker = await inPage((url) => new Promise<string>((tell) => {
+      const started = new Worker("/reach-network.js");
+      started.onmessage = ({ data }) => tell(data);
+      started.onerror = () => tell("not started");
+      started.postMessage(url);
+    }), address);
+    expect(worker === "refused", `the worker that tries the network: ${worker}`);
+    expect(visits === 0, "a worker reached the network");
+  }
   expect(await inPage((url) => new FontFace("Another", `url(${url}font.woff2)`).load().then(() => false, () => true), address), "a font came from another site");
   expect(visits === 0, "a font reached the network");
   const rulesOf = (path: string) => inPage(async (at) => (await fetch(at)).headers.get("content-security-policy") ?? "", path);
@@ -406,7 +411,56 @@ try {
   // With graphics from before WebGL2, a message comes instead of the start screen.
   await endSession();
   session = "";
-  await new Promise((done) => setTimeout(done, 1000));
+  await hasEnded();
+
+  // The person closes the window and starts Quilto again at once, the last time with a file.
+  for (const name of await readdir(folder)) await rm(join(folder, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  const isOpen = () => titles().includes("Quilto");
+  const start = (...files: string[]) => spawn(APP, files, { cwd: outside, env: appEnvironment, stdio: "ignore" });
+  const running = () => {
+    try {
+      return execFileSync("pgrep", ["-f", `^${APP}`], { encoding: "utf8" }).trim().split("\n");
+    } catch {
+      return []; // There is none.
+    }
+  };
+  // Xvfb starts over when its last window goes, and has no screen for a moment.
+  screen = spawn("python3", ["-c", "import ctypes, time; ctypes.CDLL('libX11.so.6').XOpenDisplay(None); time.sleep(3600)"], { stdio: "ignore" });
+  start();
+  await until(async () => isOpen(), "a start without the driver opens no window");
+  const closeAndStart = async (delay: number, files: readonly string[]): Promise<void> => {
+    await new Promise((done) => setTimeout(done, 4000)); // Until the page can answer.
+    const before = running();
+    closeTopmost("Quilto");
+    await new Promise((done) => setTimeout(done, delay));
+    start(...files);
+    let asks = false;
+    await until(async () => {
+      asks = isAsked();
+      return asks || (isOpen() && !running().some((app) => before.includes(app)));
+    }, `a start ${delay} ms after closing opens no window`);
+    if (!asks) return;
+    closeTopmost("Quilto"); // The page was too busy to say that nothing would be lost. So the app stays, and it goes once more.
+    await closeAndStart(delay, files);
+  };
+  for (const delay of [0, 0, 20, 100, 300]) await closeAndStart(delay, []);
+  await closeAndStart(0, [basename(collageFile)]);
+  // The first picture of a new profile can take long, and only then the file opens.
+  await until(async () => {
+    for (const mark of marks) if ((await filesWith([mark])).length === 0) return false;
+    return true;
+  }, "a start with a file right after closing keeps nothing of it");
+  await until(async () => {
+    if (titles().includes("Quilto")) closeTopmost("Quilto"); // The app, or its question while it is still busy.
+    await new Promise((done) => setTimeout(done, 4000));
+    return running().length === 0;
+  }, "the app with the file doesn't close");
+  await hasEnded();
+  await open();
+  await until(hasSix, "a file that was opened right after closing got lost");
+  await endSession();
+  session = "";
+  await hasEnded();
   driver.kill();
   port = await freePort();
   driver = startDriver({ MESA_GL_VERSION_OVERRIDE: "2.1", MESA_GLES_VERSION_OVERRIDE: "2.0" });
@@ -423,12 +477,14 @@ try {
 } finally {
   if (session) await endSession().catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
+  screen?.kill();
   driver.kill();
   bus.kill();
   site.close();
   await rm(outside, { recursive: true, force: true });
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
 }
+problems.push(...messages.filter((message) => / s (error|unhandled): /.test(message)).map((message) => `the page wrote ${message}`));
 for (const problem of problems) console.error(`FAIL ${problem}`);
 if (problems.length > 0) {
   const kept = join(import.meta.dirname, "../test-results");
