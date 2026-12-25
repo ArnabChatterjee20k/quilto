@@ -1,7 +1,7 @@
 import { defineConfig, firefox, webkit } from "@playwright/test";
 import { fitTestsTo } from "./e2e/other-browsers.ts";
 
-const port = 4397;
+const port = 4394;
 /** "firefox" or "webkit" instead of Chromium. GitHub's workflow "Other browsers" sets it. */
 const { QUILTO_BROWSER } = process.env as { QUILTO_BROWSER?: "firefox" | "webkit" };
 if (QUILTO_BROWSER) fitTestsTo({ firefox, webkit }[QUILTO_BROWSER]);
