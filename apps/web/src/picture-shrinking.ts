@@ -1,3 +1,7 @@
+/** WebKit's "high" leaves out pixels when a photo gets much smaller, and "medium" doesn't. In the other browsers they are the same. */
+export const SHRINKING = "medium";
+export const smoothingFor = (timesSmaller: number): ImageSmoothingQuality => (timesSmaller > 1 ? SHRINKING : "high");
+
 /** Firefox doesn't know "high" smoothing, and skips pixels when it draws a picture much smaller. */
 const skipsPixels = () => !("imageSmoothingQuality" in OffscreenCanvasRenderingContext2D.prototype);
 

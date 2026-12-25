@@ -57,7 +57,7 @@ try {
   const [ofPage, saved] = await Promise.all([page.waitForEvent("download"), page.evaluate((chosen) => window.save(chosen, true), choices)]);
   results.push({
     name: "saves shadows and frames from a worker without WebGL2",
-    problem: await page.evaluate(([file, chosen]) => window.compareSaved(file, chosen, true, 1), [(await readFile(await ofPage.path())).toString("base64"), choices] as const) || (saved === "saved" ? "" : `it ended with ${saved}`),
+    problem: await page.evaluate(([file, chosen, most]) => window.compareSaved(file, chosen, true, most), [(await readFile(await ofPage.path())).toString("base64"), choices, QUILTO_BROWSER ? 2 : 1] as const) || (saved === "saved" ? "" : `it ended with ${saved}`),
   });
   await page.unroute(/picture-worker/);
   // The browser may still be copying a picture when the next ones are saved.
