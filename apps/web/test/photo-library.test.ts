@@ -278,12 +278,26 @@ test("photos whose date was once stored as 0 are recognized by name and size, bu
   const photo = (name: string, size: number, lastModified: number) => new File([new Uint8Array(size)], name, { lastModified });
   library.restore([
     { id: "photo-0", name: "a.jpg", fileSize: 5, fileDate: 0, small: false, width: 3, height: 2 }, // Only a small copy is left.
-    { id: "photo-1", name: "a.jpg", fileSize: 5, fileDate: 70, small: false, width: 3, height: 2 },
+    { id: "photo-1", name: "a.jpg", fileSize: 5, fileDate: 70_000, small: false, width: 3, height: 2 },
     { id: "photo-2", name: "b.jpg", file: photo("b.jpg", 5, 0), small: false, width: 3, height: 2 },
   ]);
   const ids = ["photo-0", "photo-1", "photo-2"];
-  const [b, larger, dated, a, again] = [photo("b.jpg", 5, 80), photo("a.jpg", 6, 90), photo("a.jpg", 5, 70), photo("a.jpg", 5, 90), photo("a.jpg", 5, 91)];
+  const [b, larger, dated, a, again] = [photo("b.jpg", 5, 80_000), photo("a.jpg", 6, 90_000), photo("a.jpg", 5, 70_000), photo("a.jpg", 5, 90_000), photo("a.jpg", 5, 91_000)];
   expect(library.complete([b, larger, dated, a, again], ids)).toEqual({ completedIds: ["photo-1", "photo-0"], others: [larger, again] });
+});
+
+test("a file is recognized although one browser gives its date in whole seconds and another one doesn't", () => {
+  const photo = (name: string, lastModified: number) => new File(["12345"], name, { lastModified });
+  const added = createPhotoLibrary({} as Renderer, {} as PhotoDecoder, () => {}, () => {}, () => {}, () => {}, () => false);
+  const [whole, exact, later] = added.add([photo("a.jpg", 7000), photo("a.jpg", 7999), photo("a.jpg", 8000)]).map((id) => added.likenessOf(id));
+  expect(whole).toBe(exact);
+  expect(later).not.toBe(exact);
+  added.restore([
+    { id: "photo-3", name: "a.jpg", fileSize: 5, fileDate: 7004.56, small: false, width: 3, height: 2 }, // Kept by Chromium.
+    { id: "photo-4", name: "b.jpg", fileSize: 5, fileDate: 7000, small: false, width: 3, height: 2 }, // Kept by WebKit.
+  ]);
+  const others = [photo("a.jpg", 8000)];
+  expect(added.complete([photo("a.jpg", 7000), photo("b.jpg", 7004), ...others], ["photo-3", "photo-4"])).toEqual({ completedIds: ["photo-3", "photo-4"], others });
 });
 
 test("a photo that somebody waits for is searched next, also while the page is in use, and its faces count at once", async () => {
