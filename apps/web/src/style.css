@@ -1761,6 +1761,19 @@ aside > details > summary:focus-visible {
   gap: 8px;
 }
 
+#photomosaic {
+  display: grid;
+  gap: 14px;
+}
+
+/* In place of the icon, and as large. */
+#photomosaic-preview {
+  width: 44px;
+  height: 34px;
+  border-radius: 2px;
+  object-fit: contain;
+}
+
 #freeform-settings,
 #tile-shape {
   display: grid;
@@ -1768,6 +1781,8 @@ aside > details > summary:focus-visible {
 }
 
 #large-photo p,
+#photomosaic p,
+#no-shadows-or-frames,
 #freeform-settings p {
   margin: 0;
   color: var(--quiet);
@@ -2248,6 +2263,18 @@ ui-color-picker-input input {
   height: 100%;
   border-radius: inherit;
   object-fit: cover;
+}
+
+/* On the photo that is picked in the collage. */
+.swatches label > span {
+  position: absolute;
+  inset: auto 0 0;
+  border-radius: 0 0 9px 9px;
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
 }
 
 .swatches label::after {
