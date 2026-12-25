@@ -2,7 +2,7 @@ import { outlineOf } from "@quilto/engine";
 import type { PlacedTile, View } from "@quilto/engine";
 import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
-import { hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 
 /** While the collage moves, captions move along as a picture. They are drawn again this long after it stopped. */
 const STILL_MS = 200;
@@ -42,8 +42,7 @@ export interface CaptionLayer {
   loadFont(): void;
 }
 
-/** `onFontArrived` runs when captions look different now, although nothing about them changed. */
-export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: CaptionCanvases, collage: HTMLElement, requestFrame: () => void, onFontArrived: () => void): CaptionLayer {
+export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: CaptionCanvases, collage: HTMLElement, requestFrame: () => void): CaptionLayer {
   let shown: CaptionsOfPhotos | undefined;
   let placed: readonly PlacedCaption[] = [];
   /** The font files that were there. */
@@ -147,8 +146,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     if (!shown) return;
     const texts = captionsAsText(shown);
     fontFor = JSON.stringify(texts);
-    const wasMissing = !hasTextFonts(texts);
-    void loadTextFonts(texts, retries).then(() => wasMissing && onFontArrived(), () => undefined).then(requestFrame);
+    void loadTextFonts(texts, retries).catch(() => undefined);
   }
   addEventListener("online", () => loadFont(true));
 
