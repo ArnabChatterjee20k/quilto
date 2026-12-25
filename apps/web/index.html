@@ -825,6 +825,14 @@
             </ui-segmented-control>
             <p id="caption-hidden" class="note" hidden></p>
           </div>
+          <details id="caption-look" hidden>
+            <summary>Look of all captions</summary>
+            <ui-segmented-control id="caption-place" class="tabs" aria-label="Place of all captions" default-value="photo">
+              <ui-segmented-control-item value="photo">On the photo</ui-segmented-control-item>
+              <ui-segmented-control-item value="under">Under the photo</ui-segmented-control-item>
+            </ui-segmented-control>
+            <ui-segmented-control id="caption-font" class="tiles" aria-label="Font of all captions" default-value="montserrat"></ui-segmented-control>
+          </details>
           <div id="text-list" role="group" aria-label="Texts on the collage" hidden></div>
           <div id="text-controls" hidden>
             <div id="text-typing">

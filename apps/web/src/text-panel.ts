@@ -78,16 +78,7 @@ export function createTextPanel(
     loadForButtons(true); // Last, or its files would be asked for twice.
   });
   addEventListener("online", () => loadForButtons(true));
-  for (const name of textFonts) {
-    const item = document.createElement("ui-segmented-control-item");
-    item.value = name;
-    item.textContent = "Aa";
-    item.ariaLabel = item.title = fontShapes[name].name;
-    item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
-    item.style.fontWeight = `${fontShapes[name].weight}`;
-    item.style.fontSize = `${fontShapes[name].size * 22}px`;
-    font.append(item);
-  }
+  font.append(...textFonts.map(fontButton));
 
   function startTyping(): void {
     showPanel("text");
@@ -395,6 +386,18 @@ export function createTextPanel(
 }
 
 /** Whether this names a gesture that lasts as long as the field for words is used. */
+/** Loads nothing: it shows the device's font until the file is there. */
+export function fontButton(name: TextFont): HTMLElement {
+  const item = document.createElement("ui-segmented-control-item");
+  item.value = name;
+  item.textContent = "Aa";
+  item.ariaLabel = item.title = fontShapes[name].name;
+  item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
+  item.style.fontWeight = `${fontShapes[name].weight}`;
+  item.style.fontSize = `${fontShapes[name].size * 22}px`;
+  return item;
+}
+
 export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 

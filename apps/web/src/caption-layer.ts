@@ -120,7 +120,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     } else if (canvas.style.clipPath) canvas.style.clipPath = "";
     if (!caption || draggedCanvas.hidden) return;
     const [width, height] = [caption.width, caption.height].map((side) => Math.ceil(side * view.scale) + 2) as [number, number];
-    const look = JSON.stringify([caption.line.words, caption.size, caption.width, caption.isOnPaper, shown!.captionFont, view.scale, devicePixelRatio, loadedFileCount()]);
+    const look = JSON.stringify([caption.lines.map(({ words }) => words), caption.size, caption.width, caption.height, caption.isOnPaper, caption.ink, shown!.captionFont, view.scale, devicePixelRatio, loadedFileCount()]);
     if (look !== draggedLook) {
       draggedLook = look;
       draggedCanvas.width = Math.round(width * devicePixelRatio);

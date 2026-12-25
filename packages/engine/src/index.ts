@@ -6,7 +6,7 @@ export { backgroundLimits } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
 export type * from "./photo-style.ts";
-export { frameMaterial, photoArea, photoInTile, photoShadow, photoStyleLimits, visiblePhotoStyle, widestFrame } from "./photo-style.ts";
+export { drawnPhotoStyle, frameMaterial, photoArea, photoInTile, photoShadow, photoStyleLimits, stripUnder, visiblePhotoStyle, widestFrame } from "./photo-style.ts";
 export { parsePhotoStyle } from "./parse-photo-style.ts";
 export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";

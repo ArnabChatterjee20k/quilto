@@ -1,8 +1,9 @@
 import { captionLimits, collagePresets, placeLayout, textFonts } from "@quilto/engine";
 import { collageFrom, startingChoices } from "../../src/collage-choices.ts";
-import type { Collage } from "@quilto/engine";
-import { drawCaptions, placeCaptions } from "../../src/captions.ts";
+import type { Collage, PhotoFrame } from "@quilto/engine";
+import { captionInDrag, captionStrips, drawCaptions, placeCaptions } from "../../src/captions.ts";
 import type { CaptionSide, CaptionsOfPhotos, PlacedCaption } from "../../src/captions.ts";
+import { stripsInDrag } from "../../src/caption-strips.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -10,7 +11,7 @@ const collage: Collage = { canvas: CANVAS, layout: { kind: "grid", columns: 2 },
 const big = [100, 100, 600, 600];
 
 const captioned = (changes: Partial<CaptionsOfPhotos> = {}): CaptionsOfPhotos => ({
-  collage, placements: Float32Array.from(big), angles: undefined, captions: ["Grandma"], captionFont: "montserrat", captionSides: [], faces: [], ...changes,
+  collage, placements: Float32Array.from(big), angles: undefined, captions: ["Grandma"], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], ...changes,
 });
 
 async function placed(photos: CaptionsOfPhotos) {
@@ -36,6 +37,8 @@ async function drawn(photos: CaptionsOfPhotos, least = 0, scale = 1) {
   return { count, dark, darkTop: top, darkBottom: bottom, darkWidth: right - left, darkHeight: bottom - top, isDrawn: (x: number, y: number) => data[at(x, y) + 3]! > 128 };
 }
 
+const withStrips = (photos: CaptionsOfPhotos): CaptionsOfPhotos => ({ ...photos, collage: { ...photos.collage, captionStrips: captionStrips(photos) } });
+
 const lowerEdge = ({ y, height }: PlacedCaption) => y + height / 2;
 
 function expect(holds: boolean, what: string): void {
@@ -55,13 +58,13 @@ export const captionChecks: Record<string, () => Promise<void>> = {
   "captions: a long one gets smaller, and one that is still too long ends in …": async () => {
     const [short, long, longest] = (await Promise.all(["Mia", "Two weeks by the sea with Mia and the dog", "Two weeks by the sea with everyone we love, and the dog, and the cat".slice(0, captionLimits.length)]
       .map((words) => placed(captioned({ captions: [words] }))))).flat();
-    expect(long!.line.words.endsWith("dog") && long!.size < short!.size && long!.size >= short!.size * 0.7, `${long!.line.words} at ${long!.size}, not ${short!.size}`);
-    expect(/^Two weeks.*[^ ]…$/.test(longest!.line.words) && Math.abs(longest!.size - short!.size * 0.7) < 0.01, `${longest!.line.words} at ${longest!.size}`);
+    expect(long!.lines[0]!.words.endsWith("dog") && long!.size < short!.size && long!.size >= short!.size * 0.7, `${long!.lines[0]!.words} at ${long!.size}, not ${short!.size}`);
+    expect(/^Two weeks.*[^ ]…$/.test(longest!.lines[0]!.words) && Math.abs(longest!.size - short!.size * 0.7) < 0.01, `${longest!.lines[0]!.words} at ${longest!.size}`);
     for (const { x, width } of [long!, longest!]) expect(x - width / 2 >= 100 && x + width / 2 <= 700, `it is ${width} wide`);
   },
   "captions: a cut one never ends in half an emoji": async () => {
     const [caption] = await placed(captioned({ captions: ["👍🏽".repeat(20)], placements: Float32Array.from([0, 0, 100, 600]) }));
-    expect(/^(👍🏽)+…$/u.test(caption!.line.words), caption!.line.words);
+    expect(/^(👍🏽)+…$/u.test(caption!.lines[0]!.words), caption!.lines[0]!.words);
   },
   "captions: one that would be covered goes up just far enough, and is hidden where there is no place": async () => {
     const [usual] = await placed(captioned());
@@ -204,6 +207,122 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       outcomes.push(`${captions.length} of ${count}`);
     }
     expect(readable.every((part) => part > 0.85), outcomes.join("; "));
+  },
+  "captions: they have one size, in which the longest one fits, and only one that is much too long is smaller": async () => {
+    const [width, height] = [200, 150];
+    const grid = (count: number) => Float32Array.from(Array.from({ length: count }, (_, i) => [(i % 6) * width, Math.floor(i / 6) * height, width, height]).flat());
+    const sizesOf = async (words: string[], isUnder: boolean, hasOneSize = true) => {
+      const photos = captioned({ captions: words, placements: grid(words.length), hasOneSize });
+      await placed(photos);
+      return placeCaptions(isUnder ? withStrips(photos) : photos).map(({ size }) => size);
+    };
+    const short = ["Mia", "Grandma", "Space camp", "Oslo"];
+    for (const isUnder of [false, true]) {
+      const [alone] = await sizesOf(["Mia"], isUnder);
+      const same = await sizesOf([...short, "The three brothers in Oslo 2026"], isUnder);
+      expect(new Set(same).size === 1 && same[0]! < alone!, `${isUnder}: ${same}, and alone ${alone}`);
+      const withLong = await sizesOf([...short, "Two weeks by the sea with everyone we love, and the dog, and the cat, and Mia"], isUnder);
+      expect(new Set(withLong.slice(0, 4)).size === 1 && withLong[0]! >= alone! * 0.69 && withLong[4]! < withLong[0]!, `${isUnder}: ${withLong}, and alone ${alone}`);
+    }
+    expect(new Set(await sizesOf([...short, "The three brothers in Oslo 2026"], false, false)).size === 2, "an older collage has one size");
+    // On tiny photos they can still be read in the saved picture.
+    for (const isUnder of [false, true]) {
+      const photos = captioned({ captions: ["Mia"], placements: Float32Array.of(0, 0, 40, 40), hasOneSize: true });
+      expect(placeCaptions(isUnder ? withStrips(photos) : photos)[0]!.size > 5, "letters are too small");
+    }
+  },
+  "captions: under a photo they are in their strip, in every font": async () => {
+    for (const captionFont of textFonts)
+      for (const words of ["Oslo", "ĂẤỆ (Qyjg) and the three brothers at the lake", "Donaudampfschifffahrtsgesellschaftskapitän", "海辺で過ごした二週間、みんなと犬と一緒に"])
+        for (const angle of [0, 180]) {
+          await loadTextFonts([{ font: captionFont, words }]);
+          const photos = withStrips(captioned({ captionFont, captions: [words], hasOneSize: true, angles: Float32Array.of(angle) }));
+          const [caption] = await placed(photos);
+          const strip = photos.collage.captionStrips!.heights[0]!;
+          const { darkTop, darkBottom, darkWidth } = await drawn(photos);
+          const [top, bottom] = angle === 0 ? [700 - strip, 700] : [100, 100 + strip];
+          const what = `${words} in ${captionFont} at ${angle}`;
+          expect(caption!.isOnPaper && caption!.lines.length <= 2 && caption!.lines.map(({ words: line }) => line).join("").replaceAll(" ", "") === words.replaceAll(" ", ""), `${what} is ${JSON.stringify(caption!.lines)}`);
+          expect(darkTop > top && darkBottom < bottom && darkWidth < 600, `${what} is from ${darkTop} to ${darkBottom}, and its strip from ${top} to ${bottom}`);
+          expect(strip <= 150, `${what} takes ${strip}`);
+        }
+    // Too long for two lines in the smallest letters.
+    const [cut] = await placed(withStrips(captioned({ captions: ["Two weeks by the sea with everyone we love and the dog"], placements: Float32Array.of(0, 0, 80, 200), hasOneSize: true })));
+    expect(cut!.lines.length === 2 && cut!.lines[0]!.words.startsWith("Two weeks") && cut!.lines[1]!.words.endsWith("…"), JSON.stringify(cut!.lines));
+  },
+  "captions: a strip goes as high as another photo covers it, and the caption on the photo where that isn't enough": async () => {
+    const photos = (...over: number[]) => withStrips(captioned({ placements: Float32Array.from([...big, ...over]), hasOneSize: true }));
+    const stripOf = ({ collage: { captionStrips: strips } }: CaptionsOfPhotos) => strips!.heights[0]!;
+    await placed(photos());
+    const free = stripOf(photos());
+    const raised = stripOf(photos(0, 620, 1200, 180));
+    expect(raised >= free + 80 && raised < free + 80 + free / 4, `${free} high it is ${raised} where 80 are covered`);
+    const [caption] = await placed(photos(0, 620, 1200, 180));
+    expect(caption!.isOnPaper && lowerEdge(caption!) <= 620, `it ends at ${lowerEdge(caption!)}`);
+    const covered = photos(0, 380, 1200, 420);
+    const [onPhoto] = await placed(covered);
+    expect(stripOf(covered) === 0 && !onPhoto!.isOnPaper && lowerEdge(onPhoto!) <= 380, "it isn't on the photo");
+    // While something is dragged it stays, also where it is covered, and doesn't come back before the end.
+    const { captionStrips: before } = photos().collage;
+    expect(captionStrips(covered, before).heights[0]! > 0 && captionStrips(photos(), covered.collage.captionStrips).heights[0] === 0, "it changes its place during a drag");
+    const narrow = photos(100, 300, 180, 500, 520, 300, 180, 500);
+    expect(stripOf(narrow) > 0 && (await placed(narrow))[0]!.width < 240, "there is no smaller one between two photos");
+  },
+  "captions: in a drag a photo keeps its caption under it in the same size, on a strip as high as its lines": async () => {
+    const photos = withStrips(captioned({ captions: ["The three brothers at the lake", "Mia"], placements: Float32Array.from([...big, 750, 100, 400, 300]), hasOneSize: true }));
+    const [caption, other] = await placed(photos);
+    for (const [width, height, lines] of [[600, 600, 1], [230, 500, 2]] as const) {
+      const tile = { x: 500, y: 400, width, height, angle: 90 };
+      const { heights } = stripsInDrag(photos, 0, tile);
+      const moved = captionInDrag(photos, caption!, tile)!;
+      expect(moved.lines.length === lines && Math.abs(moved.size - caption!.size) < 0.01, `${width} wide it has ${moved.lines.length} lines in ${moved.size}, not ${caption!.size}`);
+      expect(Math.abs(500 - moved.x - (height / 2 - heights[0]! / 2)) < 0.01 && moved.y === 400 && moved.angle === 90, `it is at ${moved.x},${moved.y}`);
+      expect(heights[1] === photos.collage.captionStrips!.heights[1] && other!.size > 0, "another strip changes");
+    }
+  },
+  "captions: photos that end at the same line do so with strips, too": async () => {
+    const heightsOf = async (captions: (string | undefined)[], placements?: number[], angles?: number[]) => {
+      const photos = captioned({ captions, placements: Float32Array.from(placements ?? captions.flatMap((_, i) => [i * 200, 100, 200, 300])), hasOneSize: true, ...(angles && { angles: Float32Array.from(angles) }) });
+      await placed(photos);
+      return Array.from(captionStrips(photos).heights);
+    };
+    const long = "The three brothers on their first day at the lake";
+    const even = await heightsOf(["Mia", undefined, long]);
+    expect(even[0]! > 0 && new Set(even).size === 1, `${even}`);
+    const few = await heightsOf(["Mia", undefined, undefined, undefined, long]);
+    expect(few[0]! > 0 && few[0] === few[4] && few[1] === 0, `${few}`);
+    const otherLine = await heightsOf(["Mia", undefined], [0, 100, 200, 300, 200, 100, 200, 310]);
+    expect(otherLine[1] === 0, `${otherLine}`);
+    expect((await heightsOf(["Mia", undefined], undefined, [0, 5]))[1] === 0, "a turned photo isn't in a row");
+    expect((await heightsOf([long, undefined], [0, 100, 200, 300, 200, 380, 200, 20]))[1] === 0, "a strip takes a whole small photo");
+  },
+  "captions: on a strip the letters are dark or white, whichever can be read, and the strip has the color of a plain background": async () => {
+    const lookOn = async (background: Collage["background"], frame?: PhotoFrame) => {
+      const photos = withStrips(captioned({ collage: { ...collage, background, photoStyle: { ...(frame && { frame }) } }, hasOneSize: true }));
+      return [(await placed(photos))[0]!.ink, photos.collage.captionStrips!.color.slice(0, 3).join()];
+    };
+    const [dark, light] = [[0.1, 0.1, 0.2, 1], [1, 0.9, 0.6, 1]] as const;
+    expect(`${await lookOn(dark)}` === "#ffffff,0.1,0.1,0.2" && `${await lookOn({ kind: "solid", color: light, grain: 0.2 })}` === "#1b1b1c,1,0.9,0.6", "a plain background");
+    expect((await lookOn(light, { kind: "border", width: 10, color: dark }))[0] === "#ffffff" && (await lookOn(dark, { kind: "print", width: 10 }))[0] === "#1b1b1c", "a frame");
+    for (const background of [{ kind: "transparent" }, { kind: "photo", photoId: "a", blur: 0, color: dark, grain: 0 }, [0, 0, 0, 0.5]] as const) expect(`${await lookOn(background)}` === "#1b1b1c,1,1,1", JSON.stringify(background));
+  },
+  "captions: with 1,000 photos, 200 captions under them are worked out well within a frame": async () => {
+    for (const id of ["gallery", "snapshots"]) {
+      const { layout, photoStyle, margin } = collagePresets.find((preset) => preset.id === id)!;
+      const steps = Array.from({ length: 12 }, (_, step) => {
+        const all = Array.from({ length: 1000 }, (_, i) => ({ id: `${i}`, width: i % 3 ? 640 : 480, height: 480 }));
+        const many = collageFrom({ ...startingChoices, layout, photoStyle, margin: margin + step } as never, 1000);
+        const { placements, angles } = placeLayout(all, many);
+        return captioned({ collage: many, placements, angles, captions: all.map((_, i) => (i % 5 ? undefined : `The three brothers ${i}`)), hasOneSize: true });
+      });
+      await placed(steps[0]!);
+      const times = steps.map((photos) => {
+        const start = performance.now();
+        placeCaptions(withStrips(photos));
+        return performance.now() - start;
+      }).sort((a, b) => a - b);
+      expect(times[0]! < 25, `${id} takes ${times.map(Math.round)} ms`); // Other programs can only make it slower.
+    }
   },
   "captions: turned, round and six-sided photos cover only what they lie on": async () => {
     const [caption] = await placed(captioned());

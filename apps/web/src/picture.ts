@@ -30,6 +30,7 @@ export interface Picture {
   /** By index, as `photos`. Undefined for a photo without one. */
   readonly captions: readonly (string | undefined)[];
   readonly captionFont: TextFont;
+  readonly hasOneSize: boolean;
   readonly captionSides: readonly (CaptionSide | undefined)[];
   readonly faces: readonly (readonly Area[] | undefined)[];
 }

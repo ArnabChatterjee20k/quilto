@@ -1,33 +1,37 @@
-import { breakLines, captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "@quilto/engine";
-import type { CanvasSize, CaptionPlace, Collage, CollageText, Outline, PlacedTile, Placements, TextFont, TextLine, View } from "@quilto/engine";
+import {
+  captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto, cornerRadiusOf, frameMaterial, hexagonCorners, isInOutline, outlineOf, tilesOverlap, visiblePhotoStyle,
+} from "@quilto/engine";
+import type { CanvasSize, CaptionPlace, CaptionStrips, Collage, CollageText, Outline, PlacedTile, Placements, TextFont, View } from "@quilto/engine";
+import { clearestOn, WHITE as WHITE_LETTERS } from "./background-choices.ts";
+import { EM, lineOf, PADDING, shortened, widthOf } from "./caption-lines.ts";
+import type { CaptionLine } from "./caption-lines.ts";
+import { alone, evenInRows, linesHeight, linesInStrip, sizeForAll, sizeOf, stripColor, stripFor, stripsInDrag } from "./caption-strips.ts";
+import type { CaptionStrip } from "./caption-strips.ts";
 import { areaOf } from "./text-place.ts";
 import type { Area } from "./text-place.ts";
 import { prepareLetters } from "./text-drawing.ts";
-import { fontShapes, loadedFileCount } from "./text-fonts.ts";
+import { fontShapes } from "./text-fonts.ts";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /** Where on its photo a caption is wanted. */
 export type CaptionSide = "bottom" | "top";
 
-/** One line for each photo in one look, and the photos as they are placed. */
+/** One for each photo in one look, and the photos as they are placed. */
 export interface CaptionsOfPhotos {
+  /** Where it has a strip under a photo, the caption is there. The others are on their photos. */
   readonly collage: Collage;
   readonly placements: Placements;
   readonly angles: Float32Array | undefined;
   /** By the place in `placements`. Undefined for a photo without one. */
   readonly captions: readonly (string | undefined)[];
   readonly captionFont: TextFont;
+  /** Otherwise each has the size that suits its photo and its words, as in collages from before there was a choice. */
+  readonly hasOneSize: boolean;
   /** Where the person wants them on their photos, also if that is on a face. */
   readonly captionSides: readonly (CaptionSide | undefined)[];
   /** The faces that can be seen in each photo with a caption, in canvas pixels. What matters most of a face can be there more than once, and counts more then. */
   readonly faces: readonly (readonly Area[] | undefined)[];
-}
-
-/** At the font size `EM`. */
-interface CaptionLine extends TextLine {
-  /** How far its letters reach up or down from its middle. */
-  readonly reach: number;
 }
 
 /** A place on a photo, whatever its size. */
@@ -41,7 +45,9 @@ interface Spot {
 /** A caption in its photo, in canvas pixels, turned around its middle. */
 export interface PlacedCaption extends CaptionPlace {
   readonly angle: number;
-  readonly line: CaptionLine;
+  /** One, or up to two in a strip. */
+  readonly lines: readonly CaptionLine[];
+  readonly ink: string;
   /** The font size after making a long line fit. */
   readonly size: number;
   /** The index of its photo. */
@@ -52,10 +58,6 @@ export interface PlacedCaption extends CaptionPlace {
 
 /** Smaller letters can't be read on a screen. In CSS pixels. */
 export const SMALLEST_LETTERS = 5;
-/** Lines are measured at this font size, as in `text-drawing.ts`. */
-const EM = 100;
-/** Beside the letters, on each side. */
-const PADDING = 0.45 * EM;
 /** A side is taken when no more than this part of what is hidden in the middle is hidden there. */
 const WORTH_A_SIDE = 0.7;
 /** In heights of the box. A free place at a side is taken when the one in the middle is higher than that above it, where it would float over a small person. */
@@ -69,14 +71,9 @@ const LINE = 0.25 * EM;
 const SMALLEST = 0.7;
 const [INK, WHITE] = ["#1b1b1c", "#ffffff"];
 
-/** Measured for one font. The other files of a font can come later. */
-let measured: { readonly font: TextFont; readonly fileCount: number; readonly lines: Map<string, CaptionLine> } | undefined;
-let measuring: OffscreenCanvasRenderingContext2D | undefined;
-const characters = new Intl.Segmenter("und", { granularity: "grapheme" });
-
-/** The font of the title if there is one, so that they go together. */
-export function captionFont(texts: readonly CollageText[]): TextFont {
-  return texts.find(({ titleAt }) => titleAt)?.font ?? "montserrat";
+/** The chosen one, or that of the title if there is one, so that they go together. */
+export function captionFont(chosen: TextFont | undefined, texts: readonly CollageText[]): TextFont {
+  return chosen ?? texts.find(({ titleAt }) => titleAt)?.font ?? "montserrat";
 }
 
 /** All captions as one text, for reading the fonts they need. */
@@ -96,23 +93,60 @@ export function captionsAsText({ captions, captionFont }: Pick<CaptionsOfPhotos,
 export function placeCaptions(photos: CaptionsOfPhotos, before: readonly PlacedCaption[] = []): readonly PlacedCaption[] {
   const placedBefore = new Map(before.map((caption) => [caption.index, caption]));
   let photosAt: PhotosAt | undefined;
+  let size: number | undefined;
   return photos.captions.flatMap((words, i) => {
     if (!words) return [];
+    const { captionStrips: strips } = photos.collage;
+    if (strips?.sizes[i]) return inStrip(photos, i, words, { height: strips.heights[i]!, size: strips.sizes[i]! });
     photosAt ??= createLookup(photos.placements, photos.angles, photos.collage.canvas);
-    return placeCaption(photos, i, words, photosAt, placedBefore.get(i)) ?? [];
+    size ??= sizeForAll(photos);
+    return placeCaption(photos, i, words, size, photosAt, placedBefore.get(i)) ?? [];
   });
 }
 
-function placeCaption({ collage, placements, angles, captionFont, captionSides, faces }: CaptionsOfPhotos, index: number, words: string, photosAt: PhotosAt, before?: PlacedCaption): PlacedCaption | undefined {
-  const angle = angles?.[index] || 0;
-  const outline = outlineOf(collage);
+/** Strips for all captions that can be seen in one, whatever `photos.collage` has. With `before`, the same photos have one as then. */
+export function captionStrips(photos: CaptionsOfPhotos, before?: CaptionStrips): CaptionStrips {
+  const { collage, placements, angles, captions } = photos;
+  const forAll = sizeForAll(photos, true)!;
+  const photosAt = createLookup(placements, angles, collage.canvas);
+  const strips = captions.map((words, i) => {
+    if (!words || before?.sizes[i] === 0) return undefined;
+    const others = photosAt(tileOf(placements, angles, i)).filter((other) => other > i);
+    return stripFor(photos, i, words, forAll, (strip) => canBeSeen(photos, inStrip(photos, i, words, strip), others)) ?? (before && stripFor(photos, i, words, forAll, () => true));
+  });
+  return {
+    heights: evenInRows(photos, Float32Array.from(strips, (strip) => strip?.height ?? 0)),
+    sizes: Float32Array.from(strips, (strip) => strip?.size ?? 0),
+    color: stripColor(collage.background),
+  };
+}
+
+function inStrip(photos: CaptionsOfPhotos, index: number, words: string, { height: strip, size }: CaptionStrip): PlacedCaption {
+  const { placements, angles, captionFont, collage: { photoStyle, background } } = photos;
   const tile = tileOf(placements, angles, index);
-  const where = [placements.subarray(index * 4, index * 4 + 4), angle, cornerRadiusOf(collage), collage.photoStyle?.frame, outline, collage.canvas] as const;
-  const usual = captionPlace(...where);
+  const lines = linesInStrip(photos, index, words, size);
+  const height = linesHeight(lines, size, captionFont);
+  const [right, below] = turned(0, tile.height / 2 - strip + height / 2, tile.angle);
+  const { frame } = visiblePhotoStyle(photoStyle);
+  const color = frame ? frameMaterial(frame).color : stripColor(background);
+  const ink = clearestOn({ kind: "solid", color, grain: 0 }) === WHITE_LETTERS ? WHITE : INK;
+  return { x: tile.x + right, y: tile.y + below, width: Math.min(tile.width, widthOf(lines, size)), height, size, isOnPaper: true, angle: tile.angle, lines, ink, index, movedTo: undefined };
+}
+
+function canBeSeen({ collage, placements, angles }: CaptionsOfPhotos, caption: PlacedCaption, others: readonly number[]): boolean {
+  return isInside(caption, collage.canvas) && !others.some((other) => other > caption.index && liesOn(tileOf(placements, angles, other), caption, outlineOf(collage)));
+}
+
+function placeCaption(photos: CaptionsOfPhotos, index: number, words: string, forAll: number | undefined, photosAt: PhotosAt, before?: PlacedCaption): PlacedCaption | undefined {
+  const { collage, placements, angles, captionFont, captionSides, faces } = photos;
+  const angle = angles?.[index] || 0;
+  const tile = tileOf(placements, angles, index);
+  const where = [placements.subarray(index * 4, index * 4 + 4), angle, cornerRadiusOf(collage), collage.photoStyle?.frame, outlineOf(collage), collage.canvas] as const;
+  const size = forAll && sizeOf(photos, index, words, forAll, false);
+  const usual = forAll ? captionPlaceOnPhoto(0, ...where, size) : captionPlace(...where);
   if (!usual) return undefined;
   const inPlace = (place: CaptionPlace, { line, size }: Fitted): PlacedCaption =>
-    ({ ...place, width: Math.min(place.width, widthOf(line, size)), height: Math.max((place.height * size) / place.size, ((line.reach + LEAST_ABOVE) * 2 * size) / EM), angle, line, size, index, movedTo: undefined });
-  const canBeSeen = (caption: PlacedCaption, others: readonly number[]) => isInside(caption, collage.canvas) && !others.some((other) => other > index && liesOn(tileOf(placements, angles, other), caption, outline));
+    ({ ...place, width: Math.min(place.width, widthOf([line], size)), height: Math.max((place.height * size) / place.size, ((line.reach + LEAST_ABOVE) * 2 * size) / EM), angle, lines: [line], ink: INK, size, index, movedTo: undefined });
   const side = captionSides[index];
   const facesUnder = (caption: PlacedCaption) => (side || caption.isOnPaper || !faces[index] ? 0 : hiddenBy(caption, faces[index]));
 
@@ -121,16 +155,16 @@ function placeCaption({ collage, placements, angles, captionFont, captionSides, 
     const [right, below] = turned((movedTo.toSide * (place.width - caption.width)) / 2, 0, angle);
     return { ...caption, x: caption.x + right, y: caption.y + below, movedTo };
   };
-  const staysAt = before?.movedTo && captionPlaceOnPhoto(before.movedTo.up, ...where);
+  const staysAt = before?.movedTo && captionPlaceOnPhoto(before.movedTo.up, ...where, size);
   if (staysAt) {
     const caption = atSpot(staysAt, fitted(words, captionFont, staysAt), before.movedTo!);
-    if (canBeSeen(caption, photosAt(caption))) return caption;
+    if (canBeSeen(photos, caption, photosAt(caption))) return caption;
   }
 
   const caption = inPlace(usual, fitted(words, captionFont, usual));
   const stays = before && !before.movedTo && before.isOnPaper === caption.isOnPaper;
-  if ((stays || (side !== "top" && facesUnder(caption) === 0)) && canBeSeen(caption, photosAt(caption))) return caption;
-  const places = captionPlacesOnPhoto(...where);
+  if ((stays || (side !== "top" && facesUnder(caption) === 0)) && canBeSeen(photos, caption, photosAt(caption))) return caption;
+  const places = captionPlacesOnPhoto(...where, size);
   const fit = fitted(words, captionFont, places[0]!);
   const others = photosAt(tile);
   const spots = places.map((place, i): readonly [CaptionPlace, number] => [place, i / Math.max(1, places.length - 1)]);
@@ -143,7 +177,7 @@ function placeCaption({ collage, placements, angles, captionFont, captionSides, 
       const hidden = facesUnder(caption);
       const fromEdge = Math.min(Math.floor(i / columns), Math.floor((captions.length - 1 - i) / columns));
       const isBetter = !best || hidden < best.hidden - 1 || (hidden < best.hidden + 1 && fromEdge < best.fromEdge); // Sums differ by less than a pixel for the same.
-      if (!isBetter || !canBeSeen(caption, others)) continue;
+      if (!isBetter || !canBeSeen(photos, caption, others)) continue;
       best = { caption, hidden, fromEdge, up: Math.floor(i / columns) * heightOfStep };
       if (hidden < 1) break;
     }
@@ -183,10 +217,12 @@ function hiddenBy({ x, y, width, height, angle }: PlacedCaption, faces: readonly
 
 /** Where a caption goes along with its photo in a drag, whatever else is there. */
 export function captionInDrag(photos: CaptionsOfPhotos, start: PlacedCaption, tile: PlacedTile): PlacedCaption | undefined {
-  const { placements, angles, captions } = photos;
+  const { placements, angles, collage: { captionStrips } } = photos;
   if (!start.movedTo) {
-    const alone = { ...photos, placements: Float32Array.of(tile.x - tile.width / 2, tile.y - tile.height / 2, tile.width, tile.height), angles: Float32Array.of(tile.angle), captionSides: [], faces: [] };
-    return placeCaption(alone, 0, captions[start.index]!, () => []);
+    const [words, one] = [photos.captions[start.index]!, alone(photos, start.index, tile)];
+    const strips = captionStrips && stripsInDrag(photos, start.index, tile);
+    if (strips?.sizes[start.index]) return inStrip(one, 0, words, { height: strips.heights[start.index]!, size: strips.sizes[start.index]! });
+    return placeCaption(one, 0, words, sizeForAll(photos), () => []);
   }
   const before = tileOf(placements, angles, start.index);
   const [across, down] = turned(start.x - before.x, start.y - before.y, -before.angle);
@@ -204,8 +240,6 @@ export function cornersOf({ x, y, width, height, angle }: PlacedTile, outline: O
     return [x + right, y + below];
   });
 }
-
-const widthOf = (line: TextLine, size: number) => ((line.width + PADDING * 2) * size) / EM;
 
 function tileOf(placements: Placements, angles: Float32Array | undefined, index: number): PlacedTile {
   const [x, y, width, height] = [placements[index * 4]!, placements[index * 4 + 1]!, placements[index * 4 + 2]!, placements[index * 4 + 3]!];
@@ -269,36 +303,8 @@ function fitted(words: string, font: TextFont, place: CaptionPlace): Fitted {
   const share = (place.width * EM) / place.size / (line.width + PADDING * 2);
   if (share >= SMALLEST) return { line, size: place.size * Math.min(1, share) };
   const size = place.size * SMALLEST;
-  const room = (place.width * EM) / size - PADDING * 2;
-  const ends = Array.from(characters.segment(words), ({ index }) => index);
-  let [fits, tooMany] = [0, ends.length];
-  while (tooMany - fits > 1) {
-    const kept = (fits + tooMany) >> 1;
-    if (lineOf(shortened(words, ends[kept]!), font).width <= room) fits = kept;
-    else tooMany = kept;
-  }
-  return { line: lineOf(shortened(words, ends[fits]!), font), size };
+  return { line: shortened(words, font, (place.width * EM) / size - PADDING * 2), size };
 }
-
-const shortened = (words: string, end: number) => `${words.slice(0, end).trimEnd()}…`;
-
-function lineOf(words: string, font: TextFont): CaptionLine {
-  const fileCount = loadedFileCount();
-  if (measured?.font !== font || measured.fileCount !== fileCount || measured.lines.size > MOST_LINES) measured = { font, fileCount, lines: new Map() };
-  let line = measured.lines.get(words);
-  if (!line) {
-    const context = (measuring ??= new OffscreenCanvas(1, 1).getContext("2d")!);
-    prepareLetters(context, { font });
-    const baseline = fontShapes[font].baseline * EM;
-    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = context.measureText(words);
-    line = { ...breakLines(words, Infinity, (part) => context.measureText(part).width)[0]!, reach: Math.max(up - baseline, down + baseline) };
-    measured.lines.set(words, line);
-  }
-  return line;
-}
-
-/** Then the ones that nobody uses any more go. */
-const MOST_LINES = 5000;
 
 /**
  * Draws them over the photos. Letters smaller than `least` pixels of the context can't be read, so then a line as long as
@@ -330,20 +336,27 @@ function drawAll(context: Context, captions: readonly PlacedCaption[], font: Tex
     context.roundRect(-width / 2, -height / 2, width, height, RADIUS);
   }
   context.fill();
-  context.fillStyle = INK;
-  context.beginPath();
-  for (const caption of captions) {
-    if (caption.size * view.scale >= least) continue;
-    moveTo(context, caption, caption.size / EM, view);
-    context.rect(-caption.line.width / 2, -LINE / 2, caption.line.width, LINE);
-  }
-  context.fill();
-  for (const caption of captions) {
-    if (caption.size * view.scale < least) continue;
-    const { words, width, rightToLeft } = caption.line;
-    moveTo(context, caption, caption.size / EM, view);
-    context.direction = rightToLeft ? "rtl" : "ltr";
-    context.fillText(words, -width / 2, fontShapes[font].baseline * EM);
+  const lineHeight = fontShapes[font].lineHeight * EM;
+  const middleOf = ({ lines }: PlacedCaption, i: number) => (i - (lines.length - 1) / 2) * lineHeight;
+  // White ones are only on strips.
+  for (const ink of [INK, WHITE]) {
+    const inInk = captions.filter((caption) => caption.ink === ink);
+    context.fillStyle = ink;
+    context.beginPath();
+    for (const caption of inInk) {
+      if (caption.size * view.scale >= least) continue;
+      moveTo(context, caption, caption.size / EM, view);
+      caption.lines.forEach(({ width }, i) => context.rect(-width / 2, middleOf(caption, i) - LINE / 2, width, LINE));
+    }
+    context.fill();
+    for (const caption of inInk) {
+      if (caption.size * view.scale < least) continue;
+      moveTo(context, caption, caption.size / EM, view);
+      caption.lines.forEach(({ words, width, rightToLeft }, i) => {
+        context.direction = rightToLeft ? "rtl" : "ltr";
+        context.fillText(words, -width / 2, middleOf(caption, i) + fontShapes[font].baseline * EM);
+      });
+    }
   }
 }
 

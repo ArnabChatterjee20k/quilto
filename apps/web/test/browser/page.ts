@@ -103,7 +103,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", captionSides: [], faces: [], backgroundPhoto: undefined };
+  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -144,18 +144,18 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "captionSides" | "faces"> & Partial<Pick<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "captionSides" | "faces">>;
+type SimplePicture = Omit<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
 
 async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await drawPicture({ angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -692,6 +692,26 @@ checks["a shadow goes on in a band that its photo doesn't reach"] = async () => 
   const greenAt = (y: number) => whole[(y * 200 + 100) * 4 + 1]!;
   expect(greenAt(130) < greenAt(165) * 0.6, `no shadow at row 130: ${greenAt(130)}, below it ${greenAt(165)}`);
 };
+for (const [name, photoStyle] of [["no frame", {}], ["a shadow", { shadow: SHADOW }], ["a border", styles["a sharp shadow and a border"]!], ["paper", styles["a shadow and paper"]!]] as const)
+  checks[`saves strips under photos as the screen shows them, and nothing of their color anywhere else: ${name}`] = async () => {
+    for (const [cornerRadius, gap, isTurned] of [[0, 0, false], [30, 13.3, true]] as const) {
+      const changes = { photoStyle, cornerRadius, gap };
+      const plain = isTurned ? await freeformPicture(changes) : await pictureOf(changes);
+      const withStrips = (heights: Float32Array) => ({ ...plain, collage: { ...plain.collage, captionStrips: { heights, sizes: heights, color: [0, 1, 0, 1] as const } } });
+      const where = `corners ${cornerRadius}, gap ${gap}`;
+      const some = withStrips(Float32Array.from(plain.photos, (_, i) => (i % 3 === 0 ? 0 : plain.placements[i * 4 + 3]! * 0.2)));
+      const [saved, shown] = [await drawn(some, 1), await preview(some, 1)];
+      const { count, most, at } = compare(premultiplied(saved), premultiplied(shown), 24);
+      expect(count <= (saved.length / 4) * 0.004, `${where}: ${count} pixels are off, most ${most} at ${at % CANVAS.width},${Math.floor(at / CANVAS.width)}`);
+      // Where no photo has one, a line in its color would be seen around all photos.
+      const none = withStrips(new Float32Array(plain.photos.length));
+      for (const [what, draw] of [["saved", drawn], ["shown", preview]] as const) {
+        const { count, most } = compare(premultiplied(await draw(none, 1)), premultiplied(await draw(plain, 1)), 6);
+        expect(count <= (saved.length / 4) * 0.0005, `${where}: without strips ${count} pixels are ${what} otherwise, most ${most}`);
+      }
+    }
+  };
+
 checks["shadows and frames that don't show change nothing"] = async () => {
   for (const make of [pictureOf, freeformPicture]) {
     const plain = await drawn(await make({ cornerRadius: 20 }), 1);
