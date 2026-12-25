@@ -35,7 +35,7 @@ export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePho
 export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "./outline.ts";
 export type { PlacedTile } from "./outline.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
-export { captionPlace, captionPlacesOnPhoto } from "./caption-place.ts";
+export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";
 export { addText, captionLimits, changeText, textFonts, textLimits, usableCaption, usableWords } from "./text.ts";
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";
