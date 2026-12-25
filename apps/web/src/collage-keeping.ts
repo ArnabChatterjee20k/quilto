@@ -4,6 +4,7 @@ import type { FileProblem } from "./collage-file.ts";
 import { pictureIdsOf, withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import keepingUrl from "./keeping-worker.ts?worker&url";
+import { answerStarts } from "./open-tabs.ts";
 import type { CopiedCollage, KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 import type { FindKept } from "./kept-originals.ts";
 import { forgetLeftChoices, leftChoices, noteLeftChoices } from "./left-choices.ts";
@@ -247,6 +248,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function noteWhatIsLeft(): void {
     if (IS_WEBKIT && sent && !areSentStored && state.kind !== "not kept" && !hasGivenUp && !isLettingGo && ownId) noteLeftChoices(ownId, { ...sent, had: [...had] });
   }
+
+  answerStarts(() => collageId);
 
   // The first can still be a tab in the background, the second is the last sign of life.
   document.addEventListener("visibilitychange", () => {
