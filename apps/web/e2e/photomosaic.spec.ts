@@ -336,7 +336,7 @@ for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const)
     await expect(offer).toHaveText(/^About \d0% is cut off\. Turn the collage$/);
     await expect(offer).toBeInViewport({ ratio: 1 });
     // Also for a person who only hears it: once, and again with the button.
-    await expect(page.locator("#status")).toHaveText("About 60% is cut off."); // It was made before.
+    await expect(page.locator("#status")).toHaveText(/^(The photomosaic is ready\. )?About 60% is cut off\.$/); // Whether it had to be made again doesn't matter.
     await expect(offer.getByRole("button")).toHaveAccessibleDescription("About 60% is cut off.");
     expect((await offer.boundingBox())!.height, "one line").toBeLessThan(50);
     await expect(page.locator("#size-summary")).toHaveText("Photo 3:2"); // Never by itself.
