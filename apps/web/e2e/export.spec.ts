@@ -1296,8 +1296,9 @@ test.describe("on a phone that can share files", () => {
     await answerWith(page, "never");
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
+    const before = await sheets(page);
     await page.locator("#share-saved").tap();
-    expect(await sheets(page)).toBe(1);
+    expect(await sheets(page)).toBe(before + 1);
   };
   const saveInstead = async (page: Page) => {
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#save-instead").tap()]);
@@ -1665,6 +1666,76 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it");
     await expect(page.locator("#save-instead")).toBeFocused();
     await saveInstead(page);
+  });
+
+  /** A place that takes a while: the picture is there once `finishSaving` runs. */
+  const saveSlowly = async (page: Page) => {
+    await page.evaluate(() => {
+      const saved: { finish?: (folder: string | undefined) => void; times: number } = Object.assign(window, { times: 0 });
+      window.saveFile = () => (saved.times++, new Promise<string | undefined>((resolve) => (saved.finish = resolve)));
+    });
+    await page.locator("#save-instead").tap();
+  };
+  const finishSaving = (page: Page, folder?: string) => page.evaluate((folder) => (window as unknown as { finish(folder?: string): void }).finish(folder), folder);
+  const askedAfterShare = async (page: Page) => {
+    await shareWithoutAnswer(page);
+    await page.waitForTimeout(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText(unanswered);
+  };
+
+  test("a picture saved after the question is said to be saved, whatever happens meanwhile", async ({ page }) => {
+    await askedAfterShare(page);
+    await saveSlowly(page);
+    await page.locator("#save-instead").tap(); // By accident.
+    expect(await page.evaluate(() => (window as unknown as { times: number }).times)).toBe(1);
+    await answerLate(page, false);
+    await expect(page.locator(result)).toContainText("ready to share");
+    await finishSaving(page, "Trips");
+    await expect(page.locator(result)).toContainText("Your picture is now in Trips");
+    await page.locator("#dismiss-saving-result").tap();
+
+    await askedAfterShare(page);
+    await saveSlowly(page);
+    await answerLate(page, true);
+    await expect(page.locator("#status")).toHaveText("Shared");
+    await expect(page.locator(result)).toBeHidden();
+    await finishSaving(page, "Holidays");
+    await expect(page.locator(result)).toContainText("Your picture is now in Holidays");
+    await answerWith(page, "shared");
+    await page.locator("#share-saved").tap(); // Its file is still there.
+    await expect(page.locator("#status")).toHaveText("Shared");
+    expect((await openSaved(page, Buffer.from((await shared(page))[0]!.base64, "base64"))).width).toBe(1620);
+
+    await askedAfterShare(page);
+    await saveSlowly(page);
+    await removePhoto(page);
+    await expect(page.locator(result)).toContainText(outdated);
+    await finishSaving(page, "Trips");
+    await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
+  });
+
+  test("a message stays while the sheet that was opened after the question can still answer", async ({ page }) => {
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 }); // So all is there after the reload.
+    await withClock(page);
+    await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+    await exportPicture(page, "PNG", "Quick share");
+    await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
+    await answerWith(page, "never");
+    await page.locator("#share-saved").tap();
+    await page.clock.runFor(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    await expect(page.locator(result)).toContainText("share it again");
+    await page.clock.runFor(SECOND_LOOK_MS);
+    await page.locator("#share-saved").tap();
+    expect(await sheets(page)).toBe(2);
+    await page.locator("#collage").focus();
+    await page.clock.runFor(100_000);
+    await expect(page.locator(result)).toBeVisible();
+    expect(await storedPictures(page)).toBe(1);
+    await answerLate(page, true);
+    await expect(page.locator("#status")).toHaveText("Shared");
+    await expect(page.locator(result)).toBeHidden();
   });
 
   test("the file stays while it can be shared, and goes a minute later", async ({ page }) => {
