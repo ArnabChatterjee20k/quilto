@@ -121,6 +121,11 @@ const skipped = element("skipped");
 const removed = element("removed");
 /** What was picked when the message about skipped files came. */
 let skippedDuring: string | undefined;
+/** What it says. */
+let skippedNames: readonly string[] = [];
+let skippedIsAboutSilent = false;
+/** Ids of photos whose files don't answer, as they were told last. */
+let silentNoted = "";
 const withoutRoom = element("without-room");
 /** From when the graphics came back until the thumbnails are. */
 let isBringingBack = false;
@@ -234,7 +239,12 @@ const library = createPhotoLibrary(renderer, decoder, requestFrameForArrivals, (
 }, (photoId, faces) => {
   keeping.addFaces(photoId, faces);
   keepFacesWithCopy(library.fileOf(photoId), faces);
-}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids));
+}, useFacesSoon, () => isPressed || !searchPause.isQuiet, (ids) => keeping.askForThumbnails(ids), () => {
+  loadPhotos();
+  layoutChanged = true;
+  keepFocus(showScreen);
+  requestFrame();
+});
 const quietTime = createQuietTime(1000, useFacesSoon);
 /** Looking for faces goes on sooner than they are used, because nobody sees it. */
 const searchPause = createQuietTime(500, () => {
@@ -331,6 +341,7 @@ function showChange(before: CollageChoices): void {
 function loadPhotos(): void {
   const { photoIds, background } = editing.choices;
   library.show([...replacements.keys(), ...photoIds], background.kind === "photo" ? background.photoId : undefined);
+  noteSilent();
 }
 
 const photomosaics = createPhotomosaics(library, (photoId) => cropOf(photoId), (photoId) => alikePhotos.to(photoId), () => {
@@ -952,7 +963,7 @@ function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
 /** Photos of the last collage that can't be shown now must stay stored, also when no other is left. */
 function setAsideHidden(problem: string): boolean {
   const { photoIds } = editing.choices;
-  if (photoIds.length === 0 || library.isImporting || library.photosOf(photoIds).length > 0) return false;
+  if (photoIds.length === 0 || library.isImporting || library.silentIds.length > 0 || library.photosOf(photoIds).length > 0) return false;
   void setAside(problem);
   return true;
 }
@@ -1116,15 +1127,23 @@ function finishPhotos(completedIds: readonly string[]): void {
   announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
 }
 
+/** Nobody knows whether a silent one ever comes. */
+function isReplacementComing(): boolean {
+  const silentIds = library.silentIds;
+  return [...replacements.keys()].some((id) => !silentIds.includes(id));
+}
+
 /** Whether files are being opened that will be in the collage. What comes back is stored already. */
 function isMoreComing(): boolean {
-  return choicesBeingRead > 0 || (library.isImporting && !isComingBack) || replacements.size > 0 || backgroundPanel.isOpening;
+  return choicesBeingRead > 0 || (library.isImporting && !isComingBack) || isReplacementComing() || backgroundPanel.isOpening;
 }
 
 function whatIsLost(): string {
   const picture = exporting.isSaving ? "Your collage is still being saved as a file, and leaving stops that." : "";
   const photos = editing.choices.photoIds.length > 0 ? lossIn(keeping.state) : "";
-  return [picture, photos].filter(Boolean).join(" ");
+  const count = library.silentIds.length;
+  const silent = count > 0 ? `${photoCountText(count)} ${count === 1 ? "hasn’t" : "haven’t"} arrived yet, so ${count === 1 ? "it" : "they"} would be missing.` : "";
+  return [picture, silent, photos].filter(Boolean).join(" ");
 }
 
 /** For the list of kept collages. Not while something isn't on screen yet: the list shows the first photos then. */
@@ -1692,14 +1711,15 @@ function takeBroughtBack(): void {
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): void {
+function finishImport({ openedIds, unreadableIds, keptIds, silentIds }: FinishedImport): void {
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
   if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
   const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");
-  if (unreadableIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
+  if (unreadableIds.length + silentIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
+  noteSilent();
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of unreadableIds) replacements.delete(id);
   editing.forgetPhotos(unreadableIds);
@@ -1863,7 +1883,7 @@ async function prepareToClose(): Promise<void> {
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
   noteWhatIsLost();
-  const isAdding = choicesBeingRead > 0 || replacements.size > 0;
+  const isAdding = choicesBeingRead > 0 || replacements.size > 0 || library.silentIds.length > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
   const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
@@ -1906,10 +1926,30 @@ function showWithoutRoom(): void {
   shownWithoutRoom = count;
 }
 
-/** Names the files that could not be opened, and returns the summary. */
-function showSkipped(names: readonly string[]): string {
-  const summary = names.length === 1 ? "1 photo couldn’t be opened" : `${numbers.format(names.length)} photos couldn’t be opened`;
-  element("skipped-summary").textContent = names.length === 1 ? `${summary}: ${names[0]}` : summary;
+/** After an import, an answer or a change. */
+function noteSilent(): void {
+  const ids = library.silentIds;
+  if (ids.join() === silentNoted) return;
+  silentNoted = ids.join();
+  keeping.noteSilent(ids);
+  if (skipped.hidden || !skippedIsAboutSilent) return;
+  if (library.silentIds.length > 0 || skippedNames.length > 0) showSkipped(skippedNames);
+  else keepFocus(() => (skipped.hidden = true));
+}
+
+/** Names the files that could not be opened, and those that don't answer. Returns the summary. */
+function showSkipped(unreadableNames: readonly string[]): string {
+  const silentNames = library.silentIds.map((id) => library.fileOf(id).name);
+  const names = [...unreadableNames, ...silentNames];
+  skippedNames = unreadableNames;
+  skippedIsAboutSilent = silentNames.length > 0;
+  const nameIn = (some: readonly string[]) => (names.length === 1 && some.length === 1 ? `: ${names[0]}` : "");
+  const summary = [
+    ...(unreadableNames.length > 0 ? [`${photoCountText(unreadableNames.length)} couldn’t be opened${nameIn(unreadableNames)}`] : []),
+    ...(silentNames.length > 0 ? [`${photoCountText(silentNames.length)} ${silentNames.length === 1 ? "hasn’t" : "haven’t"} arrived yet, for example from a cloud${nameIn(silentNames)}. Quilto goes on waiting, and adds ${silentNames.length === 1 ? "it" : "them"} later.`] : []),
+  ].join(". ");
+  element("skipped-summary").textContent = summary;
+  skipped.toggleAttribute("data-is-long", skippedIsAboutSilent);
   element("skipped-list").hidden = names.length === 1;
   element("skipped-list").querySelector("ul")!.replaceChildren(
     ...names.map((name) => {
