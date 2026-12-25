@@ -6,6 +6,7 @@ import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
 import { createLayoutPlaces } from "../src/layout-places.ts";
+import { createOtherCanvas } from "../src/other-canvas.ts";
 
 const square = (id: string): Photo => ({ id, width: 100, height: 100 });
 
@@ -311,6 +312,44 @@ describe("freeform", () => {
     editing.change("Rows layout", { layout: startingChoices.layout });
     freeform.startAgain();
     expect(middle("a").x).toBeCloseTo(start.x, 1);
+  });
+
+  it("fills a canvas of another shape with what was placed by hand, in one step, and is as before when that comes back", () => {
+    const { editing, freeform, placed, drag } = startWith(["a", "b", "c", "d", "e", "f"]);
+    const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
+    const resize = (size: CollageChoices["size"]) => editing.change("Size", { size, ...canvas.move(editing.choices, size) });
+    resize({ width: 1000, height: 1000, unit: "px" });
+    freeform.start();
+    drag("b", 30, 20);
+    freeform.drop();
+    const first = editing.choices.arrangement!;
+    const steps = editing.history.undoSteps.length;
+    /** How much of the height the photos reach over. */
+    const reach = (height: number) => {
+      const { placements } = placed();
+      const tops = [...placements].filter((_, i) => i % 4 === 1);
+      return (Math.max(...tops.map((top, i) => top + placements[i * 4 + 3]!)) - Math.min(...tops)) / height;
+    };
+
+    resize({ width: 1000, height: 1100, unit: "px" });
+    expect(editing.choices.arrangement).toBe(first); // Hardly another shape.
+    resize({ width: 1000, height: 1900, unit: "px" });
+    expect(reach(1900)).toBeGreaterThan(0.85);
+    expect(editing.history.undoSteps).toHaveLength(steps + 2);
+    editing.undo();
+    expect(editing.choices.arrangement).toBe(first);
+    editing.redo();
+    resize({ width: 4000, height: 1000, unit: "px" });
+    resize({ width: 1000, height: 1000, unit: "px" });
+    expect(editing.choices.arrangement).toBe(first);
+  });
+
+  it("keeps the whole of it together when most photos were moved", () => {
+    const { editing, freeform, drag } = startWith(["a", "b", "c"]);
+    freeform.start();
+    for (const id of ["a", "b"]) (drag(id, 40, 30), freeform.drop());
+    const first = editing.choices.arrangement;
+    expect(freeform.arrangementIn(editing.choices, { ...editing.choices, size: { width: 1000, height: 3000, unit: "px" } })).toBe(first);
   });
 
   it("only passes a photo over or under one that it overlaps", () => {
