@@ -121,9 +121,9 @@ export interface Renderer {
    * under the photos of one level of `stackLevels`: on level 0 the background, and on each level its shadows and frames.
    * The rest is left clear. So start with level 0, and on each level lay this over the picture and then the level's
    * photos, each in its `photoArea`. No thumbnails are needed.
-   * A rehearsal draws only one pixel, so it takes hardly any time.
+   * What the element shows beyond the canvas is not cut off.
    */
-  drawUnderPhotos(level: number, isRehearsal?: boolean): void;
+  drawUnderPhotos(level: number): void;
   readonly stats: RendererStats;
   dispose(): void;
 }
@@ -217,7 +217,6 @@ export function createRenderer(
   let photoPlacements: Placements = placements;
   /** Set while only what lies under the photos of this level is drawn. */
   let levelToDraw: number | undefined;
-  let onlyOnePixel = false;
   /** What the buffers hold. A whole photo comes after these, then its own shadow and tile if it has a style. */
   let tileInstanceCount = 0;
   let instanceCount = 0;
@@ -516,11 +515,13 @@ export function createRenderer(
       const right = offsetX + collage.canvas.width * scale;
       const bottom = offsetY + collage.canvas.height * scale;
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
-      gl!.enable(gl!.SCISSOR_TEST);
+      // A saved picture ends with the canvas anyway. Firefox on a Mac leaves out some shadows and frames with a scissor.
+      const isCropped = levelToDraw === undefined;
+      if (isCropped) gl!.enable(gl!.SCISSOR_TEST);
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
       const lowest = Math.ceil(bottom);
-      const keepToCanvas = () => onlyOnePixel ? gl!.scissor(0, 0, 1, 1) : gl!.scissor(left, heightPx - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
+      const keepToCanvas = () => gl!.scissor(left, heightPx - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
       keepToCanvas();
       if (levelToDraw) {
         // The background is on level 0.
@@ -538,12 +539,12 @@ export function createRenderer(
       if (used) drawInstances(used, 0, tileInstanceCount);
 
       // Fading the finished picture once, not each photo, keeps what is covered from showing through.
-      for (const { at, covered } of partlyCovered(offsetX, right)) {
+      for (const { at, covered } of isCropped ? partlyCovered(offsetX, right) : []) {
         gl!.scissor(at, 0, 1, heightPx);
         backgroundDrawing.fade(covered);
         drawCalls++;
       }
-      for (const { at, covered } of partlyCovered(offsetY, bottom)) {
+      for (const { at, covered } of isCropped ? partlyCovered(offsetY, bottom) : []) {
         gl!.scissor(0, heightPx - at - 1, widthPx, 1);
         backgroundDrawing.fade(covered);
         drawCalls++;
@@ -878,11 +879,9 @@ export function createRenderer(
 
     draw,
 
-    drawUnderPhotos(level, isRehearsal = false) {
+    drawUnderPhotos(level) {
       levelToDraw = level;
-      onlyOnePixel = isRehearsal;
       draw();
-      onlyOnePixel = false;
       levelToDraw = undefined;
     },
 
