@@ -31,6 +31,11 @@ export const areFilesHeld = holdPictureFiles();
 /** Once a save here ends for an unknown reason, the next ones take the least. */
 let memory: keyof typeof savingMemory = hasLittleMemory() ? "little" : "usual";
 
+/** For a device that closed the page during a save. */
+export function saveWithLeastMemory(): void {
+  memory = "least";
+}
+
 /**
  * Draws the picture in a worker, for a file with this name. Call `release` when nobody needs its file any more. When that ends for an unknown
  * reason, it is tried once more with the least memory, after `onTryAgain`.
