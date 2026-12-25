@@ -1,14 +1,17 @@
 /** On a website, a new version can take away files that an open page still needs. Then only loading the page again helps. */
-let onNewVersion = () => {};
+let onNewVersion: (failure?: string) => void = () => {};
 let found: Promise<boolean> | undefined;
 
 const WAIT_MS = 5000;
 
-/** `run` is called once something fails because the page is out of date. */
-export function listenForNewVersion(run: () => void): void {
+/** `run` is called once something fails because the page is out of date, and again with what failed, when the person asked for it. */
+export function listenForNewVersion(run: (failure?: string) => void): void {
   onNewVersion = run;
   addEventListener("vite:preloadError", () => void hasNewVersion()); // A part of the page itself couldn't be read.
 }
+
+/** Says what the person asked for and didn't get. Only for after `hasNewVersion`. */
+export const tellNewVersion = (failure: string): void => onNewVersion(failure);
 
 /** Whether the website has another version than this page. For after something failed: it asks the server. */
 export function hasNewVersion(): Promise<boolean> {

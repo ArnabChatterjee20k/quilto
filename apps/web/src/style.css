@@ -1590,9 +1590,15 @@ body:has(#crop-frame:not([hidden])) #freeform-settings > p {
   visibility: hidden;
 }
 
+/* What was just asked for and failed is said in the place of saving, above any other. */
+#stage:has(:is(#saving, #saving-result):not([hidden])) #new-version[data-is-new],
+#stage:not(:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden]))):has(#import-progress:not([hidden])) #skipped {
+  display: none;
+}
+
 /* The other messages are about something that just happened. */
 #stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice, #kept-note):not([hidden])) #without-room,
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice):not([hidden])) #new-version {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar, #import-progress, #skipped, #removed, #added-twice):not([hidden])) #new-version:not([data-is-new]) {
   display: none;
 }
 
@@ -1655,8 +1661,8 @@ ui-progress-indicator {
 }
 
 /* Above any other message, so it can always be canceled and read. */
-#stage:has(.message:not([hidden], #saving, #saving-result)) :is(#saving, #saving-result) {
-  bottom: var(--room-for-messages);
+#stage:has(.message:not([hidden], #saving, #saving-result, #new-version[data-is-new])) :is(#saving, #saving-result, #new-version[data-is-new]) {
+  bottom: max(var(--room-for-messages), var(--top-of-others, 0px));
 }
 
 /* Files that couldn't be opened are named in full above the buttons of a picked photo, such as Replace, and above a saved picture. */
@@ -1664,7 +1670,7 @@ ui-progress-indicator {
   bottom: calc(var(--room-for-messages) + var(--room-for-saving, 0px));
 }
 
-#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped-summary {
+#stage:has(:is(#photo-toolbar, #crop-toolbar, #text-toolbar):not([hidden])) #skipped #skipped-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4; /* A name can have 255 characters, and must not cover the collage. */
@@ -1699,11 +1705,12 @@ ui-progress-indicator {
 #added-twice,
 #removed,
 #kept-note,
+#new-version,
 #everybody-note {
   padding: 4px 4px 4px 16px;
 }
 
-#skipped-summary {
+#skipped:not([data-has-reason]) #skipped-summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3255,7 +3262,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #new-version[data-is-new], #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
     display: none;
   }
 
@@ -3569,13 +3576,13 @@ body[data-keyboard] {
   }
 
   /* The text above its buttons, so it needs fewer lines. */
-  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]):not([hidden]) {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]):not([hidden]) {
     flex-wrap: wrap;
     justify-content: flex-end;
     padding: 10px 6px 2px 14px;
   }
 
-  :is(#kept-note, #added-twice, #everybody-note, #saving-result[data-asks]) > span {
+  :is(#kept-note, #added-twice, #new-version, #everybody-note, #saving-result[data-asks]) > span {
     flex: 1 0 100%;
     padding: 0 8px 0 0;
   }
