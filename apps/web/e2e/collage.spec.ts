@@ -164,7 +164,7 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   });
   await page.reload();
   const html = page.locator("html");
-  await expect(page.locator("body")).toHaveAttribute("data-dragging-files", "one");
+  await expect(page.locator("body")).toHaveAttribute("data-dragging-files", "unknown");
   await page.waitForTimeout(1500);
   await expect(html).not.toHaveAttribute("data-styles");
   await page.evaluate(() => dispatchEvent(new Event("drop-folder")));

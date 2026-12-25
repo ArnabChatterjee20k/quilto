@@ -50,7 +50,7 @@ export type KeepingRequest =
   | { readonly task: "note file"; readonly changedAt: number }
   | { readonly task: "remove kept file"; readonly id: string }
   /** The answer to `needsPart`. Without a part when the file can't be read, or the person canceled. */
-  | { readonly task: "tell part"; readonly part: ArrayBuffer | Blob | undefined }
+  | { readonly task: "tell part"; readonly part: ArrayBuffer | undefined }
   /** The page couldn't show what was opened. It stays stored, and the next collage is another one. Answered with `othersAfterStart`. */
   | { readonly task: "start anew" };
 
@@ -253,7 +253,7 @@ let isWebKit = false;
 const pack = (collage: KeptCollage) => packCollage(collage, isWebKit);
 let onRoom = (_bytes: number | undefined) => {};
 let toldRoom: Promise<number | undefined> | undefined;
-let onPart = (_part: ArrayBuffer | Blob | undefined) => {};
+let onPart = (_part: ArrayBuffer | undefined) => {};
 let checkedFile: CollageInFile | undefined;
 
 addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
@@ -415,11 +415,13 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
 
   const openedPictures = [...needed].filter((id) => usable.has(id)).map((id): OpenedPicture => {
     const picture = pictureOf.get(id);
-    const original = fileOf.get(id);
+    const stored = fileOf.get(id);
+    const original = stored instanceof Blob && isWhole(stored.size, picture?.fileSize) ? stored : undefined;
+    if (!original) storedOriginals.delete(id); // Its file can be added again.
     const name = picture?.name ?? (nameOf.get(id) || "photo");
     // Its own date, also when the picture can't be read now, or the photo would be another one from then on.
     const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
-    const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified }) : undefined;
+    const file = original ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     if (file) onlyStored.add(id);
     const { small, ...rest } = picture ?? {};
@@ -957,6 +959,8 @@ async function keepOriginal(id: string): Promise<void> {
   }
 }
 
+/** WebKit once kept more than the photo. Then the length isn't the one its file had, which is 0 when nobody knows it. */
+const isWhole = (bytes: number, fileSize = 0) => fileSize === 0 || bytes === fileSize;
 const canRead = (file: Blob) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
 
 async function hasRoomFor(bytes: number): Promise<boolean> {
@@ -1038,7 +1042,7 @@ async function packForFile(): Promise<{ file: Blob; incomplete: string[]; collag
     // The kept one first, because the person can move or change the file it came from.
     const kept = storedOriginals.has(id) ? await stored<unknown>("originals", (originals) => originals.get([owner, id])).catch(() => undefined) : undefined;
     const { picture, file } = known.get(id) ?? {};
-    const original = [kept, file].find((each): each is File => each instanceof File);
+    const original = [kept, file].find((each): each is File => each instanceof File && isWhole(each.size, picture?.fileSize));
     const isReadable = original !== undefined && original.size > 0 && original.size <= MOST_ORIGINAL_BYTES && (await canRead(original));
     if (!isReadable) incomplete.push(picture?.name || collage.photoNames[collage.choices.photoIds.indexOf(id)] || "photo");
     pictures.push({ id, picture: picture && packPicture(picture), original: isReadable ? original : undefined });
@@ -1063,12 +1067,13 @@ async function checkFile(size: number): Promise<{ keptId: string | undefined }> 
   if (!database) throw new UnusableFile("not kept");
   const inFile = await readCollageFile(size, async (start, end) => (await partOf(start, end)).arrayBuffer());
   checkedFile = inFile;
-  const originalCount = inFile.pictures.filter(({ originalBytes }) => originalBytes > 0).length;
   const openElsewhere = await openIds();
   for (const { id, changedAt, isNewer } of await keptCollages()) {
     if (isNewer || changedAt !== inFile.changedAt || (openElsewhere.has(id) && id !== collageId)) continue;
-    const originals = await stored<unknown[]>("originals", (all) => all.getAllKeys(ofCollage(id)));
-    if (originals.length >= originalCount) return { keptId: id };
+    const ids = (await stored<[string, string][]>("originals", (all) => all.getAllKeys(ofCollage(id)))).map(([, fileId]) => fileId);
+    const originals = await stored<unknown[]>("originals", (all) => all.getAll(ofCollage(id)));
+    const sizeOf = new Map(ids.map((fileId, i) => [fileId, originals[i] instanceof Blob ? originals[i].size : 0]));
+    if (inFile.pictures.every((each) => each.originalBytes === 0 || sizeOf.get(each.id) === each.originalBytes)) return { keptId: id };
   }
   return { keptId: undefined };
 }
@@ -1085,9 +1090,9 @@ async function keepFile(): Promise<{ keptId: string }> {
     try {
       let hasPhoto = false;
       for (const { id: pictureId, start, pictureBytes, originalBytes, type, lastModified } of pictures) {
-        const { picture, hasSmall } = await pictureFrom(await partOf(start, start + pictureBytes));
+        const { picture, hasSmall, fileSize } = await pictureFrom(await partOf(start, start + pictureBytes));
         const originalStart = start + pictureBytes;
-        const original = originalBytes > 0 ? new File([await partOf(originalStart, originalStart + originalBytes)], "", { type, lastModified }) : undefined;
+        const original = originalBytes > 0 && isWhole(originalBytes, fileSize) ? new File([await partOf(originalStart, originalStart + originalBytes)], "", { type, lastModified }) : undefined;
         await original?.slice(-1).arrayBuffer(); // Chromium can crash when it keeps a file whose parts it is still putting together.
         if (!hasPhoto && pictureId.startsWith("photo-")) hasPhoto = hasSmall || (original !== undefined && (await canShow(original)));
         await write(["pictures", "originals"], (stores) => {
@@ -1108,13 +1113,13 @@ async function keepFile(): Promise<{ keptId: string }> {
 }
 
 /** No picture when it is broken. A small copy that isn't one would be opened with many others at each start, so it is left out. */
-async function pictureFrom(packed: Blob): Promise<{ picture: Blob | undefined; hasSmall: boolean }> {
+async function pictureFrom(packed: Blob): Promise<{ picture: Blob | undefined; hasSmall: boolean; fileSize: number }> {
   const picture = await unpackPicture(packed);
-  if (!picture) return { picture: undefined, hasSmall: false };
+  if (!picture) return { picture: undefined, hasSmall: false, fileSize: 0 };
   const { small, ...rest } = picture;
   const bitmap = small && (await openCopy({ ...picture, small }));
   bitmap?.close();
-  return { picture: packPicture(bitmap ? picture : rest), hasSmall: Boolean(bitmap) };
+  return { picture: packPicture(bitmap ? picture : rest), hasSmall: Boolean(bitmap), fileSize: picture.fileSize };
 }
 
 const canShow = (original: File) => createImageBitmap(original).then((bitmap) => (bitmap.close(), true), () => false);
@@ -1124,13 +1129,12 @@ async function partOf(start: number, end: number): Promise<Blob> {
   const parts: Blob[] = []; // The browser can put these on the disk, so a large photo is never whole in memory.
   for (let from = start; from < end; from += PART_BYTES) {
     const to = Math.min(end, from + PART_BYTES);
-    const part = await new Promise<ArrayBuffer | Blob | undefined>((resolve) => {
+    const part = await new Promise<ArrayBuffer | undefined>((resolve) => {
       onPart = resolve;
       tell({ needsPart: { start: from, end: to } });
     });
-    const blob = part instanceof ArrayBuffer ? new Blob([part]) : part;
-    if (blob?.size !== to - from) throw new UnusableFile("unreadable");
-    parts.push(blob);
+    if (part?.byteLength !== to - from) throw new UnusableFile("unreadable");
+    parts.push(new Blob([part]));
   }
   return new Blob(parts);
 }
