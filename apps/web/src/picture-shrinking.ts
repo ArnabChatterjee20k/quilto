@@ -14,14 +14,19 @@ export function drawShrunk(picture: ImageBitmap, timesSmaller: number, draw: (so
     const half = new OffscreenCanvas(Math.ceil(width), Math.ceil(height));
     const context = half.getContext("2d", { willReadFrequently: true });
     if (!context) throw new RangeError("No memory for a smaller picture");
-    context.globalCompositeOperation = "copy";
-    // For the last row and column of an odd size.
-    context.drawImage(source, 0, 0, half.width, half.height);
-    context.beginPath();
-    context.rect(0, 0, Math.floor(width), Math.floor(height));
-    context.clip();
     // Exactly half, so each pixel is the middle of four.
     context.drawImage(source, 0, 0, width, height);
+    // An odd size leaves half a pixel at the end. That row or column comes from the last one of the picture.
+    context.globalCompositeOperation = "copy";
+    for (const [x, y] of [[Math.floor(width), 0], [0, Math.floor(height)]] as const) {
+      if (x === half.width || y === half.height) continue;
+      context.save();
+      context.beginPath();
+      context.rect(x, y, half.width, half.height);
+      context.clip();
+      context.drawImage(source, 0, 0, half.width, half.height);
+      context.restore();
+    }
     free(source);
     source = half;
   }
