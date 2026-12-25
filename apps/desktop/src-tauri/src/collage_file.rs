@@ -39,6 +39,7 @@ fn open(path: &Path) -> io::Result<File> {
 #[derive(Debug, PartialEq, Serialize)]
 pub struct TakenFile {
     file: u32,
+    name: String,
     size: u64,
 }
 
@@ -62,9 +63,11 @@ impl GivenFile {
             return Ok(None);
         };
         let size = fs::metadata(&path)?.len();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         given.taken = Some(path);
         Ok(Some(TakenFile {
             file: given.number,
+            name,
             size,
         }))
     }
@@ -146,7 +149,11 @@ mod tests {
         assert!(given.read(0, 0, 1).is_err());
         given.give(&first.0);
         assert!(given.read(1, 0, 1).is_err(), "before it was taken");
-        assert_eq!(given.take().unwrap(), Some(TakenFile { file: 1, size: 10 }));
+        let taken = |file, size, collage: &Collage| {
+            let name = collage.0.file_name().unwrap().to_str().unwrap().to_owned();
+            Some(TakenFile { file, name, size })
+        };
+        assert_eq!(given.take().unwrap(), taken(1, 10, &first));
         assert_eq!(given.take().unwrap(), None);
         assert_eq!(given.read(1, 2, 5).unwrap(), b"234");
         assert_eq!(given.read(1, 8, 20).unwrap(), b"89");
@@ -154,7 +161,7 @@ mod tests {
         assert!(given.read(1, 0, MOST_BYTES_AT_ONCE + 1).is_err());
         given.give(&second.0);
         assert!(given.read(1, 0, 1).is_err(), "the earlier one");
-        assert_eq!(given.take().unwrap(), Some(TakenFile { file: 2, size: 3 }));
+        assert_eq!(given.take().unwrap(), taken(2, 3, &second));
         assert!(given.read(1, 0, 1).is_err(), "the earlier one");
         assert_eq!(given.read(2, 0, 3).unwrap(), b"abc");
         fs::remove_file(&second.0).unwrap();

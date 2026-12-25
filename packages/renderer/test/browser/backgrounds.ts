@@ -610,7 +610,7 @@ export const backgroundChecks: Record<string, () => Promise<void>> = {
 
   async "preparing backgrounds and their blur draws once in each turn, changes nothing on screen, and leaves nothing to build or free"() {
     const blurred: Background = { ...IMAGE, blur: 0.4 };
-    const image = () => photo(60, 60, (x) => x < 30 ? RED : GREEN);
+    const image = () => photo(60, 60, (x) => x < 30 ? [255, 0, 0, 128] : GREEN); // See-through, which a browser is tried out with once.
     const unprepared = openStage(60, 60);
     show(unprepared, blurred, 60, 60);
     await givePicture(unprepared, image());

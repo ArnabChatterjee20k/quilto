@@ -76,6 +76,14 @@ try {
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk");
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
 
+  // In the list they are larger than their thumbnails, also in a small window.
+  const pressInPage = (label: string) => inPage((label) => [...document.querySelectorAll("button")].find((button) => button.textContent!.trim() === label && button.checkVisibility())!.click(), label);
+  await pressInPage("All photos");
+  await new Promise((done) => setTimeout(done, 5000));
+  const seenInList = await colorsOf(await ask("GET", `${session}/screenshot`));
+  for (const color of COLORS) expect(seenInList.has(String(nearest(color))), `the photo in rgb(${color}) is not shown in the list`);
+  await pressInPage("Done");
+
   // The face finder comes with the app. What it found is kept with the photo.
   const facesOfPhotos = () => inPage(async () => {
     const files = await new Promise<Blob[]>((tell, fail) => {
@@ -201,7 +209,7 @@ try {
     window.onbeforeunload = null;
   });
   const { width, news } = await save();
-  expect(news === "Your collage is now in Pictures", `after a restart it says: ${news}`);
+  expect(news === "Your picture is now in Pictures", `after a restart it says: ${news}`);
   console.log(`after a restart: saved ${width} pixels wide`);
   await inPage(() => [...document.querySelectorAll<HTMLElement>("[data-small-copies] button")].at(-1)!.click());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 0), "the small copies are still there");
@@ -287,7 +295,7 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
   return inPage(async () => {
     const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
     window.saveFile = async (file) => {
-      window.savedFile = file;
+      window.savedFile = file as Blob;
       return "Pictures";
     };
     document.querySelector<HTMLElement>("#export")!.click();
@@ -315,7 +323,7 @@ async function save(): Promise<{ inMargin: number[]; width: number; took: number
 async function collageAsFile(): Promise<string> {
   return inPage(async () => {
     const file = await new Promise<Blob>((resolve) => {
-      window.saveFile = async (file) => (resolve(file), "Collages");
+      window.saveFile = async (file) => (resolve((await (file as () => Promise<Blob>)())), "Collages");
       document.querySelector<HTMLElement>("#export")!.click();
       setTimeout(() => document.querySelector<HTMLElement>("#save-collage-file")!.click(), 500);
     });

@@ -4,6 +4,7 @@ import {
 } from "@quilto/engine";
 import { createBackgroundBlur } from "./background-blur.ts";
 import { BACKGROUND_FRAGMENT_SHADER, SHAPE_KINDS } from "./background-shaders.ts";
+import { createBitmapUpload } from "./bitmap-upload.ts";
 import { createTexture, premultiplied, startBackgroundProgram, type ProgramWithUniforms, type WarmUp } from "./program.ts";
 import { turnOf } from "./turn.ts";
 
@@ -17,7 +18,7 @@ export interface BackgroundPicture {
   readonly kind: "image" | "photo";
   /** The background's `imageId` or `photoId`. */
   readonly id: string;
-  /** Upright and whole. A smaller copy is fine: BACKGROUND_PICTURE_SIZE says how large it should be on screen. */
+  /** Upright and whole, from a canvas in ordinary memory. A smaller copy is fine: BACKGROUND_PICTURE_SIZE says how large it should be on screen. */
   readonly bitmap: ImageBitmap;
   /** Size of the upright original, which decides the shape and the size of tiles. */
   readonly width: number;
@@ -54,6 +55,7 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
   /** The stops or points in colorsTexture. */
   let colorsOf: GradientBackground["stops"] | MeshBackground["points"] | undefined;
   let picture: (Omit<BackgroundPicture, "bitmap" | "request"> & { readonly texture: WebGLTexture; readonly bytes: number; readonly texels: CanvasSize }) | undefined;
+  const upload = createBitmapUpload(gl);
   const blur = createBackgroundBlur(gl, { pictureUnit, blurredUnit, sourceUnit, linearUnit }, setPictureUniforms);
 
   function uploadColors(background: GradientBackground | MeshBackground): void {
@@ -111,7 +113,8 @@ export function createBackgroundDrawing(gl: WebGL2RenderingContext, firstUnit: n
         throw new Error(`The background picture is ${bitmap.width} x ${bitmap.height}, larger than the GPU's limit of ${largest}`);
       }
       const texture = createTexture(gl, pictureUnit, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, bitmap.width, bitmap.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      upload(bitmap, true, 0, 0); // Whether it is see-through isn't known.
       gl.generateMipmap(gl.TEXTURE_2D);
       picture = { kind, id, width, height, texture, texels: { width: bitmap.width, height: bitmap.height }, bytes: Math.round(bitmap.width * bitmap.height * 4 * 4 / 3) };
     },

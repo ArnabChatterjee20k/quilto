@@ -8,11 +8,12 @@ const colors = ["#c02020", "#20a040", "#2050d0"];
 /** What the desktop app gives the page. `givenFile` is one that was opened outside of it. */
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    delete window.showSaveFilePicker; // Nobody can answer it here.
     window.takeCollageFile = async () => {
       const bytes = (window as unknown as { givenFile?: number[] | "unreadable" }).givenFile;
       delete (window as unknown as { givenFile?: number[] }).givenFile;
       if (bytes === "unreadable") throw new Error("gone");
-      return bytes && { size: bytes.length, read: async (start, end) => new Uint8Array(bytes.slice(start, end)).buffer };
+      return bytes && { name: "Lake days.quilto", size: bytes.length, read: async (start, end) => new Uint8Array(bytes.slice(start, end)).buffer };
     };
   });
   await page.goto("/");
@@ -32,7 +33,7 @@ test("a collage saved as a file opens again with everything, and once more witho
   const summaries = await page.locator("aside .summary").allTextContents();
   const originals = await storedOriginals(page);
   const file = await saveFile(page);
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage is now in Downloads");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Later changes stay on this device until you save the file again.");
 
   // From another collage, on a device that never had this one.
   await deleteAll(page);
@@ -130,16 +131,16 @@ test("nothing of a collage is left when opening it is canceled", async ({ page }
   const file = await saveFile(page);
   await deleteAll(page);
   await page.evaluate(() => {
-    const slice = Blob.prototype.slice;
+    const { postMessage } = Worker.prototype;
     let count = 0;
-    Blob.prototype.slice = function (...range) { // The third photo takes its time.
-      const part = slice.apply(this, range);
-      if (++count > 5) part.arrayBuffer = () => new Promise((resolve) => Object.assign(window, { goOn: () => resolve(slice.apply(this, range).arrayBuffer()) }));
-      return part;
+    Worker.prototype.postMessage = function (message: { task: string; part?: Blob }, ...others: []) { // The third photo takes its time.
+      const send = () => postMessage.call(this, message, ...others);
+      if (message.task === "tell part" && message.part && ++count > 5) Object.assign(window, { goOn: send });
+      else send();
     };
   });
   await page.locator("#choose-collage-file").setInputFiles(file);
-  await expect(page.locator("#open-file-title")).toHaveText("Opening the collage…");
+  await expect(page.locator("#open-file-title")).toHaveText(/^Opening .+…$/);
   await page.waitForFunction(() => "goOn" in window);
   expect((await storedKeys(page)).length).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -157,13 +158,11 @@ test("nothing of a collage is left when Cancel is pressed while its last photo i
   await page.evaluate(() => {
     const slice = Blob.prototype.slice;
     Blob.prototype.slice = function (start, end) {
-      const part = slice.call(this, start, end);
-      if (this instanceof File && end === this.size) part.arrayBuffer = () => {
+      if (this instanceof File && end === this.size) {
         document.querySelector<HTMLElement>("#stop-opening-file")!.click();
         Object.assign(window, { wasCanceled: true });
-        return slice.call(this, start, end).arrayBuffer();
-      };
-      return part;
+      }
+      return slice.call(this, start, end);
     };
   });
   await page.locator("#choose-collage-file").setInputFiles(file);
@@ -339,19 +338,147 @@ test("the file of the open collage takes the place of one that is still being op
   await kept(page);
   const open = [...await readFile(await saveFile(page))];
   const give = (bytes: number[], isSlow: boolean) => page.evaluate(([bytes, isSlow]) => {
-    window.takeCollageFile = async () => ({ size: bytes.length, read: async (start, end) => {
-      if (isSlow && document.querySelector("#open-file-title")!.textContent === "Opening the collage…") await new Promise((resolve) => setTimeout(resolve, 5000));
+    window.takeCollageFile = async () => ({ name: "Lake days.quilto", size: bytes.length, read: async (start, end) => {
+      if (isSlow && document.querySelector("#open-file-text")!.textContent === "Its photos are copied to this device.") await new Promise((resolve) => setTimeout(resolve, 5000));
       return new Uint8Array(bytes.slice(start, end)).buffer;
     } });
     window.openCollageFile!();
   }, [bytes, isSlow] as const);
   await give(other, true);
-  await expect(page.locator("#open-file-title")).toHaveText("Opening the collage…");
+  await expect(page.locator("#open-file-title")).toHaveText("Opening Lake days…");
+  await expect(page.locator("#open-file-text")).toHaveText("Its photos are copied to this device.");
   await give(open, false);
   await expect(page.locator("#status")).toHaveText("This collage is open already", { timeout: 20_000 });
   await expect(page.locator("#open-file-title")).toBeHidden();
   await expect(page.locator("#photo-count")).toHaveText("1 photo");
   expect(await storedOriginals(page)).toHaveLength(1);
+});
+
+test("once a collage was saved as a file, it says when the file has an earlier state", async ({ page }) => {
+  test.slow();
+  const keeping = page.locator("#keeping");
+  const saveButton = page.locator("#save-collage-file");
+  const inDialog = async (text: string) => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(saveButton).toHaveText(text);
+    await expect(page.locator("#collage-file-is-earlier")).toBeVisible({ visible: text !== "Save as a file…" });
+    await page.keyboard.press("Escape");
+    await expect(saveButton).toBeHidden();
+  };
+  const change = () => page.getByRole("slider", { name: "Space around the edge" }).press("ArrowRight");
+  const later = /Later changes stay on this device until you save the file again\./;
+  await addPhotos(page, 2);
+  await kept(page);
+  await expect(page.locator("#keeping-where")).not.toContainText(later);
+  await inDialog("Save as a file…");
+  const file = await saveFile(page);
+  await kept(page);
+  await expect(page.locator("#keeping-where")).toContainText(later);
+  await inDialog("Save as a file…");
+  await change();
+  await expect(keeping).toHaveText("Kept on this device, not in your file");
+  await page.reload();
+  await expect(keeping).toHaveText("Kept on this device, not in your file", { timeout: 20_000 });
+  await inDialog("Save the changes to a file…");
+  await page.getByRole("button", { name: "Export" }).click();
+  await Promise.all([page.waitForEvent("download"), saveButton.click()]);
+  await kept(page);
+  await page.reload();
+  await kept(page);
+  await inDialog("Save as a file…");
+
+  // The same after opening it elsewhere, but a copy of it is in no file.
+  await deleteAll(page);
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await kept(page);
+  await expect(page.locator("#keeping-where")).toContainText(later);
+  await page.getByRole("button", { name: "New collage" }).click();
+  await page.getByRole("button", { name: /^Make a copy of/ }).click();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await kept(page);
+  await expect(page.locator("#keeping-where")).not.toContainText(later);
+});
+
+test("a start with a file names it at once, and a program is asked for the place before the file is made", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 1);
+  await kept(page);
+  const file = [...await readFile(await saveFile(page))];
+  await page.route(/keeping-worker/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000)); // The page isn't ready before.
+    await route.continue();
+  });
+  await page.addInitScript((bytes) => {
+    if (sessionStorage.getItem("wasGiven")) return;
+    sessionStorage.setItem("wasGiven", "yes");
+    Object.assign(window, { givenFile: bytes });
+  }, file);
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.locator("#open-file-title")).toHaveText("Opening Lake days…");
+  expect(await page.evaluate(() => document.body.hasAttribute("data-opening"))).toBe(true);
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 20_000 });
+
+  await page.evaluate(() => {
+    window.saveFile = async (file) => {
+      Object.assign(window, { wasSavingWhenAsked: !document.querySelector<HTMLElement>("#saving")!.hidden });
+      const made = await (file as () => Promise<Blob | undefined>)();
+      return made ? "Trips" : undefined;
+    };
+  });
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.locator("#save-collage-file").click();
+  await expect(page.locator("#saving-result-text")).toContainText("Your collage file is now in Trips.");
+  expect(await page.evaluate(() => (window as unknown as { wasSavingWhenAsked: boolean }).wasSavingWhenAsked)).toBe(false);
+});
+
+test("a long file name stays inside the window that opens it, and Cancel in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
+      if (message[0].task !== "check file") postMessage.apply(this, message); // Never answered, so the window stays.
+    } as typeof postMessage;
+  });
+  const name = "Sommerferien_am_See_2026_mit_Oma_".repeat(6);
+  await page.locator("#choose-collage-file").setInputFiles({ name: `${name}.quilto`, mimeType: "", buffer: Buffer.alloc(1000) });
+  await expect(page.locator("#open-file-title")).toHaveText(`Opening ${name}…`);
+  expect(await page.locator("#open-file-title").evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
+  await expect(page.locator("#stop-opening-file")).toBeInViewport({ ratio: 1 });
+});
+
+test("a file with many photos opens in a browser that keeps them on the disk", async ({ page, browser, baseURL, launchOptions }, testInfo) => {
+  // Chromium crashed while it kept photos that it was still putting together, and only with a profile on the disk.
+  const COUNT = 200;
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "photo.jpg", width: 1600, height: 1200, color: "#2050d0", noisy: true }]));
+  await kept(page);
+  const one = await readFile(await saveFile(page));
+  const picturesStart = 12 + one.readUInt32LE(8);
+  const { collage, pictures } = JSON.parse(one.subarray(12, picturesStart).toString()) as { collage: { choices: object; places?: object }; pictures: { id: string }[] };
+  const ids = Array.from({ length: COUNT }, (_, i) => `photo-${i + 1}`);
+  const text = Buffer.from(JSON.stringify({
+    collage: { ...collage, places: undefined, photoNames: ids, choices: { ...collage.choices, photoIds: ids } },
+    pictures: ids.map((id) => ({ ...pictures[0], id })),
+  }));
+  const start = Buffer.concat([one.subarray(0, 12), text]);
+  start.writeUInt32LE(text.length, 8);
+  const context = await browser.browserType().launchPersistentContext(testInfo.outputPath("profile"), launchOptions);
+  try {
+    const onDisk = await context.newPage();
+    await onDisk.addInitScript(({ start, picture, count }) => {
+      if (sessionStorage.getItem("wasGiven")) return;
+      sessionStorage.setItem("wasGiven", "yes");
+      const bytesOf = (text: string) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+      window.takeCollageFile = async () => {
+        const file = new Blob([bytesOf(start), ...Array<Blob>(count).fill(new Blob([bytesOf(picture)]))]);
+        return { name: "Many.quilto", size: file.size, read: (start, end) => file.slice(start, end).arrayBuffer() };
+      };
+    }, { start: start.toString("base64"), picture: one.subarray(picturesStart).toString("base64"), count: COUNT });
+    await onDisk.goto(baseURL!);
+    await expect(onDisk.locator("#photo-count")).toHaveText(`${COUNT} photos`, { timeout: 60_000 });
+  } finally {
+    await context.close();
+  }
 });
 
 test("in WebKit, a collage from a file is kept as bytes like any other", async ({ page }) => {
@@ -392,7 +519,7 @@ test("photos whose files were moved are named, and come back as small copies", a
   await expect(page.locator("#kept-note")).toContainText("There isn’t enough room");
   await rm(paths[1]!);
   const file = await saveFile(page);
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage is now in Downloads. Of lake-1.jpg it has only a small copy: the file was moved, deleted or changed.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of lake-1.jpg it has only a small copy: the file was moved, deleted or changed.");
   await deleteAll(page);
   await page.addInitScript(() => {
     window.roomToKeep = async () => 1e9;
@@ -403,16 +530,208 @@ test("photos whose files were moved are named, and come back as small copies", a
   await expect(page.locator("#keeping-where")).toContainText("Only a small copy of 1 photo is kept.");
 });
 
-test("a browser offers neither to save nor to open a collage file", async ({ browser, baseURL }) => {
-  const page = await browser.newPage();
-  await page.goto(baseURL!);
-  await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
-  await expect(page.locator("#open-collage-file")).toBeHidden();
-  await addPhotos(page, 1);
-  await page.getByRole("button", { name: "Export" }).click();
-  await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
-  await expect(page.locator("#collage-file")).toBeHidden();
-  await page.close();
+test.describe("in a browser", () => {
+  let page: Page;
+  test.beforeEach(async ({ browser, baseURL }) => {
+    page = await browser.newPage();
+    await page.goto(baseURL!);
+  });
+  test.afterEach(() => page.close());
+
+  /** Every place that the person chooses is in the browser's private files. */
+  const givePlaces = (how: "works" | "is full" | "is slow" | "changed their mind") => page.evaluate((how) => {
+    window.showSaveFilePicker = async ({ suggestedName }) => {
+      if (how === "changed their mind") throw new DOMException("", "AbortError");
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true });
+      const { createWritable } = handle;
+      handle.createWritable = async () => {
+        const writing = await createWritable.call(handle);
+        const { write } = writing;
+        writing.write = async (part) => {
+          if (how === "is full") throw new DOMException("", "QuotaExceededError");
+          await write.call(writing, part);
+          if (how === "is slow") await new Promise((resolve) => Object.assign(window, { goOn: resolve }));
+        };
+        return writing;
+      };
+      return handle;
+    };
+  }, how);
+  const chosenFiles = () => page.evaluate(async () => {
+    const folder = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemFileHandle> };
+    const files: { name: string; bytes: number[] }[] = [];
+    for await (const handle of folder.values()) files.push({ name: handle.name, bytes: [...new Uint8Array(await (await handle.getFile()).arrayBuffer())] });
+    return files;
+  });
+  const save = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await page.getByRole("button", { name: "Save as a file…" }).click();
+  };
+  const news = () => page.locator("#saving-result-text");
+
+  test("a collage goes to the file that was chosen, and opens with the button for photos", async () => {
+    test.slow();
+    await addPhotos(page, 3);
+    await kept(page);
+    await givePlaces("changed their mind");
+    await save();
+    await expect(page.getByRole("button", { name: "Save as a file…" })).toBeVisible(); // The dialog is as it was.
+    await expect(page.locator("#collage-file-size")).toHaveText("The file has about 1 MB.");
+    await page.keyboard.press("Escape");
+    await givePlaces("works");
+    await save();
+    await expect(news()).toHaveText(/^Your collage file is saved as “Quilto \d{4}-\d\d-\d\d\.quilto”\. Later changes stay/);
+    const [file] = await chosenFiles();
+    expect(await chosenFiles()).toHaveLength(1);
+
+    await deleteAll(page);
+    const chosen = { name: file!.name, mimeType: "", buffer: Buffer.from(file!.bytes) };
+    await page.locator("#choose-photos").setInputFiles(chosen);
+    await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+    await kept(page);
+
+    // A damaged one leaves the open collage alone.
+    await page.locator("#choose-photos").setInputFiles({ ...chosen, buffer: chosen.buffer.subarray(0, -1) });
+    await expect(page.locator("#open-file-text")).toHaveText("It is damaged, or a part of it is missing.");
+    await page.getByRole("button", { name: "OK" }).click();
+    await page.locator("#choose-photos").setInputFiles({ ...chosen, buffer: Buffer.concat([Buffer.from("QUILTO2\n"), chosen.buffer.subarray(8)]) });
+    await expect(page.locator("#open-file-text")).toHaveText("It was saved with a newer Quilto. Load this page again to open it.");
+    await expect(page.locator("#photo-count")).toHaveText("3 photos");
+  });
+
+  test("where the name of the file has no ending, the message says to add it", async () => {
+    await addPhotos(page, 1);
+    await givePlaces("works");
+    await page.evaluate(() => {
+      const { showSaveFilePicker } = window;
+      window.showSaveFilePicker = (options) => showSaveFilePicker!({ ...options, suggestedName: "Lake for Anna" });
+    });
+    await save();
+    await expect(news()).toContainText("Your collage file is saved as “Lake for Anna”. Add .quilto to its name, so that it can be opened again.");
+  });
+
+  test("nothing is left of a collage file when saving is canceled, or when the disk is full", async () => {
+    await addPhotos(page, 2);
+    await givePlaces("is slow");
+    await save();
+    await page.waitForFunction(() => "goOn" in window);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator("#saving")).toBeHidden();
+    await page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+    await expect.poll(chosenFiles).toEqual([]);
+    // The browser empties a file as soon as it is chosen, and the page can't know whether there was one.
+    await expect(news()).toHaveText("Nothing was saved. If you chose an existing file, it is gone, so save again.");
+
+    await givePlaces("is full");
+    await save();
+    await expect(news()).toHaveText("Nothing was saved. There isn’t enough free space on this device: the file needs 1 MB. Free some space, then try again. If you chose an existing file, it is gone.");
+    await expect.poll(chosenFiles).toEqual([]);
+  });
+
+  test("saving again right after Cancel gives the collage as it is now, and leaves nothing of the first file", async () => {
+    // The answer to the first save comes only after the second save has asked.
+    await page.addInitScript(() => {
+      let held: (() => void) | undefined;
+      const { get, set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
+      Object.defineProperty(Worker.prototype, "onmessage", {
+        get,
+        set(this: Worker, listener: (event: MessageEvent) => void) {
+          set!.call(this, (event: MessageEvent) => {
+            if (event.data.packed && !held) held = () => listener.call(this, event);
+            else listener.call(this, event);
+          });
+        },
+      });
+      const { postMessage } = Worker.prototype;
+      Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
+        postMessage.apply(this, message);
+        if (message[0].task === "pack collage") setTimeout(() => held?.());
+      } as typeof postMessage;
+    });
+    await page.reload();
+    await addPhotos(page, 2);
+    await kept(page);
+    await givePlaces("works");
+    await save();
+    await expect(page.locator("#saving")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(chosenFiles).toEqual([]); // While the first file is still being put together.
+    await page.getByRole("slider", { name: "Space around the edge" }).press("End");
+    await save();
+    await expect(news()).toContainText("Your collage file is saved as");
+    const [file] = await chosenFiles();
+    const bytes = Buffer.from(file!.bytes);
+    const { collage } = JSON.parse(bytes.subarray(12, 12 + bytes.readUInt32LE(8)).toString()) as { collage: { choices: object } };
+    expect(JSON.stringify(collage.choices)).toMatch(/"margin":140\b/);
+  });
+
+  test("where no place can be chosen, it goes to Downloads through the private files, and can be shared", async () => {
+    test.slow();
+    await page.evaluate(() => {
+      delete window.showSaveFilePicker;
+      navigator.canShare = () => true;
+      navigator.share = async ({ files } = {}) => {
+        if (!("isRefused" in window)) {
+          Object.assign(window, { isRefused: true });
+          throw new DOMException("", "NotAllowedError");
+        }
+        Object.assign(window, { shared: [files![0]!.name, files![0]!.size] });
+      };
+    });
+    await addPhotos(page, 2);
+    await kept(page);
+    const [download] = await Promise.all([page.waitForEvent("download"), save()]);
+    const { length } = await readFile(await download.path());
+    await expect(news()).toHaveText("Your collage file is now in Downloads. Later changes stay on this device until you save the file again.");
+    expect((await chosenFiles()).map(({ bytes }) => bytes.length)).toEqual([length]);
+    const share = page.getByRole("button", { name: "Share", exact: true });
+    await share.click();
+    await expect(news()).toHaveText("Sharing didn’t work, but it is now in Downloads.");
+    await expect(share).toBeHidden();
+
+    await Promise.all([page.waitForEvent("download"), save()]);
+    await share.click();
+    await expect(page.locator("#status")).toHaveText("Shared");
+    expect(await page.evaluate(() => (window as unknown as { shared: unknown }).shared)).toEqual([download.suggestedFilename(), length]);
+    await page.evaluate(() => {
+      navigator.storage.estimate = async () => ({ usage: 0, quota: 1000 });
+    });
+    await page.getByRole("button", { name: "Export" }).click();
+    await expect(page.locator("#collage-file-size")).toHaveText("The file has about 1 MB. This device hasn’t enough room for it now.");
+    await page.getByRole("button", { name: "Save as a file…" }).click();
+    await expect(news()).toContainText("There isn’t enough free space on this device: the file needs 1 MB.");
+  });
+
+  test("without private files it is saved all the same", async () => {
+    await page.evaluate(() => {
+      delete window.showSaveFilePicker;
+    });
+    await page.route(/collage-file-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, body: `StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("", "SecurityError"));\n${await answer.text()}` });
+    });
+    await addPhotos(page, 2);
+    const [download] = await Promise.all([page.waitForEvent("download"), save()]);
+    const path = `${await download.path()}.quilto`;
+    await download.saveAs(path);
+    await deleteAll(page);
+    await page.keyboard.press("Control+o"); // The browser's own dialog doesn't come.
+    await page.locator("#choose-collage-file").setInputFiles(path);
+    await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
+  test("photos are chosen from photos alone, and any file can be a collage", async ({ page }) => {
+    await expect(page.locator("#choose-photos")).toHaveAttribute("accept", "image/*");
+    await expect(page.locator("#choose-collage-file")).toHaveAttribute("accept", "");
+    const button = page.getByRole("button", { name: "Open a collage file" });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    const [choosing] = await Promise.all([page.waitForEvent("filechooser"), button.tap()]);
+    await choosing.setFiles({ name: "from a friend", mimeType: "", buffer: Buffer.from("hello") });
+    await expect(page.locator("#open-file-text")).toHaveText("It is no collage that was saved with Quilto.");
+  });
 });
 
 const photos = (page: Page, count: number, name = "photo") => generatePhotos(page, Array.from({ length: count }, (_, i) => ({ name: `${name}-${i}.jpg`, width: i % 2 ? 600 : 900, height: 700, color: colors[i]!, topColor: "#f4f0e0" })));
@@ -430,7 +749,7 @@ async function kept(page: Page): Promise<void> {
 /** Gives the path of the file. */
 async function saveFile(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Export" }).click();
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save collage file" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save as a file…" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^Quilto \d{4}-\d\d-\d\d\.quilto$/);
   const path = `${await download.path()}.quilto`;
   await download.saveAs(path);

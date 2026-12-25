@@ -16,6 +16,7 @@ import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
+import { USUAL_PICTURE_BYTES } from "./collage-file.ts";
 import { createCollageOpening, isCollageFile } from "./collage-opening.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import { canRedo, canUndo, createEditing, differsOnlyInAdjustments, differsOnlyInBackground, differsOnlyInCrops, differsOnlyInTexts, looksTheSame, reachablePhotoIds } from "./editing.ts";
@@ -468,7 +469,7 @@ const textPicking = createTextPicking(canvas, editing, picking, {
   },
   get takenAreas() {
     const largest = clearlyLargest(drawn.placements);
-    return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest) };
+    return { faces: facesOnCollage(), largePhoto: largest === undefined ? undefined : tileArea(largest), captions: captionLayer.areas };
   },
   isBesidePhotos: (frame) => partBesidePhotos(frame, drawn.placements, drawn.angles) === 1,
 }, () => textPanel.startTyping(), () => stickerPanel.goToControls(), () => stickerPanel.startTyping(), announce, requestFrame);
@@ -502,7 +503,7 @@ const captionField = createCaptionField(editing, {
   isHidden: (photoId) => captionLayer.isHidden(captionsShown?.ids.indexOf(photoId) ?? -1),
   pick: (photoId) => picking.pick(photoId),
 }, textPanel.stopTyping, () => showPanel("text"));
-const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips });
+const captionLookPanel = createCaptionLookPanel(editing, { font: captionFontNow, canGoUnder: canHaveStrips, pickedId: () => picking.pickedId });
 
 const allPhotos = createAllPhotos(renderer, {
   get photos() {
@@ -560,6 +561,14 @@ const exporting = createExporting({
     return editing.choices.size;
   },
   asFile: () => keeping.packed(),
+  get inFile() {
+    return keeping.inFile;
+  },
+  get fileSize() {
+    const { background, photoIds } = editing.choices;
+    const behind = background.kind === "image" ? backgroundPictures.originalOf(background)?.file.size : 0;
+    return photoIds.reduce((sum, id) => sum + library.fileOf(id).size + USUAL_PICTURE_BYTES, behind ?? 0);
+  },
   get graphicsStops() {
     return graphicsStops;
   },
@@ -670,7 +679,7 @@ listenForFiles(dropTargets, async (files, droppedOn) => {
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
   if (document.body.inert) return; // Quilto is closing.
   if (chosen.length === 0) return;
-  if (window.takeCollageFile && chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
+  if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
   const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
   const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
@@ -770,7 +779,7 @@ const collageList = createCollageList({
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
-  keepingNotes.showState(state);
+  keepingNotes.showState(state, keeping.inFile);
   if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
     saysWhenKept = false;
     announce(keepingNotes.showKept());

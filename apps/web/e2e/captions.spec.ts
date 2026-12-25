@@ -298,6 +298,35 @@ test("all captions go under their photos at once, in one font, and presets leave
   await expect(page.locator("#caption-font")).not.toHaveAttribute("hidden");
 });
 
+test("on a phone a caption is written beside the fonts, because those on the collage are too small to read", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openWithCaption(page, 2, "Grandma");
+  await page.locator("#panel-choice").getByText("Text").click();
+  await page.getByText("Look of all captions").click();
+  const [sample, fonts] = [page.locator("#caption-sample"), page.locator("#caption-font")];
+  await expect(sample).toHaveText("Grandma");
+  const width = () => sample.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect().width;
+  });
+  await fonts.getByRole("radio", { name: "Caveat" }).click();
+  await expect(sample).toHaveCSS("font-family", /^quilto-caveat/);
+  await expect(sample).toBeInViewport({ ratio: 1 });
+  await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 1 });
+  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Look of all captions").boundingBox())!.y; // The panel can be scrolled.
+  const place = await fontsBelow();
+  const inCaveat = await width();
+  await fonts.getByRole("radio", { name: "Pacifico" }).click();
+  await expect.poll(width).not.toBeCloseTo(inCaveat, 0);
+  expect(await fontsBelow()).toBe(place); // The next font is still under the finger.
+  await pickFirst(page);
+  await page.locator("#caption-words").fill("Two weeks by the sea with everyone we love, and the dog");
+  await expect(sample).toHaveText(/^Two weeks/); // The picked photo's own.
+  expect((await sample.boundingBox())!.height).toBe(44);
+  expect(await page.locator("aside").evaluate((aside) => aside.scrollWidth - aside.clientWidth)).toBe(0);
+});
+
 test("the photo gives way to the first letter of a caption under it, and takes the room back without one", async ({ page }) => {
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
