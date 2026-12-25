@@ -482,6 +482,7 @@ try {
   await rm(outside, { recursive: true, force: true });
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
 }
+problems.push(...messages.filter((message) => / s (error|unhandled): /.test(message)).map((message) => `the page wrote ${message}`));
 for (const problem of problems) console.error(`FAIL ${problem}`);
 if (problems.length > 0) {
   const kept = join(import.meta.dirname, "../test-results");
