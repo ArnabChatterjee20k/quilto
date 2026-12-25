@@ -4,8 +4,8 @@ export function usableCanvasSide(side: number): number {
 }
 
 /** The height for a title that fits: two fifths of what the margin leaves stay for photos. */
-export function usableTitleHeight(height: number, innerHeight: number): number {
-  return height > 0 ? Math.min(height, innerHeight * 0.6) : 0;
+export function usableTitleHeight(height: number, innerHeight: number, taken = 0): number {
+  return height > 0 ? Math.min(height, innerHeight * 0.6 - taken) : 0;
 }
 
 /** The margin that fits: however large it is, a tenth of the short side stays for photos. */

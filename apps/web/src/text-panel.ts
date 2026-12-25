@@ -289,8 +289,7 @@ export function createTextPanel(
     addButton.hidden = text !== undefined && !choices.texts.some(({ id }) => id === text.id);
     addButton.textContent = count === 0 ? "Add text" : "Add another text";
     addButton.disabled = count >= textLimits.texts;
-    const hasTitle = choices.texts.some(({ titleAt }) => titleAt);
-    addTitleButton.hidden = addButton.hidden || hasTitle;
+    addTitleButton.hidden = addButton.hidden || choices.texts.some(({ titleAt }) => titleAt === "top");
     addTitleButton.classList.toggle("primary", count === 0);
     addTitleButton.disabled = addButton.disabled;
     list.hidden = text !== undefined || count === 0;
@@ -312,7 +311,7 @@ export function createTextPanel(
     if (font.value !== shownFont) font.value = shownFont;
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
-    titlePlace.hidden = !text.titleAt && (hasTitle || choices.isFreeform);
+    titlePlace.hidden = !text.titleAt && choices.isFreeform;
     const place = text.titleAt ?? "photos";
     if (titlePlace.value !== place) titlePlace.value = place;
     angle.hidden = text.titleAt !== undefined;

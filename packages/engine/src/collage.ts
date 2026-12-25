@@ -142,9 +142,14 @@ export type Layout =
  */
 export type Outline = "rectangle" | "hexagon" | "circle";
 
-/** A strip along the top or bottom, between the margin and the photos. However high it is, some of the canvas stays for photos. */
-export interface TitleRoom {
+/** Strips along the top or bottom, or both, between the margin and the photos. However high they are, some of the canvas stays for photos. */
+export interface TitleRoom extends TitleStrip {
   readonly side: "top" | "bottom";
+  /** The one along the other edge. */
+  readonly other?: TitleStrip;
+}
+
+export interface TitleStrip {
   readonly height: number;
   /** Not even a corner of a turned photo hangs over it. */
   readonly keepsCornersOut?: true;
@@ -165,7 +170,7 @@ export interface Collage {
   readonly canvas: CanvasSize;
   readonly layout: Layout;
   readonly margin: number;
-  /** Layouts leave this free for a title. Photos in freeform stay where they are. */
+  /** Layouts leave this free for the title and the texts beside the photos. Photos in freeform stay where they are. */
   readonly titleRoom?: TitleRoom;
   readonly gap: number;
   readonly cornerRadius: number;
