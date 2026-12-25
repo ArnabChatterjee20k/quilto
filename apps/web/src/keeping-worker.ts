@@ -431,6 +431,15 @@ async function takeInSecond(): Promise<void> {
   if (counts.count > 0) await tellOthers();
 }
 
+/**
+ * With its own bytes. Otherwise WebKit's file in one database can still be the one of the other, and can't be read any more once that is
+ * deleted. Looking at it before doesn't tell.
+ */
+async function madeAnew(file: Blob): Promise<Blob> {
+  const bytes = await file.arrayBuffer();
+  return file instanceof File ? new File([bytes], file.name, { type: file.type, lastModified: file.lastModified }) : new Blob([bytes], { type: file.type });
+}
+
 /** The collage comes last. Before that, the next start deletes what is there. Returns what to count it as. Undefined when it was here already. */
 async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): Promise<"count" | "leftOutCount" | undefined> {
   const filesIn = async (name: "pictures" | "originals") => {
@@ -443,18 +452,21 @@ async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): P
   const likeness = `${packed.changedAt} ${pictures.length} ${originals.length}`;
   if ((await stored<unknown>("pictures", (all) => all.get([TAKEN_IN, id]))) === likeness) return undefined;
   if (!(await hasRoomFor([...pictures, ...originals].reduce((bytes, [, { size }]) => bytes + size, 0)))) return "leftOutCount";
-  const marks = await Promise.all([COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].map(async (mark) => [mark, await stored<unknown>("pictures", (all) => all.get([mark, id]), second)] as const));
-  const copy = (name: "pictures" | "originals", files: typeof pictures) => {
+  const marks = await Promise.all([COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].map(async (mark) => [mark, await stored<unknown>("pictures", (all) => all.get([mark, id]), second)] as [string, unknown]));
+  const copy = async (name: "pictures" | "originals", files: typeof pictures) => {
     if (isClosing) throw new Error("Quilto is closing");
-    return keep(name, files.map(([[, fileId], file]) => [[newId, fileId], file]));
+    await keep(name, await Promise.all(files.map(async ([[, fileId], file]) => [[newId, fileId], await madeAnew(file)] as const)));
   };
+  const { data } = packed;
+  const collage = { ...packed, data: data instanceof Blob ? ((await madeAnew(data)) as typeof data) : data };
+  for (const mark of marks) if (mark[1] instanceof Blob) mark[1] = await madeAnew(mark[1]);
   // The one that is here may have been changed as well, so it stays beside this one.
   const newId = (await lookAt(id)) ? crypto.randomUUID() : id;
   const copyAll = async () => {
     try {
       for (let i = 0; i < pictures.length; i += SMALL_COPIES_PER_WRITE) await copy("pictures", pictures.slice(i, i + SMALL_COPIES_PER_WRITE));
       for (const original of originals) await copy("originals", [original]);
-      await keep("collages", [[newId, packed]], (stores) => {
+      await keep("collages", [[newId, collage]], (stores) => {
         for (const [mark, value] of marks) if (value !== undefined) stores("pictures").put(value, [mark, newId]);
         stores("pictures").put(likeness, [TAKEN_IN, id]);
       });
