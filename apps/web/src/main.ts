@@ -345,6 +345,10 @@ const settings = createSettings(editing, freeform, (joinDrags) => (backgroundPan
   },
   cropOf: (id) => cropOf(id),
   nameOf: (id) => library.fileOf(id).name,
+  known(layout) {
+    const photos = photosNow();
+    return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
+  },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
 const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
