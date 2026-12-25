@@ -2322,7 +2322,7 @@ test("a text is back after a reload, is kept while it is still being typed, and 
   await expect(page.locator("#text-list button")).toHaveText(["Mia is 7!", "Still typing"]);
 });
 
-test("the photos of a kept collage come back without a wait between frames, also where drawing is slow", async ({ page }) => {
+test("the photos of a kept collage come back without a wait between frames, also where drawing is slow", { tag: "@alone" }, async ({ page }) => {
   test.slow();
   await choose(page, await photos(page, 6));
   await kept(page);

@@ -359,18 +359,27 @@ for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half se
     expect(await saved.wrongColors(inMargin(saved.width, saved.height), 254)).toEqual([]); // WebKit rounds the blurred photo down.
   });
 
-test("after a photo background went with the last photo, the next collage is saved on white", async ({ page }) => {
+/** Puts a photo behind the collage, blurred, and removes all photos. Gives what brings the photos back after an undo. */
+async function removeAllWithPhotoBehind(page: Page): Promise<() => Promise<void>> {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
   await page.getByRole("radio", { name: "Photo", exact: true }).click();
   await page.locator("#background-choices input").first().check();
   await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
-  const bringBack = await removeAllPhotos(page);
+  return removeAllPhotos(page);
+}
+
+test("after a photo background went with the last photo, the next collage is saved on white", async ({ page }) => {
+  await removeAllWithPhotoBehind(page);
   await choose(page, await generatePhotos(page, photos.slice(1, 3)));
   const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
   expect(await saved.colorsAt([[2, 2], [saved.width - 2, saved.height - 2]])).toEqual([[255, 255, 255, 255], [255, 255, 255, 255]]);
   await expectSavedAsShown(page);
-  // Undo brings the photo back, in the saved picture too.
+});
+
+test("undo brings back a photo background that went with the last photo, in the saved picture too", async ({ page }) => {
+  const bringBack = await removeAllWithPhotoBehind(page);
+  await choose(page, await generatePhotos(page, photos.slice(1, 3)));
   await page.locator("#undo").click();
   await bringBack();
   await expect(page.locator("#background-summary")).toHaveText("Blurred photo");
