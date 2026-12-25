@@ -62,7 +62,10 @@ export interface ShownPhotos {
   /** Moves the view, and zooms out if it has to, until all of the photo is in sight. Also right after a change to the choices. */
   revealWhole(photoId: string): void;
   describe(photoId: string): string;
-  onRemoved(photoIds: readonly string[]): void;
+  /** The photo that the others form in a photomosaic. */
+  readonly formedPhoto: { readonly id: string; readonly name: string } | undefined;
+  /** `formsAnother` says that they form another photo now, because these were removed. */
+  onRemoved(photoIds: readonly string[], formsAnother: string | undefined): void;
   /** The person chose a file to put in the place of this photo. */
   onReplace(photoId: string, file: File): void;
 }
@@ -78,7 +81,8 @@ export interface PhotoPicking extends PhotoCommands {
   pick(photoId: string): void;
   unpick(): void;
   /** Also ones that aren't picked. One undo step for all of them. */
-  remove(photoIds: readonly string[]): void;
+  /** Tells what happened, in words. */
+  remove(photoIds: readonly string[]): string;
   /** Gives what picks again what is picked now. */
   rememberPick(): () => void;
   /** The photo stays picked. */
@@ -184,7 +188,7 @@ export function createPhotoPicking(
     enlargeButton.lastElementChild!.textContent = size;
     enlargeButton.ariaDisabled = whyNot === undefined ? null : "true";
     enlargeButton.title = whyNot ?? "";
-    arrangeButton.hidden = freeform.isOn;
+    arrangeButton.hidden = freeform.isOn || isMosaic();
     frontButton.hidden = backButton.hidden = !freeform.isOn;
     if (!freeform.isOn) return;
     frontButton.disabled = isLocked(id) || !freeform.canRestack(id, "front");
@@ -316,14 +320,19 @@ export function createPhotoPicking(
     else show(id);
   }
 
-  function remove(photoIds: readonly string[]): void {
+  function remove(photoIds: readonly string[]): string {
     show(undefined);
+    const formed = shown.formedPhoto?.id;
     const what = photoIds.length === 1 ? "photo" : photoCountText(photoIds.length);
     const left = withoutPhotos({ ...editing.choices, arrangement: freeform.kept }, new Set(photoIds));
     editing.change(`Remove ${what}`, clearedIfEmpty(left));
-    announce(photoIds.length === 1 ? "Photo removed" : `${what} removed`);
+    const { id, name } = shown.formedPhoto ?? {};
+    const formedNow = id === formed ? undefined : name;
+    const text = `${photoIds.length === 1 ? "Photo" : what} removed${formedNow === undefined ? "" : `. The others now form ${formedNow}`}`;
+    announce(text);
     canvas.focus({ preventScroll: true });
-    shown.onRemoved(photoIds);
+    shown.onRemoved(photoIds, formedNow === undefined ? undefined : text);
+    return text;
   }
 
   /** Undo can take the photo away, and only the next frame lets go of it. */

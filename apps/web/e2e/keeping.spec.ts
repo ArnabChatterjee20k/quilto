@@ -1653,6 +1653,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   test.setTimeout(300_000);
   await choose(page, await photos(page, 40));
   await page.evaluate(() => { for (const details of document.querySelectorAll("aside > details")) details.removeAttribute("name"); });
+  await page.evaluate(() => { for (const details of document.querySelectorAll<HTMLDetailsElement>(".adjust")) details.open = true; });
   const sliders = page.locator("aside ui-slider");
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
     .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
@@ -3225,6 +3226,7 @@ async function section(page: Page, name: string): Promise<void> {
 }
 
 async function setSlider(page: Page, name: string, presses: number): Promise<void> {
+  await page.getByRole("slider", { name, includeHidden: true }).evaluate((slider) => slider.closest(".adjust")?.setAttribute("open", ""));
   await page.getByRole("slider", { name }).focus();
   for (let i = 0; i < presses; i++) await page.keyboard.press("ArrowRight");
 }

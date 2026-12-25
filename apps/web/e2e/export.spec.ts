@@ -670,6 +670,7 @@ test("Export doesn't promise a sharp print when the picture in the background is
   // One percent less is not enough.
   await expect(undo).toHaveAttribute("title", "Undo: Background blur");
   const blur = page.locator("#background-blur").getByRole("slider");
+  await page.locator("#background-adjustments > summary").click();
   await expect(blur).toHaveValue("5");
   await blur.press("ArrowLeft");
   await exportButton.click();
@@ -1587,11 +1588,13 @@ async function choose(page: Page, files: PhotoFile[]): Promise<void> {
 
 async function setSlider(page: Page, name: string, section: string, key: string, times: number): Promise<void> {
   await page.locator("aside > details > summary", { hasText: section }).click();
+  await page.getByRole("slider", { name, includeHidden: true }).evaluate((slider) => slider.closest(".adjust")?.setAttribute("open", ""));
   await page.getByRole("slider", { name }).focus();
   for (let i = 0; i < times; i++) await page.keyboard.press(key);
 }
 
 async function typeSide(page: Page, name: "Width" | "Height", text: string): Promise<void> {
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.getByRole("textbox", { name, exact: true }).fill(text);
   await page.keyboard.press("Enter");
 }

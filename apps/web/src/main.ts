@@ -385,9 +385,15 @@ const picking = createPhotoPicking(canvas, editing, freeform, cropping, {
   reveal,
   revealWhole,
   describe: (id) => `Photo ${library.photosOf(editing.choices.photoIds).findIndex((photo) => photo.id === id) + 1} of ${numbers.format(drawn.photoCount)}: ${library.fileOf(id).name}${editing.choices.captions[id] ? `, “${editing.choices.captions[id].words}”` : ""}${editing.choices.lockedPhotoIds.includes(id) ? ", locked" : ""}`,
-  onRemoved(photoIds) {
+  get formedPhoto() {
+    const mosaic = photomosaicIn(editing.choices);
+    const id = mosaic && formedPhotoId(photosNow().map(({ id }) => id), mosaic);
+    return id === undefined ? undefined : { id, name: library.fileOf(id).name };
+  },
+  onRemoved(photoIds, formsAnother) {
     if (setAsideHidden("The other photos of this collage can’t be shown now.")) return;
     if (cameFromAllPhotos !== undefined && photoIds.includes(cameFromAllPhotos) && library.photosOf(editing.choices.photoIds).length > 0) allPhotos.open(undefined); // For the next one.
+    if (formsAnother) showRemoved(formsAnother);
   },
   onReplace: replacePhoto,
 }, layoutWithLarge, announce, requestFrame);
@@ -447,10 +453,8 @@ const allPhotos = createAllPhotos(renderer, {
     return roomForMessages();
   },
   remove(photoIds) {
-    picking.remove(photoIds);
-    const text = photoIds.length === 1 ? "Photo removed" : `${photoCountText(photoIds.length)} removed`;
-    removed.firstElementChild!.textContent = text;
-    removed.hidden = editing.choices.photoIds.length === 0; // On the start screen, Undo is at the top.
+    const text = picking.remove(photoIds);
+    showRemoved(text);
     return text;
   },
   hideRemoved,
@@ -858,6 +862,11 @@ function addPhotos(files: readonly File[]): void {
   library.keepOnly(new Set([...reachablePhotoIds(editing.history), ...replacements.keys()]));
   announce(`Adding ${photoCountText(files.length)}`);
   keepFocus(showScreen);
+}
+
+function showRemoved(text: string): void {
+  removed.firstElementChild!.textContent = text;
+  removed.hidden = editing.choices.photoIds.length === 0; // On the start screen, Undo is at the top.
 }
 
 /** Its Undo would be for something else then. */

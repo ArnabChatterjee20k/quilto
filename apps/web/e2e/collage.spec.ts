@@ -2444,6 +2444,7 @@ test("only the collage is drawn while a slider is held, and previews and the bac
       await page.keyboard.press("Enter");
       await page.getByRole("button", { name: "Colors", exact: true }).click();
     }
+    await page.locator(`#${name}`).evaluate((slider) => slider.closest(".adjust")?.setAttribute("open", ""));
     const track = page.locator(`#${name} ui-slider-control`);
     await track.scrollIntoViewIfNeeded();
     const { x, y, width, height } = (await track.boundingBox())!;
@@ -2699,10 +2700,10 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
   }
 });
 
-test("on the smallest phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
+test("on small phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
-  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [659, 360]] as const) {
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390]] as const) {
     await page.setViewportSize({ width, height });
     const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
       const { left, right, top, bottom } = choice.getBoundingClientRect();
@@ -2710,8 +2711,43 @@ test("on the smallest phones held sideways, nothing lies over the choices beside
     }).map(({ textContent }) => textContent));
     await expect.poll(covered, `${width} x ${height}`).toEqual([]);
     for (const preset of await page.locator("#preset-strip canvas").all().then((all) => all.slice(0, 2))) await expect(preset).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("radio", { name: "Large photos" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("radio", { name: "Rows" })).toBeInViewport({ ratio: 1 });
   }
+});
+
+test("on a phone the layouts are in a row that shows there are more, and the chosen one is always in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
+  await importFinished(page, "12 photos");
+  await page.getByRole("radio", { name: "Settings" }).click();
+  const row = page.locator("#layout");
+  const tile = (name: string) => row.getByRole("radio", { name, exact: true });
+  const cut = () => row.evaluate((row) => {
+    const { right } = row.getBoundingClientRect();
+    const last = [...row.children].map((tile) => tile.getBoundingClientRect()).findLast(({ left }) => left < right)!;
+    return (right - last.left) / last.width;
+  });
+  for (const [width, height] of [[320, 568], [360, 740], [390, 844], [430, 932], [520, 900], [568, 320], [667, 375], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(cut, `${width} x ${height}`).toBeCloseTo(0.5, 1);
+    expect(await row.evaluate((row) => [...row.children].filter((tile) => tile.scrollWidth > tile.clientWidth).map((tile) => tile.textContent!.trim())), `${width} x ${height}`).toEqual([]);
+    await expect(tile("Rows")).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await tile("Rows").press("ArrowRight");
+  for (const name of ["Mosaic", "Large photos", "Scatter", "Honeycomb", "Circles", "Photomosaic"]) {
+    await page.keyboard.press("ArrowRight");
+    await expect(tile(name)).toBeFocused();
+    await expect(tile(name)).toBeInViewport({ ratio: 1 });
+  }
+  await expect(page.locator("#formed-photos label").first()).toBeInViewport({ ratio: 1 });
+  // Also when something else chooses it, or while the row can't be seen.
+  await page.getByRole("radio", { name: "Presets" }).click();
+  await page.locator("#preset-strip").getByRole("radio").first().click();
+  await page.getByRole("radio", { name: "Settings" }).click();
+  await expect(row.locator("[data-checked]")).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(tile("Photomosaic")).toBeInViewport({ ratio: 1 });
 });
 
 test("on the smallest phones held sideways, the number of photos and the size lie over no button", async ({ page }) => {
@@ -4484,6 +4520,7 @@ test("a photo's width and height count in cm or inches when the collage does, an
 
   // The collage's own sides understand units too, in inches here.
   await openSection("Size");
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
   await page.locator("#size-unit").getByRole("radio", { name: "Inches" }).click();
   await typeIn(page.locator("#size-width input"), "50.8 cm");
   await expect(page.locator("#size-width input")).toHaveValue("20");

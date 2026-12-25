@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { backgroundLimits, parseBackground, photoColors } from "@quilto/engine";
 import type { Background, ImageBackground, PatternBackground, PhotoBackground } from "@quilto/engine";
 import {
-  blendsWithPage, colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, tabOf, withAdjustmentsOf,
+  blendsWithPage, colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
 } from "../src/background-choices.ts";
 
 const gradients = gradientChoices.flatMap(([, choices]) => choices);
@@ -25,6 +25,20 @@ describe("the choices", () => {
     expect(photoColorChoices([])).toEqual([]);
     expect(photoColorChoices(photoColors([{ ...red, pixels: new Uint8ClampedArray(8) }]))).toEqual([]);
     expect(fromPhotos.map(({ background }) => background.kind)).toEqual(["linear-gradient", "mesh", "solid"]);
+  });
+});
+
+describe("unadjusted", () => {
+  it("is the choice before anybody moved a slider", () => {
+    for (const { background } of [...gradients, ...patternChoices]) {
+      expect(unadjusted(background)).toEqual(background);
+      expect(unadjusted({ ...background, grain: 0.4, ...(background.kind === "pattern" && { spacing: 99, angle: 7 }) } as Background)).toEqual(background);
+    }
+    expect(unadjusted(photo)).toEqual({ ...photo, blur: 0.35 });
+    expect(unadjusted(image)).toEqual({ ...image, blur: 0, grain: 0 });
+    expect(unadjusted(solid("#123456", 0.2))).toEqual(solid("#123456"));
+    const own = { ...(patternChoices.find(({ name }) => name === "Pencil lines")!.background as PatternBackground), color: colorOf("#123456") };
+    expect(unadjusted(own)).toMatchObject({ kind: "pattern", shape: "lines" });
   });
 });
 
