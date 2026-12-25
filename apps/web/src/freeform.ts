@@ -1,6 +1,6 @@
-import { arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
+import { arrangedAnew, arrangementFrom, matchPhotos, moveTile, isSame, outlineOf, placeTiles, resizeTile, restackTile, setTileShape, startTileDrag, turnTile } from "@quilto/engine";
 import type { Arrangement, Collage, Photo, Point, SnapGuide, TileDrag, View } from "@quilto/engine";
-import { collageFrom, titlesIn } from "./collage-choices.ts";
+import { canvasOf, collageFrom, titlesIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { LayoutPlaces } from "./layout-places.ts";
@@ -14,6 +14,10 @@ const SNAP_DISTANCE = 7;
 const SNAP_DEGREES = 4;
 /** Part of the canvas width that an arrow key moves or resizes by, or of the window's when zoomed in, which is finer. */
 const KEY_STEP = 0.01;
+/** On a canvas of which an arrangement would fill a smaller part than this, the photos are arranged anew. */
+const FILLS = 0.78;
+/** With more photos, arranging them anew takes longer than the page may be busy at once. */
+const MOST_ANEW = 200;
 
 /** The collage as it is now. */
 export interface ArrangedCollage {
@@ -45,6 +49,13 @@ export interface Freeform {
   readonly arrangement: Arrangement;
   /** `after` is `before` with a title whose font has arrived. If that needs other room, photos that nobody moved stay where they were, written down. */
   withPlacesFrom(before: CollageChoices, after: CollageChoices): CollageChoices;
+  /**
+   * What was placed by hand, for a collage that gets another size. If that would leave wide empty bands, it is arranged anew, with what
+   * was done by hand done again. Until something else is changed, every size goes by the first one, so coming back gives exactly what was there.
+   */
+  arrangementIn(before: CollageChoices, after: CollageChoices): Arrangement | null;
+  /** What this one was made from in another size, or itself. */
+  firstOf(arrangement: Arrangement | null): Arrangement | null;
   /** What to write down when photos come or go, so the others stay where they are. Null if nothing was changed by hand. */
   readonly kept: Arrangement | null;
   /** The lines that the dragged photo is snapped to. */
@@ -110,6 +121,10 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
     return photos.some(({ id }) => known.has(id)) ? matchPhotos(arrangement, photos) : null;
   }
 
+  /** By what was arranged anew for another size, what it was made from. */
+  const firsts = new WeakMap<Arrangement, Arrangement>();
+  const firstOf = (arrangement: Arrangement | null) => (arrangement && firsts.get(arrangement)) ?? arrangement;
+
   const arrangementNow = () => handMade() ?? fromLayout();
 
   function placeOf(photoId: string): TilePlace | undefined {
@@ -144,6 +159,20 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
       if (!before.isFreeform || before.arrangement || isSame(withEarlyRooms(() => titlesIn(before))?.room, titlesIn(after)?.room)) return after;
       return { ...after, arrangement: layOut(before, now.photosOf(before)) };
     },
+    arrangementIn(before, after) {
+      const first = firstOf(before.arrangement);
+      if (!first || !before.isFreeform) return before.arrangement;
+      const { width, height } = first;
+      const canvas = canvasOf(after.size);
+      const shapes = (width * canvas.height) / (height * canvas.width);
+      if (first.tiles.length > MOST_ANEW || Math.min(shapes, 1 / shapes) >= FILLS) return first;
+      const photos = now.photosOf(after);
+      const inFirst = layOut({ ...before, size: { width, height, unit: "px" }, arrangement: null }, photos);
+      const anew = arrangedAnew(first, inFirst, layOut({ ...after, arrangement: null }, photos));
+      if (anew) firsts.set(anew, first);
+      return anew ?? first;
+    },
+    firstOf,
     get kept() {
       return editing.choices.isFreeform ? handMade() : editing.choices.arrangement;
     },
