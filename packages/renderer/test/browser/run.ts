@@ -1,6 +1,6 @@
 // Draws with the real renderer in Chromium and checks the pixels.
 // Usage: npm run check:pixels -w @quilto/renderer [-- /absolute/path/screenshot.png]
-import { chromium } from "playwright";
+import * as playwright from "playwright";
 import { createServer } from "vite";
 import type { CheckResult, Measurement } from "./page.ts";
 
@@ -10,7 +10,7 @@ const server = await createServer({
   server: { host: "127.0.0.1", port: 0, fs: { allow: [`${import.meta.dirname}/../../../..`] } },
 });
 await server.listen();
-const browser = await chromium.launch();
+const browser = await playwright[process.env.QUILTO_BROWSER as "firefox" | "webkit"].launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
   const problems: string[] = [];
