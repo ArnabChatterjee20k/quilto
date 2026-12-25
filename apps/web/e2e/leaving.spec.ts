@@ -225,7 +225,7 @@ test("leaving asks while chosen photos are still being read, and not any more on
     });
     const slow = { name: "slow.jpg", isFile: true, file: (resolve: (file: File) => void) => Object.assign(window, { finishReading: () => resolve(new File([picture], "slow.jpg", { type: "image/jpeg" })) }) };
     const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow }] } });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => slow, getAsFile: () => null }] } });
     document.body.dispatchEvent(drop);
   });
   expect(await asks(page)).toBe(true);

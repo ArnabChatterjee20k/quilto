@@ -31,12 +31,12 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
 }
 
 /** Arrangements that only Shuffle and the layout buttons have. Their gaps are for up to 24 photos, like a preset's. */
-const ownArrangements: readonly Omit<CollagePreset, "name">[] = [
+const ownArrangements: readonly Omit<CollagePreset, "name" | "group">[] = [
   { id: "circles", layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
 ];
 
 /** The one that a look has its spaces from. */
-export function arrangementOf(id: string | null): Omit<CollagePreset, "name"> | undefined {
+export function arrangementOf(id: string | null): Omit<CollagePreset, "name" | "group"> | undefined {
   return [...collagePresets, ...ownArrangements].find((arrangement) => arrangement.id === id);
 }
 
@@ -54,7 +54,7 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   const largeAt = random() < 0.5 ? "corner" : "center";
   const arrangements = [...collagePresets, ...ownArrangements].map((preset) => {
     const look = lookOf(preset, photos);
-    const layout: Layout = look.layout.kind === "feature" ? { kind: "feature", at: largeAt } : look.layout;
+    const layout: Layout = look.layout.kind === "feature" ? { ...look.layout, at: largeAt } : look.layout;
     return { suits: preset.suits, look: { ...look, layout, ...(staysSquare ? { corners: 0, cornersFrom: null } : {}) } };
   }).filter(({ suits, look }) => {
     const hasSameStyle = look.corners === current.corners && JSON.stringify(look.photoStyle) === JSON.stringify(current.photoStyle);

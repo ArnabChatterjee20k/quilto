@@ -2117,6 +2117,40 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
   await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
 });
 
+test("presets are found by group, by mouse and by keys, and the collage stays as it is", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  await previewsDrawn(page);
+  const shown = page.locator("#preset-strip").getByRole("radio");
+  const groups = page.getByRole("radiogroup", { name: "Kind of presets" });
+  await expect(shown).toHaveCount(collagePresets.length);
+  await groups.getByRole("radio", { name: "Occasions" }).click();
+  const names = (group: string) => collagePresets.filter((preset) => preset.group === group).map(({ name }) => name);
+  await expect(shown).toHaveText(names("Occasions"));
+  await expect(page.locator("#preset-name")).toHaveText("Gallery"); // Only the list is another.
+  expect(await undoTitle(page)).not.toBe("Undo: Preset");
+
+  await page.keyboard.press("Tab");
+  await expect(preset(page, "Birthday")).toBeFocused(); // Though the chosen one isn't in this group.
+  await page.keyboard.press("ArrowRight");
+  await expect(preset(page, "Wedding")).toBeChecked();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft"); // Around to the last one that shows.
+  await expect(preset(page, names("Occasions").at(-1)!)).toBeChecked();
+  await preset(page, "Year in review").click();
+  await expect(page.locator("#layout-summary")).toHaveText("Grid, space 12");
+  await openSection(page, "Background");
+  await expect(page.locator("#background-summary")).toHaveText("Sundown");
+  await groups.getByRole("radio", { name: "Dark" }).click();
+  await expect(shown).toHaveText(names("Dark"));
+  await expect(page.locator("#preset-name")).toHaveText("Year in review");
+
+  await groups.getByRole("radio", { name: "Dark" }).focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft"); // To All.
+  await expect(shown).toHaveCount(collagePresets.length);
+  await expect(preset(page, "Year in review")).toBeChecked();
+});
+
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
   await watchPictures(page);
   await page.evaluate(() => window.letFilesDecode());
@@ -2310,10 +2344,11 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await preset(page, "Pebbles").click();
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
   await preset(page, "Gallery").click();
-  await page.evaluate(() => (Math.random = () => 0.5));
+  await page.evaluate(() => (Math.random = () => 0.11)); // Blush, which has no frame or shadow.
   await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
-  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.5);
+  const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.11);
+  expect(expected.spacesFrom).toBe("blush");
   await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`space ${expected.gap}$`));
   await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${Math.round(expected.corners / 2)}`);
 });

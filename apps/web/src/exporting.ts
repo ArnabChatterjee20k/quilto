@@ -554,11 +554,11 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (shareableOf(shownOutcome) !== picture) picture.release();
   }
 
-  const verb = () => (choices.forSharing ? "Preparing" : "Saving");
+  const verb = () => (isTryingAgain ? "Retrying" : choices.forSharing ? "Preparing" : "Saving");
 
   function showWhichCollage(): void {
     isOfEarlierCollage = !photoIds.some((id) => savedIds.has(id));
-    const text = isTryingAgain ? "Trying a slower way" : `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`;
+    const text = `${verb()} ${isOfEarlierCollage ? "the earlier" : "your"} collage`;
     element("saving-text").textContent = `${text}.`;
     progress.ariaLabel = text;
   }
@@ -626,7 +626,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (sharing === "failed") return `Sharing didn’t work, but it is ${where}.`;
     const text = `${isOfEarlierCollage ? "The file of the earlier collage" : "Your collage file"} is ${where}`;
     if (names.length === 0) return isOfEarlierCollage ? text : `${text}. ${LATER_CHANGES}`;
-    return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy: ${names.length === 1 ? "the file was" : "their files were"} moved, deleted or changed.`;
+    return `${text}. Of ${names.length === 1 ? names[0] : `${names.length} photos`} it has only a small copy, because the ${names.length === 1 ? "file" : "files"} can’t be read now.`;
   }
 
   function changeOf({ folder }: PictureOutdated): string {

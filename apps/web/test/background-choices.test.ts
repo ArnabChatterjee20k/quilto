@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundLimits, parseBackground, photoColors } from "@quilto/engine";
+import { backgroundLimits, collagePresets, parseBackground, photoColors } from "@quilto/engine";
 import type { Background, ImageBackground, PatternBackground, PhotoBackground } from "@quilto/engine";
 import {
   blendsWithPage, colorOf, gradientChoices, hexOf, inCanvasPixels, isSameChoice, nameOf, patternChoices, photoColorChoices, solid, suggestedChoices, tabOf, unadjusted, withAdjustmentsOf,
@@ -19,6 +19,11 @@ describe("the choices", () => {
     expect(new Set(all.map(({ name }) => name)).size).toBe(all.length);
     for (const [i, one] of all.entries()) for (const other of all.slice(i + 1)) expect(isSameChoice(one.background, other.background), `${one.name}, ${other.name}`).toBe(false);
     for (const { background } of suggestedChoices) expect(gradients.some((choice) => choice.background === background)).toBe(true);
+  });
+
+  it("have every gradient and pattern of the presets, so that each has its name", () => {
+    for (const { name, background } of collagePresets)
+      if (typeof background !== "string" && background.kind !== "solid") expect([...gradients, ...patternChoices].some((choice) => isSameChoice(choice.background, background)), name).toBe(true);
   });
 
   it("from photos are none without colors", () => {
