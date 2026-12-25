@@ -5,7 +5,7 @@ import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts"
 import type { PhotoAdjusting } from "./photo-adjusting.ts";
 import { createPictureBackground, drawnScale } from "./picture-background.ts";
 import { UnreadablePhotos } from "./picture-problem.ts";
-import { drawShrunk } from "./picture-shrinking.ts";
+import { drawShrunk, smoothingFor } from "./picture-shrinking.ts";
 import type { OpenTiles } from "./picture-tiles.ts";
 import type { PhotoToDraw, Picture, PictureSize } from "./picture.ts";
 import { drawTexts } from "./text-drawing.ts";
@@ -159,7 +159,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   const timesSmaller = Math.min(crop[2] / width, crop[3] / height);
   const fillsWholePixels = radius === 0 && outline === "rectangle" && cos === 1 && [x, y, width, height].every(Number.isInteger);
   if (!amounts && !tint && fillsWholePixels) {
-    context.imageSmoothingQuality = "high";
+    context.imageSmoothingQuality = smoothingFor(timesSmaller);
     drawShrunk(bitmap, timesSmaller, (source, scale) => context.drawImage(source, ...scaled(crop, scale), x, y, width, height));
     return;
   }
@@ -172,7 +172,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
   const cutOut = new OffscreenCanvas(right - left, bottom - top);
   const shape = cutOut.getContext("2d", { willReadFrequently: true });
   if (!shape) throw new RangeError("No memory for a photo");
-  shape.imageSmoothingQuality = "high";
+  shape.imageSmoothingQuality = smoothingFor(timesSmaller);
   shape.translate(x + width / 2 - left, y + height / 2 - top);
   shape.transform(cos, sin, -sin, cos, 0, 0);
   const reachX = width / 2 + 1, reachY = height / 2 + 1;
@@ -183,10 +183,21 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     // would get stronger from a second drawing.
     shape.save();
     shape.beginPath();
-    // Slanted, the photo's own edge is smoothed already and would fade twice.
-    const inset = cos === 0 || sin === 0 ? 0 : 1;
-    shape.rect(-width / 2 + inset, -height / 2 + inset, width - inset * 2, height - inset * 2);
-    shape.clip();
+    // The photo's own edge is smoothed already when it is slanted, and in WebKit also when it ends inside of a pixel. It
+    // would fade twice.
+    if (cos === 0 || sin === 0) {
+      const transform = shape.getTransform();
+      const [across, down] = cos === 0 ? [height, width] : [width, height];
+      const [middleX, middleY] = [transform.e, transform.f];
+      const [firstX, firstY] = [Math.ceil(middleX - across / 2 - 0.01), Math.ceil(middleY - down / 2 - 0.01)];
+      shape.resetTransform();
+      shape.rect(firstX, firstY, Math.max(0, Math.floor(middleX + across / 2 + 0.01) - firstX), Math.max(0, Math.floor(middleY + down / 2 + 0.01) - firstY));
+      shape.clip();
+      shape.setTransform(transform);
+    } else {
+      shape.rect(-width / 2 + 1, -height / 2 + 1, width - 2, height - 2);
+      shape.clip();
+    }
     shape.globalCompositeOperation = "copy";
     shape.drawImage(source, ...part, -width / 2, -height / 2, width, height);
     shape.restore();

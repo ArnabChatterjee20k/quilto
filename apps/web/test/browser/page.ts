@@ -7,7 +7,7 @@ import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
 import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
 import type { OpenTiles } from "../../src/picture-tiles.ts";
-import { drawShrunk } from "../../src/picture-shrinking.ts";
+import { drawShrunk, SHRINKING } from "../../src/picture-shrinking.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
@@ -177,7 +177,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   const originals = await Promise.all(all.map(({ file }) => create(file)));
   for (const [i, original] of originals.entries()) {
     const shrink = 128 / Math.max(original.width, original.height);
-    const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "high" });
+    const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: SHRINKING });
     renderer.setThumbnail(`${i}`, small, original);
   }
   renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments, tints);
@@ -815,6 +815,19 @@ checks["zz grid"] = async () => {
     const { width } = pictureSize(picture.collage, scale);
     const [saved, shown] = [await drawn(picture, scale), await preview(picture, scale)];
     out.push(`${layout.kind} ${scale}: placements ${[...picture.placements.slice(0, 8)].map((v) => (v * scale).toFixed(2))}; ${edgeStats(picture, saved, shown, width, scale, 40)}`);
+  }
+  throw new Error(out.join("\n     "));
+};
+checks["zz at 2"] = async () => {
+  const out: string[] = [];
+  for (const style of ["a print", "a shadow", undefined]) for (const adjusted of [false, true]) {
+    if (!style && !adjusted) continue;
+    const base = await pictureOf({ cornerRadius: 40, gap: 13.3, ...(style ? { photoStyle: styles[style]! } : {}) });
+    const picture = adjusted ? { ...base, collage: { ...base.collage, adjustments: photoLooks[0]!.adjustments } } : base;
+    const [saved, shown] = [premultiplied(await drawn(picture, 2)), premultiplied(await preview(picture, 2))];
+    let [l, t, r, b, n] = [1e9, 1e9, -1, -1, 0]; const columns = new Map<number, number>();
+    for (let i = 0; i < saved.length; i += 4) { if (Math.max(...[0, 1, 2].map((c) => Math.abs(saved[i + c]! - shown[i + c]!))) <= 8) continue; const x = (i / 4) % 2400, y = Math.floor(i / 9600); n++; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); columns.set(x >> 6, (columns.get(x >> 6) ?? 0) + 1); }
+    out.push(`${style} adjusted ${adjusted}: ${n} over 8 in ${l},${t} to ${r},${b}; by 64 columns ${[...columns].sort((a, c) => a[0] - c[0]).map(([x, k]) => `${x * 64}:${k}`).join(" ")}; ${edgeStats(picture, saved, shown, 2400, 2, 30)}`);
   }
   throw new Error(out.join("\n     "));
 };
