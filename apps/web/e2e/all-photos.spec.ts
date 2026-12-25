@@ -992,9 +992,11 @@ test.describe("on a phone", () => {
     await expect(title).toContainText("2 of 3");
     expect((await now()).width).toBeCloseTo(closer.width, 0);
 
-    for (let i = 0; i < 2; i++) {
-      await fingers("touchStart", [200, 400]);
-      await fingers("touchEnd");
+    // With their own times, because a busy machine can take longer from one to the next than two taps may.
+    const start = Date.now() / 1000;
+    for (const at of [0, 0.15]) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 400 }], timestamp: start + at });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: start + at + 0.05 });
     }
     await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
     await fingers("touchStart", [300, 400]);
