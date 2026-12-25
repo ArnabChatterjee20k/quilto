@@ -376,7 +376,11 @@ async function storeLeft({ collageId: id, changedAt, ...left }: LeftChoices, wai
       if (stored.value === undefined) return; // It may be readable next time.
       const collage = { ...(stored.value as KeptCollage), ...left, format: KEPT_FORMAT, changedAt } as const;
       const read = readCollage(collage, new Set());
-      if (read.kind === "newer" || read.isRepaired) console.warn("The last change can’t be read");
+      const before = readCollage(stored.value, new Set());
+      const staying = new Set(read.kind === "newer" ? [] : read.choices.photoIds);
+      if (read.kind === "newer" || read.isRepaired || before.kind === "newer") console.warn("The last change can’t be read");
+      else if (before.choices.photoIds.some((photoId) => !staying.has(photoId)) && !(await areAllStored(id, read.choices.photoIds)))
+        console.warn("The last change needs a photo that isn’t stored"); // Such as one that replaced another. Then both would be gone.
       else if (read.choices.photoIds.length === 0) await removeCollage(id);
       else await keep("collages", [[id, pack(collage)]], (stores) => {
         stores("pictures").delete([COLLAGE_PICTURE, id]);
@@ -385,6 +389,12 @@ async function storeLeft({ collageId: id, changedAt, ...left }: LeftChoices, wai
     }
     tell({ leftAreDone: [id] });
   });
+}
+
+async function areAllStored(id: string, photoIds: readonly string[]): Promise<boolean> {
+  const keys = await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(id)));
+  const ids = new Set(keys.map(([, pictureId]) => pictureId));
+  return photoIds.every((photoId) => ids.has(photoId));
 }
 
 async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined): Promise<OpenedCollage> {
