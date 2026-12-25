@@ -9,6 +9,9 @@ import type { KeptCells } from "./photomosaics.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
 export const KEPT_FORMAT = 1;
+/** The same, stored as bytes. Older versions can't read those, and would start over with the usual settings. */
+export const KEPT_AS_BYTES_FORMAT = 2;
+export const NEWEST_FORMAT = KEPT_AS_BYTES_FORMAT;
 
 /** The collage as it is stored. */
 export interface KeptCollage {
@@ -19,6 +22,8 @@ export interface KeptCollage {
   readonly photoNames: readonly string[];
   /** Missing in Freeform once a photo was moved by hand, and in collages that were kept before there was this. */
   readonly places?: KeptPlaces | undefined;
+  /** Only in a copy: the words both were called by, or "" without any. While it has the same, the list says that it is a copy. */
+  readonly copiedWords?: string | undefined;
 }
 
 /** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
@@ -54,6 +59,7 @@ export type ReadCollage =
     readonly kind: "collage";
     readonly choices: CollageChoices;
     readonly places?: KeptPlaces | undefined;
+    readonly copiedWords?: string | undefined;
     readonly changedAt: number;
     readonly nameOf: ReadonlyMap<string, string>;
     /** Something could not be read and has its usual value. */
@@ -135,7 +141,7 @@ function knownLook(value: unknown): string | null {
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
-  if (typeof format === "number" && format > KEPT_FORMAT) return { kind: "newer" };
+  if (typeof format === "number" && format > NEWEST_FORMAT) return { kind: "newer" };
   const fields = fieldsOf(stored);
   let isRepaired = !fields;
   const read = { ...startingChoices } as Record<string, unknown>;
@@ -198,6 +204,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
   return {
     kind: "collage",
     places,
+    copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
     choices: {
       ...opened,
       presetId: isPresetAsStored ? opened.presetId : null,
