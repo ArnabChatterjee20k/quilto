@@ -14,7 +14,7 @@ function setUp() {
   let missing: SharperCopy[] = [];
   const listeners = new Map<string, (event: { buttons: number; isTrusted: boolean }) => void>();
   vi.stubGlobal("addEventListener", (type: string, listener: (event: { buttons: number; isTrusted: boolean }) => void) => listeners.set(type, listener));
-  const state = { isImporting: false, isBringingBack: false, asked: 0, uploaded: [] as number[], closed: [] as number[] };
+  const state = { isImporting: false, isBringingBack: false, isFrameDue: false, asked: 0, uploaded: [] as number[], closed: [] as number[] };
   const waiting: { request: CopyRequest; done(bitmap: ImageBitmap | null): void }[] = [];
   const renderer = {
     updateSharperCopies: () => (state.asked++, missing),
@@ -33,7 +33,7 @@ function setUp() {
     },
   };
   const photos = { get isImporting() { return state.isImporting; }, get isBringingBack() { return state.isBringingBack; }, fileOf: (id: string) => new File([], id) };
-  const sharper = createSharperPhotos(renderer, photos, decoder, () => {});
+  const sharper = createSharperPhotos(renderer, photos, decoder, () => {}, () => state.isFrameDue);
   return {
     sharper, state,
     miss: (...copies: SharperCopy[]) => (missing = copies),
@@ -83,6 +83,17 @@ test("waits for thumbnails that are brought back, and goes on by itself", () => 
   vi.advanceTimersByTime(STILL * 5);
   expect(state.asked).toBe(0);
   state.isBringingBack = false;
+  vi.advanceTimersByTime(STILL);
+  expect(state.asked).toBe(1);
+});
+
+test("waits for a frame that is due, because it can bring another view", () => {
+  const { sharper, state } = setUp();
+  sharper.postpone();
+  state.isFrameDue = true;
+  vi.advanceTimersByTime(STILL * 3);
+  expect(state.asked).toBe(0);
+  state.isFrameDue = false; // It brought nothing new, so nobody postpones.
   vi.advanceTimersByTime(STILL);
   expect(state.asked).toBe(1);
 });

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
+import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
 
 let pageErrors: Error[];
@@ -43,7 +44,7 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
   await page.locator("#shuffle").click();
   await page.locator("summary", { hasText: "Layout" }).click();
-  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await page.getByRole("radio", { name: "Patchwork", exact: true }).click();
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
@@ -243,6 +244,15 @@ test("a text whose font comes after typing gets the lines it would have had", as
   await context.close();
 });
 
+/** As they are written to the device. */
+const keptTexts = (page: Page) => page.evaluate(async () => {
+  const done = <Result>(request: IDBRequest<Result>) => new Promise<Result>((resolve, reject) => Object.assign(request, { onsuccess: () => resolve(request.result), onerror: () => reject(request.error) }));
+  const database = await done(indexedDB.open("quilto"));
+  const [kept] = (await done(database.transaction("collages").objectStore("collages").getAll())) as { data: Blob }[];
+  database.close();
+  return (JSON.parse(await kept!.data.text()) as { choices: { texts: unknown } }).choices.texts;
+});
+
 test("a word that was fitted to the device's font is whole when the font comes after a reload", async ({ page }) => {
   test.slow();
   await page.route(/montserrat-cyrillic/, (route) => route.abort());
@@ -251,6 +261,7 @@ test("a word that was fitted to the device's font is whole when the font comes a
   const before = (await ring(page)).width / (await edge(page)).width;
   await page.waitForTimeout(600); // It is written half a second after a change.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  const kept = await keptTexts(page);
   await page.unroute(/montserrat-cyrillic/);
   await page.reload();
   await expect(page.locator("#text-summary")).toHaveText("ПУТЕШЕСТВИЕ НА МОРЕ");
@@ -260,6 +271,57 @@ test("a word that was fitted to the device's font is whole when the font comes a
   // Our letters are wider, so a frame that kept its width cuts the word.
   expect((await ring(page)).width / (await edge(page)).width).toBeGreaterThan(before * 1.02);
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  // That is only how it is drawn.
+  await page.getByRole("radio", { name: "Red", exact: true }).click();
+  await page.locator("#undo").click();
+  await page.waitForTimeout(1200);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  expect(await keptTexts(page)).toEqual(kept);
+});
+
+test("a kept text that is drawn with more room for its words is moved and resized like any other", async ({ page }) => {
+  test.slow();
+  await page.route(/pacifico/, (route) => route.abort());
+  await addText(page, "ФОТОГРАФИРОВАНИЕ\nMira");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  await page.waitForTimeout(600); // It is written half a second after a change.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.unroute(/pacifico/);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => document.fonts.check("400 98px quilto-pacifico", "МMira"))).toBe(true);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").click();
+  const undo = page.locator("#undo");
+  const opened = await ring(page);
+  const dragFrom = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    if (dx !== 0 || dy !== 0) await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  await dragFrom(opened.x, opened.y, 0, 0); // Starts typing.
+  await page.keyboard.press("Escape");
+  await expect(undo).toBeDisabled();
+
+  await dragFrom(opened.x, opened.y, -200, -60); // Over the edge.
+  const moved = await ring(page);
+  expect(moved.x).toBeCloseTo(opened.x - 200, 0);
+  expect(moved.y).toBeCloseTo(opened.y - 60, 0);
+  expect([moved.width, moved.height]).toEqual([opened.width, opened.height]);
+  await undo.click();
+  expect(await ring(page)).toEqual(opened);
+
+  for (const side of [-1, 1]) {
+    await dragFrom(opened.x + (side * opened.width) / 2, opened.y, side * 40, 0);
+    const wider = await ring(page);
+    expect(wider.width).toBeCloseTo(opened.width + 40, 0);
+    expect(wider.height).toBeCloseTo(opened.height, 0); // The word is whole, and its letters are as large as before.
+    await undo.click();
+    expect(await ring(page)).toEqual(opened);
+  }
+  await expect(undo).toBeDisabled();
 });
 
 test("many lines pasted into a new text are whole on the collage", async ({ page }) => {
@@ -361,6 +423,60 @@ for (const missing of ["cyrillic", "latin"])
     await page.waitForTimeout(1000);
     expect(asked).toEqual({ latin: 2, cyrillic: 2 });
   });
+
+test("letters are drawn in their font as soon as its file is there, also when another file of it is missing", async ({ page }) => {
+  await page.route(/pacifico-latin-(?!ext)/, (route) => route.abort());
+  const letIn = await holdFont(page, /pacifico-cyrillic-(?!ext)/);
+  await addText(page, "ПУТЕШЕСТВИЕ Mira");
+  await page.getByRole("radio", { name: "Pacifico" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font"); // The Latin file is given up.
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  const drawn = () => page.locator("#texts").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const before = await drawn();
+  await page.waitForTimeout(1000);
+  expect(await drawn()).toBe(before);
+
+  const { width } = await ring(page);
+  letIn();
+  await expect.poll(drawn).not.toBe(before); // Nobody touches the page.
+  expect((await ring(page)).width).toBeCloseTo(width, 1); // That would be kept.
+});
+
+test("a kept text stays as it was made after a visit in which one of its font files is missing", async ({ page }) => {
+  test.slow();
+  await addText(page, "ПУТЕШЕСТВИЕ\nMira");
+  await page.getByRole("radio", { name: "Oswald" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Font");
+  const size = page.locator("#text-size").getByRole("slider");
+  await size.focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+  const now = async () => {
+    const { width, height } = await ring(page);
+    return { size: await size.inputValue(), width: Math.round(width), height: Math.round(height) };
+  };
+  const keep = async () => {
+    await page.waitForTimeout(1200); // It is written half a second after a change.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  };
+  const visit = async (missing: string) => {
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => [...document.fonts].filter(({ family }) => family.includes("oswald")).map(({ status }) => status).sort().join(" "))).toContain(missing);
+    await nextFrame(page);
+    await page.locator("#text-section > summary").click();
+    await page.locator("#text-list button").click();
+  };
+  const made = await now();
+  await keep();
+  const kept = await keptTexts(page);
+  await page.route(/oswald-cyrillic-(?!ext)/, (route) => route.abort());
+  await visit("error loaded");
+  expect(await size.inputValue()).toBe(made.size);
+  await keep();
+  expect(await keptTexts(page)).toEqual(kept);
+  await page.unroute(/oswald-cyrillic-(?!ext)/);
+  await visit("loaded loaded");
+  expect(await now()).toEqual(made);
+});
 
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {
   await addText(page, "");
@@ -476,11 +592,12 @@ for (const [edgeName, side] of [["top", -1], ["bottom", 1]] as const)
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Size");
     await expectWhole();
     // Also on the flattest that can be typed.
+    await page.getByRole("radio", { name: "Your own", exact: true }).click();
     await page.getByRole("textbox", { name: "Height", exact: true }).fill("750");
     await page.keyboard.press("Enter");
     await expect(page.locator("#size-summary")).toHaveText("3000 × 750 px");
     await expectWhole();
-    for (let i = 0; i < 2; i++) await page.locator("#undo").click();
+    for (let i = 0; i < 3; i++) await page.locator("#undo").click();
     expect(await ring(page)).toEqual(placed);
   });
 
@@ -1362,29 +1479,6 @@ function previewInk(page: Page): Promise<{ top: number; bottom: number }> {
   });
 }
 
-/** The middle and size of the frame around the picked text, in the window. */
-async function ring(page: Page) {
-  await nextFrame(page);
-  const { x, y } = (await page.locator("#stage").boundingBox())!;
-  const frame = await page.locator("#text-ring").evaluate((element: HTMLElement) => {
-    const [left, top, angle] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number, number];
-    const [width, height] = [element.style.width, element.style.height].map(parseFloat) as [number, number];
-    return { x: left + width / 2, y: top + height / 2, width, height, angle };
-  });
-  return { ...frame, x: frame.x + x, y: frame.y + y };
-}
-
-/** The whole collage in the window. */
-async function edge(page: Page) {
-  await nextFrame(page);
-  const { x, y } = (await page.locator("#stage").boundingBox())!;
-  const box = await page.locator("#collage-edge").evaluate((element: HTMLElement) => {
-    const [left, top] = element.style.transform.match(/-?[\d.]+/g)!.map(Number) as [number, number];
-    return { x: left, y: top, width: parseFloat(element.style.width), height: parseFloat(element.style.height) };
-  });
-  return { ...box, x: box.x + x, y: box.y + y };
-}
-
 /** The most common two colors of the texts, or nothing if there are none on screen. */
 function ink(page: Page): Promise<{ colors: string[] } | undefined> {
   return page.locator("#texts").evaluate((element) => {
@@ -1400,22 +1494,6 @@ function ink(page: Page): Promise<{ colors: string[] } | undefined> {
     if (counts.size === 0) return undefined;
     return { colors: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([color]) => color).sort() };
   });
-}
-
-async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 6 });
-  await page.mouse.up();
-}
-
-async function swipe(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  const client = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
-    client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
-  // All at once, because a finger that seems to rest before it moves picks up what is under it.
-  const steps = [1, 2, 3, 4, 5].map((i) => ({ x: from.x + ((to.x - from.x) * i) / 5, y: from.y + ((to.y - from.y) * i) / 5 }));
-  await Promise.all([send("touchStart", from), ...steps.map((at) => send("touchMove", at)), send("touchEnd")]);
 }
 
 async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
@@ -1446,8 +1524,4 @@ async function openKeyboard(page: Page, height: number): Promise<void> {
     visualViewport!.dispatchEvent(new Event("resize"));
   }, height);
   await nextFrame(page);
-}
-
-function nextFrame(page: Page): Promise<void> {
-  return page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }

@@ -3,11 +3,12 @@ import { changeText, maxUndoSteps, textFonts, textLimits } from "@quilto/engine"
 import type { CanvasSize, CollageText, EditStep, PhotoColor, TextAlign, TextBacking, TextFont } from "@quilto/engine";
 import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
+import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { textFit } from "./text-drawing.ts";
-import { onCanvas, WIDEST, withFirstWords, withFont, withSize, withWholeWords, withWords } from "./text-fitting.ts";
+import { fitOnScreen, withFirstWords, withFont, withSize, withWords } from "./text-fitting.ts";
 import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms } from "./title-strip.ts";
@@ -37,8 +38,6 @@ export interface TextPanel {
   giveUpLastFont(): boolean;
   /** For Undo and Redo: a font that comes after them would be a new step, and leave nothing to redo. */
   giveUpFonts(): void;
-  /** Another panel is shown on a narrow screen, where texts have their own. */
-  noteShown(panel: string): void;
 }
 
 /** The text section: typing in a field, which is safer on a phone than typing on the collage, and what the text looks like. */
@@ -57,20 +56,16 @@ export function createTextPanel(
   const colorPart = element<SegmentedControl>("text-color-part");
   const [font, backing, align] = ["text-font", "text-backing", "text-align"].map((id) => element<SegmentedControl>(id)) as [SegmentedControl, SegmentedControl, SegmentedControl];
   const [size, angle] = [slider("text-size"), slider("text-angle")];
-  const ownColor = element<HTMLInputElement>("text-own-color");
-  const colors = element("text-colors");
   let shownText: CollageText | undefined;
   let shownChoices: CollageChoices | undefined;
-  let shownPhotoColors: readonly PhotoColor[] | undefined;
   /** The text as it was before typing or a drag of a slider, and what it became. */
   let start: { readonly label: string; readonly text: CollageText; made: CollageText } | undefined;
   /** What was fitted to the device's font because ours wasn't there yet, and how to do that again. */
   let fittedEarly: readonly { readonly before: CollageText; readonly made: CollageText; again(): CollageText }[] = [];
-  let sectionBefore: HTMLDetailsElement | undefined;
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
   const loadForButtons = (retries: boolean) => {
-    if (section.open) void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+    if (section.open) loadShownFonts(retries);
   };
   // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
   section.addEventListener("toggle", () => {
@@ -78,16 +73,7 @@ export function createTextPanel(
     loadForButtons(true); // Last, or its files would be asked for twice.
   });
   addEventListener("online", () => loadForButtons(true));
-  for (const name of textFonts) {
-    const item = document.createElement("ui-segmented-control-item");
-    item.value = name;
-    item.textContent = "Aa";
-    item.ariaLabel = item.title = fontShapes[name].name;
-    item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
-    item.style.fontWeight = `${fontShapes[name].weight}`;
-    item.style.fontSize = `${fontShapes[name].size * 22}px`;
-    font.append(item);
-  }
+  showFontsIn(font);
 
   function startTyping(): void {
     showPanel("text");
@@ -116,13 +102,7 @@ export function createTextPanel(
     if (!hasTextFonts([made])) fittedEarly = [...fittedEarly, { before, made, again }];
   }
 
-  /** Nobody can make a frame too narrow for a word, so this only changes one that was made for another font. */
-  function withRoomForWords(text: CollageText): CollageText {
-    if (text.titleAt) return text;
-    return onCanvas(text, withWholeWords(text, Math.max(WIDEST, text.width)), canvasSize());
-  }
-
-  /** Our letters can be wider than the device's, and break a line or cut a word. It is part of the steps that are there. */
+  /** Our letters can be wider than the device's, and break a line or cut a word. It is part of the steps that are there. While a file is missing, nothing is fitted: that would be kept, and stay wrong once all are there. */
   function fitToArrivedFonts(): void {
     if (editing.history.gesture) return;
     const arrived = fittedEarly.filter(({ made }) => hasTextFonts([made]));
@@ -141,10 +121,11 @@ export function createTextPanel(
     if (text.id !== made.id || text.words !== made.words || text.font !== made.font) return text;
     // Resized since, so its size is the person's own.
     if (text.titleAt) return text.size === made.size ? changeText([text], text.id, { size: fitted.size })[0]! : text;
-    const { x, y, width, size } = text.width === made.width && text.size === made.size
-      ? { ...fitted, x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y }
-      : withRoomForWords(text);
-    return changeText([text], text.id, { x, y, width, size })[0]!;
+    if (text.width !== made.width || text.size !== made.size) {
+      fitOnScreen(text);
+      return text;
+    }
+    return changeText([text], text.id, { x: text.x + fitted.x - made.x, y: text.y + fitted.y - made.y, width: fitted.width, size: fitted.size })[0]!;
   }
 
   /** What was typed becomes one undo step. A text that has lost all its words is gone. */
@@ -275,39 +256,13 @@ export function createTextPanel(
     }
   }
 
-  function buildColors(): void {
-    shownPhotoColors = photoColors();
-    const fromPhotos = shownPhotoColors.map(({ color }, i) => [`Color ${i + 1} from your photos`, hexOf(color)] as const);
-    const own = ownColor.parentElement!;
-    colors.replaceChildren(...[...plainColors, ...fromPhotos].map(([name, hex]) => {
-      const label = document.createElement("label");
-      label.title = name;
-      const input = document.createElement("input");
-      Object.assign(input, { type: "radio", name: "text-color", ariaLabel: name, value: hex });
-      const swatch = document.createElement("i");
-      swatch.style.background = hex;
-      input.addEventListener("change", () => chooseColor(hex));
-      label.append(input, swatch);
-      return label;
-    }), own);
-  }
-  // It tells every step while its window is open, and `change` when it is closed.
-  ownColor.addEventListener("input", () => {
-    if (!editing.history.gesture) editing.startDrag(isForLetters() ? "Text color" : "Color behind the text");
-    chooseColor(ownColor.value);
-  });
-  ownColor.addEventListener("change", () => editing.endDrag());
+  const swatches = createColorSwatches(element("text-colors"), plainColors, photoColors, editing, () => (isForLetters() ? "Text color" : "Color behind the text"), chooseColor);
 
   function showColors(): void {
     const text = texts.picked;
     if (!text) return;
-    if (shownPhotoColors !== photoColors()) buildColors();
     colorPart.hidden = text.backing.kind === "none";
-    const hex = hexOf(text.backing.kind === "none" || isForLetters() ? text.color : text.backing.color);
-    let isListed = false;
-    for (const input of colors.querySelectorAll<HTMLInputElement>("[type=radio]")) isListed = (input.checked = input.value === hex && !isListed) || isListed;
-    ownColor.value = hex;
-    ownColor.parentElement!.toggleAttribute("data-chosen", !isListed);
+    swatches.show(hexOf(text.backing.kind === "none" || isForLetters() ? text.color : text.backing.color));
   }
 
   function show(): void {
@@ -317,11 +272,12 @@ export function createTextPanel(
     if (awaitedFonts.size > 0) useLoadedFonts();
     if (fittedEarly.length > 0) fitToArrivedFonts();
     const text = texts.picked;
-    const hasNewColors = text !== undefined && section.open && shownPhotoColors !== photoColors();
+    const hasNewColors = text !== undefined && section.open && swatches.isOutdated;
     if (text === shownText && choices === shownChoices && !hasNewColors) return;
     if (text && text.id !== shownText?.id) {
       stopTyping();
       if (colorPart.value !== "letters") colorPart.value = "letters";
+      if (document.body.dataset.panel === "stickers") showPanel("text"); // Each has its own on a narrow screen.
       section.open = true;
     }
     [shownText, shownChoices] = [text, choices];
@@ -371,7 +327,10 @@ export function createTextPanel(
     startTyping,
     stopTyping,
     pauseTyping,
-    noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
+    noteOpened(texts) {
+      texts.forEach(fitOnScreen);
+      fittedEarly = texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, again: () => text })); // For its room.
+    },
     get awaitsFont() {
       return lastAwaited() !== undefined;
     },
@@ -384,18 +343,30 @@ export function createTextPanel(
       awaitedFonts.clear();
       shownChoices = undefined;
     },
-    noteShown(panel) {
-      const open = document.querySelector<HTMLDetailsElement>("aside > details[open]") ?? undefined;
-      if (panel === "text") {
-        if (open !== section) sectionBefore = open;
-        section.open = true;
-      } else if (panel === "settings" && open === section && sectionBefore) sectionBefore.open = true;
-    },
   };
 }
 
+/** The fonts to choose from, each shown in its own letters. */
+export function showFontsIn(control: SegmentedControl): void {
+  for (const name of textFonts) {
+    const item = document.createElement("ui-segmented-control-item");
+    item.value = name;
+    item.textContent = "Aa";
+    item.ariaLabel = item.title = fontShapes[name].name;
+    item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
+    item.style.fontWeight = `${fontShapes[name].weight}`;
+    item.style.fontSize = `${fontShapes[name].size * 22}px`;
+    control.append(item);
+  }
+}
+
+/** Until then, and if it fails, the buttons show the device's fonts. */
+export function loadShownFonts(retries: boolean): void {
+  void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+}
+
 /** Whether this names a gesture that lasts as long as the field for words is used. */
-export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption"].includes(label);
+export const isTyping = (label: string | undefined) => label !== undefined && ["Add text", "Edit text", "Add caption", "Edit caption", "Add words", "Edit words"].includes(label);
 const isBlank = ({ words }: CollageText) => words.trim() === "";
 
 type SegmentedControl = HTMLElementTagNameMap["ui-segmented-control"];

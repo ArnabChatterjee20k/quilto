@@ -9,6 +9,7 @@ import type { Freeform } from "./freeform.ts";
 import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { styleInWords } from "./photo-style-choices.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
+import type { OtherCanvas } from "./other-canvas.ts";
 import { createSizeSettings } from "./size-settings.ts";
 import { scrollOverSliders } from "./touch-scroll.ts";
 
@@ -23,7 +24,7 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   grid: { name: "Grid", counts: "Columns", withCount: (columns) => ({ kind: "grid", columns }) },
   justified: { name: "Rows", counts: "Rows", withCount: (rows) => ({ kind: "justified", rows }) },
   masonry: { name: "Columns", counts: "Columns", withCount: (columns) => ({ kind: "masonry", columns }) },
-  mosaic: { name: "Mosaic", withCount: () => ({ kind: "mosaic", seed: 3 }) },
+  mosaic: { name: "Patchwork", withCount: () => ({ kind: "mosaic", seed: 3 }) },
   feature: { name: "Large photos", withCount: () => ({ kind: "feature", at: "corner" }) },
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
   honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
@@ -63,7 +64,7 @@ const PART_MS = 10;
 
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
-  editing: Editing, freeform: Freeform, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
+  editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
   createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
@@ -81,6 +82,7 @@ export function createSettings(
   let isLargeSizeInSight = false;
   let shownCount = "";
   let shownPhotoCount = 0;
+  let layoutInSight = "";
   /** The key that began the current drag. */
   let heldKey: string | undefined;
   /** The open drag is one of these controls'. Photo drags end by themselves. */
@@ -93,7 +95,7 @@ export function createSettings(
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
   largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value, Number(largeSize.value)) }));
-  const sizeSettings = createSizeSettings(editing, joinDrags);
+  const sizeSettings = createSizeSettings(editing, joinDrags, otherCanvas);
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
@@ -106,8 +108,14 @@ export function createSettings(
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
-  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
+  for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details, .adjust")) section.addEventListener("toggle", () => section.open && showFromTop(section));
+  // On a phone the layouts are in one row. This also runs when it comes into sight and when the window changes.
+  new ResizeObserver(showLayoutInRow).observe(layout);
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
+
+  function showLayoutInRow(): void {
+    scrollInRow(layout, layout.querySelector(`[value=${layout.value}]`)!);
+  }
 
   function inPhotomosaic(changed: { readonly gap: number } | { readonly corners: number }): Partial<CollageChoices> | undefined {
     const mosaic = photomosaicIn(editing.choices);
@@ -157,6 +165,8 @@ export function createSettings(
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
       if (layout.value !== shownLayout) layout.value = shownLayout;
+      if (layoutInSight !== shownLayout) showLayoutInRow(); // Also the one just pressed, which can be cut by the end of the row.
+      layoutInSight = shownLayout;
       sizeSettings.show(choices);
 
       count.hidden = choices.isFreeform || counts === undefined;
@@ -247,10 +257,26 @@ export const layoutWithLarge = (): FeatureLayout => largeIn(document.querySelect
 
 /** Closing the section above can move the one that opens out of sight, and near the bottom there is little of it to see. */
 export function showFromTop(section: HTMLElement): void {
-  const panel = section.parentElement!;
+  const panel = section.closest("aside")!;
   const [inside, around] = [section.getBoundingClientRect(), panel.getBoundingClientRect()];
   const isLow = inside.bottom > around.bottom && inside.top > around.top + around.height / 3;
   if (inside.top < around.top || isLow) panel.scrollTop += inside.top - around.top;
+}
+
+/** Scrolls a row of choices until this one is in sight, with room for the faded end of the row. */
+export function scrollInRow(row: HTMLElement, choice: HTMLElement): void {
+  const [inside, around, style] = [choice.getBoundingClientRect(), row.getBoundingClientRect(), getComputedStyle(row)];
+  const [before, after] = [inside.left - around.left - parseFloat(style.paddingLeft), inside.right - around.right + parseFloat(style.paddingRight)];
+  if (before < 0) row.scrollLeft += before;
+  else if (after > 0) row.scrollLeft += after;
+}
+
+/** Next to a closed Adjust, what these sliders are set to, so that nobody has to look for a setting that is on. */
+export function sayAdjusted(adjust: HTMLElement, changed: readonly Slider[]): void {
+  const text = changed.length > 2 ? `${changed.length} changed`
+    : changed.map(({ children, format, value }) => `${children[0]!.firstElementChild!.textContent} ${typeof format === "function" ? format(value as number) : value}`).join(", ");
+  const said = adjust.querySelector("summary > span")!;
+  if (said.textContent !== text) said.textContent = text;
 }
 
 /** Makes everything between pressing and letting go of a control one undo step with this label. */

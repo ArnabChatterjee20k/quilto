@@ -1,10 +1,11 @@
 import { arrangementOf, collagePresets, isSame, noAdjustments, photomosaicGrid, spacesOf, usableCaption } from "@quilto/engine";
-import type { Arrangement, Background, CanvasSize, Collage, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
+import type { Arrangement, Background, CanvasSize, Collage, CollageSticker, CollageText, Layout, Photo, PhotoAdjustments, PhotoCrop, PhotomosaicLayout, PhotoStyle, TitleRoom } from "@quilto/engine";
 import { inCanvasPixels, solid } from "./background-choices.ts";
 import type { CaptionSide } from "./captions.ts";
 import type { Swap } from "./cut-faces.ts";
 import { CM_PER_INCH, ownCanvas } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
+import { withWordsWhole } from "./text-fitting.ts";
 import { coloredTitle, noteOpenedTitle, placeTitle } from "./title-strip.ts";
 import type { PlacedTitle } from "./title-strip.ts";
 
@@ -67,6 +68,8 @@ export interface CollageChoices {
   readonly background: Background;
   /** On top of the photos, the last one over the others. Layouts, presets and Shuffle leave them alone. */
   readonly texts: readonly CollageText[];
+  /** Between the photos and the texts, the last one over the others. Layouts, presets and Shuffle leave them alone, too. */
+  readonly stickers: readonly CollageSticker[];
   /** The preset that the look came from, until something about the look changes. */
   readonly presetId: string | null;
 }
@@ -173,6 +176,7 @@ export const startingChoices: CollageChoices = {
   captions: {},
   background: solid("#ffffff"),
   texts: [],
+  stickers: [],
   presetId: "gallery",
 };
 
@@ -182,9 +186,9 @@ export function hasSameLook(one: CollageChoices, other: CollageChoices): boolean
 
 const lookIn = ({ layout, isFreeform, gap, margin, corners, photoStyle, background }: CollageChoices) => [layout, isFreeform, gap, margin, corners, photoStyle, background];
 
-/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text on it. */
-export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts"> {
-  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts };
+/** For a collage that lost all its photos. The next one can be for someone else, so no picture stays behind it, and no text or sticker on it. */
+export function withoutPersonalThings({ background }: Pick<CollageChoices, "background">): Pick<CollageChoices, "background" | "texts" | "stickers"> {
+  return { background: background.kind === "photo" || background.kind === "image" ? startingChoices.background : background, texts: startingChoices.texts, stickers: startingChoices.stickers };
 }
 
 /** Nothing personal is left with the last photo. The preset stays marked if it still looks the same. */
@@ -321,14 +325,13 @@ function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSi
 
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 
-/** The texts as they are drawn: a title follows the size, the margin and the background. The same list until one looks different. */
+/** The texts as they are drawn: a title follows the size, the margin and the background, and words are whole. The same list until one looks different. */
 export function textsOf(choices: CollageChoices): readonly CollageText[] {
   const placed = titleIn(choices);
-  if (!placed) return choices.texts;
-  const title = coloredTitle(placed.text, choices.background);
-  const last = textsFor.get(choices.texts);
-  if (last?.includes(title)) return last;
-  const texts = choices.texts.map((text) => (text.titleAt ? title : text));
+  const title = placed && coloredTitle(placed.text, choices.background);
+  const texts = choices.texts.map((text) => (text.titleAt ? title! : withWordsWhole(text, canvasOf(choices.size))));
+  const last = textsFor.get(choices.texts) ?? choices.texts;
+  if (texts.every((text, i) => text === last[i])) return last;
   textsFor.set(choices.texts, texts);
   return texts;
 }
