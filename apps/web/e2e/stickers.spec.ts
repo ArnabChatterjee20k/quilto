@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { captionInk } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
@@ -326,6 +327,61 @@ test("the saved picture has the sticker in the same place", async ({ page }) => 
   expect(found.right).toBeLessThan((frame.x + frame.width / 2 - collage.x) / collage.width);
 });
 
+test("a sticker covers a caption under its photo or stands beside it, and both come back and are saved", async ({ page }) => {
+  await captionUnderPhoto(page);
+  await expect.poll(async () => (await captionInk(page))?.height).toBeGreaterThan(3);
+  const caption = (await captionInk(page))!;
+  await add(page, "Heart");
+  await drag(page, await ring(page), caption);
+  // The sticker is over it, and the caption doesn't go out of its way.
+  expect(await captionInk(page)).toEqual(caption);
+  expect(await colorOnScreen(page, caption)).toEqual(RED);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#text-ring")).toBeHidden();
+  await page.mouse.click(caption.x, caption.y);
+  await expect(page.locator("#sticker-controls")).toBeVisible(); // What is on top is picked.
+
+  const start = await ring(page);
+  await drag(page, start, { x: caption.x + caption.width / 2 + start.width / 2 + 12, y: caption.y });
+  await page.keyboard.press("Escape");
+  expect(await captionInk(page)).toEqual(caption);
+  const beside = await whereIs(page, RED);
+  expect(beside.x - beside.width / 2).toBeGreaterThan(caption.x + caption.width / 2);
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expect.poll(() => captionInk(page)).toEqual(caption);
+  await expect.poll(async () => (await whereIs(page, RED)).x).toBeCloseTo(beside.x, 0);
+  // Presets change the photos and the paper, and leave both.
+  await page.locator("#preset-strip").getByRole("radio", { name: "Snapshots", exact: true }).click();
+  await expect.poll(async () => (await captionInk(page))?.y).not.toBeCloseTo(caption.y, 0);
+  expect((await whereIs(page, RED)).x).toBeCloseTo(beside.x, 0);
+  await page.locator("#undo").click();
+  await expect.poll(() => captionInk(page)).toEqual(caption);
+  await page.mouse.click(beside.x, beside.y);
+  await drag(page, await ring(page), caption);
+  const collage = await edge(page); // Before a note about the saved picture takes some of its room.
+  expect(await colorInPicture(page, await savePicture(page), { x: (caption.x - collage.x) / collage.width, y: (caption.y - collage.y) / collage.height })).toEqual(RED);
+});
+
+test("of the panels for texts and stickers one is open, and each keeps its own choices", async ({ page }) => {
+  await captionUnderPhoto(page);
+  const [texts, stickers] = [page.locator("#text-section"), page.locator("#sticker-section")];
+  await add(page, "Heart");
+  await expect(texts).not.toHaveAttribute("open");
+  await expect(stickers).toHaveAttribute("open");
+  await page.locator("#sticker-colors").getByRole("radio", { name: "Blue", exact: true }).click();
+  await texts.locator("> summary").click();
+  await expect(stickers).not.toHaveAttribute("open");
+  await expect(page.locator("#caption-look")).toHaveAttribute("open");
+  await page.locator("#caption-font").getByRole("radio", { name: "Caveat" }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Caption font");
+  await page.locator("#undo").click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", /sticker/i);
+  await expect(page.locator("#caption-font").getByRole("radio", { name: "Caveat" })).not.toBeChecked();
+  await expect(page.locator("#caption-place").getByRole("radio", { name: "Under the photo" })).toBeChecked();
+});
+
 test("there is room for 100, and all of them go with the last photo", async ({ page }) => {
   await add(page, "Heart");
   const more = page.getByRole("button", { name: "Add star" });
@@ -393,6 +449,39 @@ test.describe("on a phone", () => {
     expect(await page.locator("aside").evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
   });
 });
+
+/** The first photo gets one, and its strip of paper. */
+async function captionUnderPhoto(page: Page): Promise<void> {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#text-section > summary").click();
+  await page.locator("#caption-words").fill("Mia");
+  await page.keyboard.press("Tab");
+  await page.getByText("Look of all captions").click();
+  await page.getByRole("radio", { name: "Under the photo" }).click();
+}
+
+/** Its bytes, as text. */
+async function savePicture(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: "PNG" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.getByRole("button", { name: "Save image" }).click()]);
+  await page.keyboard.press("Escape");
+  return (await readFile(await download.path())).toString("base64");
+}
+
+const colorOnScreen = async (page: Page, { x, y }: { x: number; y: number }) =>
+  colorInPicture(page, (await page.screenshot()).toString("base64"), { x: x / page.viewportSize()!.width, y: y / page.viewportSize()!.height });
+
+/** At this part of the width and height. */
+function colorInPicture(page: Page, picture: string, at: { x: number; y: number }): Promise<number[]> {
+  return page.evaluate(async ([picture, { x, y }]) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${picture}`)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return [...context.getImageData(Math.round(x * bitmap.width), Math.round(y * bitmap.height), 1, 1).data].slice(0, 3);
+  }, [picture, at] as const);
+}
 
 async function add(page: Page, name: string): Promise<void> {
   const section = page.locator("#sticker-section");
