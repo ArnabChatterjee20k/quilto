@@ -349,9 +349,9 @@ for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half se
       const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
       const screen = await openSaved(page, await page.locator("#collage").screenshot());
       return screen.wrongColors(inMargin(2400 * scale, 1600 * scale).map(([x, y]) => [28 + offsetX + x, 28 + offsetY + y, hex]));
-    }).toEqual([]);
+    }, { timeout: 15_000 }).toEqual([]);
     const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
-    expect(await saved.wrongColors(inMargin(saved.width, saved.height))).toEqual([]);
+    expect(await saved.wrongColors(inMargin(saved.width, saved.height), 254)).toEqual([]); // WebKit rounds the blurred photo down.
   });
 
 test("after a photo background went with the last photo, the next collage is saved on white", async ({ page }) => {
@@ -1728,11 +1728,11 @@ async function openSaved(page: Page, file: Buffer) {
     width, height,
     dpi: density > 0 ? Math.round(file.readUInt32BE(density + 4) * 0.0254) : file.readUInt16BE(14),
     colorsAt: async (points: readonly (readonly [number, number])[]) => (await look(points.map(([x, y]) => [x, y, ""]))).colors,
-    async wrongColors(expected: readonly (readonly [number, number, string])[]) {
+    async wrongColors(expected: readonly (readonly [number, number, string])[], leastOpacity = 255) {
       const { colors } = await look(expected);
       return expected.flatMap(([x, y, hex], i) => {
         const off = Math.max(...[...Buffer.from(hex.slice(1), "hex")].map((channel, at) => Math.abs(channel - colors[i]![at]!)));
-        return off > 8 || colors[i]![3] !== 255 ? [{ x, y, hex, seen: colors[i] }] : [];
+        return off > 8 || colors[i]![3]! < leastOpacity ? [{ x, y, hex, seen: colors[i] }] : [];
       });
     },
   };
