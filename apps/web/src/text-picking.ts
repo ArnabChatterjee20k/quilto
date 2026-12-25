@@ -83,7 +83,7 @@ export interface TextPicking extends PhotoCommands {
   readonly picked: CollageText | undefined;
   /** In the size that was chosen for it. Beside the photos it can be drawn smaller, and is larger again once there is room. */
   asChosen(text: CollageText): CollageText;
-  /** `text` is what a text in the collage becomes, and `before` what it was made from. If nobody has moved it and it would cover another text, it goes where it covers none, if there is such a place. */
+  /** `text` is what a text in the collage becomes, and `before` what it was made from. If nobody has moved it and it would cover another text, it goes where it covers none, if there is such a place. It gets a box when that is on photos, unless the person chose its look. */
   apart(text: CollageText, before: CollageText): CollageText;
   readonly pickedSticker: CollageSticker | undefined;
   /** A text covers a part of the picked sticker. */
@@ -487,18 +487,18 @@ export function createTextPicking(
     const isFree = (one: CollageText) => isApart(areaIn(textFrame(one, canvas)), others);
     const { x, y, color, backing } = stored;
     const here = onCanvas(before, { ...text, x, y, color, backing }, canvas); // It can have moved since `before`.
-    if (isFree(here)) return here;
+    const { lookFrom } = known;
+    const isGivenLook = lookFrom && [true, false].some((isBeside) => isSame(lookWhereItLands(lookFrom, isBeside, editing.choices.background), { color, backing }));
+    const withLook = (one: CollageText) => (isGivenLook ? { ...one, ...lookAt(one, lookFrom) } : one); // It can have grown onto the photos.
+    if (isFree(here)) return withLook(here);
     const taken = { ...takenAreas, texts: others, faces: [...takenAreas.faces, ...editing.choices.stickers.map((sticker) => areaIn(stickerFrame(sticker, canvas)))] };
     const narrow = textFrame(here, canvas).width;
     for (const [width, moreLines] of [[WIDEST * canvas.width, LINES_TO_COME], [WIDEST * canvas.width, 0], [narrow, LINES_TO_COME], [narrow, 0]] as const) {
       const height = heightWith(here, moreLines);
       const there = { ...here, y: placeForText(width, height, canvas, taken, EDGE_MARGIN * canvas.width, here.y) };
-      if (!isApart(areaOf(there.x * canvas.width, there.y * canvas.height, narrow, height, 0), others)) continue;
-      const { lookFrom } = known;
-      const isGivenLook = lookFrom && [true, false].some((isBeside) => isSame(lookWhereItLands(lookFrom, isBeside, editing.choices.background), { color, backing }));
-      return isGivenLook ? { ...there, ...lookAt(there, lookFrom) } : there;
+      if (isApart(areaOf(there.x * canvas.width, there.y * canvas.height, narrow, height, 0), others)) return withLook(there);
     }
-    return here;
+    return withLook(here);
   }
 
   function endKeyDrag(): void {

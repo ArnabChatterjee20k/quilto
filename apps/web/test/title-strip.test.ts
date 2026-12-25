@@ -3,7 +3,7 @@ import type { CanvasSize, CollageText } from "@quilto/engine";
 import { solid } from "../src/background-choices.ts";
 import { canvasSizes } from "../src/collage-choices.ts";
 import { textFrame, wordFrames } from "../src/text-drawing.ts";
-import { asTitle, coveredByApps, forgetEarlyRooms, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
+import { asTitle, coveredByApps, forgetEarlyRooms, isTooSmallToRead, noteOpenedTitles, placeTitles, withEarlyRooms, withoutStrip } from "../src/title-strip.ts";
 
 // Every letter is half as wide as high.
 let ascent = 70;
@@ -124,6 +124,31 @@ it("gives texts at both edges a strip each, without moving the one at the top", 
       expect(canvas.height - top).toBeLessThan(room.other!.height + 40);
       expect(room.height + room.other!.height).toBeLessThanOrEqual((canvas.height - 80) * 0.6 + 0.01);
     }
+});
+
+it("leaves less free around several texts before their letters get too small to read", () => {
+  const wide = [[2500, 56], [3000, 56], [4000, 56], [1584, 56, 396]] as const;
+  const shapes = [...wide.map(([width, margin, height = 1000]) => [{ width, height }, margin] as const), ...Object.values(canvasSizes).flatMap((canvas) => [0, 56, 140].map((margin) => [canvas, margin] as const))];
+  for (const [canvas, marginOf1000] of shapes) {
+    const margin = (marginOf1000 * canvas.width) / 1000;
+    const shorter = Math.min(canvas.width, canvas.height);
+    const { texts, room } = placeTitles([title, details], canvas, margin);
+    const name = `${canvas.width} x ${canvas.height}, margin ${marginOf1000}`;
+    for (const [i, text] of texts.entries()) {
+      expect(text.size * canvas.width, name).toBeGreaterThan(0.0427 * shorter);
+      const { top, bottom } = edgesOf(text, canvas);
+      const [toEdge, toPhotos] = i === 0 ? [top, room.height + margin - bottom] : [canvas.height - bottom, top - (canvas.height - room.other!.height - margin)];
+      expect(Math.min(toEdge, toPhotos), name).toBeGreaterThanOrEqual(0.018 * shorter - 0.01);
+    }
+    expect(room.height + room.other!.height, name).toBeLessThanOrEqual((canvas.height - margin * 2) * 0.6 + 0.01);
+  }
+});
+
+it("knows which letters are too small to read, unless the person chose them", () => {
+  const wide = { width: 4000, height: 1000 };
+  expect(isTooSmallToRead(0.006, 0.045, wide)).toBe(true);
+  expect(isTooSmallToRead(0.011, 0.045, wide)).toBe(false);
+  expect(isTooSmallToRead(0.01, 0.01, { width: 1000, height: 1000 })).toBe(false);
 });
 
 it("puts texts at the same edge below each other, in their order, with nothing in common", () => {
