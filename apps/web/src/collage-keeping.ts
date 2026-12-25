@@ -4,9 +4,9 @@ import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import type { KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 
-/** How long nothing must change before the choices are written. */
+/** How long nothing must change before the choices are written, except for the first change after such a time. */
 const SETTLED_MS = 500;
-/** How long the browser's database may take to answer, and after that every step of reading. Then the page starts without it. */
+/** How long the browser's database may take to answer, and after that every step of reading. Then the page starts without it, and what comes later is given to `onLate`. */
 const ANSWER_MS = 6000;
 const READ_MS = 20_000;
 const LOOK_AGAIN_MS = 100;
@@ -25,14 +25,20 @@ declare global {
   }
 }
 
+export type OpenedWithPictures = OpenedCollage & { readonly pictures: readonly OpenedPicture[] };
+
 /** Keeps the collage in this browser, so it is still there after the tab was closed. A worker does all of it. */
 export interface CollageKeeping {
   /**
    * The collage of this tab before a reload, the one the person chose, or the last one. Without choices when there is
    * none, after `leaveFor` a new one, or when another tab has one open. Call it once, before anything else.
    * `onComing` is called as soon as one is found.
+   *
+   * When the storage takes long, the page starts without a collage, and `isStillOpening` says so. Nothing is kept until the storage
+   * answers after all. Then `onLate` gets what was opened. What it returns runs once changes are kept again. When it returns
+   * nothing, the page goes on without the storage.
    */
-  open(onComing: () => void): Promise<OpenedCollage & { readonly pictures: readonly OpenedPicture[] }>;
+  open(onComing: () => void, onLate: (opened: OpenedWithPictures) => (() => void) | undefined): Promise<OpenedWithPictures & { readonly isStillOpening?: boolean }>;
   /** Call it after every change. Nothing is written while `isDragging`. */
   noteChange(choices: CollageChoices, isDragging: boolean): void;
   /** Photos can have other places without a change: the shapes of added ones are known, or the title's font has arrived. */
@@ -58,6 +64,8 @@ export interface CollageKeeping {
   /** For the list of kept collages. `draw` draws the collage as it is now. */
   keepPicture(draw: () => Promise<Blob | undefined>): Promise<void>;
   readonly state: KeepingState;
+  /** Pictures were added while the storage didn't answer, so it can't keep them any more. */
+  readonly hasMissedPictures: boolean;
   /** Removes at once what Undo could still bring back. Then the program can close. */
   prepareToClose(): Promise<void>;
   /** Whether closing the page now would lose something. */
@@ -69,7 +77,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let requestCount = 0;
   const ask = (request: KeepingRequest) => {
     requestCount++;
-    worker.postMessage(request);
+    if (!hasGivenUp) worker.postMessage(request);
   };
   const pictures: OpenedPicture[] = [];
   /** Of this tab. */
@@ -79,16 +87,18 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let written: CollageChoices | undefined;
   let opened: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastChangeAt = -Infinity;
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
   let onKept = () => {};
   let untilKept: Promise<void> | undefined;
   let onReadyToClose = () => {};
   let hasGivenUp = false;
+  let hasMissedPictures = false;
 
   function show(news: KeepingState): void {
     state = news;
-    if (state.kind === "kept") noteOpen();
+    if (state.kind === "kept" && document.visibilityState === "visible") noteOpen(); // Not while it only finishes in the background.
     onState(news);
   }
 
@@ -101,10 +111,12 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && write());
+  document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? write() : noteOpen()));
+  // A tab that is closed doesn't always get `pagehide`, so the last one is known before.
+  addEventListener("focus", () => noteOpen());
   addEventListener("pagehide", () => {
     write();
-    noteOpen();
+    if (document.visibilityState === "visible") noteOpen(); // When the browser quits, the tabs in the background go too.
     ask({ task: "finish" });
   });
 
@@ -129,6 +141,11 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     } catch {} // Turned off. Then a reload opens the latest collage.
   }
 
+  function noteOpened({ collageId: id, choices }: OpenedCollage): void {
+    if (id) rememberId(id);
+    written = opened = choices;
+  }
+
   /**
    * An empty one only counts when the person asked for it, not when a tab was opened beside another one. One that isn't
    * kept never does, or the next visit would look for it instead of opening the last one that is.
@@ -141,18 +158,30 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   return {
-    open: (onComing) => new Promise((resolve) => {
-      const giveUp = (hasFailed: boolean) => {
+    open: (onComing, onLate) => new Promise((resolve) => {
+      const giveUp = (isStillOpening: boolean) => {
         clearTimeout(waiting);
-        worker.terminate();
+        if (!isStillOpening) worker.terminate();
         hasGivenUp = true;
         onKept();
         onReadyToClose();
         show({ kind: "not kept" });
-        resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed, pictures: [] });
+        resolve({ collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: isStillOpening, isStillOpening, pictures: [] });
+      };
+      const openLate = (late: OpenedWithPictures) => {
+        const show = onLate(late);
+        if (!show) return worker.terminate(); // So another tab can have the collage.
+        hasGivenUp = false;
+        noteOpened(late);
+        show();
       };
       let waiting = setTimeout(giveUp, ANSWER_MS, true);
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
+        if (hasGivenUp) {
+          if ("pictures" in data) pictures.push(...data.pictures);
+          else if ("opened" in data) openLate({ ...data.opened, pictures });
+          return;
+        }
         if ("isReading" in data || "isComing" in data || "pictures" in data) {
           clearTimeout(waiting);
           waiting = setTimeout(giveUp, READ_MS, true);
@@ -163,8 +192,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("collageId" in data) rememberId(data.collageId);
         else if ("opened" in data) {
           clearTimeout(waiting);
-          if (data.opened.collageId) rememberId(data.opened.collageId);
-          written = opened = data.opened.choices;
+          noteOpened(data.opened);
           noteOpen();
           resolve({ ...data.opened, pictures });
         } else if ("thumbnails" in data) for (const { id, bitmap } of data.thumbnails) onThumbnail(id, bitmap);
@@ -189,10 +217,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         if (!unwritten || isDragging) return;
       } else unwritten = choices;
       clearTimeout(timer);
+      const wasQuiet = performance.now() - lastChangeAt > SETTLED_MS;
+      lastChangeAt = isDragging ? -Infinity : performance.now(); // Where it was dropped is written at once.
       if (isDragging) return;
       // Photos come and go in one step.
       if (choices.photoIds !== written?.photoIds) write();
-      else timer = setTimeout(write, SETTLED_MS);
+      // Firefox and WebKit can end the worker on a reload before it gets what is sent to it then.
+      else timer = setTimeout(write, wasQuiet ? 0 : SETTLED_MS);
     },
     notePlaces() {
       // What was opened was kept with its shapes, and what is still unwritten comes soon.
@@ -201,6 +232,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       write();
     },
     addPicture(id, picture, file) {
+      hasMissedPictures ||= hasGivenUp;
       ask({ task: "keep picture", id, picture: { ...picture, name: file.name }, file });
       if (hasAskedToStay) return;
       hasAskedToStay = true;
@@ -237,6 +269,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       const picture = await draw();
       // It could show a photo that was removed meanwhile.
       if (picture && !unwritten && written === drawnFor) ask({ task: "keep collage picture", picture });
+    },
+    get hasMissedPictures() {
+      return hasMissedPictures;
     },
     get state() {
       return state;
