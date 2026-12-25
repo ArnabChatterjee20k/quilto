@@ -3313,6 +3313,49 @@ test("the large photo is back in the place and size it had last, also when the s
   expect(await chosen()).toEqual(middle);
 });
 
+test("each step of the slider for the large photos makes them larger, by keyboard and by hand, and says how large they are", async ({ page }) => {
+  test.slow();
+  await choose(page, await generatePhotos(page, Array.from({ length: 30 }, (_, i) => ({ name: `${i}.jpg`, width: 300, height: [200, 400, 300][i % 3]!, color: i ? "#c0c0c0" : "#ff0000" }))));
+  await importFinished(page, "30 photos");
+  await showSettings(page);
+  await page.getByRole("radio", { name: "Large photos" }).click();
+  const size = page.getByRole("slider", { name: "Size of the large photos" });
+  const shownSize = page.locator("#large-size ui-slider-value");
+  await expect.poll(() => size.getAttribute("min")).not.toBe("-100");
+  const part = async () => (await whereColorsAre(page, ["#ff0000"]))[0]!.part;
+  await size.press("Home");
+  await nextFrame(page);
+  const [first, last] = [Number(await size.getAttribute("min")), Number(await size.getAttribute("max"))];
+  expect(last - first).toBeGreaterThan(2);
+  expect(last - first).toBeLessThan(25);
+  const seen: { shown: string; part: number }[] = [];
+  for (let step = first; step <= last; step++) {
+    await expect(size).toHaveValue(`${step}`);
+    seen.push({ shown: (await shownSize.textContent())!, part: await part() });
+    await size.press("ArrowRight");
+    await nextFrame(page);
+  }
+  for (const [i, { shown, part }] of seen.entries()) {
+    expect(shown).toMatch(first + i === 0 ? /^Usual$/ : first + i < 0 ? /^-\d+$/ : /^\+\d+$/);
+    if (i > 0) expect(part, `from ${seen[i - 1]!.shown} to ${shown}`).toBeGreaterThan(seen[i - 1]!.part * 1.02);
+  }
+  expect(new Set(seen.map(({ shown }) => shown)).size).toBe(seen.length);
+
+  // By hand it goes to the same sizes, in even steps.
+  const track = (await page.locator("#large-size ui-slider-track").boundingBox())!;
+  await page.mouse.move(track.x + track.width, track.y + track.height / 2);
+  await page.mouse.down();
+  for (const i of [seen.length - 2, 1]) {
+    await page.mouse.move(track.x + (track.width * (i + 0.3)) / (seen.length - 1), track.y + track.height / 2, { steps: 4 });
+    await expect(shownSize).toHaveText(seen[i]!.shown);
+    await nextFrame(page);
+    expect(await part()).toBeCloseTo(seen[i]!.part, 3);
+  }
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(shownSize).toHaveText(seen.at(-1)!.shown);
+});
+
 test("the slider for the large photos finds its ends only while it is in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array.from({ length: 9 }, (_, i) => (i % 3 ? [300, 200] : [200, 300]))));
   await importFinished(page, "9 photos");

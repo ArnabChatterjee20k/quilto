@@ -138,9 +138,10 @@ export function createAllPhotos(
   let lastTicked: string | undefined;
   let isSmall = wantsSmall();
   /** Stays at its height when the size changes or the phone is turned, also back and forth until the list is scrolled. */
-  let steady: { readonly id: string; readonly height: number; readonly scrollTop: number } | undefined;
-  /** Of the window, when photos were placed. */
+  let steady: { readonly id: string; readonly partOfWindow: number; readonly scrollTop: number } | undefined;
+  /** The height of the list and of the window, when photos were placed. */
   let placedIn = 0;
+  let windowPlacedIn = innerHeight;
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
   let shortNames = new Map<string, string>();
@@ -197,6 +198,7 @@ export function createAllPhotos(
       scrollOfAll = scrollToShow(placed(allInOrder.length), first, heightInWindow(before, first, scrollOfAll), scroller.clientHeight);
     }
     placedIn = scroller.clientHeight;
+    windowPlacedIn = innerHeight;
     shortNames = new Map();
     inScroller.style.height = `${list.height}px`;
     const asCollage = listAsCollage(list, photos, width, listed.pageColor);
@@ -386,12 +388,12 @@ export function createAllPhotos(
     if (steady && indexOf(steady.id) >= 0 && Math.abs(scrollTop - Math.min(steady.scrollTop, scroller.scrollHeight - scroller.clientHeight)) < 1) return steady; // A higher window can have moved the end.
     const kept = indexOf(keptId);
     const index = isInWindow(list, kept, scrollTop, placedIn) ? kept : Math.min(photos.length - 1, shownBetween(list, scrollTop + placedIn / 2, 0)[0] + (list.columns >> 1));
-    return { id: photos[index]!.id, height: heightInWindow(list, index, scrollTop), scrollTop };
+    return { id: photos[index]!.id, partOfWindow: placedIn > 0 ? heightInWindow(list, index, scrollTop) / placedIn : 0.5, scrollTop };
   }
 
   /**
-   * At the start and at the end the list stays there, unless `keptId` would be out of sight. Turning a phone can change the
-   * height first and the width later. Then the photo is remembered, and the list only moves if it would be out of sight.
+   * At the start and at the end the list stays there, unless `keptId` would be out of sight. If only a bar beside the list
+   * came or went, no photo moves under the finger, as long as the remembered one is in sight.
    */
   function scrollToKeep(kept: NonNullable<typeof steady>, keptId: string | undefined, before: PhotoList): number | undefined {
     const [index, windowHeight] = [indexOf(kept.id), scroller.clientHeight];
@@ -402,10 +404,10 @@ export function createAllPhotos(
       steady = undefined;
       return edge;
     }
-    steady = { ...kept, height: kept.height * windowHeight / placedIn };
+    steady = kept;
     const isWhereItWas = before.columns === list.columns && before.rowHeight === list.rowHeight;
-    if (isWhereItWas && isInWindow(list, index, kept.scrollTop, windowHeight)) return undefined;
-    return scrollToShow(list, index, steady.height, windowHeight);
+    if (isWhereItWas && innerHeight === windowPlacedIn && isInWindow(list, index, kept.scrollTop, windowHeight)) return undefined;
+    return scrollToShow(list, index, kept.partOfWindow * windowHeight, windowHeight);
   }
 
   function changeSize(keptId?: string): void {
