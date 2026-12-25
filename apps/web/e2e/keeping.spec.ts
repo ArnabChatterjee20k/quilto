@@ -1317,29 +1317,49 @@ test.describe("storage that takes longer to answer than the page waits", () => {
 
   test("photos added meanwhile are kept beside the last collage, which can be opened", async ({ page }) => {
     const answer = await openSlowly(page);
-    await choose(page, (await photos(page, 25, "other")).slice(1)); // Many, so they are shown small, as thumbnails. In other colors than the last ones.
-    await expectPhotos(page, 24);
+    await choose(page, await photos(page, 2, "other"));
     await expect(page.locator("#kept-note")).toContainText("Photos you add are kept as soon as it does.");
     await expect(page.locator("#keeping")).toHaveText("Not kept yet");
-    const hideNote = (hides: boolean) => page.locator("#kept-note").evaluate((note, hides) => void (note.style.display = hides ? "none" : ""), hides); // It moves the collage.
-    await hideNote(true);
-    await expect(page.locator("#import-progress")).toBeHidden();
-    await nextFrame(page);
-    const before = await screenshotOf(page);
     await answer();
     await expect(page.locator("#kept-note")).toContainText("Your last collage can be opened now.");
     await kept(page, 2000);
-    await expectPhotos(page, 24);
-    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 27, originals: 27 });
-    await nextFrame(page);
-    expect(await differentPart(page, before, await screenshotOf(page))).toBeLessThan(0.005); // The photos of the last collage have the same ids.
-    await hideNote(false);
+    await expectPhotos(page, 2);
+    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
     await page.unroute(/keeping-worker/);
     await openButton(page).click();
     await expectPhotos(page, 3);
     await page.locator("#new-collage").click();
-    await page.locator("#kept-collages li").filter({ hasText: "24 photos" }).getByRole("button").first().click();
+    await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click();
+    await expectPhotos(page, 2);
+  });
+
+  test("photos that are still being opened as the storage answers don't get the pictures of the last collage", async ({ page }) => {
+    const answer = await openSlowly(page);
+    await page.route(/photo-worker/, async (route) => {
+      const worker = await route.fetch();
+      await route.fulfill({ response: worker, headers: { ...worker.headers(), "cache-control": "no-store" }, body: `{
+        const { createImageBitmap } = self;
+        const goes = new Promise((resolve) => (new BroadcastChannel("photos open").onmessage = resolve));
+        self.createImageBitmap = (...args) => goes.then(() => createImageBitmap(...args));
+      }
+      ${await worker.text()}` });
+    });
+    // Many, so they are shown small, as thumbnails. Each has another color than the photo of the last collage with the same id.
+    await choose(page, (await photos(page, 25, "other")).slice(1));
+    await answer();
+    await expect(page.locator("#kept-collages li")).toContainText(["3 photos"]);
+    await page.waitForTimeout(1000); // The pictures would be here by now.
+    await page.evaluate(() => new BroadcastChannel("photos open").postMessage(""));
+    await kept(page, 2000);
     await expectPhotos(page, 24);
+    await page.locator("#dismiss-kept-note").click(); // It moves the collage.
+    await nextFrame(page);
+    const shown = await screenshotOf(page);
+    await page.unrouteAll();
+    await page.reload();
+    await expectPhotos(page, 24);
+    await nextFrame(page);
+    expect(await differentPart(page, shown, await screenshotOf(page))).toBeLessThan(0.005);
   });
 
   test("leaving photos before the storage answers asks first", async ({ page }) => {
