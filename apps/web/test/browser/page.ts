@@ -430,6 +430,15 @@ const checks: Record<string, () => Promise<void>> = {
       }
     }
   },
+  "see-through photos are no stronger at their edges than on screen": async () => {
+    const seeThrough = await Promise.all(shapes.map(([width, height], i) => photo(`see-through-${i}.png`, width, height, 0.5)));
+    for (const [angles, scale] of [[[], 0.5], [[], 1], [shapes.map((_, i) => (i % 4) * 90), 1]] as const) {
+      const picture = { ...(await pictureOf({ gap: 13.3, layout: { kind: "grid", columns: 3 }, background: { kind: "transparent" } })), photos: seeThrough, angles: Float32Array.from(angles) };
+      const { count, most, at } = compare(premultiplied(await drawn(picture, scale)), premultiplied(await preview(picture, scale)), 40);
+      const { width } = pictureSize(picture.collage, scale);
+      expect(count <= 10, `at ${scale}, ${angles.length} turned: ${count} pixels are off by over 40, most ${most} at ${at % width},${Math.floor(at / width)}`);
+    }
+  },
   "leaves what no photo covers as see-through as the background": async () => {
     const pixels = await drawn(await pictureOf({ background: [1, 0, 0, 0.5] }), 1);
     expect(`${pixels.slice(0, 4)}` === "255,0,0,128", `the corner is ${pixels.slice(0, 4)}`);
@@ -760,7 +769,7 @@ for (const [count, scale, cornerRadius] of [[6, 1, 0], [60, 0.5, 0], [60, 1, 6],
     const picture = { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage) };
     const saved = await drawn(picture, scale);
     const { count: off, most } = compare(saved, await preview(picture, scale), 40);
-    expect(off <= (saved.length / 4) * (isChromium ? 0.015 : 0.045), `${off} pixels are off, most ${most}`);
+    expect(off <= (saved.length / 4) * (isChromium ? 0.015 : 0.03), `${off} pixels are off, most ${most}`);
   };
 
 checks["shrinks thin lines to an even grey"] = async () => {
