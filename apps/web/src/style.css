@@ -784,7 +784,7 @@ button.kept-collage:hover {
 #stage {
   position: relative;
   container-type: size;
-  overflow: clip; /* With "hidden" it could still be scrolled, by the pixel that #status adds. */
+  overflow: clip;
 }
 
 #collage {
@@ -1106,7 +1106,7 @@ button.kept-collage:hover {
   outline: none; /* It goes around the current photo. */
 }
 
-[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, #photo-look, #graphics-stopped, .message, #status) {
+[data-all-photos] #stage > :not(#collage, #photo-names, #all-photos, #photo-look, #graphics-stopped, .message) {
   display: none;
 }
 

@@ -12,6 +12,7 @@ import { createBackgroundPictures } from "./background-pictures.ts";
 import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { canvasOf, captionsGoUnder, collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
+import { isClosing, switchPageOff } from "./closing.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
 import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
@@ -689,7 +690,7 @@ const dropTargets: DropTargets = {
 listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
-  if (document.body.inert) return; // Quilto is closing.
+  if (isClosing()) return; // Quilto is closing.
   if (chosen.length === 0) return;
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
   const { photoIds, background } = editing.choices;
@@ -1770,11 +1771,11 @@ function showMosaicDue(count: number): void {
 
 /** Nothing can be changed or undone after this, so the removed photos go at once. */
 async function prepareToClose(): Promise<void> {
-  document.body.inert = true;
-  addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true }); // The page listens for some everywhere.
+  switchPageOff();
   if (exporting.isSaving) element("cancel-saving").click();
   const timer = setTimeout(() => {
     removed.hidden = true;
+    for (const dialog of document.querySelectorAll("ui-dialog")) dialog.open = false; // The message is behind it.
     announce(keepingNotes.showClosing(editing.choices.photoIds.length > 0));
   }, SAY_CLOSING_AFTER_MS);
   await Promise.all([keeping.prepareToClose(), removeOwnPictures()]);
