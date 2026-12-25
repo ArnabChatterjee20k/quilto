@@ -74,8 +74,8 @@ export function createTextPanel(
   };
   // A font that failed is asked for again when the person comes back to the texts, and not for each letter.
   section.addEventListener("toggle", () => {
-    loadForButtons(true);
     if (section.open) texts.loadFonts();
+    loadForButtons(true); // Last, or its files would be asked for twice.
   });
   addEventListener("online", () => loadForButtons(true));
   for (const name of textFonts) {
