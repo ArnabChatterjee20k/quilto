@@ -141,7 +141,10 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     // The same number alone would leave text that wasn't taken.
     for (const { side } of typed) fields[side].value = null;
     typed = [];
-    if (after.width !== before.width || after.height !== before.height) resize(label ?? (changed.length > 1 ? "Size" : changed[0]!.side === "width" ? "Width" : "Height"), after);
+    if (after.width !== before.width || after.height !== before.height) {
+      resize(label ?? (changed.length > 1 ? "Size" : changed[0]!.side === "width" ? "Width" : "Height"), after);
+      shown = undefined; // Before the next frame, Undo can be back at the size that was shown.
+    }
     const asked = changed.reduce((size, { side, value }) => ({ ...size, [side]: value }), before);
     hint.textContent = changed.length === 0 ? "" : whyNot(asked, after, changed.at(-1)!.side);
     explained = editing.choices;

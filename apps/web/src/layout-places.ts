@@ -1,6 +1,6 @@
 import { isSame, placeLayout } from "@quilto/engine";
 import type { Photo, TilePlacements, TitleRoom } from "@quilto/engine";
-import { canvasOf, collageFrom, drawnLayout, gapFor, titleIn } from "./collage-choices.ts";
+import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, titleIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
 
@@ -41,6 +41,7 @@ export function createLayoutPlaces(): LayoutPlaces {
       };
     },
     open(choices, places) {
+      noteOpened(choices, places?.titleRoom);
       opened = places && { choices, photoIds: new Set(choices.photoIds), places, isOlder: false };
     },
     toKeep(photos, choices) {

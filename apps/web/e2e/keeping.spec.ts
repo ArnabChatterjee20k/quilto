@@ -392,6 +392,27 @@ test("a change just before leaving is kept, and leaving doesn't ask", async ({ p
   await expect(page.getByRole("radio", { name: "Grid" })).toBeChecked();
 });
 
+test("a click is kept although the worker ends before it hears that the page goes", async ({ page }) => {
+  // Firefox and WebKit do that on some reloads. And nothing here may depend on how long the click takes.
+  await page.addInitScript(() => {
+    const { setTimeout: later } = window;
+    window.setTimeout = ((run: () => void, delay = 0, ...rest: []) => (delay === 500 && "waitsLong" in window ? 0 : later(run, delay, ...rest))) as typeof setTimeout;
+    const { postMessage } = Worker.prototype;
+    let isGoing = false;
+    addEventListener("pagehide", () => (isGoing = true));
+    document.addEventListener("visibilitychange", () => (isGoing = true));
+    Worker.prototype.postMessage = function (...input: [unknown]) { if (!isGoing) postMessage.apply(this, input); };
+  });
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.evaluate(() => Object.assign(window, { waitsLong: true })); // What waits for half a second never comes.
+  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.waitForTimeout(1000);
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Mosaic" })).toBeChecked();
+});
+
 test("leaving asks while the originals are still being copied", async ({ page }) => {
   await choose(page, await photos(page, 3));
   const asked = page.waitForEvent("dialog");
@@ -505,8 +526,6 @@ test("photos are deleted a minute after they left the collage, and Undo keeps th
   await page.reload();
   await choose(page, await photos(page, 3));
   await kept(page);
-  await page.reload();
-  await expectPhotos(page, 3);
   const bringBack = await removeAllPhotos(page);
   await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
   await bringBack();
@@ -516,6 +535,64 @@ test("photos are deleted a minute after they left the collage, and Undo keeps th
   await page.reload();
   await expectPhotos(page, 3);
   await exportPicture(page);
+});
+
+test("photos of an earlier visit keep their originals when Undo brings them back late, and are gone after the next start", async ({ page }) => {
+  test.slow();
+  await withShortMinute(page);
+  // Before the page's own listener, or it would still hear it.
+  await page.addInitScript(() => addEventListener("pagehide", (event) => "goesUnnoticed" in window && event.stopImmediatePropagation()));
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  await page.reload();
+  await expectPhotos(page, 3);
+  const bringBack = await removeAllPhotos(page);
+  await page.waitForTimeout(1500); // More than the short minute.
+  await bringBack();
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  await kept(page);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expectPhotos(page, 3);
+  await exportPicture(page);
+
+  // Without a sign that the page goes, only the next start can delete them.
+  const reloadUnnoticed = async () => {
+    await page.evaluate(() => Object.assign(window, { goesUnnoticed: true }));
+    await page.reload();
+  };
+  await removeFirstPhoto(page);
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  await reloadUnnoticed();
+  await expectPhotos(page, 2);
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+  await removeAllPhotos(page);
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 2, originals: 2 });
+  await reloadUnnoticed();
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
+});
+
+test("a photo removed before the page went into the browser's memory has its original when Back and Undo bring it back", async ({ page }) => {
+  await choose(page, await photos(page, 3));
+  await kept(page);
+  const hide = (persisted: boolean) => page.evaluate((persisted) => void dispatchEvent(new PageTransitionEvent("pagehide", { persisted })), persisted);
+  await removeFirstPhoto(page);
+  await hide(true); // With the change still to be written, and once more without.
+  await kept(page);
+  await hide(true);
+  await page.waitForTimeout(1000);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  await page.locator("#undo").click();
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+
+  await removeFirstPhoto(page);
+  await kept(page);
+  await hide(false); // It is gone for good.
+  await expect.poll(() => storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
 test("two collages are both there after going back and forth and after a reload", async ({ page }) => {
@@ -767,7 +844,7 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   await page.locator("#new-collage").click();
   const listed = page.locator("#kept-collages li");
   await expect(listed).toContainText(["Open in another tab", "2 photos"]);
-  await second.close();
+  await leave(second);
   await expect(listed).toContainText(["4 photos", "2 photos"]);
 
   // Two tabs that open the same one: the second gets an empty page and the list.
@@ -792,6 +869,44 @@ test("two tabs keep a collage each, and neither opens or deletes the other's", a
   const later = await openTab(context);
   await expectPhotos(later, 2);
   await expect(later.locator("#kept-note")).toContainText("Your last collage is back. It stays on this device. “New” leads to the others.");
+});
+
+for (const [how, touch] of [
+  ["came to the front", (page: Page) => page.evaluate(() => dispatchEvent(new Event("focus")))],
+  ["was changed", (page: Page) => page.getByRole("radio", { name: "Mosaic" }).click()],
+] as const)
+  test(`the next visit opens the tab that ${how} last, also when that one gets no sign that it is closed`, async ({ page, context }) => {
+    test.slow();
+    await choose(page, await photos(page, 2));
+    await kept(page);
+    const second = await openTab(context);
+    // As a busy browser does. Registered before the page's own.
+    await second.addInitScript(() => addEventListener("pagehide", (event) => event.stopImmediatePropagation()));
+    await second.reload();
+    await choose(second, await photos(second, 4, "other"));
+    await kept(second);
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#empty")).toBeVisible();
+    await touch(second);
+    await second.waitForTimeout(1000);
+    await kept(second);
+    await second.close();
+    await expect(page.locator("#kept-collages li")).toContainText(["4 photos", "2 photos"]);
+    await expectPhotos(await openTab(context), 4);
+  });
+
+test("when the browser quits, the next visit opens the tab that was in front", async ({ page, context }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  const inFront = await openTab(context);
+  await choose(inFront, await photos(inFront, 4, "other"));
+  await kept(inFront);
+  // The tabs in the background may go after the one in front.
+  await leave(inFront);
+  await page.evaluate(() => Object.defineProperty(document, "visibilityState", { value: "hidden" }));
+  await leave(page);
+  await expectPhotos(await openTab(context), 4);
 });
 
 test("only a collage that is as it was listed is deleted", async ({ page, context }) => {
@@ -1023,8 +1138,8 @@ test("a tab that opens doesn't take the lock of a collage that it leaves to othe
   const second = await openTab(context);
   await choose(second, await photos(second, 2, "other"));
   await kept(second);
-  await page.close();
-  await second.close();
+  await leave(page);
+  await leave(second);
   const next = await context.newPage();
   const asked: string[] = [];
   next.on("console", (message) => message.text().startsWith("lock quilto-collage-") && asked.push(message.text()));
@@ -1138,12 +1253,95 @@ test("nothing of the photos is left on the disk after Delete, also when Quilto i
 test("a database that never answers doesn't hold up the page", async ({ page }) => {
   await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => ({});`);
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer.", { timeout: 9000 });
+  await expect(page.locator("#kept-note")).toContainText("The storage on this device hasn’t answered yet.", { timeout: 9000 });
   await expect(page.locator("#empty")).toBeVisible();
   await choose(page, await photos(page, 2));
   await expect(page.locator("#keeping")).toHaveText("Not kept");
-  await expect(page.locator("#kept-note")).toContainText("a new one won’t be here next time");
+  await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
   await exportPicture(page);
+});
+
+test.describe("storage that takes longer to answer than the page waits", () => {
+  /** Opens the page beside a kept collage of 3 photos, and returns what lets the storage answer. */
+  async function openSlowly(page: Page): Promise<() => Promise<void>> {
+    test.slow();
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    await beforeKeepingWorker(page, `{
+      const { open } = IDBFactory.prototype;
+      const goes = new Promise((resolve) => (new BroadcastChannel("storage answers").onmessage = resolve));
+      IDBFactory.prototype.open = function (...args) {
+        const request = {};
+        goes.then(() => {
+          const real = open.apply(this, args);
+          for (const type of ["onupgradeneeded", "onsuccess", "onerror"]) real[type] = () => { request.result = real.result; request.error = real.error; request[type](); };
+        });
+        return request;
+      };
+    }`);
+    await page.reload();
+    await expect(page.locator("#kept-note")).toContainText("Your last collage comes back as soon as it does.", { timeout: 15_000 });
+    await expect(page.locator("#empty")).toBeVisible();
+    return () => page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
+  }
+  const openButton = (page: Page) => page.getByRole("button", { name: "Open it" });
+
+  test("the collage opens by itself while nobody did anything, and is kept again", async ({ page }) => {
+    const answer = await openSlowly(page);
+    await answer();
+    await expectPhotos(page, 3);
+    await expect(page.locator("#kept-note")).toBeHidden();
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await removeFirstPhoto(page);
+    await kept(page);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 2);
+  });
+
+  test("after a press nothing opens by itself, and what is made then is kept beside it", async ({ page }) => {
+    const answer = await openSlowly(page);
+    await page.locator("#kept-note-text").click();
+    await answer();
+    await expect(page.locator("#kept-note")).toContainText("Your last collage can be opened now.");
+    await expect(page.locator("#kept-collages li")).toContainText(["3 photos"]);
+    await expect(page.locator("#empty")).toBeVisible();
+    await choose(page, await photos(page, 2, "other"));
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await openButton(page).click();
+    await expectPhotos(page, 3);
+    expect((await storedIds(page)).collages).toBe(2);
+  });
+
+  test("photos added meanwhile stay, and leaving them for the last collage asks first", async ({ page }) => {
+    const answer = await openSlowly(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
+    await answer();
+    await expect(openButton(page)).toBeVisible();
+    await expectPhotos(page, 2);
+    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    await openButton(page).click();
+    await expect(page.getByRole("dialog")).toContainText("It can’t be kept on this device");
+    await page.unroute(/keeping-worker/);
+    await page.getByRole("button", { name: "Leave anyway" }).click();
+    await expectPhotos(page, 3);
+  });
+});
+
+test("the first collage is kept once storage answers that had taken too long", async ({ page }) => {
+  test.slow();
+  await beforeKeepingWorker(page, `{
+    const { open } = IDBFactory.prototype;
+    IDBFactory.prototype.open = function (...args) { const until = Date.now() + 8000; while (Date.now() < until); return open.apply(this, args); };
+  }`);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("hasn’t answered yet", { timeout: 15_000 });
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await choose(page, await photos(page, 2));
+  await kept(page, 2000);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
 for (const [where, breakIt] of [
@@ -2286,7 +2484,7 @@ for (const [what, change, left] of [
     await fillDisk(page);
     await change(page);
     await expectPhotos(page, left);
-    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await page.waitForTimeout(1000); // More than the short minute.
     expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
     await page.close(); // It tries once more then, and deletes what left the collage.
@@ -2470,6 +2668,32 @@ for (const [what, method, broken] of [["reads that find nothing", "get", `get.ca
     await expect(next.getByRole("radio", { name: "Grid" })).toBeChecked();
   });
 
+test("without room, it is said that photos removed from an earlier visit make some once the page is loaded again", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  await beforeKeepingWorker(page, `StorageManager.prototype.estimate = async () => {
+    const database = await new Promise((resolve) => { const request = indexedDB.open("quilto"); request.onsuccess = () => resolve(request.result); });
+    const count = await new Promise((resolve) => { const request = database.transaction("originals").objectStore("originals").count(); request.onsuccess = () => resolve(request.result); });
+    database.close();
+    return { usage: count >= 2 ? 1e9 : 0, quota: 1e9 };
+  };`);
+  await page.reload();
+  await expectPhotos(page, 2);
+  const [added] = await photos(page, 1, "later");
+  await choose(page, [added!]);
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("There isn’t enough room on this device to keep 1 photo.");
+  await expect(note).not.toContainText("Load the page again");
+  await removeFirstPhoto(page);
+  await expect(note).toContainText("Photos you removed still take up room. Load the page again to free it, then add the same files again.");
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expectPhotos(page, 2);
+  await choose(page, [added!]);
+  await expect.poll(() => storedIds(page)).toMatchObject({ collages: 1, originals: 2 });
+});
+
 test("a removed photo is deleted together with the change when the page closes right then", async ({ page, context }) => {
   await choose(page, await photos(page, 3));
   await kept(page, 2000);
@@ -2602,8 +2826,8 @@ for (const [name, script] of [
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.");
-    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.", { timeout: 15_000 });
+    await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);
   });
@@ -2613,12 +2837,12 @@ test("a window that keeps nothing says so once, and asks before it is closed or 
   await page.reload();
   await noteKeeping(page);
   await choose(page, await photos(page, 2));
-  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
   await page.getByRole("button", { name: "Dismiss" }).click();
   await page.getByRole("radio", { name: "Grid" }).click();
   await page.waitForTimeout(1500); // Changes are written after half a second.
   await expect(page.locator("#kept-note")).toBeHidden();
-  await expect(page.locator("#keeping")).toHaveText("Not kept");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
   expect(await said(page)).not.toContain("Kept on this device");
   for (const leave of [() => page.close({ runBeforeUnload: true }), () => page.evaluate(() => location.reload())]) {
     const asked = page.waitForEvent("dialog");
@@ -2767,6 +2991,12 @@ async function filesWith(folder: string, traces: readonly Buffer[]): Promise<str
   return found;
 }
 
+/** Browsers don't always tell a page that is closed, above all busy ones. They do when it goes to another address. */
+async function leave(page: Page): Promise<void> {
+  await page.goto("about:blank");
+  await page.close();
+}
+
 async function openTab(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   await page.goto("/");
@@ -2893,7 +3123,7 @@ function storedNames(page: Page): Promise<string[]> {
 async function withShortMinute(page: Page, script = ""): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replace(/3e4|30000|30_000/, "1000")}` });
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replace(/3e4|30000|30_000/, "1000")}` });
   });
 }
 
@@ -2915,6 +3145,7 @@ function changeCollage(page: Page, script: string): Promise<unknown> {
 async function beforeKeepingWorker(page: Page, script: string): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, body: `${script}\n${await answer.text()}` });
+    // WebKit would use this one again after `unroute`.
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${await answer.text()}` });
   });
 }

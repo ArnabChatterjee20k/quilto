@@ -11,7 +11,7 @@ import { textFit } from "./text-drawing.ts";
 import { onCanvas, WIDEST, withFirstWords, withFont, withSize, withWholeWords, withWords } from "./text-fitting.ts";
 import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text-fonts.ts";
 import type { TextPicking } from "./text-picking.ts";
-import { forgetEarlyRooms, noteOpenedTitle } from "./title-strip.ts";
+import { forgetEarlyRooms } from "./title-strip.ts";
 
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
@@ -341,10 +341,7 @@ export function createTextPanel(
     startTyping,
     stopTyping,
     pauseTyping,
-    noteOpened(texts) {
-      for (const text of texts) if (text.titleAt) noteOpenedTitle(text);
-      fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }));
-    },
+    noteOpened: (texts) => (fittedEarly = texts.map((text) => ({ before: text, made: text, again: () => withRoomForWords(text) }))),
     get awaitsFont() {
       return lastAwaited() !== undefined;
     },
