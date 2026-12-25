@@ -441,7 +441,8 @@ for (const [size, width, height] of [["45 × 30 cm", "45", "30"], ["A4", "21", "
       await type(page, "Width", width);
       await type(page, "Height", height);
     }
-    const before = (await summary.textContent())!;
+    const before = `${width} × ${height} cm`;
+    await expect(summary).toHaveText(before); // Shown with the next frame. An undo step of its own for A4, too.
     for (const typesBoth of [true, false]) {
       await page.getByRole("radio", { name: "Pixels" }).click();
       await field("Width").fill(width);
