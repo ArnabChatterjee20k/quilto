@@ -383,7 +383,7 @@ test.describe("while the storage doesn't answer", () => {
     await page.locator("#choose-collage-file").setInputFiles(file);
     await expect(title(page)).toHaveText("Waiting to open this file…", { timeout: 15_000 });
     await tell("break");
-    await expect(title(page)).toHaveText("Lake can’t be opened");
+    await expect(title(page)).toHaveText(`${basename(file, ".quilto")} can’t be opened`);
     await expect(page.locator("#open-file-text")).toContainText("Close Quilto and open it again.");
   });
 });

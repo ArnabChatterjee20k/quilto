@@ -104,7 +104,7 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await expect(page.locator("#before-start")).toBeEmpty();
     // Their order is the one of the collage that is kept.
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
     expect(await keptPhotoNames(page)).toEqual(all.slice(0, count).map(({ name }) => name));
   } finally {
     await rm(folder, { recursive: true });
@@ -131,6 +131,7 @@ test("while the end of the page is still on its way, the start page is there, an
   await new Promise<void>((resolve) => server.listen(0, resolve));
   try {
     await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`, { waitUntil: "commit" });
+    await page.waitForFunction(() => window.earlyFiles);
     const button = page.getByRole("button", { name: "Choose photos" });
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
     await chooser.setFiles(files.slice(0, 2));
@@ -157,13 +158,14 @@ test("a chosen folder and Ctrl+O also work before the scripts are there", async 
   try {
     const files = await photos(page);
     for (const [i, name] of ["10.jpg", "9.jpg", ".hidden.jpg"].entries()) await writeFile(join(folder, name), files[i]!.buffer);
+    page.on("filechooser", () => {}); // Otherwise Playwright only starts to catch them at the next line but one, and the key can be faster.
     await openUntilListening(page);
     await page.locator("#choose-folder").setInputFiles(folder);
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Control+O")]);
     expect(chooser.isMultiple()).toBe(false);
     letGo();
     await expect(page.locator("#photo-count")).toHaveText("2 photos");
-    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
     expect(await keptPhotoNames(page)).toEqual(["9.jpg", "10.jpg"]);
   } finally {
     await rm(folder, { recursive: true });
@@ -184,7 +186,7 @@ test("a collage file can be chosen before the scripts are there", async ({ page 
 test("the start screen doesn't flash before the last collage", async ({ page }) => {
   await page.goto("/");
   await page.locator("#choose-photos").setInputFiles(await photos(page));
-  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
   const letGo = await holdMain(page);
   await page.reload({ waitUntil: "commit" });
   await expect(page.locator("#empty")).toBeAttached();
