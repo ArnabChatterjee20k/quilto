@@ -64,6 +64,7 @@ import { createCaptionField } from "./caption-field.ts";
 import { createCaptionLayer } from "./caption-layer.ts";
 import type { DraggedPhoto, ShownCaptions } from "./caption-layer.ts";
 import { captionFont, captionsAsText } from "./captions.ts";
+import { isShown } from "./shown.ts";
 import { listenForFontFiles } from "./text-fonts.ts";
 import { createTextPicking } from "./text-picking.ts";
 import { areaOf, clearlyLargest } from "./text-place.ts";
@@ -101,6 +102,7 @@ declare global {
 }
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+if (!element("too-old").hidden) throw new Error("This browser is too old");
 const stage = element("stage");
 const canvas = element<HTMLCanvasElement>("collage");
 const progress = document.querySelector<HTMLElementTagNameMap["ui-progress"]>("#import-progress")!;
@@ -232,7 +234,7 @@ const preparation = createGraphicsPreparation([
   () => backgroundPictures.prepare("blur"),
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
-() => isPressed || !searchPause.isQuiet);
+() => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -353,6 +355,10 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   cropOf: (id) => cropOf(id),
   nameOf: (id) => library.fileOf(id).name,
+  known(layout) {
+    const photos = photosNow();
+    return photos.length > 0 ? photomosaics.knownFor(photos, { ...shownChoices(), layout, isFreeform: false }) : 0;
+  },
   propose: () => photoToForm(library.photosOf(editing.choices.photoIds).map(({ id }) => id), library.facesOf, (id) => library.pictureOf(id)?.sample),
 }, changesInDrags)));
 const showEverybody = createShowEverybody(layoutPlaces, freeform, library, cropOf);
@@ -493,6 +499,7 @@ const allPhotos = createAllPhotos(renderer, {
     return editing.choices.lockedPhotoIds;
   },
   fileOf: library.fileOf,
+  hasThumbnail: library.hasThumbnail,
   pageColor,
   get roomBelow() {
     return roomForMessages();
@@ -1066,7 +1073,7 @@ function afterStep(text: string): void {
 function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
-  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !focused.checkVisibility()) || focused.matches(":disabled")))
+  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !isShown(focused)) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 

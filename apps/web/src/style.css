@@ -2685,7 +2685,12 @@ ui-color-picker[data-unused] ui-color-picker-swatch-item button[data-selected] {
 /* The settings go under the canvas, except on a phone held sideways */
 @media (width < 480px), (width < 880px) and (height > 520px) {
   body {
-    grid-template: auto minmax(0, 1fr) auto minmax(0, round(32dvh, 1px)) / minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) auto minmax(0, 32dvh) / minmax(0, 1fr);
+
+    /* Chrome only since 125, and without it, no row at all would be set. */
+    @supports (height: round(1px, 1px)) {
+      grid-template-rows: auto minmax(0, 1fr) auto minmax(0, round(32dvh, 1px));
+    }
   }
 
   body[data-empty] {
@@ -2912,6 +2917,7 @@ body[data-keyboard] {
   }
 
   aside {
+    height: 36dvh;
     height: round(36dvh, 1px);
     border-top: 0;
   }

@@ -196,7 +196,7 @@ export function createTextPicking(
   function change(label: string, changes: Partial<Omit<CollageText, "id">>, textId = pickedId): void {
     const { texts } = editing.choices;
     if (!draft || textId !== draft.id) {
-      if (textId !== undefined) changeTexts(label, changeText(texts, textId, changes));
+      if (textId !== undefined) changeTexts(label, changeText(texts, textId, { ...drawnShape(textId), ...changes }));
     } else if (changes.words?.trim()) {
       const text = { ...draft, ...changes };
       draft = undefined;
@@ -215,6 +215,12 @@ export function createTextPicking(
   function changePlace(thing: Thing, label: string, place: Place): void {
     if (isSticker(thing)) changePickedSticker(label, place);
     else change(label, place);
+  }
+
+  /** A kept text can be drawn with more room for its words. A change starts from what is seen, or the rest of it would jump. */
+  function drawnShape(textId: string): Partial<CollageText> {
+    const text = textsOf(editing.choices).find(({ id }) => id === textId);
+    return !text || text.titleAt ? {} : { x: text.x, y: text.y, width: text.width, size: text.size };
   }
 
   /** A title's height decides where the layout puts photos, but in Freeform they stay where they are. */
