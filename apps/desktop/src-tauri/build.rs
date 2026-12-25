@@ -5,6 +5,8 @@ fn main() {
         "write_picture",
         "finish_picture",
         "discard_picture",
+        "take_collage_file",
+        "read_collage_file",
         "room_to_keep",
         "read_small_copy",
         "keep_small_copy",
