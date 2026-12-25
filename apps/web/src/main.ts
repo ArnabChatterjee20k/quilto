@@ -53,7 +53,7 @@ import { removeOwnPictures } from "./picture-file.ts";
 import { pictureDpi, pictureScales } from "./picture.ts";
 import { createPresetStrip } from "./preset-strip.ts";
 import { createQuietTime } from "./quiet-time.ts";
-import { createSettings, layoutNames, layoutWithLarge } from "./settings.ts";
+import { createSettings, layoutNames, layoutWithLarge, noteLarge } from "./settings.ts";
 import type { DrawnLayout } from "./settings.ts";
 import { createSharperPhotos } from "./sharper-photos.ts";
 import { softPhotos } from "./soft-photos.ts";
@@ -249,6 +249,7 @@ const preparation = createGraphicsPreparation([
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
+  noteLarge(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
     exporting.noteChange();
     keepingNotes.noteChange();

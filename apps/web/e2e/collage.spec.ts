@@ -3265,6 +3265,32 @@ test("the large photos spread over the collage and get larger and smaller, also 
   await expect(shownSize).toHaveText(smallest);
 });
 
+test("the large photo is back in the place and size it had last, also when the steps are faster than the drawing", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(7).fill([200, 200])));
+  await importFinished(page, "7 photos");
+  await showSettings(page);
+  const layout = (name: string) => page.locator("#layout").getByRole("radio", { name });
+  await layout("Large photos").click();
+  await page.getByRole("slider", { name: "Size of the large photos" }).press("End");
+  await page.getByRole("radio", { name: "In the middle" }).click();
+  await nextFrame(page);
+  const chosen = async () => ({ place: await page.locator("#large-at").getByRole("radio", { checked: true }).textContent(), size: await page.locator("#large-size ui-slider-value").textContent() });
+  const middle = await chosen();
+  await page.getByRole("radio", { name: "In the corner" }).click();
+  await page.getByRole("slider", { name: "Size of the large photos" }).press("Home");
+  await nextFrame(page);
+  expect(await chosen()).not.toEqual(middle);
+
+  // All in one go, so nothing is drawn in between: back to the middle, to another layout, and to the large photo again.
+  await page.evaluate(() => {
+    const press = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
+    for (const step of ["#undo", "#undo", '#layout [value="grid"]', '#layout [value="feature"]']) press(step);
+  });
+  await nextFrame(page);
+  await expect(layout("Large photos")).toBeChecked();
+  expect(await chosen()).toEqual(middle);
+});
+
 test("the slider for the large photos finds its ends only while it is in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array.from({ length: 9 }, (_, i) => (i % 3 ? [300, 200] : [200, 300]))));
   await importFinished(page, "9 photos");
