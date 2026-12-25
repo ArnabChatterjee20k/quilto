@@ -9,11 +9,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use tauri::ipc::Request;
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 
 use crate::closing::{Questions, ask};
 #[cfg(target_os = "linux")]
 use crate::linux::ask_for_file;
+use crate::unfinished_files;
 
 /// Why nothing was saved, in the names that the page's `saveFile` promises.
 #[derive(Debug, PartialEq, Serialize)]
@@ -51,14 +52,17 @@ impl OpenPicture {
         self.picture.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Replaces one that was never finished. Gives the number of the new one.
-    fn open(&self, chosen: PathBuf) -> io::Result<u32> {
+    /// Replaces one that was never finished. Gives the number of the new one. In `notes` are those that a killed app left behind.
+    fn open(&self, chosen: PathBuf, notes: &Path) -> io::Result<u32> {
         static LAST_NUMBER: AtomicU32 = AtomicU32::new(0);
         let number = LAST_NUMBER.fetch_add(1, Ordering::Relaxed) + 1;
         let mut open = self.lock();
         // First removes the earlier one, because it can have the same name.
         *open = None;
-        *open = Some((number, UnfinishedPicture::create(chosen)?));
+        if let Some(folder) = chosen.parent() {
+            unfinished_files::remove_left_in(folder, notes);
+        }
+        *open = Some((number, UnfinishedPicture::create(chosen, notes)?));
         Ok(number)
     }
 
@@ -123,11 +127,12 @@ fn discarded() -> io::Error {
 struct UnfinishedPicture {
     chosen: PathBuf,
     unfinished: PathBuf,
+    note: Option<PathBuf>,
     file: File,
 }
 
 impl UnfinishedPicture {
-    fn create(chosen: PathBuf) -> io::Result<Self> {
+    fn create(chosen: PathBuf, notes: &Path) -> io::Result<Self> {
         let mut name = OsStr::new(".").to_owned();
         name.push(chosen.file_name().ok_or(io::ErrorKind::InvalidInput)?);
         name.push(format!(".{}.unfinished", std::process::id()));
@@ -135,6 +140,7 @@ impl UnfinishedPicture {
         // Never through a file or link that is already there.
         let file = OpenOptions::new().write(true).create_new(true).open(&unfinished)?;
         Ok(Self {
+            note: unfinished_files::note(notes, &unfinished, &file),
             chosen,
             unfinished,
             file,
@@ -146,6 +152,9 @@ impl Drop for UnfinishedPicture {
     /// A finished one is gone already.
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.unfinished);
+        if let Some(note) = self.note.take_if(|_| !self.unfinished.exists()) {
+            let _ = fs::remove_file(note);
+        }
     }
 }
 
@@ -231,7 +240,12 @@ pub fn choose_picture_file(
         .unwrap_or(OsStr::new("the folder you picked"))
         .to_string_lossy()
         .into_owned();
-    let picture = open.open(chosen)?;
+    let notes = window
+        .path()
+        .app_local_data_dir()
+        .map_err(io::Error::other)?
+        .join("unfinished-files");
+    let picture = open.open(chosen, &notes)?;
     Ok(Some(ChosenPlace { picture, folder }))
 }
 
@@ -275,6 +289,9 @@ pub fn discard_picture(open: State<OpenPicture>, picture: u32) {
 mod tests {
     use super::*;
 
+    /// No folder can be there.
+    const NO_NOTES: &str = "/dev/null/notes";
+
     /// A new empty folder, removed at the end.
     struct Folder(PathBuf);
 
@@ -306,7 +323,7 @@ mod tests {
         let chosen = folder.0.join("collage.png");
         fs::write(&chosen, "earlier").unwrap();
         let open = OpenPicture::default();
-        let picture = open.open(chosen.clone()).unwrap();
+        let picture = open.open(chosen.clone(), NO_NOTES.as_ref()).unwrap();
         open.write(picture, 0, b"new ").unwrap();
         open.write(picture, 4, b"picture").unwrap();
         assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
@@ -320,7 +337,7 @@ mod tests {
         let folder = Folder::new("twice");
         let chosen = folder.0.join("collage.png");
         let open = OpenPicture::default();
-        let picture = open.open(chosen.clone()).unwrap();
+        let picture = open.open(chosen.clone(), NO_NOTES.as_ref()).unwrap();
         for (start, part) in [(0, b"new "), (4, b"pict"), (8, b"ure!")] {
             open.write(picture, start, part).unwrap();
             open.write(picture, start, part).unwrap();
@@ -338,7 +355,7 @@ mod tests {
         let chosen = folder.0.join("collage.png");
         fs::write(&chosen, "earlier").unwrap();
         let open = OpenPicture::default();
-        let picture = open.open(chosen.clone()).unwrap();
+        let picture = open.open(chosen.clone(), NO_NOTES.as_ref()).unwrap();
         open.write(picture, 0, b"new ").unwrap();
         assert!(open.write(picture, 5, b"picture").is_err());
         assert!(open.finish(picture, 11).is_err());
@@ -353,7 +370,7 @@ mod tests {
         let chosen = folder.0.join("collage.png");
         fs::write(&chosen, "earlier").unwrap();
         let open = OpenPicture::default();
-        let picture = open.open(chosen.clone()).unwrap();
+        let picture = open.open(chosen.clone(), NO_NOTES.as_ref()).unwrap();
         open.write(picture, 0, b"half").unwrap();
         open.discard(picture);
         assert!(open.write(picture, 0, b"more").is_err());
@@ -369,7 +386,7 @@ mod tests {
         fs::write(&chosen, "earlier").unwrap();
         let open = OpenPicture::default();
         open.discard_any();
-        let picture = open.open(chosen.clone()).unwrap();
+        let picture = open.open(chosen.clone(), NO_NOTES.as_ref()).unwrap();
         open.write(picture, 0, b"half").unwrap();
         open.discard_any();
         assert!(open.finish(picture, 11).is_err());
@@ -381,8 +398,8 @@ mod tests {
     fn keeps_what_is_left_of_a_canceled_picture_out_of_the_next() {
         let folder = Folder::new("next");
         let open = OpenPicture::default();
-        let canceled = open.open(folder.0.join("canceled.png")).unwrap();
-        let next = open.open(folder.0.join("next.png")).unwrap();
+        let canceled = open.open(folder.0.join("canceled.png"), NO_NOTES.as_ref()).unwrap();
+        let next = open.open(folder.0.join("next.png"), NO_NOTES.as_ref()).unwrap();
         assert!(open.write(canceled, 0, b"canceled").is_err());
         assert!(open.finish(canceled, 4).is_err());
         open.discard(canceled);
@@ -396,9 +413,32 @@ mod tests {
     fn never_writes_over_another_file_on_the_way() {
         let folder = Folder::new("another");
         let chosen = folder.0.join("collage.png");
-        let first = UnfinishedPicture::create(chosen.clone()).unwrap();
-        assert!(UnfinishedPicture::create(chosen).is_err());
+        let first = UnfinishedPicture::create(chosen.clone(), NO_NOTES.as_ref()).unwrap();
+        assert!(UnfinishedPicture::create(chosen, NO_NOTES.as_ref()).is_err());
         assert!(first.unfinished.exists());
+    }
+
+    #[test]
+    fn removes_what_a_killed_app_left_and_notes_nothing_more() {
+        let (folder, notes) = (Folder::new("killed"), Folder::new("killed-notes"));
+        let left = folder.0.join(".earlier.png.1.unfinished");
+        unfinished_files::note(&notes.0, &left, &File::create(&left).unwrap()).unwrap();
+        let open = OpenPicture::default();
+        let picture = open.open(folder.0.join("collage.png"), &notes.0).unwrap();
+        assert!(!left.exists());
+        assert_eq!(notes.names().len(), 1);
+        open.write(picture, 0, b"new").unwrap();
+        open.finish(picture, 3).unwrap();
+        assert_eq!(
+            (folder.names(), notes.names()),
+            (vec!["collage.png".to_owned()], vec![])
+        );
+        open.open(folder.0.join("canceled.png"), &notes.0).unwrap();
+        open.discard_any();
+        assert_eq!(
+            (folder.names(), notes.names()),
+            (vec!["collage.png".to_owned()], vec![])
+        );
     }
 
     #[test]

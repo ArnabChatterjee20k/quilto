@@ -12,6 +12,7 @@ mod second_start;
 mod small_copies;
 #[cfg(target_os = "linux")]
 mod starting;
+mod unfinished_files;
 
 use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;
