@@ -76,6 +76,8 @@ type SharingSoFar = "none" | "failed" | "unanswered";
 interface PictureReady {
   readonly kind: "ready";
   readonly picture: FinishedPicture;
+  /** There is no choice with fewer pixels. */
+  readonly isSmallest: boolean;
   /** Where it was saved, if it was. */
   readonly folder: string | undefined;
   readonly sharing: SharingSoFar;
@@ -163,8 +165,10 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   let choices = { forSharing: false, isCollageFile: false, format: format.value as PictureFormat, scale: scale.value as PictureScale };
   /** The collage looks different than when the last save began. */
   let hasChanged = false;
-  /** What the device was asked to share, until it says how that went. Some never do. Presses before `ignoredUntil` don't count. */
-  let unanswered: { readonly file: File; ignoredUntil: number } | undefined;
+  /** What the device was asked to share, until it says how that went. Some never do. Presses before `ignoredUntil` don't count. With `isDoubted`, the person pressed Share again since. */
+  let unanswered: { readonly file: File; ignoredUntil: number; isDoubted?: true } | undefined;
+  /** On their way to a place that the person picks, after their message offered it. Their files stay until then, also without the message. */
+  const beingSaved = new Set<FinishedPicture>();
   /** Of the last save, while its message is there. */
   let shownOutcome: Outcome | undefined;
   /** The person picks where the collage file goes. */
@@ -334,6 +338,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
       if (performance.now() < unanswered.ignoredUntil) return;
       if (shownOutcome.sharing !== "unanswered") {
         unanswered.ignoredUntil = performance.now() + SHARE_ASKS_MS;
+        unanswered.isDoubted = true;
         return showResult({ ...shownOutcome, sharing: "unanswered" }); // It can be shared already, so the person decides.
       }
     }
@@ -402,7 +407,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (problem === "canceled") announce("Export canceled");
     else if (problem) showResult(problem);
     else if (hasChanged && isShareable) showResult({ kind: "outdated", folder });
-    else showResult({ kind: "ready", picture: drawn, folder, sharing: isRefused ? "failed" : "none", hasFonts });
+    else showResult({ kind: "ready", picture: drawn, isSmallest: factor <= pictureScales["quick-share"](picture.collage.canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts });
   }
 
   function begin(cancel: () => void): void {
@@ -486,11 +491,22 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     else showResult({ ...shownOutcome, sharing: "none" });
   }
 
+  /** What happened to the message meanwhile doesn't matter: the person is told where the picture is. */
   async function saveInstead(outcome: PictureReady): Promise<void> {
-    const place = await saveToFolder(outcome.picture.file, new AbortController().signal);
-    if (shownOutcome !== outcome || place === "canceled") return;
-    if (unanswered) unanswered.ignoredUntil = 0; // The next press on Share is no second one.
-    showResult(place.kind === "saved" ? { ...outcome, folder: place.folder, sharing: "none" } : place);
+    const { picture } = outcome;
+    if (beingSaved.has(picture)) return;
+    beingSaved.add(picture);
+    const place = await saveToFolder(picture.file, new AbortController().signal);
+    beingSaved.delete(picture);
+    const isInMessage = shareableOf(shownOutcome) === picture;
+    if (place !== "canceled") {
+      if (isInMessage && unanswered) unanswered.ignoredUntil = 0; // The next press on Share is no second one.
+      const saved = { ...outcome, folder: place.kind === "saved" ? place.folder : undefined, sharing: "none" } as const;
+      if (current || (shownOutcome && !isInMessage && shownOutcome.kind !== "outdated")) announce(place.kind === "saved" ? newsOf(saved) : failureOf(place)); // Another message is there.
+      else if (place.kind !== "saved") showResult(place);
+      else showResult(hasChanged ? { kind: "outdated", folder: place.folder } : saved);
+    }
+    if (shareableOf(shownOutcome) !== picture) picture.release();
   }
 
   const verb = () => (choices.forSharing ? "Preparing" : "Saving");
@@ -550,9 +566,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `Nothing was saved. ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
   }
 
-  function newsOf({ folder, sharing, hasFonts }: PictureReady): string {
+  function newsOf({ isSmallest, folder, sharing, hasFonts }: PictureReady): string {
     if (sharing === "unanswered") return folder !== undefined ? `It is in ${folder}. If it wasn’t shared, share it again.` : "If it wasn’t shared, share it again or save it.";
-    if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : "Sharing didn’t work. Save it, or try a smaller size.";
+    if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : `Sharing didn’t work. Save it${isSmallest ? " instead" : ", or try a smaller size"}.`;
     if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
     return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
   }
@@ -581,13 +597,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   /** The file of a picture stays for as long as its message can share it. */
   function setShown(outcome: Outcome | undefined): void {
     const before = shareableOf(shownOutcome);
-    if (before !== shareableOf(outcome)) before?.release();
+    if (before !== shareableOf(outcome) && !(shownOutcome?.kind === "ready" && beingSaved.has(shownOutcome.picture))) before?.release();
     shownOutcome = outcome;
     onPicture();
   }
 
   function dismissWhenLeftAlone(): void {
-    const isSharing = unanswered !== undefined && unanswered.file === shareableOf(shownOutcome)?.file && !("sharing" in shownOutcome! && shownOutcome.sharing === "unanswered");
+    const isSharing = unanswered !== undefined && unanswered.file === shareableOf(shownOutcome)?.file && !(unanswered.isDoubted && "sharing" in shownOutcome! && shownOutcome.sharing === "unanswered");
     if (isSharing || result.matches(":hover, :focus-within")) resultTimer = setTimeout(dismissWhenLeftAlone, 1000);
     else dismissResult();
   }
