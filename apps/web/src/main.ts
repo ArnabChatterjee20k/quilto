@@ -90,6 +90,7 @@ const GRAPHICS_COME_BACK_WITHIN_MS = 3000;
 const BROUGHT_BACK_SHOWN_EVERY_MS = 1000;
 /** After the page started. Opening the last collage in less time is not worth saying. */
 const SAY_OPENING_AFTER_MS = 500;
+const OPENING = "Opening your collage…";
 /** The same for its photos, once the collage is there. */
 const SAY_COMING_BACK_AFTER_MS = 1000;
 const SAY_CLOSING_AFTER_MS = 1000;
@@ -882,16 +883,17 @@ const openCollageFile = createCollageOpening(() => keeping, comeBack, (then) => 
 
 /** Opens the collage of the last visit. */
 async function bringBack(): Promise<void> {
-  let hasSaidSo = false;
+  /** The page can have said so before the scripts were there. */
+  const hasSaidOpening = () => element("status").textContent === OPENING;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const opened = await keeping.open(() => {
     timer = setTimeout(() => {
       element("opening").hidden = false;
-      announce("Opening your collage…");
-      hasSaidSo = true;
+      if (!hasSaidOpening()) announce(OPENING);
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
   }, openLate);
   clearTimeout(timer);
+  const hasSaidSo = hasSaidOpening();
   element("opening").hidden = true;
   if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");

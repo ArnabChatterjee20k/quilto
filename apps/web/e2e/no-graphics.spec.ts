@@ -19,6 +19,7 @@ test("without WebGL2 the page says what is missing, and the last collage is ther
   await page.reload();
   const message = page.getByRole("alert").filter({ hasText: "Quilto can’t draw here" });
   await expect(message).toBeVisible();
+  await expect(page.locator("#opening")).toBeHidden();
   await expect(message).toContainText("hardware acceleration");
   await expect(message).toContainText("still kept");
   await expect(message).not.toContainText("computer"); // That is for the desktop app.
