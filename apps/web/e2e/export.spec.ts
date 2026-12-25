@@ -726,7 +726,7 @@ test("Export doesn't promise a sharp print when the picture in the background is
 test("the collage can be edited while it is saved, and the file has what was there before", async ({ page }) => {
   const letDraw = await holdSaving(page);
   await choose(page, await generatePhotos(page, photos));
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 20_000 });
   await startExport(page, "PNG", "Quick share");
   await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Export" })).toBeDisabled();
@@ -1081,7 +1081,7 @@ test("graphics that stop during a save are told, and the picture can be made aga
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. The graphics of this device stopped. Trying again usually helps.");
   expect(await storedPictures(page)).toBe(0);
   await page.unroute(/picture-worker/);
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 20_000 });
   await page.getByRole("button", { name: "Make the picture again" }).click();
   await download;
   await expect(page.locator("#saving-result-text")).toHaveText("Your picture is now in Downloads");
@@ -1467,7 +1467,7 @@ test.describe("on a phone that can share files", () => {
 
   test("a saved picture can't be shared after a change, during the save or later, and is saved again", async ({ page }) => {
     const letDraw = await holdSaving(page);
-    const [first] = await Promise.all([page.waitForEvent("download"), (async () => {
+    const [first] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), (async () => {
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toBeVisible();
       await removePhoto(page);
@@ -1476,7 +1476,7 @@ test.describe("on a phone that can share files", () => {
     })()]);
     await expect(page.locator(result)).toContainText("Saved, but your collage has changed since");
     await page.unrouteAll();
-    const [second] = await Promise.all([page.waitForEvent("download"), again(page).tap()]);
+    const [second] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), again(page).tap()]);
     await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     expect(await readFile(await first.path())).not.toEqual(await readFile(await second.path()));
     await expect(page.locator("#share-saved")).toHaveText("Share");
@@ -1503,7 +1503,7 @@ test.describe("on a phone that can share files", () => {
     await prepare(page, "PNG");
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
-    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#share-saved").filter({ hasText: "Save" }).tap()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.locator("#share-saved").filter({ hasText: "Save" }).tap()]);
     expect((await openSaved(page, await readFile(await download.path()))).width).toBe(1620);
     await expect(page.locator(result)).toContainText("Your picture is now in Downloads");
     await page.locator("#share-saved").tap();

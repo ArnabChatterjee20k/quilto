@@ -11,11 +11,13 @@ export default defineConfig({
   workers: 1,
   // Still one at a time, but lets --shard split a file.
   fullyParallel: true,
-  timeout: 20_000,
+  // On a Mac of GitHub, Firefox draws without a graphics card and needs a few times as long.
+  timeout: QUILTO_BROWSER ? 60_000 : 20_000,
+  expect: { timeout: QUILTO_BROWSER ? 15_000 : 5_000 },
   reporter: "list", // In CI too, so that its log says how long each test takes.
   forbidOnly: Boolean(process.env.CI),
   use: {
-    actionTimeout: 5_000,
+    actionTimeout: QUILTO_BROWSER ? 15_000 : 5_000,
     baseURL: `http://localhost:${port}`,
     viewport: { width: 1200, height: 800 },
     ...(QUILTO_BROWSER ? { browserName: QUILTO_BROWSER, screenshot: "only-on-failure" } : { launchOptions: { args: ["--enable-unsafe-swiftshader"] } }),

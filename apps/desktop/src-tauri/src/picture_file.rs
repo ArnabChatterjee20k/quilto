@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -38,12 +38,17 @@ impl From<io::Error> for Problem {
 }
 
 /// The picture being saved now, if any. A canceled one can still be on its way, so each has a number.
+/// When only the answer to a request is lost, Tauri sends the request again. So each may come twice.
 #[derive(Default)]
-pub struct OpenPicture(Mutex<Option<(u32, UnfinishedPicture)>>);
+pub struct OpenPicture {
+    picture: Mutex<Option<(u32, UnfinishedPicture)>>,
+    /// The number of the one that was finished last.
+    finished: AtomicU32,
+}
 
 impl OpenPicture {
     fn lock(&self) -> MutexGuard<'_, Option<(u32, UnfinishedPicture)>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.picture.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Replaces one that was never finished. Gives the number of the new one.
@@ -57,23 +62,46 @@ impl OpenPicture {
         Ok(number)
     }
 
-    fn write(&self, number: u32, bytes: &[u8]) -> io::Result<()> {
+    /// The bytes from `start` on. All before them must be there.
+    fn write(&self, number: u32, start: u64, bytes: &[u8]) -> io::Result<()> {
         match &mut *self.lock() {
-            Some((open, picture)) if *open == number => picture.file.write_all(bytes),
+            Some((open, UnfinishedPicture { file, .. })) if *open == number => {
+                if start > file.metadata()?.len() {
+                    return Err(io::Error::other("a part is missing"));
+                }
+                file.seek(SeekFrom::Start(start))?;
+                file.write_all(bytes)
+            }
             _ => Err(discarded()),
         }
     }
 
-    fn finish(&self, number: u32) -> io::Result<()> {
+    /// Only with the size that the page sent, so that a damaged file never replaces another.
+    fn finish(&self, number: u32, size: u64) -> io::Result<()> {
         let file = match &*self.lock() {
             Some((open, picture)) if *open == number => picture.file.try_clone()?,
-            _ => return Err(discarded()),
+            _ => return self.finished_before(number),
         };
+        if file.metadata()?.len() != size {
+            return Err(io::Error::other("it has the wrong size"));
+        }
         // Can take long on a slow disk. It can be discarded meanwhile.
         file.sync_all()?;
         match self.lock().take_if(|(open, _)| *open == number) {
-            Some((_, picture)) => fs::rename(&picture.unfinished, &picture.chosen),
-            None => Err(discarded()),
+            Some((_, picture)) => {
+                fs::rename(&picture.unfinished, &picture.chosen)?;
+                self.finished.store(number, Ordering::Relaxed);
+                Ok(())
+            }
+            None => self.finished_before(number),
+        }
+    }
+
+    fn finished_before(&self, number: u32) -> io::Result<()> {
+        if self.finished.load(Ordering::Relaxed) == number {
+            Ok(())
+        } else {
+            Err(discarded())
         }
     }
 
@@ -221,20 +249,21 @@ fn ask_for_file(window: &WebviewWindow, folder: Option<&Path>, name: &str, endin
     chosen.into_path().ok()
 }
 
-/// Adds the bytes in the request's body to the end. The header `picture` has the number.
+/// Writes the bytes in the request's body. The header `picture` has the number, and `start` the place of the first byte.
 #[tauri::command(async)]
 pub fn write_picture(open: State<OpenPicture>, request: Request) -> Result<(), Problem> {
     let bytes = crate::page_bytes::bytes_in(request.body()).ok_or(Problem::Other)?;
-    let number = request
-        .headers()
-        .get("picture")
-        .and_then(|value| value.to_str().ok()?.parse().ok());
-    Ok(open.write(number.ok_or(Problem::Other)?, &bytes)?)
+    let header = |name| request.headers().get(name)?.to_str().ok()?.parse::<u64>().ok();
+    let number = header("picture").and_then(|number| u32::try_from(number).ok());
+    let (Some(number), Some(start)) = (number, header("start")) else {
+        return Err(Problem::Other);
+    };
+    Ok(open.write(number, start, &bytes)?)
 }
 
 #[tauri::command(async)]
-pub fn finish_picture(open: State<OpenPicture>, picture: u32) -> Result<(), Problem> {
-    Ok(open.finish(picture)?)
+pub fn finish_picture(open: State<OpenPicture>, picture: u32, size: u64) -> Result<(), Problem> {
+    Ok(open.finish(picture, size)?)
 }
 
 #[tauri::command(async)]
@@ -278,11 +307,43 @@ mod tests {
         fs::write(&chosen, "earlier").unwrap();
         let open = OpenPicture::default();
         let picture = open.open(chosen.clone()).unwrap();
-        open.write(picture, b"new ").unwrap();
-        open.write(picture, b"picture").unwrap();
+        open.write(picture, 0, b"new ").unwrap();
+        open.write(picture, 4, b"picture").unwrap();
         assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
-        open.finish(picture).unwrap();
+        open.finish(picture, 11).unwrap();
         assert_eq!(fs::read(&chosen).unwrap(), b"new picture");
+        assert_eq!(folder.names(), ["collage.png"]);
+    }
+
+    #[test]
+    fn is_right_when_requests_come_twice() {
+        let folder = Folder::new("twice");
+        let chosen = folder.0.join("collage.png");
+        let open = OpenPicture::default();
+        let picture = open.open(chosen.clone()).unwrap();
+        for (start, part) in [(0, b"new "), (4, b"pict"), (8, b"ure!")] {
+            open.write(picture, start, part).unwrap();
+            open.write(picture, start, part).unwrap();
+        }
+        open.finish(picture, 12).unwrap();
+        open.finish(picture, 12).unwrap();
+        assert_eq!(fs::read(&chosen).unwrap(), b"new picture!");
+        assert_eq!(folder.names(), ["collage.png"]);
+        assert!(open.finish(picture + 1, 12).is_err());
+    }
+
+    #[test]
+    fn a_missing_part_never_replaces_a_file() {
+        let folder = Folder::new("missing-part");
+        let chosen = folder.0.join("collage.png");
+        fs::write(&chosen, "earlier").unwrap();
+        let open = OpenPicture::default();
+        let picture = open.open(chosen.clone()).unwrap();
+        open.write(picture, 0, b"new ").unwrap();
+        assert!(open.write(picture, 5, b"picture").is_err());
+        assert!(open.finish(picture, 11).is_err());
+        open.discard(picture);
+        assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
         assert_eq!(folder.names(), ["collage.png"]);
     }
 
@@ -293,10 +354,10 @@ mod tests {
         fs::write(&chosen, "earlier").unwrap();
         let open = OpenPicture::default();
         let picture = open.open(chosen.clone()).unwrap();
-        open.write(picture, b"half").unwrap();
+        open.write(picture, 0, b"half").unwrap();
         open.discard(picture);
-        assert!(open.write(picture, b"more").is_err());
-        assert!(open.finish(picture).is_err());
+        assert!(open.write(picture, 0, b"more").is_err());
+        assert!(open.finish(picture, 11).is_err());
         assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
         assert_eq!(folder.names(), ["collage.png"]);
     }
@@ -309,9 +370,9 @@ mod tests {
         let open = OpenPicture::default();
         open.discard_any();
         let picture = open.open(chosen.clone()).unwrap();
-        open.write(picture, b"half").unwrap();
+        open.write(picture, 0, b"half").unwrap();
         open.discard_any();
-        assert!(open.finish(picture).is_err());
+        assert!(open.finish(picture, 11).is_err());
         assert_eq!(fs::read(&chosen).unwrap(), b"earlier");
         assert_eq!(folder.names(), ["collage.png"]);
     }
@@ -322,11 +383,11 @@ mod tests {
         let open = OpenPicture::default();
         let canceled = open.open(folder.0.join("canceled.png")).unwrap();
         let next = open.open(folder.0.join("next.png")).unwrap();
-        assert!(open.write(canceled, b"canceled").is_err());
-        assert!(open.finish(canceled).is_err());
+        assert!(open.write(canceled, 0, b"canceled").is_err());
+        assert!(open.finish(canceled, 4).is_err());
         open.discard(canceled);
-        open.write(next, b"next").unwrap();
-        open.finish(next).unwrap();
+        open.write(next, 0, b"next").unwrap();
+        open.finish(next, 4).unwrap();
         assert_eq!(fs::read(folder.0.join("next.png")).unwrap(), b"next");
         assert_eq!(folder.names(), ["next.png"]);
     }

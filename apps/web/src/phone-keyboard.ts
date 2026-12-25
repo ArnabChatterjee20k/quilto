@@ -15,6 +15,10 @@ export function makeRoomForKeyboard(...fields: readonly HTMLElement[]): void {
     body.style.setProperty("--visible-top", `${visible.offsetTop}px`);
     body.style.setProperty("--visible-height", `${visible.height}px`);
   };
+  // A press takes the focus, and the page would grow back under the finger, so that the click goes elsewhere. What the button does decides instead.
+  document.addEventListener("mousedown", (event) => {
+    if (body.hasAttribute("data-keyboard") && (event.target as Element).closest("button")) event.preventDefault();
+  });
   for (const type of ["resize", "scroll"] as const) visible.addEventListener(type, follow);
   for (const type of ["focus", "blur"] as const) for (const field of fields) field.addEventListener(type, follow);
 }

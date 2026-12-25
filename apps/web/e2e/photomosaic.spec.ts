@@ -24,8 +24,17 @@ async function open(page: Page, count: number): Promise<void> {
   await isReady(page);
 }
 
-/** While the search for faces is held back, it waits for that first. */
-const isReady = (page: Page) => expect(page.locator("#status")).toHaveText("The photomosaic is ready", { timeout: 20_000 });
+/** Until the next frame, Export is still as it was before the change. While the search for faces is held back, a first one waits for that. */
+async function isMade(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator("#export")).toBeEnabled({ timeout: 20_000 });
+}
+
+/** Also says so. */
+async function isReady(page: Page): Promise<void> {
+  await isMade(page);
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+}
 
 /** No face is found until the returned function is called. */
 async function holdFaceSearch(page: Page): Promise<() => Promise<void>> {
@@ -135,7 +144,7 @@ test("which photos look alike moves nothing once it is known, but the same photo
   const chosen = page.locator("#formed-photos input:checked");
   const early = await collagePicture(page);
   await chosen.click();
-  await expect(page.locator("#export")).toBeEnabled();
+  await isMade(page);
   expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
 
   compare();
@@ -143,18 +152,20 @@ test("which photos look alike moves nothing once it is known, but the same photo
   await page.waitForTimeout(500);
   expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
   await chosen.click();
-  await expect(page.locator("#export")).toBeEnabled();
+  await isMade(page);
   const apart = await collagePicture(page);
   expect(await changedTiles(page, early, apart)).toBeGreaterThan(50);
   await undo(page).click();
+  await isMade(page);
   expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
   await page.getByRole("button", { name: "Redo" }).click();
+  await isMade(page);
   expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
   await chosen.click(); // Nothing more is known, so this is no step.
   await undo(page).click();
   await layoutButton(page).locator("xpath=preceding-sibling::*[1]").click();
   await layoutButton(page).click();
-  await expect(page.locator("#export")).toBeEnabled();
+  await isMade(page);
   expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
 });
 
@@ -172,7 +183,7 @@ test("many small photos form one of them, more so with the slider, and undo brin
   await page.getByRole("slider", { name: "Strength of the picture" }).press("End");
   const [moreUpper, moreLower] = await halves(page);
   expect(moreLower - moreUpper).toBeGreaterThan(lower - upper + 5);
-  await expect(page.locator("#export")).toBeEnabled(); // Nothing is matched again.
+  await isMade(page); // Nothing is matched again.
 
   await page.locator("#formed-photos").getByRole("radio").nth(3).check();
   await isReady(page);
@@ -331,14 +342,14 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   await open(page, 65);
   const first = await collagePicture(page);
   await add(page, specs(1, 65), 66);
-  await expect(page.locator("#export")).toBeEnabled();
+  await isMade(page);
   const before = await collagePicture(page);
   expect(await changedTiles(page, first, before)).toBeLessThan(3);
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 30_000 });
   await page.waitForTimeout(1500);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("66 photos");
-  await expect(page.locator("#export")).toBeEnabled();
+  await isMade(page);
   expect(await changedTiles(page, before, await collagePicture(page))).toBe(0);
   await findFaces();
   const changed = async () => changedTiles(page, before, await collagePicture(page));

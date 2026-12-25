@@ -52,10 +52,10 @@
       }
       signal.throwIfAborted();
       for (let start = 0; start < made.size; start += PART_BYTES) {
-        await ask("write_picture", await made.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture) } });
+        await ask("write_picture", await made.slice(start, start + PART_BYTES).arrayBuffer(), { headers: { picture: String(picture), start: String(start) } });
         onProgress(Math.min(1, (start + PART_BYTES) / made.size));
       }
-      await ask("finish_picture", { picture });
+      await ask("finish_picture", { picture, size: made.size });
     } catch (error) {
       await discard();
       throw error;

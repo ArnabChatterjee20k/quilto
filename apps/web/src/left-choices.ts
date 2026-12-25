@@ -7,12 +7,14 @@ const PREFIX = "left-choices-";
 /** The choices of a collage that weren't stored when its page went. What comes from the browser's storage can have any shape. */
 export interface LeftChoices extends Pick<KeptCollage, "choices" | "photoNames" | "places" | "changedAt"> {
   readonly collageId: string;
+  /** Every photo and image that this page had in this very collage. What it never had can't have been removed. */
+  readonly had: readonly string[];
 }
 
 /** `localStorage` takes this at once, also while the page goes. */
-export function noteLeftChoices(collageId: string, { choices, photoNames, places }: Omit<LeftChoices, "collageId" | "changedAt">): void {
+export function noteLeftChoices(collageId: string, { choices, photoNames, places, had }: Omit<LeftChoices, "collageId" | "changedAt">): void {
   try {
-    localStorage.setItem(PREFIX + collageId, JSON.stringify({ format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places }));
+    localStorage.setItem(PREFIX + collageId, JSON.stringify({ format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, had }));
   } catch {} // Turned off or full. Then the collage opens as it was before this change.
 }
 
@@ -27,9 +29,9 @@ export function leftChoices(): LeftChoices[] {
     return Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).flatMap((key) => {
       const collageId = key.slice(PREFIX.length);
       try {
-        const { format, changedAt, choices, photoNames, places } = JSON.parse(localStorage.getItem(key)!) as LeftChoices & { format: number };
+        const { format, changedAt, choices, photoNames, places, had } = JSON.parse(localStorage.getItem(key)!) as LeftChoices & { format: number };
         // A newer Quilto may read what this one can't.
-        return format > KEPT_FORMAT ? [] : [{ collageId, changedAt, choices, photoNames, places }];
+        return format > KEPT_FORMAT ? [] : [{ collageId, changedAt, choices, photoNames, places, had: Array.isArray(had) ? had : [] }];
       } catch {
         forgetLeftChoices(collageId);
         return [];
