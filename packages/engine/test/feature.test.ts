@@ -413,6 +413,14 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
     }
   });
 
+  it("shows the first step soon, also before any size was found", () => {
+    // Among 1,000 photos with several large ones, it takes several times as long.
+    for (const [count, layout] of [[24, layoutOf(3, 20)], [60, layoutOf(3, 20)], [1000, { kind: "feature", at: "center", size: 20 }]] as const) {
+      const inputs = Array.from({ length: 9 }, (_, i) => photos(count, 3 / 4, i + 101));
+      expect(partOfAllowedTime(50, 9, (run) => place(inputs[run]!, canvases[1]!, layout)), `${count} photos`).toBeLessThan(1);
+    }
+  });
+
   it("still knows its sizes after the previews of all presets were drawn", () => {
     const input = photos(1000, 3 / 4);
     const collage = collageOf(canvases[1]!, layoutOf(1));

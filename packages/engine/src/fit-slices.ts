@@ -110,18 +110,20 @@ export function fitSlices(slice: Slice, photos: readonly Photo[], { count, shape
     const cost = costNow();
     if (cost < least) [best, least] = [shares.slice(), cost];
     const step = 0.06 * (1 - round / (ROUNDS + 1)) + 0.002;
+    const meansAreNow = 1 - 0.8 ** round, squaresAreNow = 1 - 0.95 ** round; // They begin at 0.
     for (const { from, to } of cuts) {
       let slope = 0, total = 0;
       for (let i = from; i < to; i++) slope += slopes[i] = byArea[i]! + (across[i] ? byRatio[i]! : -byRatio[i]!);
       for (let i = from; i < to; i++) {
         // What one part gets, the others lose.
         const own = slopes[i]! - Math.exp(shares[i]!) * slope;
-        means[i] = 0.8 * means[i]! + 0.2 * own;
-        squares[i] = 0.95 * squares[i]! + 0.05 * own * own;
-        shares[i]! -= (step * means[i]!) / (1 - 0.8 ** round) / (Math.sqrt(squares[i]! / (1 - 0.95 ** round)) + 1e-6);
+        const mean = means[i] = 0.8 * means[i]! + 0.2 * own;
+        const square = squares[i] = 0.95 * squares[i]! + 0.05 * own * own;
+        const share = shares[i] = shares[i]! - (step * mean) / meansAreNow / (Math.sqrt(square / squaresAreNow) + 1e-6);
+        total += Math.exp(share);
       }
-      for (let i = from; i < to; i++) total += Math.exp(shares[i]!);
-      for (let i = from; i < to; i++) shares[i]! -= Math.log(total);
+      const all = Math.log(total);
+      for (let i = from; i < to; i++) shares[i]! -= all;
     }
   }
 
