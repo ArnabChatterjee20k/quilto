@@ -22,6 +22,9 @@ const CROPPING = 12;
 const MOST_FIELDS = 24;
 const MOST_ROWS = 50;
 const MOST_WHOLES = 60;
+/** How many arrangements are given back, and how many of them with the same number of fields in each row. */
+const MOST_ARRANGEMENTS = 12;
+const MOST_ALIKE = 4;
 
 /** From where to where a large photo is at an edge. */
 type Span = readonly [from: number, to: number];
@@ -67,9 +70,10 @@ const NOTHING = { large: Infinity, largest: 0, small: 0, cost: 0, length: 0, atB
 /**
  * Among few others, large photos apart from each other. Each gets some others around it in every way that crops none of
  * them, or little, and these fields are put side by side in rows, or below each other in columns. `shape` is the canvas width
- * over its height. In the arrangement for some `times`, a large photo should have that many times the area of another one.
+ * over its height. In the arrangements for some `times`, a large photo should have that many times the area of another one. The
+ * best ones come first.
  */
-export function spreadAmongFew(photos: readonly Photo[], count: number, shape: number): (times: number) => Slice | undefined {
+export function spreadAmongFew(photos: readonly Photo[], count: number, shape: number): (times: number) => Slice[] {
   const waysAround = [true, false].map((inRows) => {
     const ratios = photos.map((photo) => cellRatio(photo, 0.5, 2.5) ** (inRows ? 1 : -1));
     let next = count;
@@ -82,8 +86,8 @@ export function spreadAmongFew(photos: readonly Photo[], count: number, shape: n
   return (times) => bestOf(waysAround.map((fields) => fields.map((all) => fittestFields(all, times))) as [Field[][], Field[][]], count, shape);
 }
 
-function bestOf([inRows, inColumns]: readonly [Field[][], Field[][]], count: number, shape: number): Slice | undefined {
-  let best: { readonly whole: Whole; readonly cost: number; readonly inRows: boolean } | undefined;
+function bestOf([inRows, inColumns]: readonly [Field[][], Field[][]], count: number, shape: number): Slice[] {
+  const best: { readonly whole: Whole; readonly cost: number; readonly inRows: boolean }[] = [];
   for (const fields of [inRows, inColumns]) {
     const wanted = fields === inRows ? 1 / shape : shape;
     const groupings = evenGroups(count).map((sizes) => ({ sizes, unlikeSquares: Math.abs(Math.log(sizes.length ** 2 / wanted / count)) }));
@@ -97,13 +101,11 @@ function bestOf([inRows, inColumns]: readonly [Field[][], Field[][]], count: num
           .map((row) => asWideAsAll(row, fields === inRows));
         wholes = fittest(wholes.flatMap((whole) => rows.map((row) => below(whole, row))), MOST_WHOLES);
       }
-      for (const whole of wholes) {
-        const cost = costOf(whole) + Math.log(whole.length / wanted) ** 2 * CROPPING;
-        if (cost < (best?.cost ?? Infinity)) best = { whole, cost, inRows: fields === inRows };
-      }
+      best.push(...wholes.map((whole) => ({ whole, cost: costOf(whole) + Math.log(whole.length / wanted) ** 2 * CROPPING, inRows: fields === inRows }))
+        .sort((one, other) => one.cost - other.cost).slice(0, MOST_ALIKE));
     }
   }
-  return best && joined(best.whole.slices(), !best.inRows);
+  return best.sort((one, other) => one.cost - other.cost).slice(0, MOST_ARRANGEMENTS).map(({ whole, inRows }) => joined(whole.slices(), !inRows));
 }
 
 /** With what it costs that a large photo doesn't stand out, or that the large ones are not alike. */
