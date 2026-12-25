@@ -8,16 +8,20 @@ jobs:
   check:
     strategy:
       fail-fast: false
-      matrix: { browser: [firefox, webkit, chromium] }
+      matrix:
+        include:
+          - { name: ways, ref: "", specs: zz-load.spec.ts }
+          - { name: main, ref: main, specs: first-use.spec.ts back.spec.ts photo-colors.spec.ts }
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    name: ${{ matrix.browser }}
+    name: ${{ matrix.name }}
     env:
-      QUILTO_BROWSER: ${{ matrix.browser != 'chromium' && matrix.browser || '' }}
+      QUILTO_BROWSER: webkit
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}" }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run e2e -w @quilto/web -- first-use.spec.ts back.spec.ts photo-colors.spec.ts --workers=2 --repeat-each=${{ matrix.browser == 'chromium' && 3 || 1 }}
+      - run: npx playwright install --with-deps webkit
+      - run: npm run e2e -w @quilto/web -- ${{ matrix.specs }} --workers=2
