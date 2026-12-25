@@ -100,7 +100,7 @@ export function createPresetStrip(
   let colorsOf: ReadonlySet<string> = new Set();
   let colorsFoundFor: readonly string[] | undefined;
   let isOutdated = false;
-  /** Since when there are photos, but not all previews. */
+  /** Since when a collage that comes back has photos, but not all previews. Whoever adds photos and keeps moving the view gets them in the next pause. */
   let emptySince: number | undefined;
   /** When the last preview was asked for, or had come. */
   let previewAt = -Infinity;
@@ -242,7 +242,7 @@ export function createPresetStrip(
     element("preset-name").textContent = current?.preset.name ?? "Your own mix";
     isOutdated = true;
     if (choices.photoIds.length === 0) emptySince = undefined;
-    else if (previews.some(({ drawnFor }) => drawnFor === "")) emptySince ??= performance.now();
+    else if (isComingBack() && previews.some(({ drawnFor }) => drawnFor === "")) emptySince ??= performance.now();
     showBusy();
     wait();
   }

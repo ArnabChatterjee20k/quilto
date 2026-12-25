@@ -10,7 +10,7 @@ afterEach(() => {
 const LONG = 1000;
 
 function setUp() {
-  const state = { mayGoOn: true, isCalm: true, done: [] as string[], ends: 0 };
+  const state = { mayGoOn: true, isCalm: true, isActive: false, done: [] as string[], ends: 0 };
   let finish: (() => void) | undefined;
   const step = (name: string) => () => {
     state.done.push(name);
@@ -20,7 +20,7 @@ function setUp() {
     state.done.push("failing");
     throw new Error("No graphics");
   };
-  const preparation = createGraphicsPreparation([step("a"), failing, step("b")], () => state.mayGoOn, () => state.isCalm, () => state.ends++);
+  const preparation = createGraphicsPreparation([step("a"), failing, step("b")], () => state.mayGoOn, () => state.isCalm, () => state.isActive, () => state.ends++);
   return { state, preparation, async finishStep() {
     finish!();
     await vi.advanceTimersByTimeAsync(LONG);
@@ -78,6 +78,17 @@ test("waits until it's calm, but not forever", async () => {
   expect(state.done).toEqual(["a"]);
   await vi.advanceTimersByTimeAsync(2000);
   expect(state.done).toContain("b");
+});
+
+test("starts nothing while somebody does something, however long that takes", async () => {
+  const { state, preparation } = setUp();
+  state.isActive = true;
+  preparation.goOn();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(state.done).toEqual([]);
+  state.isActive = false;
+  await vi.advanceTimersByTimeAsync(100);
+  expect(state.done).toEqual(["a"]);
 });
 
 test("does everything again after the graphics stopped, also in the middle of a step", async () => {

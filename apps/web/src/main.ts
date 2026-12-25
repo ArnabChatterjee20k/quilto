@@ -226,7 +226,8 @@ const preparation = createGraphicsPreparation([
   () => backgroundPictures.prepare("backgrounds"),
   () => backgroundPictures.prepare("blur"),
 ], () => (isComingBack ? isReturning && hasFirstPhotos() : !library.isImporting) && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
-() => drawn.ids.length === 0 || (isReturning && performance.now() - drawnAt > SHOWN_AFTER_MS) || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS), () => {
+() => drawn.ids.length === 0 || (isReturning && performance.now() - drawnAt > SHOWN_AFTER_MS) || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
+() => !isReturning && (isPressed || !searchPause.isQuiet), () => {
   isReturning = false;
   requestFrame();
 });

@@ -9,16 +9,16 @@ export interface GraphicsPreparation {
 
 /** So that a person gets their turn between two steps. */
 const PAUSE_MS = 30;
-/** Someone who doesn't stop doing things still wants to see the previews. */
+/** Something is drawn all the time on a slow machine, and the previews are still wanted. */
 const MOST_PATIENCE_MS = 1000;
 /** The later steps are only for what is opened sometimes. */
 const MOST_PATIENCE_LATER_MS = 10_000;
 
 /**
- * One step follows the other, each when `isCalm`. A step can't be stopped, so nothing that `mayGoOn` rules out may start.
+ * One step follows the other, each when `isCalm`, and never while somebody `isActive`. A step can't be stopped, so nothing that `mayGoOn` rules out may start.
  * `onEnd` runs also when some steps are left.
  */
-export function createGraphicsPreparation(steps: readonly (() => Promise<unknown>)[], mayGoOn: () => boolean, isCalm: () => boolean, onEnd: () => void): GraphicsPreparation {
+export function createGraphicsPreparation(steps: readonly (() => Promise<unknown>)[], mayGoOn: () => boolean, isCalm: () => boolean, isActive: () => boolean, onEnd: () => void): GraphicsPreparation {
   let isUnderway = false;
   let next = 0;
 
@@ -27,7 +27,7 @@ export function createGraphicsPreparation(steps: readonly (() => Promise<unknown
     isUnderway = true;
     const startedAt = performance.now();
     while (next < steps.length && mayGoOn()) {
-      if (isCalm() || performance.now() - startedAt > (next === 0 ? MOST_PATIENCE_MS : MOST_PATIENCE_LATER_MS)) try {
+      if (!isActive() && (isCalm() || performance.now() - startedAt > (next === 0 ? MOST_PATIENCE_MS : MOST_PATIENCE_LATER_MS))) try {
         await steps[next++]!();
       } catch (error) {
         console.warn("The graphics were not prepared:", error); // It is built when it is needed.
