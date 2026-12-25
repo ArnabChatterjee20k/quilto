@@ -601,15 +601,12 @@ test("before a program closes, removed photos and saved pictures are deleted at 
 /** Three photos, while the first original is being copied until `goOn`. */
 async function chooseWhileCopying(page: Page): Promise<{ goOn: () => Promise<void> }> {
   await beforeKeepingWorker(page, `{
-    const { slice } = Blob.prototype;
+    const { estimate } = StorageManager.prototype;
     const goesOn = new Promise((resolve) => (new BroadcastChannel("go on").onmessage = resolve));
-    Blob.prototype.slice = function (...args) {
-      const part = slice.apply(this, args);
-      if (args[1] === 1) part.arrayBuffer = () => {
-        new BroadcastChannel("copying").postMessage("");
-        return goesOn;
-      };
-      return part;
+    StorageManager.prototype.estimate = async function () { // Asked before each original.
+      new BroadcastChannel("copying").postMessage("");
+      await goesOn;
+      return estimate.call(this);
     };
   }`);
   await page.reload();
