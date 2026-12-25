@@ -209,9 +209,15 @@ const UNNEEDED = "unneeded";
 const FROM_NOTE = "from a note";
 /**
  * Among the pictures, `[TAKEN_IN, id]` says what that collage of the second storage was like when it was copied. When it still is, it only
- * wasn't removed there. Otherwise the person went on with it, and it is copied again.
+ * wasn't removed there. Otherwise the person went on with it, and it is copied again. When not all files could be read, it is `CopiedInPart`.
  */
 const TAKEN_IN = "taken in";
+/** It stays in the second storage, until the `unread` files can be read or the person deletes the copy `into`. */
+interface CopiedInPart {
+  readonly likeness: string;
+  readonly into: string;
+  readonly unread: readonly (readonly ["pictures" | "originals", string])[];
+}
 /** Among the pictures, these are in the place of a collage's id. */
 const MARKS: ReadonlySet<string> = new Set([DELETED, COLLAGE_PICTURE, UNNEEDED, FROM_NOTE, TAKEN_IN]);
 const LISTED_PHOTOS = 4;
@@ -426,7 +432,7 @@ async function takeInSecond(): Promise<void> {
         return "failedCount";
       });
       if (result) counts[result]++;
-      if (result === "leftOutCount" || result === "failedCount") return;
+      if (result === "leftOutCount" || result === "failedCount" || (await copiedInPart(id))) return;
     }
     await removeCollage(id, second);
     await write(["pictures"], (stores) => stores("pictures").delete([TAKEN_IN, id]));
@@ -448,7 +454,15 @@ async function madeAnew(file: Blob): Promise<Blob> {
   return file instanceof File ? new File([bytes], file.name, { type: file.type, lastModified: file.lastModified }) : new Blob([bytes], { type: file.type });
 }
 
-/** The collage comes last. Before that, the next start deletes what is there. Returns what to count it as. Undefined when it was here already. */
+async function copiedInPart(id: string): Promise<CopiedInPart | undefined> {
+  const mark = await stored<string | CopiedInPart | undefined>("pictures", (all) => all.get([TAKEN_IN, id]));
+  return typeof mark === "object" ? mark : undefined;
+}
+
+/**
+ * The collage comes last. Before that, the next start deletes what is there. Returns what to count it as. Undefined when it was here
+ * already. Files that can't be read are left out, and don't keep the others from the person.
+ */
 async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): Promise<"count" | "leftOutCount" | undefined> {
   const filesIn = async (name: "pictures" | "originals") => {
     const keys = await stored<[string, string][]>(name, (files) => files.getAllKeys(ofCollage(id)), second);
@@ -459,24 +473,39 @@ async function takeIn(second: IDBDatabase, id: string, packed: PackedCollage): P
   // An original can come without a change of the collage.
   const likeness = `${packed.changedAt} ${pictures.length} ${originals.length}`;
   if ((await stored<unknown>("pictures", (all) => all.get([TAKEN_IN, id]))) === likeness) return undefined;
+  const before = await copiedInPart(id);
+  if (before?.likeness === likeness) {
+    if (!(await lookAt(before.into))) { // Deleted, so nobody waits for the rest.
+      await write(["pictures"], (stores) => stores("pictures").delete([TAKEN_IN, id]));
+      return undefined;
+    }
+    for (const [name, fileId] of before.unread) if (!(await canRead((await stored<Blob>(name, (files) => files.get([id, fileId]), second))))) return undefined;
+  }
   if (!(await hasRoomFor([...pictures, ...originals].reduce((bytes, [, { size }]) => bytes + size, 0)))) return "leftOutCount";
   const marks = await Promise.all([COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].map(async (mark) => [mark, await stored<unknown>("pictures", (all) => all.get([mark, id]), second)] as [string, unknown]));
   const copy = async (name: "pictures" | "originals", files: typeof pictures) => {
     if (isClosing) throw new Error("Quilto is closing");
-    await keep(name, await Promise.all(files.map(async ([[, fileId], file]) => [[newId, fileId], await madeAnew(file)] as const)));
+    const made = await Promise.all(files.map(async ([[, fileId], file]) => ({ fileId, file: await madeAnew(file).catch(async (error: unknown) => {
+      if (await canRead(file)) throw error; // It isn't because of the file.
+      unread.push([name, fileId]);
+    }) })));
+    const readable = made.flatMap(({ fileId, file }) => (file ? [[[newId, fileId] as IDBValidKey, file] as const] : []));
+    if (readable.length > 0) await keep(name, readable);
   };
+  const unread: CopiedInPart["unread"][number][] = [];
   const { data } = packed;
   const collage = { ...packed, data: data instanceof Blob ? ((await madeAnew(data)) as typeof data) : data };
-  for (const mark of marks) if (mark[1] instanceof Blob) mark[1] = await madeAnew(mark[1]);
+  for (const mark of marks) if (mark[1] instanceof Blob) mark[1] = await madeAnew(mark[1]).catch(() => undefined); // The list shows its first photos then.
   // The one that is here may have been changed as well, so it stays beside this one.
   const newId = (await lookAt(id)) ? crypto.randomUUID() : id;
   const copyAll = async () => {
     try {
       for (let i = 0; i < pictures.length; i += SMALL_COPIES_PER_WRITE) await copy("pictures", pictures.slice(i, i + SMALL_COPIES_PER_WRITE));
       for (const original of originals) await copy("originals", [original]);
+      if (unread.length === pictures.length + originals.length) throw new Error("None of its files can be read now");
       await keep("collages", [[newId, collage]], (stores) => {
         for (const [mark, value] of marks) if (value !== undefined) stores("pictures").put(value, [mark, newId]);
-        stores("pictures").put(likeness, [TAKEN_IN, id]);
+        stores("pictures").put(unread.length > 0 ? ({ likeness, into: newId, unread } satisfies CopiedInPart) : likeness, [TAKEN_IN, id]);
       });
     } catch (error) {
       await removeCollage(newId).catch(noteProblem);

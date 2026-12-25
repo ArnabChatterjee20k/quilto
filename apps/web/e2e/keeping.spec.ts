@@ -2182,6 +2182,78 @@ test.describe("storage that doesn't answer at all", () => {
     await expect(note(page)).not.toContainText("answers again"); // Nothing is there any more.
   });
 
+  test("after Back, the page goes on in the second one", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
+    await page.reload();
+    await openHanging(page);
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText("goes into a second one", { timeout: 15_000 });
+    await kept(page, 2000);
+    await page.locator("#choose-photos").setInputFiles(await photos(page, 3, "more"));
+    await expectPhotos(page, 5);
+    await page.evaluate(() => {
+      Object.assign(window, { isSamePage: true });
+      dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    });
+    await kept(page, 2000);
+    expect(await page.evaluate(() => "isSamePage" in window)).toBe(true);
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,5,5"]);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["2,8,8", "0,0,0"]);
+  });
+
+  for (const then of ["is taken in once it can be", "goes when the person deletes what could be read"]) test(`a photo in the second one that can't be read doesn't keep its collage out of reach, and ${then}`, async ({ page }) => {
+    await openHanging(page);
+    const others = await photos(page, 4, "other");
+    others[1] = { ...others[1]!, buffer: Buffer.concat([others[1]!.buffer, Buffer.alloc(100_003)]) }; // To know it again.
+    await choose(page, others);
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    const openWith = async (isUnreadable: boolean) => {
+      await page.unroute(/keeping-worker/);
+      if (isUnreadable) await beforeKeepingWorker(page, `{
+        const { arrayBuffer, slice } = Blob.prototype;
+        const parts = new WeakSet();
+        const isGone = (file) => parts.has(file) || file.size === ${others[1]!.buffer.length};
+        Blob.prototype.slice = function (...range) {
+          const part = slice.apply(this, range);
+          if (isGone(this)) parts.add(part);
+          return part;
+        };
+        Blob.prototype.arrayBuffer = function () {
+          return isGone(this) ? Promise.reject(new DOMException("", "NotReadableError")) : arrayBuffer.call(this);
+        };
+      }`);
+      await page.reload();
+    };
+    await openWith(true);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(["2,7,6", "1,4,4"]); // Nothing goes that wasn't copied.
+    await openWith(true);
+    await expectPhotos(page, 3);
+    await page.waitForTimeout(3000);
+    expect(await inBoth(page)).toEqual(["2,7,6", "1,4,4"]); // Not once more.
+    await page.locator("#new-collage").click();
+    const copy = page.locator("#kept-collages li").filter({ hasText: "4 photos" });
+    if (then.startsWith("goes")) {
+      await copy.getByRole("button", { name: /^Delete/ }).click();
+      await expect.poll(() => inBoth(page), { timeout: 25_000 }).toEqual(["1,3,3", "1,4,4"]);
+      await openWith(true);
+      await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["1,3,3", "0,0,0"]);
+      return;
+    }
+    await copy.getByRole("button").first().click();
+    await expectPhotos(page, 4);
+    await expect(note(page)).toContainText("Of 1 photo only a small copy is here. Add the photo again to have it whole.");
+    await expect(note(page)).toContainText(others[1]!.name);
+
+    await openWith(false);
+    await expect.poll(() => inBoth(page), { timeout: 15_000 }).toEqual(["3,11,10", "0,0,0"]);
+  });
+
   test("new work is also kept when the first one opens but can't be read, as in WebKit", async ({ page }) => {
     test.slow();
     await page.addInitScript(() => {
