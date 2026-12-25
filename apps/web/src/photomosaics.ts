@@ -3,7 +3,7 @@ import type { CanvasSize, FaceBox, Photo, PhotoCrop, PhotomosaicGrid, Photomosai
 import { collageFrom, photomosaicIn, turnedSize } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { AlikePhotos } from "./alike-photos.ts";
-import { readable } from "./kept-originals.ts";
+import { whenReadable } from "./kept-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import type { PhotomosaicAnswer, PhotomosaicRequest, ShownPart } from "./photomosaic-worker.ts";
 import { loadedFileCount } from "./text-fonts.ts";
@@ -249,7 +249,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       knew: (same ?? former)?.knew ?? knownNow(photoIds, formedId), cells: same?.cells ?? new Int32Array(),
     };
     const asked = worker;
-    void readable(request.formed.file).then((file) => asked.postMessage({ ...request, formed: { ...request.formed, file } } satisfies PhotomosaicRequest));
+    whenReadable(request.formed.file, (file) => asked.postMessage({ ...request, formed: { ...request.formed, file } } satisfies PhotomosaicRequest));
   }
 
   function startWorker(): Worker {
