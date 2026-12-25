@@ -4,7 +4,9 @@
  */
 export const ADJUSTING = `
 flat in vec4 adjustment; // warmth, how much light brightness gives, contrast and saturation
-flat in float fade; // Below 0 when nothing about this photo changes.
+flat in vec4 fadeAndMore; // fade, highlights, shadows and tint. Fade is below 0 when nothing about this photo changes.
+flat in vec4 toning; // the colors added to what is dark and to what is light
+flat in float deepBlues;
 uniform vec2 elementPx;
 uniform vec3 viewPx;
 
@@ -18,18 +20,21 @@ float roundingAt(ivec2 place) {
 
 /** Takes and gives a premultiplied color. */
 vec4 adjusted(vec4 photo) {
-  if (photo.a == 0.0 || chunk < 0 || fade < 0.0) return photo;
+  if (photo.a == 0.0 || chunk < 0 || fadeAndMore.x < 0.0) return photo;
+  float fade = fadeAndMore.x;
   vec3 color = min(photo.rgb / photo.a, 1.0);
   color = mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)), vec3(greaterThan(color, vec3(0.04045))));
   vec3 cones = pow(max(mat3(
     0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * color, 0.0), vec3(1.0 / 3.0));
   float lightness = dot(cones, vec3(0.2104542553, 0.793617785, -0.0040720468));
   vec2 ab = vec2(dot(cones, vec3(1.9779984951, -2.428592205, 0.4505937099)), dot(cones, vec3(0.0259040371, 0.7827717662, -0.808675766)))
-    + vec2(0.018, 0.055) * adjustment.x * lightness;
+    + (vec2(0.018, 0.055) * adjustment.x + vec2(0.045, -0.015) * fadeAndMore.w) * lightness;
 
   float lift = adjustment.y;
-  float light = lightness * lift / (1.0 + (lift - 1.0) * lightness);
+  float base = lightness * (1.0 + 1.6 * deepBlues * min(0.0, ab.y));
+  float light = base * lift / (1.0 + (lift - 1.0) * base);
   light += adjustment.z * 1.6 * light * (1.0 - light) * (light - 0.55);
+  light += light * light * (1.0 - light) * (3.0 * fadeAndMore.z * (1.0 - light) * (1.0 - light) + 0.8 * fadeAndMore.y * light);
   ab *= lightness > 0.0001 ? light / lightness : 1.0;
   float chroma = length(ab), saturation = adjustment.w;
   if (saturation < 0.0) ab *= 1.0 + saturation;
@@ -38,6 +43,8 @@ vec4 adjusted(vec4 photo) {
     ab *= 1.0 + 0.9 * saturation * (1.0 - 0.6 * likeSkin) * max(0.0, 1.0 - chroma / 0.32);
   }
   ab *= 1.0 - 0.25 * fade;
+  float skin = max(0.0, dot(ab, vec2(0.574, 0.819)) - abs(dot(ab, vec2(-0.819, 0.574))));
+  ab += (toning.xy * (1.0 - light) + toning.zw * light) * light * min(1.0, 4.0 * light) * (1.0 - light) * (1.0 - 0.85 * min(1.0, 18.0 * skin / max(light, 0.0001)));
   if (fade > 0.0) {
     float added = 0.008 * fade * fade * fade;
     float lit = pow(light * light * light * (1.0 - added) + added, 1.0 / 3.0);
