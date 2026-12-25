@@ -59,6 +59,13 @@ const DOUBLE_TAP_REACH = 40;
 const TAP_REACH = 10;
 /** Or up to the pixels of the original, if that is less. */
 const DOUBLE_TAP_FACTOR = 3;
+/** By a key or a button. */
+const ZOOM_STEP = 1.5;
+/** So much of the area a key moves the photo. */
+const MOVE_STEP = 0.2;
+/** In `localStorage`: how often people were told that they can pinch. */
+const TOLD_TO_PINCH = "quilto-told-to-pinch";
+const TOLD_OFTEN_ENOUGH = 3;
 /** While the zoom changes, the original isn't read more often. */
 const READ_EVERY_MS = 120;
 
@@ -66,6 +73,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
   const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const [section, area, title] = [element("photo-look"), element("look-photos"), element("look-title")];
   const [beforeButton, afterButton, tickButton] = ["look-before", "look-after", "look-tick"].map((id) => element<HTMLButtonElement>(id)) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+  const [zoomOutButton, zoomInButton] = [element<HTMLButtonElement>("look-zoom-out"), element<HTMLButtonElement>("look-zoom-in")];
   const slots = [...area.querySelectorAll<HTMLElement>(".slot")].map((slot): Slot => {
     const [small, large] = [...slot.children] as [HTMLCanvasElement, HTMLCanvasElement];
     return { element: slot, small, large, photoId: undefined, part: undefined, original: undefined, asked: undefined, isUnreadable: false, at: 0 };
@@ -84,6 +92,8 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
   /** A tap that a second one can follow. */
   let tapped: { readonly at: number; readonly x: number; readonly y: number } | undefined;
   let reading: ReturnType<typeof setTimeout> | undefined;
+  /** Until the first touch. */
+  let mayTellToPinch = false;
 
   function transfer(canvas: HTMLCanvasElement, bitmap: ImageBitmap | null): void {
     if (bitmap) [canvas.width, canvas.height] = [bitmap.width, bitmap.height]; // Its size on the page comes from these.
@@ -130,7 +140,30 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     }
     const inSight = slotInSight();
     const canZoom = inSight !== undefined && largestFactor(sizeOf(inSight), room) > 1;
-    area.dataset.zoom = zoomNow() > 1 ? "in" : canZoom ? "can" : "";
+    area.dataset.zoomed = zoomNow() > 1 ? "in" : canZoom ? "can" : "";
+    const focused = document.activeElement;
+    zoomOutButton.disabled = zoomNow() <= 1;
+    zoomInButton.disabled = !inSight || zoomNow() >= largestFactor(sizeOf(inSight), room);
+    if ((focused === zoomOutButton && zoomOutButton.disabled) || (focused === zoomInButton && zoomInButton.disabled)) section.focus({ preventScroll: true }); // The keys go on.
+    if (canZoom && inSight.part) tellToPinch();
+  }
+
+  /** Not where `localStorage` is closed to the page, or it would come every time. */
+  function tellToPinch(): void {
+    if (!mayTellToPinch) return;
+    mayTellToPinch = false;
+    try {
+      const times = Number(localStorage.getItem(TOLD_TO_PINCH));
+      if (times >= TOLD_OFTEN_ENOUGH) return;
+      localStorage.setItem(TOLD_TO_PINCH, `${times + 1}`);
+      element("look-hint").hidden = false;
+    } catch {}
+  }
+
+  const middleOfArea = () => ({ x: area.clientWidth / 2, y: area.clientHeight / 2 });
+
+  function zoomStep(isIn: boolean): void {
+    zoomTo(zoomNow() * (isIn ? ZOOM_STEP : 1 / ZOOM_STEP), middleOfArea());
   }
 
   /** Of the photo in sight, which can have too few pixels for all of it. */
@@ -262,6 +295,8 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
 
   // Two fingers are no swipe, wherever the second one is.
   section.addEventListener("pointerdown", ({ isPrimary }) => {
+    mayTellToPinch = false;
+    element("look-hint").hidden = true;
     if (!isPrimary) letGo();
   });
   area.addEventListener("pointerdown", (event) => {
@@ -315,15 +350,21 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
   section.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const { key } = event;
+    const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key] as [number, number] | undefined;
     if (key === " " && event.repeat) return event.preventDefault(); // Holding it would tick and untick in turn.
-    if (key === "ArrowLeft" || key === "ArrowUp") go(-1);
+    if (way && event.shiftKey) {
+      const { x, y } = middleOfArea();
+      if (zoomNow() > 1) zoomTo(zoomNow(), { x, y }, { x: x - way[0] * MOVE_STEP * area.clientWidth, y: y - way[1] * MOVE_STEP * area.clientHeight });
+    } else if (key === "ArrowLeft" || key === "ArrowUp") go(-1);
     else if (key === "ArrowRight" || key === "ArrowDown") go(1);
-    else if (key === "+" || key === "=" || key === "-") zoomTo(zoomNow() * (key === "-" ? 1 / 1.5 : 1.5), { x: area.clientWidth / 2, y: area.clientHeight / 2 });
+    else if (key === "+" || key === "=" || key === "-") zoomStep(key !== "-");
     else if (key === "Delete" || key === "Backspace") photos.remove();
     else if (key === " " && !(event.target instanceof HTMLButtonElement)) photos.tick(); // A button is pressed by it.
     else return;
     event.preventDefault();
   });
+  zoomOutButton.addEventListener("click", () => zoomStep(false));
+  zoomInButton.addEventListener("click", () => zoomStep(true));
   beforeButton.addEventListener("click", () => go(-1));
   afterButton.addEventListener("click", () => go(1));
   tickButton.addEventListener("click", photos.tick);
@@ -352,6 +393,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
     show(photoId, before, after, text, isTicked) {
       const isOpening = !isOpen;
       isOpen = true;
+      if (isOpening) mayTellToPinch = matchMedia("(hover: none)").matches;
       section.hidden = false;
       document.body.dataset.photoLook = "";
       title.textContent = text;
@@ -387,6 +429,7 @@ export function createPhotoLook(photos: LookedAtPhotos): PhotoLook {
       pointers.clear();
       tapped = undefined;
       zoom = WHOLE;
+      element("look-hint").hidden = true;
       stopWorker();
       slots.forEach(empty);
       section.hidden = true;

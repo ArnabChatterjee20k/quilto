@@ -669,6 +669,7 @@ test("a photo shown large is zoomed and moved, sharp, and the next one shows the
   const area = (await page.locator("#look-photos").boundingBox())!;
   const whole = await now();
   expect(whole.sharpness).toBeCloseTo(1, 1);
+  expect(area.height).toBeGreaterThan(600); // The zoom buttons take nothing from it.
 
   // The point under the pointer stays there.
   const at = { x: area.x + area.width * 0.6, y: area.y + area.height * 0.4 };
@@ -702,6 +703,37 @@ test("a photo shown large is zoomed and moved, sharp, and the next one shows the
   await expect.poll(async () => (await now()).width).toBeCloseTo(4500, 0);
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
   await page.keyboard.up("Control");
+  await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
+
+  // All of it by keyboard: Shift and the arrow keys move it, and the plain ones go on.
+  const out = page.locator("#look-zoom-out");
+  await expect(out).toBeDisabled();
+  await page.keyboard.press("Shift+ArrowRight"); // All of it shows, so nothing moves.
+  await expect(title).toContainText("2 of 3");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("+");
+  const middle = await now();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowDown");
+  const aside = await now();
+  expect(aside.x - middle.x).toBeCloseTo(-area.width * 0.2, -1);
+  expect(aside.y - middle.y).toBeCloseTo(-area.height * 0.2, -1);
+  await page.keyboard.press("ArrowLeft");
+  await expect(title).toContainText("1 of 3");
+  expect((await now()).x).toBe(aside.x);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("-");
+
+  // The buttons, with the mouse and with the keyboard, which keeps the keys when one is of no more use.
+  const closer = page.locator("#look-zoom-in");
+  await closer.click();
+  expect((await now()).width).toBeCloseTo(whole.width * 1.5, 0);
+  await page.locator("#look-zoom-out").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#look-zoom-out")).toBeDisabled();
+  await expect(page.getByRole("dialog")).toBeFocused();
+  for (let i = 0; i < 6; i++) if (await closer.isEnabled()) await closer.click();
+  await expect(closer).toBeDisabled();
+  expect((await now()).width).toBeCloseTo(4500, 0);
+  for (let i = 0; i < 6; i++) await page.keyboard.press("-");
   await expect.poll(async () => (await now()).width).toBeCloseTo(whole.width, 0);
 
   // The list starts anew.
@@ -1278,3 +1310,27 @@ async function colorAt(page: Page, index: number): Promise<string | undefined> {
 }
 
 const collageShown = async (page: Page) => (await page.locator("#stage").screenshot()).toString("base64");
+
+test.describe("on a phone without a mouse", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
+  test("the first few times, a line says that fingers can zoom, until the first touch", async ({ page }) => {
+    const [large] = await generatePhotos(page, [{ name: "large.jpg", width: 3000, height: 2000, color: "#2050d0" }]);
+    await page.locator("#choose-photos").setInputFiles(large!);
+    await expect(status(page)).toHaveText("Added 1 photo");
+    await page.getByRole("button", { name: "All photos" }).tap();
+    const { x, y, width } = (await list(page).boundingBox())!;
+    const cell = (width - 44) / 3;
+    const hint = page.locator("#look-hint");
+    for (let time = 1; time <= 4; time++) {
+      await page.touchscreen.tap(x + 12 + cell - 19, y + 8 + (cell * 0.85 + cell * 2 / 3) / 2 - 19);
+      await expect(page.locator("#look-photos [data-photo=large]")).toHaveCount(1);
+      await expect(page.locator("#look-zoom")).toBeHidden();
+      if (time < 4) await expect(hint).toBeVisible();
+      else await expect(hint).toBeHidden();
+      await page.touchscreen.tap(200, 300);
+      await expect(hint).toBeHidden();
+      await page.getByRole("button", { name: "Back to all photos" }).tap();
+      await expect(page.getByRole("dialog")).toBeHidden();
+    }
+  });
+});
