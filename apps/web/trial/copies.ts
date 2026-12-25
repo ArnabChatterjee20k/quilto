@@ -97,6 +97,18 @@ const ways: Record<string, (page: Page) => Promise<void>> = {
   },
 };
 
+/** Opens the collage that is left, and saves its picture. */
+async function look(page: Page): Promise<{ result: string; start: string }> {
+    await wait(3000);
+    const count = await rows(page).count();
+    if ((await page.locator("#photo-count").textContent()) !== "3 photos" && count > 0) await rows(page).first().getByRole("button").first().click();
+    await shows(page, 3).catch(() => {});
+    await wait(1500);
+    const start = `${await page.locator("#photo-count").textContent()}, note "${(await page.locator("#kept-note-text").textContent())?.trim()}", ${count} others`;
+    const result = (await page.locator("#photo-count").textContent()) === "3 photos" ? await save(page) : `NOT OPENED: ${await page.locator("#status").textContent()}`;
+  return { result, start };
+}
+
 const tally: Record<string, Record<string, number>> = {};
 for (let session = 1; session <= Number(process.argv[2]); session++) for (const [name, make] of Object.entries(ways).filter(([name]) => name.includes(process.argv[3] ?? ""))) {
   const folder = await mkdtemp(join(tmpdir(), "copies-"));
@@ -110,25 +122,23 @@ for (let session = 1; session <= Number(process.argv[2]); session++) for (const 
     void page.waitForFunction(() => document.querySelector("#keeping")?.textContent === "Kept on this device", undefined, { timeout: 60_000 }).then(() => ids(page)).then((all) => first.push(...all)).catch(() => {});
     await make(page);
     const left = `first ${first}, left ${await ids(page)}`;
+    await page.reload();
+    const before = await look(page);
     await context.close();
     await wait(1000);
     context = await webkit.launchPersistentContext(folder, { viewport: { width: 1280, height: 800 }, acceptDownloads: true });
     page = context.pages()[0] ?? (await context.newPage());
     await page.goto(address);
-    await wait(3000);
-    const count = await rows(page).count();
-    if ((await page.locator("#photo-count").textContent()) !== "3 photos" && count > 0) await rows(page).first().getByRole("button").first().click();
-    await shows(page, 3).catch(() => {});
-    await wait(1500);
-    const start = `${await page.locator("#photo-count").textContent()}, note "${(await page.locator("#kept-note-text").textContent())?.trim()}", ${count} others, ${left}`;
-    result = (await page.locator("#photo-count").textContent()) === "3 photos" ? await save(page) : `NOT OPENED: ${await page.locator("#status").textContent()}`;
+    const after = await look(page);
+    result = `before a restart ${before.result}, after ${after.result}`;
+    const start = `${before.start} | ${after.start}, ${left}`;
     console.log(`${session} ${name}: ${result} (${start})`);
     await context.close();
   } catch (error) {
     result = "trial failed";
     console.log(`${session} ${name}: TRIAL FAILED ${String(error).slice(0, 400)}`);
   }
-  const short = result.split(":")[0]!;
+  const short = result.replace(/: [^,]*/g, "");
   (tally[name] ??= {})[short] = (tally[name]![short] ?? 0) + 1;
   await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});
 }
