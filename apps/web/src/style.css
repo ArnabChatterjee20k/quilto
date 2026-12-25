@@ -509,6 +509,11 @@ button.kept-collage:hover {
   background: var(--tile);
 }
 
+/* As high as one that is there. */
+#kept-collages .coming {
+  height: 80px;
+}
+
 .kept-collage > :last-child {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -801,6 +806,19 @@ button.kept-collage:hover {
   gap: 8px;
 }
 
+/* They can appear under a finger that taps twice. What is around them takes the second tap. */
+#ticked-actions button,
+#removed button {
+  animation: not-yet 0.4s;
+}
+
+@keyframes not-yet {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+
 #keep-ticked small {
   color: var(--soft);
   font-size: 13px;
@@ -1026,6 +1044,24 @@ button.kept-collage:hover {
 
 #covered-by-apps[data-shown] {
   opacity: 1;
+}
+
+#covered-by-apps span {
+  position: absolute;
+  bottom: calc(100% + var(--covered) / 2);
+  left: 50%;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: rgb(22 22 23 / 0.75);
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  transform: translate(-50%, 50%);
+}
+
+#covered-by-apps span + span {
+  bottom: calc(var(--covered) / -2);
 }
 
 .ring {
@@ -2039,6 +2075,20 @@ ui-slider,
   align-items: center;
 }
 
+.typed-slider .row > :first-child {
+  margin-right: auto;
+}
+
+/* As high as a finger needs, without making the row higher. */
+.typed-slider .unit {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -4px -12px -4px 0;
+  padding: 0 8px;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+
 #size-sides input,
 .typed-slider input {
   width: 84px;
@@ -2713,7 +2763,7 @@ body[data-keyboard] {
     padding: 0 12px;
   }
 
-  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round, #everybody-note):not([hidden]))) #presets {
+  body:is([data-all-photos], :has(:is(#saving, #saving-result, #photo-round, #everybody-note:not([data-beside-presets])):not([hidden]))) #presets {
     display: none;
   }
 
@@ -2736,8 +2786,15 @@ body[data-keyboard] {
   }
 }
 
-/* There, the rest scrolls below Shuffle. */
+/* There, the rest scrolls below Shuffle, and the header has more room than there is beside the zoom buttons. */
 @media (480px <= width < 552px) and (height <= 520px) {
+  #collage-facts {
+    position: static;
+    max-width: none;
+    margin: -2px 0; /* The header stays as high as it is. */
+    background: none;
+  }
+
   #shuffle {
     position: sticky;
     right: 4px;
@@ -3028,7 +3085,7 @@ body[data-keyboard] {
 }
 
 /* Beside the settings of a phone held sideways. All buttons in one line. */
-@container (width < 340px) and (height < 400px) {
+@container (width < 380px) and (height < 400px) {
   #everybody-note {
     column-gap: 0;
   }

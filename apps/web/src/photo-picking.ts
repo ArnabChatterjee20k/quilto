@@ -312,11 +312,15 @@ export function createPhotoPicking(
     shown.onRemoved(photoIds);
   }
 
-  // Undo can take the photo away, and the buttons are only hidden in the next frame.
-  toolbar.addEventListener("click", (event) => {
-    if (picked !== undefined && editing.choices.photoIds.includes(picked)) return;
-    event.stopPropagation();
+  /** Undo can take the photo away, and only the next frame lets go of it. */
+  function letGoIfGone(): boolean {
+    if (picked === undefined || editing.choices.photoIds.includes(picked)) return false;
     show(undefined);
+    return true;
+  }
+  toolbar.addEventListener("click", (event) => {
+    if (picked !== undefined && !letGoIfGone()) return;
+    event.stopPropagation();
     canvas.focus({ preventScroll: true });
   }, { capture: true });
   swapButton.addEventListener("click", () => {
@@ -424,7 +428,7 @@ export function createPhotoPicking(
   });
 
   canvas.addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || isCarrying) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || isCarrying || letGoIfGone()) return;
     const direction = DIRECTIONS[event.key];
     if (cropping.photoId) {
       if (event.key === "Enter") finishCropping();
@@ -450,7 +454,7 @@ export function createPhotoPicking(
   addEventListener("keydown", (event) => {
     if (!cropping.photoId || isCarrying || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (!/^[+=-]$/.test(event.key) || (event.target as HTMLElement).closest("textarea, input:not([type=range], [type=radio])")) return;
-    if (pressToCrop(event.key)) event.preventDefault();
+    if (!letGoIfGone() && pressToCrop(event.key)) event.preventDefault();
   });
 
   /** Arrow keys move the photo in Freeform, so Enter goes on to another one. */

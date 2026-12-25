@@ -630,12 +630,12 @@ const leave = createLeaving({
 }, announce);
 // Its tab may be closed next. While somebody edits, no time goes into this picture.
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && !isLeaving && void keepPictureOfCollage());
-const showCollages = createCollageList({
+const collageList = createCollageList({
   open: (id) => void leave(() => goTo(id)),
   delete: (collage) => keeping.deleteOther(collage),
   bringBack: (id) => keeping.bringBackOther(id),
 }, announce);
-const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, showCollages, (state) => {
+const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state);
   showKeptWithoutGraphics();
   askBeforeLosing();
@@ -656,6 +656,7 @@ async function bringBack(): Promise<void> {
   });
   clearTimeout(timer);
   element("opening").hidden = true;
+  if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
   try {
     showOpened(opened);
@@ -904,7 +905,7 @@ function afterStep(text: string): void {
 function keepFocus(change: () => void): void {
   const focused = document.activeElement;
   change();
-  if (focused instanceof HTMLElement && focused !== document.body && (focused.closest("[hidden]") || focused.matches(":disabled")))
+  if (focused instanceof HTMLElement && focused !== document.body && ((focused.isConnected && !focused.checkVisibility()) || focused.matches(":disabled")))
     (canvas.hidden ? document.querySelector<HTMLElement>("#empty button")! : canvas.inert ? element(allPhotos.isLooking ? "photo-look" : "photo-list") : canvas).focus({ preventScroll: true });
 }
 
@@ -1008,7 +1009,7 @@ function captionsNow() {
   const { captions } = editing.choices;
   return {
     captions: drawn.ids.map((id) => captions[id]?.words), captionSides: drawn.ids.map((id) => captions[id]?.side), captionFont: captionFont(textsOf(shownChoices())),
-    faces: drawn.ids.map((id, index) => (captions[id] ? [...facesAt(index), ...facesAt(index, EYES_TO_MOUTH)] : undefined)),
+    faces: drawn.ids.map((id, index) => (captions[id] ? [WHOLE_FACE, HEAD, EYES_TO_MOUTH].flatMap((part) => facesAt(index, part)) : undefined)),
   };
 }
 
@@ -1115,8 +1116,8 @@ function tileArea(index: number): Area {
 
 const facesOnCollage = (): Area[] => drawn.ids.flatMap((_, index) => facesAt(index));
 
-/** In a box around a face. */
-const [WHOLE_FACE, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
+/** In a box around a face. Hair and ears are outside. */
+const [WHOLE_FACE, HEAD, EYES_TO_MOUTH] = [{ x: 0, y: 0, width: 1, height: 1 }, { x: -0.15, y: -0.3, width: 1.3, height: 1.3 }, { x: 0.1, y: 0.3, width: 0.8, height: 0.6 }];
 
 /** Where found faces of the photo at this index can be seen, or this part of them, in canvas pixels. */
 function facesAt(index: number, part = WHOLE_FACE): Area[] {
