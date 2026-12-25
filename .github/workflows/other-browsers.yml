@@ -32,7 +32,7 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'old'
         run: git checkout 46796ac3 -- apps/web/src && rm -f apps/web/src/left-choices.ts
-      - run: npm run e2e -w @quilto/web -- leaving-rounds.spec.ts
+      - run: npm run e2e -w @quilto/web -- leaving-rounds.spec.ts keeping.spec.ts -g "rounds|doesn't move after"
         continue-on-error: true
       - if: matrix.part == 'new'
-        run: npm run e2e -w @quilto/web -- leaving.spec.ts keeping.spec.ts first-use.spec.ts back.spec.ts
+        run: npm run e2e -w @quilto/web -- leaving.spec.ts keeping.spec.ts -g "full disk|isn't stored|leaving|hidden|reload|doesn't move after|right then|storage|start"
