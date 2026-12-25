@@ -1228,6 +1228,25 @@ test("on a very wide canvas, details that grow onto the photos get a box, and lo
   await expect(behind("Outline")).toBeChecked();
 });
 
+test("Nothing behind a new text on the photos stays when somebody types on", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira turns 40");
+  await addText(page, "Saturday 14 March");
+  await addText(page, "With Lena");
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await expect(behind("Box")).toBeChecked();
+  await behind("Nothing").click();
+  await page.locator("#text-words").press("End");
+  await page.keyboard.type(" and Jonas\nand all");
+  await nextFrame(page);
+  await expect(page.locator("#text-words")).toHaveValue("With Lena and Jonas\nand all");
+  await expect(behind("Nothing")).toBeChecked();
+  await page.locator("#text-size").getByRole("slider").focus();
+  await page.keyboard.press("ArrowRight");
+  await nextFrame(page);
+  await expect(behind("Nothing")).toBeChecked();
+});
+
 test("details below the photos can still be read after a change to a very wide canvas, and Size says how large they are", async ({ page }) => {
   await startTitle(page);
   await page.keyboard.type("Mira turns 40");

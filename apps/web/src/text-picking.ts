@@ -1,4 +1,4 @@
-import { addSticker, addText, changeSticker, changeText, isSame, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
+import { addSticker, addText, changeSticker, changeText, stickerDrawings, stickerLimits, stickerSides, textLimits } from "@quilto/engine";
 import type { Arrangement, CanvasSize, CollageSticker, CollageText, Point, SnapGuide, StickerDrawingId, TitleRoom, View } from "@quilto/engine";
 import { colorOf } from "./background-choices.ts";
 import type { Editing } from "./editing.ts";
@@ -245,7 +245,10 @@ export function createTextPicking(
     const before = storedText(textId);
     change(label, changes, textId);
     const after = storedText(textId);
-    if (before && after && before !== after) asUnmovedAs(before, after);
+    if (!before || !after || before === after) return;
+    asUnmovedAs(before, after);
+    // From then on its look is the person's. Typing and a new size or font say all about the text.
+    if (("color" in changes || "backing" in changes) && !("words" in changes) && unmovedText(after)) noteUnmoved(after, undefined);
   }
 
   function changePickedSticker(label: string, changes: Partial<Omit<CollageSticker, "id">>): void {
@@ -488,8 +491,7 @@ export function createTextPicking(
     const { x, y, color, backing } = stored;
     const here = onCanvas(before, { ...text, x, y, color, backing }, canvas); // It can have moved since `before`.
     const { lookFrom } = known;
-    const isGivenLook = lookFrom && [true, false].some((isBeside) => isSame(lookWhereItLands(lookFrom, isBeside, editing.choices.background), { color, backing }));
-    const withLook = (one: CollageText) => (isGivenLook ? { ...one, ...lookAt(one, lookFrom) } : one); // It can have grown onto the photos.
+    const withLook = (one: CollageText) => (lookFrom ? { ...one, ...lookAt(one, lookFrom) } : one); // It can have grown onto the photos.
     if (isFree(here)) return withLook(here);
     const taken = { ...takenAreas, texts: others, faces: [...takenAreas.faces, ...editing.choices.stickers.map((sticker) => areaIn(stickerFrame(sticker, canvas)))] };
     const narrow = textFrame(here, canvas).width;
