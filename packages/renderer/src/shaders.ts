@@ -47,11 +47,11 @@ flat out vec2 shadowPx; // deviation and distance; a deviation below 0 draws the
 layout(location = 8) in vec4 adjustmentOfPhoto;
 layout(location = 9) in vec4 fadeAndMoreOfPhoto;
 layout(location = 12) in vec4 toningOfPhoto; // tint and warmth of what is dark, and of what is light
-layout(location = 13) in float deepBluesOfPhoto;
+layout(location = 13) in vec3 deepBluesVignetteGrainOfPhoto;
 flat out vec4 adjustment;
 flat out vec4 fadeAndMore;
 flat out vec4 toning;
-flat out float deepBlues;
+flat out vec3 deepBluesVignetteGrain;
 #endif
 #ifdef TINTED
 layout(location = 10) in vec3 multiplyOfTile;
@@ -151,8 +151,8 @@ void main() {
   adjustment = vec4(adjustmentOfPhoto.x, pow(1.7, adjustmentOfPhoto.y), adjustmentOfPhoto.zw);
   fadeAndMore = fadeAndMoreOfPhoto;
   toning = toningOfPhoto.yyww * vec4(0.12, 0.37, 0.12, 0.37) + toningOfPhoto.xxzz * vec4(0.3, -0.1, 0.3, -0.1);
-  deepBlues = deepBluesOfPhoto;
-  if (adjustmentOfPhoto == vec4(0) && fadeAndMore == vec4(0) && toningOfPhoto == vec4(0) && deepBlues == 0.0) fadeAndMore.x = -1.0;
+  deepBluesVignetteGrain = deepBluesVignetteGrainOfPhoto;
+  if (adjustmentOfPhoto == vec4(0) && fadeAndMore == vec4(0) && toningOfPhoto == vec4(0) && deepBluesVignetteGrain == vec3(0)) fadeAndMore.x = -1.0;
 #endif
   layer = chunkAndLayer.y;
 #ifdef TINTED
@@ -251,7 +251,8 @@ vec4 photoColor() {
   }
   return copyStrength == 1.0 ? copyColor : mix(thumbnailColor(), copyColor, copyStrength);
 }
-${isAdjusted ? ADJUSTING : ""}
+${isAdjusted ? `${ADJUSTING}
+uniform vec4 tileInWhole; // While a photo is shown beyond its tile: that tile's middle from the photo's, and half its size.` : ""}
 #ifdef TINTED
 flat in vec3 multiplyBy;
 flat in vec3 screenWith;
@@ -378,7 +379,10 @@ void main() {
   if (showsPhoto) photo = tinted(photo);
 #endif
 #ifdef ADJUSTED
-  if (showsPhoto) photo = adjusted(photo);
+  if (showsPhoto) {
+    vec4 area = tileInWhole.z > 0.0 ? tileInWhole : photoAreaPx;
+    photo = adjusted(photo, (tilePointPx - area.xy) / max(area.zw, 1e-6));
+  }
 #endif
 #ifdef STYLED
   if (hasFrame) photo = framedColor(photo, outsidePx, outsidePhotoPx);

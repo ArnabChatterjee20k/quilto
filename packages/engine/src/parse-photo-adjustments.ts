@@ -16,7 +16,7 @@ export function parsePhotoAdjustments(value: unknown): PhotoAdjustments | undefi
       continue;
     }
     if (typeof from !== "number" || Number.isNaN(from)) continue;
-    parsed[name] = Math.max(name === "fade" || name === "strength" ? limits.minFade : limits.min, Math.min(limits.max, from)) || 0; // Never -0.
+    parsed[name] = Math.max(["fade", "vignette", "grain", "strength"].includes(name) ? limits.minOfThoseWithoutLess : limits.min, Math.min(limits.max, from)) || 0; // Never -0.
   }
   return parsed;
 }

@@ -1,5 +1,5 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, stripUnder,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, frameMaterial, grainLevels, outlineOf, photoArea, photoInTile, photoShadow, speckSize, stackLevels, stripUnder,
   type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundDrawing, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
@@ -175,7 +175,7 @@ const FLOATS_PER_CROP = 16;
 /** Where the photo is in its tile, its shadow and the radius of its corners. */
 const FLOATS_PER_STYLING = 7;
 /** Those of `AdjustmentAmounts`. */
-const FLOATS_PER_ADJUSTMENT = 13;
+const FLOATS_PER_ADJUSTMENT = 15;
 /** Multiplied by 1, and nothing added. */
 const NO_TINT = [1, 1, 1, 0, 0, 0];
 const SHARPER_UNIT = MAX_CHUNKS;
@@ -551,6 +551,19 @@ export function createRenderer(
     return levelToDraw === undefined ? whole?.index : undefined;
   }
 
+  /** Where the photo in the tile of `whole` is, from the middle of that whole photo and along its sides, in device pixels: a vignette stays there. */
+  function tileInWhole(scale: number): readonly [number, number, number, number] {
+    const { index, placement } = whole!;
+    const [x, y, width, height] = placements.subarray(index * 4, index * 4 + 4) as unknown as [number, number, number, number];
+    const area = photoArea(width, height, cornerRadius, photoStyle.frame, outline, stripUnder(collage!, index));
+    const angle = ((angles?.[index] ?? 0) * Math.PI) / 180, [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    const [right, down] = [x + width / 2 - placement[0] - placement[2] / 2, y + height / 2 - placement[1] - placement[3] / 2];
+    return [
+      (right * cos + down * sin + area.x + area.width / 2 - width / 2) * scale, (down * cos - right * sin + area.y + area.height / 2 - height / 2) * scale,
+      (area.width / 2) * scale, (area.height / 2) * scale,
+    ];
+  }
+
   function uploadInstances({ placementBuffer, cropBuffer, stylingBuffer, adjustmentBuffer, tintBuffer }: Resources, instances: readonly Instance[]): void {
     const { shadow, frame } = photoStyle;
     const tiles = new Float32Array(instances.length * 4);
@@ -648,12 +661,14 @@ export function createRenderer(
         gl!.useProgram(program);
         gl!.uniform1i(uniforms.showsOutside, 1);
         gl!.uniform1i(uniforms.hasFrame, 0);
+        gl!.uniform4f(uniforms.tileInWhole, ...tileInWhole(scale));
         // All of the photo is a rectangle, whatever its tile is.
         gl!.uniform1f(uniforms.hexagonReach, 0);
         if (outline !== "rectangle") gl!.uniform1f(uniforms.cornerRadius, 0);
         gl!.disable(gl!.SCISSOR_TEST);
         drawInstances(used, tileInstanceCount, 1);
         gl!.uniform1i(uniforms.showsOutside, 0);
+        gl!.uniform4f(uniforms.tileInWhole, 0, 0, 0, 0);
         gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
         gl!.uniform1f(uniforms.cornerRadius, cornerRadius);
         gl!.uniform1i(uniforms.hasFrame, photoStyle.frame ? 1 : 0);
@@ -781,6 +796,7 @@ export function createRenderer(
     // Two antialiased edges that touch would let the background through as a thin line.
     gl!.uniform1i(uniforms.softEdges, gap > 0 || outline !== "rectangle" ? 1 : 0);
     gl!.uniform1f(uniforms.hexagonReach, hexagonReach());
+    if (adjustments) gl!.uniform4f(uniforms.grainLevels, ...grainLevels(speckSize(canvas) * scale));
     if (stylingBuffer) {
       const strength = shadow?.strength ?? 0;
       gl!.uniform1f(uniforms.shadowStrength, strength);
@@ -1266,6 +1282,8 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     frameColor: gl.getUniformLocation(program, "frameColor"),
     isPaper: gl.getUniformLocation(program, "isPaper"),
     leavesOutPhotos: gl.getUniformLocation(program, "leavesOutPhotos"),
+    grainLevels: gl.getUniformLocation(program, "grainLevels"),
+    tileInWhole: gl.getUniformLocation(program, "tileInWhole"),
   };
   gl.useProgram(program);
   gl.uniform1iv(gl.getUniformLocation(program, "chunks"), Array.from({ length: MAX_CHUNKS }, (_, i) => i));
@@ -1304,7 +1322,7 @@ function createResources(gl: WebGL2RenderingContext, kind: PhotoProgram, { progr
     perPhotoAttribute(adjustmentBuffer, 8, 4, FLOATS_PER_ADJUSTMENT, 0);
     perPhotoAttribute(adjustmentBuffer, 9, 4, FLOATS_PER_ADJUSTMENT, 4);
     perPhotoAttribute(adjustmentBuffer, 12, 4, FLOATS_PER_ADJUSTMENT, 8);
-    perPhotoAttribute(adjustmentBuffer, 13, 1, FLOATS_PER_ADJUSTMENT, 12);
+    perPhotoAttribute(adjustmentBuffer, 13, 3, FLOATS_PER_ADJUSTMENT, 12);
   }
   let tintBuffer: WebGLBuffer | undefined;
   if (partsOf[kind].isTinted) {

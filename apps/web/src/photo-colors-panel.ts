@@ -1,5 +1,5 @@
 import "@ui-sdk/web/segmented-control";
-import { adjustmentAmounts, adjustPixels, coverCrop, isSame, noAdjustments, photoFilters } from "@quilto/engine";
+import { adjustmentAmounts, adjustPixels, coverCrop, isSame, noAdjustments, photoFilters, speckSize } from "@quilto/engine";
 import type { FilterGroup, PhotoAdjustments, PhotoCrop, Thumbnail } from "@quilto/engine";
 import { entriesWithout } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -12,12 +12,14 @@ export interface PhotoColorsPanel {
   show(pickedId: string | undefined): void;
   /** Also when nothing changed, because a refused change has to leave its control again. */
   putBack(): void;
+  /** While somebody holds the button to compare, all photos or this one are shown as they were. */
+  readonly shownAsTheyWere: "all" | string | undefined;
 }
 
 const original = { id: "original", name: "Original", group: undefined, adjustments: noAdjustments };
 /** The other values only come with a filter. */
 const sliders = {
-  brightness: "Brightness", contrast: "Contrast", highlights: "Highlights", shadows: "Shadows", saturation: "Saturation", warmth: "Warmth", tint: "Tint", fade: "Fade",
+  brightness: "Brightness", contrast: "Contrast", highlights: "Highlights", shadows: "Shadows", saturation: "Saturation", warmth: "Warmth", tint: "Tint", fade: "Fade", vignette: "Vignette", grain: "Grain",
 } as const satisfies Partial<Record<keyof PhotoAdjustments, string>>;
 
 /**
@@ -29,12 +31,15 @@ export function createPhotoColorsPanel(
   cropOf: (photoId: string) => PhotoCrop | undefined, openSettings: () => void,
   /** Runs when the section opens. */
   onOpen: () => void,
+  /** Runs when `shownAsTheyWere` changes. */
+  onCompare: () => void,
 ): PhotoColorsPanel {
   const section = document.querySelector<HTMLDetailsElement>("#photo-colors-section")!;
   const colorsFor = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#colors-for")!;
   const groups = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#filter-groups")!;
   const looks = section.querySelector<HTMLElementTagNameMap["ui-segmented-control"]>("#photo-looks")!;
   const sameButton = section.querySelector<HTMLButtonElement>("#same-colors")!;
+  const seeOriginal = section.querySelector<HTMLButtonElement>("#see-original")!;
   const note = section.querySelector<HTMLElement>("#own-colors-note")!;
   const noWarmth = section.querySelector<HTMLElement>("#no-warmth")!;
   const tiles = [original, ...photoFilters].map((look) => {
@@ -50,8 +55,9 @@ export function createPhotoColorsPanel(
   let picked: string | undefined;
   let isForOne = false;
   /** What each tile was last drawn from. */
-  const drawnFrom = new Map<HTMLCanvasElement, Thumbnail>();
+  const drawnFrom = new Map<HTMLCanvasElement, readonly unknown[]>();
   let marked: string | undefined;
+  let shownAsTheyWere: "all" | string | undefined;
   /** What the controls were last set for. Most frames change nothing of it, and each write to the page would cost them time. */
   let last: readonly unknown[] = [];
 
@@ -85,7 +91,7 @@ export function createPhotoColorsPanel(
   const strength = slider("filter-strength");
   changesInDrags(strength, "Strength", (value) => changedTo({ ...shownNow(), strength: value }));
   const controls = (Object.keys(sliders) as (keyof typeof sliders)[]).map((name) => {
-    const control = slider(name);
+    const control = slider(name === "grain" ? "photo-grain" : name);
     changesInDrags(control, sliders[name], (value) => changedTo({ ...shownNow(), [name]: value }));
     return { name, control };
   });
@@ -93,6 +99,20 @@ export function createPhotoColorsPanel(
     if (section.open) onOpen();
     show();
   });
+
+  function compare(isHeld: boolean): void {
+    const now = !isHeld || seeOriginal.disabled ? undefined : isForOne && picked !== undefined ? picked : "all";
+    if (now === shownAsTheyWere) return;
+    shownAsTheyWere = now;
+    onCompare();
+  }
+  seeOriginal.addEventListener("pointerdown", (event) => compare(event.button === 0));
+  seeOriginal.addEventListener("keydown", (event) => {
+    if (event.key === " " || event.key === "Enter") compare(true);
+  });
+  // Letting go counts anywhere.
+  for (const end of ["pointerup", "pointercancel", "keyup", "blur"] as const) addEventListener(end, () => compare(false), { capture: true });
+  seeOriginal.addEventListener("contextmenu", (event) => event.preventDefault()); // A long press opens one.
 
   function showFor(one: boolean): void {
     isForOne = one;
@@ -126,6 +146,8 @@ export function createPhotoColorsPanel(
     strength.disabled = false; // A disabled slider ignores a new value.
     showWithin(strength, shown.strength, 100);
     strength.disabled = current === original && shown.strength === 100;
+    const isUnchanged = (colors: PhotoAdjustments) => nameOf(colors) === original || colors.strength === 0;
+    seeOriginal.disabled = isUnchanged(shown) && (isForOne || Object.values(ownAdjustments).every(isUnchanged));
     const isGrey = shown.saturation === -100 && shown.strength === 100;
     noWarmth.hidden = !isGrey;
     for (const { name, control } of controls) {
@@ -138,8 +160,7 @@ export function createPhotoColorsPanel(
     sayAdjusted(section.querySelector("#photo-adjustments")!, current ? [] : controls.filter(({ name }) => shown[name] !== 0).map(({ control }) => control));
     summarize("photo-colors", nameOf(adjustments)?.name ?? "Your own");
     const { sample, crop } = sampleNow();
-    if (sample) drawLooks(sample);
-    if (sample) showPart(sample, crop);
+    if (sample) drawLooks(sample, showPart(sample, crop));
     last = [picked, adjustments, ownAdjustments, sample, crop?.faces, crop?.x, crop?.y];
   }
 
@@ -149,22 +170,25 @@ export function createPhotoColorsPanel(
     return id === undefined ? {} : { sample: sampleOf(id), crop: cropOf(id) };
   }
 
-  /** The same part as in a frame of this shape in the collage, so with the faces. */
-  function showPart({ width, height }: Thumbnail, crop: PhotoCrop | undefined): void {
+  /** The same part as in a frame of this shape in the collage, so with the faces. Gives where its middle is and half its size, in the sample. */
+  function showPart({ width, height }: Thumbnail, crop: PhotoCrop | undefined): readonly [number, number, number, number] {
     const [{ clientWidth, clientHeight }] = [tiles[0]!.picture];
     const [x, y, partWidth, partHeight] = coverCrop(width, height, clientWidth || 1, clientHeight || 1, crop && { ...crop, zoom: 1 }, "rectangle");
     const part = (start: number, lost: number) => `${lost > 0 ? (start / lost) * 100 : 50}%`;
     looks.style.setProperty("--part", `${part(x, width - partWidth)} ${part(y, height - partHeight)}`);
+    return [x + partWidth / 2, y + partHeight / 2, partWidth / 2, partHeight / 2];
   }
 
-  function drawLooks(sample: Thumbnail): void {
+  function drawLooks(sample: Thumbnail, [middleX, middleY, halfWidth, halfHeight]: readonly [number, number, number, number]): void {
+    const place = { middleX, middleY, halfWidth, halfHeight, turn: [1, 0] as const, speckPx: speckSize(sample) };
     const { width, height, pixels } = sample;
     for (const { look, item, picture } of tiles) {
-      if (item.hidden || drawnFrom.get(picture) === sample) continue;
-      drawnFrom.set(picture, sample);
+      const from = [sample, look.adjustments.vignette > 0 && `${middleX} ${middleY} ${halfWidth}`];
+      if (item.hidden || drawnFrom.get(picture)?.every((value, i) => value === from[i])) continue;
+      drawnFrom.set(picture, from);
       const colors = new Uint8ClampedArray(pixels);
       const amounts = adjustmentAmounts(look.adjustments);
-      if (amounts) adjustPixels(colors, width, 0, 0, amounts);
+      if (amounts) adjustPixels(colors, width, 0, 0, amounts, place);
       picture.width = width;
       picture.height = height;
       // Not on the graphics card, which can lose it.
@@ -173,6 +197,9 @@ export function createPhotoColorsPanel(
   }
 
   return {
+    get shownAsTheyWere() {
+      return shownAsTheyWere;
+    },
     show(pickedId) {
       const { adjustments, ownAdjustments } = editing.choices;
       const { sample, crop } = sampleNow();

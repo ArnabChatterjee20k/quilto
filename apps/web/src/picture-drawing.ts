@@ -1,4 +1,4 @@
-import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, stripUnder } from "@quilto/engine";
+import { adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, hexagonCorners, outlineOf, photoArea, speckSize, stripUnder } from "@quilto/engine";
 import type { AdjustmentAmounts, Outline, PhotoCrop } from "@quilto/engine";
 import { coverCrop, turnOf } from "@quilto/renderer";
 import { adjustingWorkersFor, createPhotoAdjusting } from "./photo-adjusting.ts";
@@ -153,6 +153,7 @@ interface PhotoBox {
   readonly reach: number;
   /** Cosine and sine of the clockwise turn around the center. */
   readonly turn: readonly [number, number];
+  readonly speckPx: number;
   /** All pixels it can touch. */
   readonly left: number;
   readonly right: number;
@@ -195,7 +196,7 @@ function boxOf({ collage, placements, angles }: Picture, index: number, size: Pi
   }
   const reachX = (width * cos + height * sin) / 2 + 1, reachY = (width * sin + height * cos) / 2 + 1;
   return {
-    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline,
+    x: middleX - width / 2, y: middleY - height / 2, width, height, turn, outline, speckPx: speckSize(collage.canvas) * scaleX,
     reach: outline === "hexagon" && collage.gap <= 0 && !frame ? 0.5 : 0,
     radius: Math.max(0, Math.min(cornerRadius * scaleX, width / 2, height / 2)),
     left: middleX - reachX, right: middleX + reachX, top: middleY - reachY, bottom: middleY + reachY,
@@ -315,7 +316,7 @@ async function drawPhoto(context: OffscreenCanvasRenderingContext2D, bitmap: Ima
     tintPixels(pixels.data, tint);
     shape.putImageData(pixels, 0, 0);
   }
-  if (amounts) await adjusting.adjust(shape, left, top, amounts);
+  if (amounts) await adjusting.adjust(shape, left, top, amounts, { middleX: x + width / 2, middleY: y + height / 2, halfWidth: width / 2, halfHeight: height / 2, turn: box.turn, speckPx: box.speckPx });
   if (!fillsWholePixels) {
     shape.globalCompositeOperation = "destination-in";
     shape.beginPath();

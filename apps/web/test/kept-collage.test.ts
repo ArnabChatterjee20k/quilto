@@ -4,7 +4,7 @@ import type { Background, CollageSticker, CollageText, Layout } from "@quilto/en
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { formatFor, KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, NEW_COLORS_FORMAT, NEWEST_FORMAT, VIGNETTE_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -149,9 +149,12 @@ describe("readCollage", () => {
       for (const isWebKit of [false, true]) {
         const packed = packCollage({ ...stored, choices: changed }, isWebKit);
         expect(packed.format).toBe(NEW_COLORS_FORMAT);
+        const withVignette = packCollage({ ...stored, choices: { ...changed, adjustments: { ...changed.adjustments, vignette: 5 } } }, isWebKit);
+        expect(withVignette.format).toBe(VIGNETTE_FORMAT);
         expect(read(await unpackCollage(packed))).toMatchObject({ kind: "collage", isRepaired: false, choices: changed });
       }
     for (const broken of [undefined, {}, { adjustments: "red", ownAdjustments: null }, { ownAdjustments: { a: null } }]) expect(formatFor(broken as never)).toBe(KEPT_FORMAT);
+    expect(formatFor(withColors("album"))).toBe(VIGNETTE_FORMAT);
   });
 
   it("leaves a newer format alone", () => {

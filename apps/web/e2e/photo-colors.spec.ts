@@ -339,6 +339,7 @@ test("Strength goes from the photo as it is to the whole filter, in one undo ste
   for (let i = 0; i < 4; i++) await page.keyboard.down("ArrowLeft");
   await page.keyboard.up("ArrowLeft");
   await slider(page, "Highlights").press("ArrowLeft");
+  for (const name of ["Vignette", "Grain"]) await slider(page, name).press("ArrowRight");
   await expect(page.locator("#photo-colors-summary")).toHaveText("Your own");
   await page.waitForTimeout(600); // A change is written half a second later.
   await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
@@ -347,9 +348,42 @@ test("Strength goes from the photo as it is to the whole filter, in one undo ste
   await open(page);
   await expect(slider(page, "Strength")).toHaveValue("95");
   await expect(slider(page, "Highlights")).toHaveValue("-1");
+  for (const name of ["Vignette", "Grain"]) await expect(slider(page, name)).toHaveValue(name === "Vignette" ? "25" : "41");
   // Another filter starts with all of it.
   await choose(page, "Vivid");
   await expect(slider(page, "Strength")).toHaveValue("100");
+});
+
+test("holding a button shows the photos as they were, for as long as it is held", async ({ page }) => {
+  test.slow();
+  const button = page.getByRole("button", { name: "Hold to see the original" });
+  await expect(button).toBeDisabled();
+  await choose(page, "Ink");
+  await expect.poll(() => mostColor(page), { timeout: 15_000 }).toBeLessThan(6);
+  await button.hover();
+  await page.mouse.down();
+  await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await expect(look(page, "Ink")).toBeChecked(); // Nothing is changed.
+  await page.mouse.move(5, 5);
+  await page.mouse.up(); // Let go somewhere else.
+  await expect.poll(() => mostColor(page)).toBeLessThan(6);
+  await button.focus();
+  await page.keyboard.down("Space");
+  await expect.poll(() => mostColor(page)).toBeGreaterThan(100);
+  await page.keyboard.up("Space");
+  await expect.poll(() => mostColor(page)).toBeLessThan(6);
+  // One photo alone, though the others stay changed.
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await button.hover();
+  await page.mouse.down();
+  await expect.poll(() => colorsOf(page)).toContain("red");
+  expect(await colorsOf(page)).not.toContain("green");
+  await page.mouse.up();
+  await expect.poll(() => colorsOf(page)).not.toContain("red");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(look(page, "Original")).toBeChecked(); // It was one step, from choosing the filter.
+  await expect(button).toBeDisabled();
 });
 
 test("opening the section gets the graphics ready for the first change of the colors", async ({ page }) => {

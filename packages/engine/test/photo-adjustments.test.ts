@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { adjustmentAmounts, adjustPixels, isSame, noAdjustments, parsePhotoAdjustments, photoFilters } from "../src/index.ts";
-import type { PhotoAdjustments } from "../src/index.ts";
+import { adjustmentAmounts, adjustPixels, grainLevels, isSame, noAdjustments, parsePhotoAdjustments, photoFilters, speckSize } from "../src/index.ts";
+import type { PhotoAdjustments, PhotoPlace } from "../src/index.ts";
 import { oklabFromSrgb } from "../src/oklab.ts";
 import { partOfAllowedTime } from "./timing.ts";
 
@@ -28,6 +28,7 @@ describe("parsePhotoAdjustments", () => {
   it("keeps what was saved, and lets a bad value cost only itself", () => {
     for (const { adjustments } of photoFilters) expect(parsePhotoAdjustments(JSON.parse(JSON.stringify(adjustments)))).toEqual(adjustments);
     expect(parsePhotoAdjustments({ brightness: 20, contrast: "40", saturation: NaN, warmth: null, fade: -5, extra: 1 })).toEqual(changed({ brightness: 20 }));
+    expect(parsePhotoAdjustments({ vignette: -9, grain: 300 })).toEqual(changed({ grain: 100 }));
     expect(parsePhotoAdjustments({ strength: -5, tint: -300, highlightWarmth: "9" })).toEqual(changed({ strength: 0, tint: -100 }));
     expect(parsePhotoAdjustments({ brightness: 1e9, contrast: -Infinity, fade: 200 })).toEqual(changed({ brightness: 100, contrast: -100, fade: 100 }));
     expect(parsePhotoAdjustments({ warmth: 10, get contrast() { throw new Error("no"); } })).toEqual(changed({ warmth: 10 }));
@@ -39,7 +40,7 @@ describe("parsePhotoAdjustments", () => {
 describe("adjustmentAmounts", () => {
   it("lets a photo's own values replace the collage's, and is nothing when nothing changes", () => {
     const collage = changed({ warmth: 50, contrast: 20 });
-    const none = [0, 0, 0, 0, 0, 0, 0, 0];
+    const none = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     expect(adjustmentAmounts(collage)).toEqual([0.5, 0, 0.2, 0, 0, ...none]);
     expect(adjustmentAmounts(collage, changed({ fade: 100 }))).toEqual([0, 0, 0, 0, 1, ...none]);
     expect(adjustmentAmounts(collage, noAdjustments)).toBeUndefined();
@@ -74,24 +75,24 @@ describe("photoFilters", () => {
     vivid: { light: [0.95, 1.08], color: [1.07, 1.21] },
     faded: { light: [0.98, 1.62], color: [0.69, 0.78] },
     "black-and-white": { light: [0.95, 1.06] },
-    clear: { light: [0.98, 1.08], color: [1, 1.12] },
-    soft: { light: [0.96, 1.32], color: [0.91, 1.19] },
-    honey: { light: [0.98, 1.18], color: [1.08, 1.35] },
-    "late-sun": { light: [0.92, 1.02], color: [1.06, 1.21] },
-    clay: { light: [0.99, 1.04], color: [0.76, 1.05] },
-    frost: { light: [0.99, 1.15], color: [0.41, 0.73] },
-    lagoon: { light: [0.99, 1.04], color: [0.79, 1.01] },
-    dawn: { light: [0.98, 1.23], color: [0.83, 0.93] },
-    album: { light: [0.99, 1.18], color: [0.72, 0.93] },
-    matinee: { light: [0.94, 1.02], color: [0.62, 0.97] },
-    postcard: { light: [0.99, 1.13], color: [0.87, 1.05] },
-    pencil: { light: [0.97, 1.42] },
-    ink: { light: [0.62, 1.08] },
-    sepia: { light: [0.99, 1.13] },
-    moonlight: { light: [0.9, 1.05] },
-    poster: { light: [0.86, 1.07], color: [1.05, 1.26] },
-    jungle: { light: [0.84, 1.02], color: [0.88, 1.19] },
-    nightfall: { light: [0.85, 1.05], color: [0.84, 1.15] },
+    clear: { light: [0.77, 1.09], color: [0.89, 1.24] },
+    soft: { light: [0.96, 1.19], color: [0.69, 0.87] },
+    honey: { light: [0.99, 1.12], color: [1.18, 1.49] },
+    "late-sun": { light: [0.85, 1.01], color: [1.01, 1.26] },
+    clay: { light: [0.99, 1.04], color: [0.59, 0.91] },
+    frost: { light: [0.99, 1.09], color: [0.30, 0.62] },
+    lagoon: { light: [0.83, 1.03], color: [0.73, 0.98] },
+    dawn: { light: [0.99, 1.11], color: [0.87, 0.94] },
+    album: { light: [0.98, 1.24], color: [0.70, 0.83] },
+    matinee: { light: [0.84, 1.01], color: [0.63, 0.90] },
+    postcard: { light: [0.99, 1.20], color: [0.86, 1.03] },
+    pencil: { light: [1.01, 1.26] },
+    ink: { light: [0.54, 1.09] },
+    sepia: { light: [0.99, 1.10] },
+    moonlight: { light: [0.82, 1.04] },
+    poster: { light: [0.74, 1.16], color: [1.03, 1.55] },
+    jungle: { light: [0.75, 1.01], color: [0.85, 1.16] },
+    nightfall: { light: [0.74, 1.02], color: [0.81, 1.12] },
   };
 
   it("keep dark and light skin believable, also in dim light", () => {
@@ -111,6 +112,23 @@ describe("photoFilters", () => {
         expect(after.chroma * Math.abs(Math.sin((turn * Math.PI) / 180)), `${id} ${tone}`).toBeLessThan(0.007);
         if (after.chroma > 0.03) expect(Math.abs(turn), `${id} ${tone}`).toBeLessThan(7);
       }
+    }
+  });
+
+  it("can be told apart when they are small, but for the six oldest, which stay as they were", () => {
+    // About what is in photos: skin, sky, clouds, leaves, wood, red cloth, dark clothes, and greys. The outer ones are nearer to the corners.
+    const colors: Rgb[] = [[230, 235, 240], [150, 185, 225], [205, 200, 195], [60, 80, 45], [215, 170, 145], [150, 105, 80], [120, 120, 125], [165, 60, 45], [40, 45, 60], [90, 75, 60], [25, 25, 28], [240, 240, 238]];
+    const oldest = ["original", "bright", "warm", "cool", "vivid", "faded", "black-and-white"];
+    const seen = [{ id: "original", adjustments: noAdjustments }, ...photoFilters].map(({ id, adjustments }) => {
+      const pixels = Uint8ClampedArray.from({ length: 48 * 48 * 4 }, (_, i) => (i % 4 === 3 ? 255 : colors[(((i >> 2) % 48 >> 2) * 5 + ((i >> 2) / 48 >> 2) * 7) % 12]![i % 4]!));
+      const amounts = adjustmentAmounts(adjustments);
+      if (amounts) adjustPixels(pixels, 48, 0, 0, amounts, { middleX: 24, middleY: 24, halfWidth: 24, halfHeight: 24, turn: [1, 0], speckPx: 0.04 });
+      return { id, colors: Array.from({ length: 48 * 48 }, (_, i) => oklabFromSrgb(pixels[i * 4]! / 255, pixels[i * 4 + 1]! / 255, pixels[i * 4 + 2]! / 255)) };
+    });
+    for (const [i, one] of seen.entries()) for (const other of seen.slice(0, i)) {
+      if (oldest.includes(one.id) && oldest.includes(other.id)) continue;
+      const apart = one.colors.reduce((sum, color, at) => sum + Math.hypot(...color.map((value, channel) => value - other.colors[at]![channel]!)), 0) / one.colors.length;
+      expect(apart, `${one.id} and ${other.id}`).toBeGreaterThan(0.02);
     }
   });
 
@@ -263,9 +281,69 @@ describe("adjustPixels", () => {
     for (let i = 3; i < whole.length; i += 4) expect(whole[i]).toBe(before[i]);
   });
 
+  const placed = (changes: Partial<PhotoPlace> = {}): PhotoPlace => ({ middleX: 50, middleY: 40, halfWidth: 50, halfHeight: 40, turn: [1, 0], speckPx: 1.5, ...changes });
+  const greyWith = (changes: Partial<PhotoAdjustments>, place: PhotoPlace | undefined, [width, height] = [100, 80], [left, top] = [0, 0], grey = 140) => {
+    const pixels = new Uint8ClampedArray(width * height * 4).fill(255).map((value, i) => (i % 4 === 3 ? value : grey));
+    adjustPixels(pixels, width, left, top, adjustmentAmounts(changed(changes))!, place);
+    return { pixels, at: (x: number, y: number) => pixels[((y - top) * width + x - left) * 4]! };
+  };
+  const deviation = (values: number[]) => Math.sqrt(values.reduce((sum, value) => sum + (value - values.reduce((all, one) => all + one) / values.length) ** 2, 0) / values.length);
+
+  it("darkens toward the corners of the photo, also of a turned one", () => {
+    const { at } = greyWith({ vignette: 100 }, placed());
+    expect(Math.abs(at(50, 40) - 140)).toBeLessThanOrEqual(1);
+    expect(at(1, 1)).toBeLessThan(60);
+    expect(at(1, 40)).toBeGreaterThan(105);
+    for (const [x, y] of [[98, 1], [1, 78], [98, 78]] as const) expect(Math.abs(at(x, y) - at(1, 1))).toBeLessThanOrEqual(2);
+    // A quarter turn: what was along its width is now down.
+    const turned = greyWith({ vignette: 100 }, placed({ middleX: 40, middleY: 50, turn: [0, 1] }), [80, 100]);
+    for (const [x, y] of [[3, 5], [30, 70], [96, 20]] as const) expect(Math.abs(turned.at(79 - y, x) - at(x, y))).toBeLessThanOrEqual(1);
+    // Slanted: its own corner is dark, and the place where the corner would be without a turn isn't as dark.
+    const [cos, sin] = [Math.cos(0.5), Math.sin(0.5)];
+    const slanted = greyWith({ vignette: 100 }, placed({ middleX: 70, middleY: 70, turn: [cos, sin] }), [140, 140]);
+    const corner = (x: number, y: number) => slanted.at(Math.round(70 + x * cos - y * sin), Math.round(70 + x * sin + y * cos));
+    for (const [x, y] of [[-48, -38], [48, -38], [48, 38]] as const) expect(Math.abs(corner(x, y) - corner(-48, 38))).toBeLessThanOrEqual(6);
+    expect(corner(-48, -38)).toBeLessThan(65);
+    expect(corner(0, -39)).toBeGreaterThan(105);
+    expect(greyWith({ vignette: 100, warmth: 1 }, undefined).at(1, 1)).toBeGreaterThan(135);
+  });
+
+  it("puts grain on what is neither black nor white, the same in parts and at every size", () => {
+    const greys = ({ pixels }: { pixels: Uint8ClampedArray }) => Array.from({ length: pixels.length / 4 }, (_, i) => pixels[i * 4]!);
+    const grain = greyWith({ grain: 100 }, placed());
+    expect(deviation(greys(grain))).toBeGreaterThan(8);
+    expect(Math.abs(greys(grain).reduce((sum, value) => sum + value) / 8000 - 140)).toBeLessThan(2);
+    for (let i = 0; i < grain.pixels.length; i += 4) expect(Math.max(...grain.pixels.slice(i, i + 3)) - Math.min(...grain.pixels.slice(i, i + 3))).toBeLessThanOrEqual(1);
+    for (const grey of [0, 255]) expect(deviation(greys(greyWith({ grain: 100 }, placed(), undefined, undefined, grey)))).toBeLessThan(0.01);
+    const part = greyWith({ grain: 100, vignette: 60 }, placed(), [40, 30], [35, 25]), whole = greyWith({ grain: 100, vignette: 60 }, placed());
+    for (let y = 25; y < 55; y++) for (let x = 35; x < 75; x++) expect(part.at(x, y)).toBe(whole.at(x, y));
+    // Twice and four times as large, each speck is as much larger. Averaged back, the same picture is there.
+    const small = greyWith({ grain: 100 }, placed({ speckPx: 2 }), [60, 40]);
+    for (const times of [2, 4]) {
+      const large = greyWith({ grain: 100 }, placed({ speckPx: 2 * times }), [60 * times, 40 * times]);
+      const apart = Array.from({ length: 2400 }, (_, i) => {
+        let sum = 0;
+        for (let y = 0; y < times; y++) for (let x = 0; x < times; x++) sum += large.at((i % 60) * times + x, Math.floor(i / 60) * times + y);
+        return Math.abs(sum / times ** 2 - small.at(i % 60, Math.floor(i / 60)));
+      });
+      expect(apart.reduce((sum, value) => sum + value) / 2400).toBeLessThan(2.5);
+    }
+    // Shown small, it evens out instead of getting coarser, and never jumps.
+    const strengths = Array.from({ length: 41 }, (_, i) => {
+      const [, , part, next] = grainLevels(2 ** (-i / 10));
+      return Math.hypot(part, next);
+    });
+    for (let i = 1; i < strengths.length; i++) expect(strengths[i]! / strengths[i - 1]!).toBeCloseTo(2 ** -0.1, 5);
+    expect(deviation(greys(greyWith({ grain: 100 }, placed({ speckPx: 0.25 }))))).toBeLessThan(5);
+  });
+
+  it("gives a collage one size of specks, however large its canvas is", () => {
+    expect(speckSize({ width: 1080, height: 1920 }) / 1920).toBeCloseTo(speckSize({ width: 6000, height: 4000 }) / 6000, 9);
+  });
+
   it("is fast", () => {
     const pixels = Uint8ClampedArray.from({ length: 250_000 * 4 }, (_, i) => (i * 31) % 256);
     const amounts = adjustmentAmounts(photoFilters.find(({ id }) => id === "nightfall")!.adjustments)!;
-    expect(partOfAllowedTime(50, 6, () => adjustPixels(pixels, 500, 0, 0, amounts))).toBeLessThan(1);
+    expect(partOfAllowedTime(50, 6, () => adjustPixels(pixels, 500, 0, 0, amounts, placed({ speckPx: 0.8 })))).toBeLessThan(1);
   });
 });
