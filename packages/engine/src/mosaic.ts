@@ -201,7 +201,7 @@ function joined(across: boolean, first: Block, second: Block): Block {
 }
 
 /** Mulberry32: numbers from 0 up to 1 that depend only on the seed. */
-function seededRandom(seed: number): () => number {
+export function seededRandom(seed: number): () => number {
   let state = seed | 0;
   return () => {
     state = (state + 0x6d2b79f5) | 0;
