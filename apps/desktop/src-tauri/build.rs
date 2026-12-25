@@ -12,6 +12,7 @@ fn main() {
         "keep_small_copy",
         "small_copies_size",
         "remove_small_copies",
+        "page_is_shown", // Only on Linux.
     ];
     let app = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app))

@@ -12,6 +12,7 @@ mod second_start;
 mod small_copies;
 #[cfg(target_os = "linux")]
 mod starting;
+mod unfinished_files;
 
 use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;
@@ -25,6 +26,8 @@ fn main() {
         let folder = folder.into();
         second_start::take(app, second_start::Start { arguments, folder });
     }));
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(starting::PageIsShown::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(closing::Questions::default())
@@ -43,7 +46,9 @@ fn main() {
             small_copies::read_small_copy,
             small_copies::keep_small_copy,
             small_copies::small_copies_size,
-            small_copies::remove_small_copies
+            small_copies::remove_small_copies,
+            #[cfg(target_os = "linux")]
+            starting::page_is_shown
         ])
         .setup(|app| {
             if let Some(path) = collage_file::among(std::env::args_os(), &std::env::current_dir().unwrap_or_default()) {
