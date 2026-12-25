@@ -1,0 +1,17 @@
+{
+  "name": "Quilto",
+  "short_name": "Quilto",
+  "description": "Make a collage of your photos, a handful or a thousand at once. They never leave your device.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#161617",
+  "theme_color": "#161617",
+  "categories": ["photo"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

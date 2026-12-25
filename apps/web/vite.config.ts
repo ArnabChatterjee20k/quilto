@@ -1,0 +1,55 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { defineConfig } from "vite";
+import type { HtmlTagDescriptor, Plugin } from "vite";
+
+const WEBSITE = "https://arnabchatterjee20k.github.io/quilto/";
+const TITLE = "Quilto: a collage of your photos";
+const DESCRIPTION = "Make a collage of your photos, a handful or a thousand at once. Your photos never leave your device.";
+
+const link = (attrs: Record<string, string>): HtmlTagDescriptor => ({ tag: "link", attrs, injectTo: "head" });
+const meta = (name: string, content: string): HtmlTagDescriptor => ({ tag: "meta", attrs: { [name.startsWith("og:") ? "property" : "name"]: name, content }, injectTo: "head" });
+
+/**
+ * Icon, link preview and home screen, only when the site is built with a base (`--base=/quilto/`). The desktop app is built without: it
+ * has its own icon, and its page asks for nothing that it doesn't need.
+ */
+function website(): Plugin {
+  const folder = `${import.meta.dirname}/website`;
+  let base = "/";
+  return {
+    name: "website",
+    apply: "build",
+    configResolved(config) {
+      ({ base } = config);
+    },
+    generateBundle() {
+      if (base === "/") return;
+      for (const fileName of readdirSync(folder)) this.emitFile({ type: "asset", fileName, source: readFileSync(`${folder}/${fileName}`) });
+    },
+    transformIndexHtml: (html) => (base === "/" ? undefined : {
+      html: html.replace(/\s*<link rel="icon" href="data:," \/>/, ""),
+      tags: [
+        meta("description", DESCRIPTION),
+        meta("theme-color", "#161617"),
+        link({ rel: "icon", href: `${base}icon-32.png`, sizes: "32x32" }),
+        link({ rel: "icon", href: `${base}icon.svg`, type: "image/svg+xml", sizes: "any" }),
+        link({ rel: "apple-touch-icon", href: `${base}icon-180.png` }),
+        link({ rel: "manifest", href: `${base}manifest.webmanifest` }),
+        link({ rel: "canonical", href: WEBSITE }),
+        // Programs that show a link take only full addresses.
+        meta("og:type", "website"),
+        meta("og:site_name", "Quilto"),
+        meta("og:title", TITLE),
+        meta("og:description", DESCRIPTION),
+        meta("og:url", WEBSITE),
+        meta("og:image", `${WEBSITE}link-preview.jpg`),
+        meta("og:image:width", "1200"),
+        meta("og:image:height", "630"),
+        meta("og:image:alt", "A collage of drawings in Quilto: boats, mountains, flowers and night skies"),
+        meta("twitter:card", "summary_large_image"),
+      ],
+    }),
+  };
+}
+
+export default defineConfig({ plugins: [website()] });
