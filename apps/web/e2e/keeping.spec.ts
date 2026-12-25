@@ -2188,6 +2188,36 @@ test("while the files of several photos don't answer, the others and new changes
   await expect(page.locator("#saving-result li")).toHaveCount(3);
 });
 
+test("photos that can be read are kept in full behind more silent files than can be asked, and only the asked ones are called unreadable", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    const script = `{
+      const { slice } = Blob.prototype;
+      Blob.prototype.slice = function (start, end) {
+        const part = slice.call(this, start, end);
+        if (end === 1 && this.name?.startsWith("cloud")) part.arrayBuffer = () => new Promise(() => {});
+        return part;
+      };
+    }`;
+    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replaceAll(/3e4|30000|30_000/g, "5000")}` });
+  });
+  await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
+  await page.reload();
+  await choose(page, await photos(page, 110, "cloud"));
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText(/\b10[12] photos couldn’t be kept in full, because the files can’t be read now\. They may have been moved or changed\. [89] more wait for these files to answer\./, { timeout: 90_000 });
+  await choose(page, await photos(page, 5, "disk"));
+  await expect.poll(() => storedIds(page), { timeout: 30_000 }).toEqual({ collages: 1, pictures: 115, originals: 5 });
+  await page.getByRole("button", { name: "Export" }).click();
+  const download = page.waitForEvent("download", { timeout: 40_000 });
+  await page.getByRole("button", { name: "Save as a file…" }).click();
+  await download;
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 110 photos it has only a small copy, because too many files don’t answer now.");
+  await page.locator("#saving-result summary").click();
+  await expect(page.locator("#saving-result li", { hasText: "disk" })).toHaveCount(0);
+});
+
 test("a list with ids of another kind opens with the photos that are there", async ({ page }) => {
   await choose(page, await photos(page, 2));
   await kept(page);

@@ -831,9 +831,9 @@ button.kept-collage:hover {
 }
 
 #photo-names {
-  top: 60px;
+  top: var(--bar-height, 60px);
   width: 100%;
-  height: calc(100% - 60px);
+  height: calc(100% - var(--bar-height, 60px));
   color: var(--soft);
   font-size: 13px;
   pointer-events: none;
@@ -850,7 +850,7 @@ button.kept-collage:hover {
   flex: none;
   align-items: center;
   gap: 16px;
-  height: 60px;
+  height: var(--bar-height, 60px);
   padding: 0 14px 0 28px;
   background: var(--stage);
 
@@ -944,6 +944,23 @@ button.kept-collage:hover {
   #all-photos-bar .more + span::first-letter {
     text-transform: uppercase;
   }
+
+  /* All of it, in a line of its own. It stays with the first tick, or the photos would move under the finger. */
+  #stage:has(#photo-order-note[data-failed]:not([hidden])) :is(#all-photos-bar, #photo-names) {
+    --bar-height: 104px;
+  }
+
+  #all-photos-bar:has(> [data-failed]:not([hidden])) {
+    padding-bottom: 44px;
+  }
+
+  #all-photos-bar:has(#ticked-photos) > #photo-order-note[data-failed]:not([hidden]) {
+    position: absolute;
+    top: 60px;
+    right: 12px;
+    display: block;
+    left: 12px;
+  }
 }
 
 @container (width < 360px) {
@@ -969,7 +986,7 @@ button.kept-collage:hover {
 }
 
 @container (width < 520px) {
-  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden]) ~ #tick-all {
+  #all-photos-bar:not(:has(#ticked-photos:not([hidden]))) #photo-order-note:not([hidden], [data-failed]) ~ #tick-all {
     display: none;
   }
 }
