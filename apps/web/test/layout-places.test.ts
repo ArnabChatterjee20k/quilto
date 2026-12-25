@@ -26,7 +26,7 @@ const inPlaces = (choices: CollageChoices, photos = library) => photosInPlaces(c
 const today = (choices: CollageChoices) => placeLayout(inPlaces(choices), collageFrom(choices, choices.photoIds.length));
 /** Through the same file as in the browser. */
 async function openAgain(choices: CollageChoices, places: KeptPlaces | undefined) {
-  const read = readCollage(await unpackCollage(packCollage({ format: KEPT_FORMAT, changedAt: 1, choices, photoNames: [], places })), new Set(ids));
+  const read = readCollage(await unpackCollage(packCollage({ format: KEPT_FORMAT, changedAt: 1, choices, photoNames: [], places }, false)), new Set(ids));
   if (read.kind !== "collage") throw new Error("not a collage");
   const opened = createLayoutPlaces();
   opened.open(read.choices, read.places);

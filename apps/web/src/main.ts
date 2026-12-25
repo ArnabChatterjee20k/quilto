@@ -13,7 +13,7 @@ import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photomosaicIn, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
-import type { OpenedWithPictures } from "./collage-keeping.ts";
+import type { OpenedWithPictures, StartedWith } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -212,9 +212,13 @@ const backgroundPictures = createBackgroundPictures(renderer, library, () => {
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
+  noteChange();
+});
+
+function noteChange(): void {
   const { gesture } = editing.history;
   keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
-});
+}
 
 function showChange(before: CollageChoices): void {
   photosAddedTwice.noteChange(before, picking.pickedId);
@@ -672,7 +676,7 @@ if (new URLSearchParams(location.search).has("stats")) Object.assign(window, { r
 
 const photosAddedTwice = createPhotosAddedTwice(editing, library, () => freeform.kept, sayIfOthersAreHidden, keepFocus, announce);
 const keepingNotes = createKeepingNotes(keepFocus);
-const leave = createLeaving({
+const { leave, noteChange: noteWhatIsLost } = createLeaving({
   async whenKept() {
     await keeping.whenKept(isMoreComing);
     await keepPictureOfCollage();
@@ -694,6 +698,10 @@ const collageList = createCollageList({
 }, announce);
 const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKeep, library.takeThumbnail, collageList.show, (state) => {
   keepingNotes.showState(state);
+  if (saysWhenKept && state.kind === "kept" && state.partlyKept === 0 && !isMoreComing()) {
+    saysWhenKept = false;
+    announce(keepingNotes.showKept());
+  }
   showKeptWithoutGraphics();
   askBeforeLosing();
 });
@@ -721,24 +729,30 @@ async function bringBack(): Promise<void> {
 
 /** Since the page started without waiting any longer for the storage, the person pressed something. */
 let hasBegun = false;
+/** Photos were only in this window for a while, and a message said so. */
+let saysWhenKept = false;
 
-/** The storage answered after all. What the person has begun meanwhile stays. */
+/** The storage answered after all. What the person has begun meanwhile stays, and is kept from now on, beside the last collage. */
 function openLate(opened: OpenedWithPictures): (() => void) | undefined {
-  const offer = () => announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
-  // The worker never got these photos.
-  if (isLeaving || keeping.hasMissedPictures || reachablePhotoIds(editing.history).size > 0) {
-    if (opened.choices) offer();
-    return undefined;
-  }
+  if (isLeaving) return undefined;
   return () => {
     keepingNotes.hideWaiting();
-    if (!opened.choices || !(hasBegun || choicesBeingRead > 0)) return bringBackOpened(opened, true);
-    void keeping.startAnew().then(() => keeping.listOthers());
-    offer();
+    const hasPhotos = choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0;
+    saysWhenKept = editing.choices.photoIds.length > 0;
+    if (!hasPhotos && !(hasBegun && opened.choices)) return bringBackOpened(opened, true);
+    if (opened.choices) {
+      void keeping.startAnew().then(() => keeping.listOthers());
+      announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
+    } else {
+      const news = opened.collageId && keepingNotes.showOpened(opened); // Without an id the storage failed, which the next state tells.
+      if (news) announce(news);
+      keeping.listOthers();
+    }
+    noteChange();
   };
 }
 
-function bringBackOpened(opened: OpenedWithPictures & { readonly isStillOpening?: boolean }, hasSaidSo: boolean): void {
+function bringBackOpened(opened: StartedWith, hasSaidSo: boolean): void {
   try {
     showOpened(opened);
   } catch (error) {
@@ -1599,6 +1613,7 @@ async function prepareToClose(): Promise<void> {
 
 /** Only while it is needed, because browsers may keep a page without it ready for the back button. */
 function askBeforeLosing(): void {
+  noteWhatIsLost();
   // Without photos there is nothing to lose: the person wanted them gone.
   const wouldLose = !isLeaving && (exporting.isSaving || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);

@@ -9,6 +9,9 @@ import type { KeptCells } from "./photomosaics.ts";
 
 /** Goes up when an older Quilto would misread what is stored. A new field doesn't need that: older versions ignore it. */
 export const KEPT_FORMAT = 1;
+/** The same, stored as bytes. Older versions can't read those, and would start over with the usual settings. */
+export const KEPT_AS_BYTES_FORMAT = 2;
+export const NEWEST_FORMAT = KEPT_AS_BYTES_FORMAT;
 
 /** The collage as it is stored. */
 export interface KeptCollage {
@@ -138,7 +141,7 @@ function knownLook(value: unknown): string | null {
 export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): ReadCollage {
   const from = fieldsOf(value);
   const { format, choices: stored } = from ?? {};
-  if (typeof format === "number" && format > KEPT_FORMAT) return { kind: "newer" };
+  if (typeof format === "number" && format > NEWEST_FORMAT) return { kind: "newer" };
   const fields = fieldsOf(stored);
   let isRepaired = !fields;
   const read = { ...startingChoices } as Record<string, unknown>;
