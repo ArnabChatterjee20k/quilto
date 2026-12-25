@@ -5,6 +5,7 @@ import { collageFrom, gapFor, largeInFront, photoMadeLarge, photoMadeSmall, phot
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createEditing } from "../src/editing.ts";
 import { createFreeform } from "../src/freeform.ts";
+import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { packCollage, unpackCollage } from "../src/kept-files.ts";
 import { KEPT_FORMAT, readCollage } from "../src/kept-collage.ts";
 import type { KeptPlaces } from "../src/kept-collage.ts";
@@ -23,7 +24,7 @@ const olderPlaces: KeptPlaces = {
 };
 const older = Float32Array.from(olderPlaces.placements);
 const inPlaces = (choices: CollageChoices, photos = library) => photosInPlaces(choices.photoIds.flatMap((id) => photos.find((photo) => photo.id === id) ?? []), choices);
-const today = (choices: CollageChoices) => placeLayout(inPlaces(choices), collageFrom(choices, choices.photoIds.length));
+const today = (choices: CollageChoices, photos = library) => placeLayout(inPlaces(choices, photos), collageFrom(choices, choices.photoIds.length));
 /** Through the same file as in the browser. */
 async function openAgain(choices: CollageChoices, places: KeptPlaces | undefined) {
   const read = readCollage(await unpackCollage(packCollage({ format: KEPT_FORMAT, changedAt: 1, choices, photoNames: [], places }, false)), new Set(ids));
@@ -32,6 +33,26 @@ async function openAgain(choices: CollageChoices, places: KeptPlaces | undefined
   opened.open(read.choices, read.places);
   return { opened, read, placed: (now: CollageChoices = read.choices) => opened.place(inPlaces(now), now) };
 }
+
+/** Where Large photos in the middle really put these photos at commit 78cea6a4. It has other arrangements for these sizes since (#831, #687). */
+const olderSizes = [
+  { shapes: "0102304301310", size: 70, swapped: false, placements: [
+      447.686218, 134.399994, 1504.62756, 1331.19995, 134.399994, 134.399994, 279.686218, 294.895782,
+      134.399994, 462.895782, 279.686218, 131.064789, 134.399994, 627.560547, 279.686218, 196.597183,
+      134.399994, 857.757751, 279.686218, 147.447891, 134.399994, 1038.80566, 279.686218, 131.064789,
+      134.399994, 1203.47046, 279.686218, 262.129578, 1985.91382, 134.399994, 279.686218, 149.554291,
+      1985.91382, 317.554291, 279.686218, 132.937149, 1985.91382, 484.091431, 279.686218, 299.108582,
+      1985.91382, 816.799988, 279.686218, 149.554291, 1985.91382, 999.954285, 279.686218, 299.108582,
+      1985.91382, 1332.66284, 279.686218, 132.937149,
+  ] },
+  { shapes: "133131301", size: 20, swapped: true, placements: [
+      514.180237, 134.399994, 1278.24854, 1331.19995, 134.399994, 134.399994, 346.180237, 361.319458,
+      134.399994, 529.319458, 346.180237, 607.664429, 134.399994, 1170.58386, 104.193413, 295.016083,
+      272.19342, 1170.58386, 208.386826, 295.016083, 1826.02869, 134.399994, 135.323761, 325.207336,
+      1994.95251, 134.399994, 270.647522, 325.207336, 1826.02869, 493.207336, 439.571289, 375.517059,
+      1826.02869, 902.324402, 439.571289, 563.275635,
+  ] },
+];
 
 describe("layout places", () => {
   it("finds every photo of a collage from older rules in its old place, visit after visit", async () => {
@@ -62,6 +83,35 @@ describe("layout places", () => {
       expect(opened.toKeep(inPlaces(changed), changed)!.placements.map(Math.fround)).toEqual([...today(changed).placements]);
       expect(placed().placements).toEqual(older);
     }
+  });
+
+  it("moves no photo of a collage from before the large photos had other sizes, from the browser or from a file, until its layout changes", async () => {
+    const sides = [[900, 600], [600, 900], [600, 600], [800, 600], [600, 800]] as const;
+    for (const { shapes, size, swapped, placements } of olderSizes) {
+      const photos = [...shapes].map((shape, i): Photo => ({ id: `photo-${i}`, width: sides[Number(shape)]![0], height: sides[Number(shape)]![1] })), ids = photos.map(({ id }) => id);
+      let choices: CollageChoices = { ...startingChoices, photoIds: ids, layout: { kind: "feature", at: "center", size } };
+      if (swapped) choices = { ...choices, ...photosSwapped(choices, "photo-0", "photo-2") };
+      const placed = (choices: CollageChoices) => inPlaces(choices, photos);
+      expect(today(choices, photos).placements).not.toEqual(Float32Array.from(placements));
+      const kept = { format: KEPT_FORMAT, changedAt: 1, choices, photoNames: ids, places: { ...createLayoutPlaces().toKeep(placed(choices), choices)!, placements } } as const;
+      const file = packCollageFile(kept, ids.map((id) => ({ id })));
+      const fromFile = await readCollageFile(file.size, (start, end) => file.slice(start, end).arrayBuffer());
+      const fromBrowser = readCollage(await unpackCollage(packCollage(kept, false)), new Set(ids));
+      if (fromBrowser.kind !== "collage") throw new Error("not a collage");
+      for (const { choices, places } of [fromFile.collage, fromBrowser]) {
+        const opened = createLayoutPlaces();
+        opened.open(choices, places);
+        for (const same of [choices, { ...choices, corners: 40 }]) expect(opened.place(placed(same), same).placements).toEqual(Float32Array.from(placements));
+        expect(opened.toKeep(placed(choices), choices)!.placements).toEqual(placements);
+        for (const changed of [{ ...choices, gap: 3 }, { ...choices, layout: { kind: "feature", at: "center", size: size - 1 } }] as CollageChoices[]) expect(opened.place(placed(changed), changed)).toEqual(today(changed, photos));
+      }
+    }
+  });
+
+  it("moves no photo by less than anybody can see either", async () => {
+    const places = createLayoutPlaces().toKeep(inPlaces(choices), choices)!;
+    const placements = places.placements.map((length) => length + 0.4);
+    expect((await openAgain(choices, { ...places, placements })).placed().placements).toEqual(Float32Array.from(placements));
   });
 
   it("lets two photos trade places in a collage from older rules without moving any other", async () => {

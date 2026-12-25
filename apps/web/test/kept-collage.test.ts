@@ -3,8 +3,8 @@ import { collagePresets, largeSizeLimits, lookOf } from "@quilto/engine";
 import type { Background, CollageSticker, CollageText, Layout } from "@quilto/engine";
 import { cornersChoice, drawnLayout, mostSpacing, startingChoices, widestMargin, withSpacesFor } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
-import { packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
-import { numbersUsedBy, KEPT_FORMAT, NEWEST_FORMAT, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
+import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "../src/kept-files.ts";
+import { KEPT_FORMAT, NEWEST_FORMAT, numbersUsedBy, pictureIdsOf, readCollage, readPicture, withHiddenTiles } from "../src/kept-collage.ts";
 import type { KeptCollage } from "../src/kept-collage.ts";
 
 const photoBackground: Background = { kind: "photo", photoId: "photo-7", blur: 0.4, color: [1, 0.5, 0, 1], grain: 0.1 };
@@ -368,6 +368,12 @@ describe("kept files", () => {
     for (const faces of [[], [face], [face, { ...face, x: 0.5 }]]) expect(await unpackPicture(packPicture({ ...picture, faces }))).toEqual({ ...picture, faces });
     for (const faces of [null, 3, "x", {}, [3], [null], [face, { ...face, width: -1 }], [{ ...face, x: "0" }], [{ ...face, y: 1e9 }], [{ x: 0, y: 0 }], Array(1e4).fill(face)])
       expect(readPicture({ ...picture, faces }), JSON.stringify(faces).slice(0, 80)).toEqual(picture);
+  });
+
+  it("says which file a picture is of without reading it, unless it is from before", () => {
+    const { type } = packPicture({ ...picture, fileSize: 5, fileDate: -7.5 });
+    expect(fileOfPacked(new Blob([], { type }))).toEqual({ fileSize: 5, fileDate: -7.5 });
+    for (const other of ["", "image/png", "5"]) expect(fileOfPacked(new Blob([], { type: other }))).toBeUndefined();
   });
 
   it("puts nothing about the photos outside of files", () => {
