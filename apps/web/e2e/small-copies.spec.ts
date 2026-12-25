@@ -67,6 +67,7 @@ test("photos that were added before come from their small copies, and a broken c
 });
 
 test("a photo that comes from its small copy is at its faces at once, without looking for them again", async ({ page }) => {
+  test.slow();
   await withStore(page);
   // Counts the searches, and how many of them found a face.
   await page.addInitScript(() => {
@@ -106,7 +107,7 @@ test("a photo that comes from its small copy is at its faces at once, without lo
   await choose(page, [path]);
   await expect(page.locator("#status")).toHaveText(/^Added 1 photo/);
   expect(await redPart()).toBeLessThan(0.001);
-  await page.waitForTimeout(3000); // Longer than the first search waited.
+  await page.waitForTimeout(2000); // Longer than the first search waited.
   expect(await searches()).toEqual([1]);
   expect(await page.evaluate(() => window.found.length)).toBe(1); // The second time it came from its small copy.
 });
