@@ -1,5 +1,6 @@
 import { stickerDrawings, textFonts } from "@quilto/engine";
 import type { CollageSticker, StickerDrawingId } from "@quilto/engine";
+import { loadStickers } from "../../src/later-stickers.ts";
 import { drawStickers, drawStickerWords } from "../../src/sticker-drawing.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 
@@ -29,6 +30,14 @@ function expect(holds: boolean, what: string): void {
 }
 
 export const stickerChecks: Record<string, () => Promise<void>> = {
+  "stickers: a later one is drawn once its file is there": async () => {
+    const candle = { ...plain, drawing: "candle" } as const;
+    expect(drawn([candle]).every((value) => value === 0), "something is drawn before that");
+    await loadStickers([plain]);
+    expect(drawn([candle]).every((value) => value === 0), "the file is read for a sticker that doesn't need it");
+    await loadStickers([candle]);
+    expect(drawn([candle]).some((value) => value !== 0), "nothing is drawn after that");
+  },
   "stickers: every one fills its frame, so its handles are at its corners": async () => {
     for (const drawing of ids) {
       const [, , width, height] = stickerDrawings[drawing].box;

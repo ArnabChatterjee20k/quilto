@@ -1,4 +1,4 @@
-import { arrangementOf, collagePresets, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, isSame, largeSizeLimits, mostLarge, noAdjustments, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, stickerDrawings, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom, TitleStrip } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
@@ -17,12 +17,15 @@ export const NEW_COLORS_FORMAT = 3;
 export const VIGNETTE_FORMAT = 4;
 /** Has a frame that older versions don't know. They would leave it out, and keep the collage without it. */
 export const NEW_FRAMES_FORMAT = 5;
-export const NEWEST_FORMAT = NEW_FRAMES_FORMAT;
+/** Has a sticker that older versions don't know. They would leave it out, and keep the collage without it. */
+export const NEW_STICKERS_FORMAT = 6;
+export const NEWEST_FORMAT = NEW_STICKERS_FORMAT;
 const FORMER_FRAMES: readonly unknown[] = ["border", "print", "paper"];
 
 /** The lowest that can be used, so that an older Quilto opens as many collages as it can. The choices can come from anywhere. */
-export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle">> | undefined, isAsBytes = false): number {
-  const { adjustments, ownAdjustments, photoStyle } = choices ?? {};
+export function formatFor(choices: Partial<Pick<CollageChoices, "adjustments" | "ownAdjustments" | "photoStyle" | "stickers">> | undefined, isAsBytes = false): number {
+  const { adjustments, ownAdjustments, photoStyle, stickers } = choices ?? {};
+  if (parseStickers(stickers ?? []).stickers.some(({ drawing }) => stickerDrawings[drawing].isLater)) return NEW_STICKERS_FORMAT;
   if (photoStyle?.frame && !FORMER_FRAMES.includes(photoStyle.frame.kind)) return NEW_FRAMES_FORMAT;
   const all = [adjustments, ...Object.values(ownAdjustments ?? {})].map((value) => parsePhotoAdjustments(value) ?? noAdjustments);
   if (all.some(({ vignette, grain }) => vignette > 0 || grain > 0)) return VIGNETTE_FORMAT;

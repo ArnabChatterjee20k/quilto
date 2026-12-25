@@ -2797,22 +2797,6 @@ ui-color-picker-input input {
   cursor: pointer;
 }
 
-/* The five names fit beside each other on the narrowest phones. */
-#sticker-group {
-  flex-wrap: nowrap;
-  justify-content: space-between;
-}
-
-#sticker-group ui-segmented-control-item {
-  padding-inline: 5px;
-}
-
-@media (width >= 360px) and (width < 600px) {
-  #sticker-group ui-segmented-control-item {
-    padding-inline: 10px;
-  }
-}
-
 #sticker-drawings,
 #sticker-list > div {
   display: grid;
@@ -3370,7 +3354,7 @@ body[data-keyboard] {
 
 /* With little room, the kinds of background and of filters are in one row that scrolls, and the sliders come after the choices, so that some of those are in sight. */
 @media (width < 880px), (height <= 520px) {
-  :is(#background-tab, #filter-groups, #photo-looks, #frame) {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) {
     flex-wrap: nowrap;
     margin: 0 -20px;
     padding: 0 48px 0 20px;
@@ -3381,11 +3365,11 @@ body[data-keyboard] {
     mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #frame) ui-segmented-control-item {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item {
     flex: none;
   }
 
-  :is(#background-tab, #filter-groups, #photo-looks, #frame) ui-segmented-control-item:focus-visible {
+  :is(#background-tab, #filter-groups, #photo-looks, #frame, #sticker-group) ui-segmented-control-item:focus-visible {
     outline-offset: -2px;
   }
 
