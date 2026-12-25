@@ -2811,7 +2811,7 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
 });
 
-test("files that are added while their photos can't be shown bring them back in their places", async ({ page }) => {
+for (const areGone of [false, true]) test(`files that are added while their photos can't be shown bring them back in their places${areGone ? ", also when the browser asks the disk for the size of the old ones" : ""}`, async ({ page }) => {
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
   await writeFiles(files, folder);
@@ -2820,8 +2820,8 @@ test("files that are added while their photos can't be shown bring them back in 
   await expectPhotos(page, 4);
   await kept(page);
   const before = await screenshotOf(page);
-  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
-  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
+  if (!areGone) await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, areGone ? OLD_FILES_GONE : OLD_FILES_UNREADABLE);
   await page.reload();
   await expectPhotos(page, 2);
   await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
@@ -3563,6 +3563,20 @@ test("a program that knows how much room the disk has is asked before each photo
 const OLD_FILES_UNREADABLE = `{
   const { arrayBuffer } = Blob.prototype;
   Blob.prototype.arrayBuffer = function () { return this.size > 1 ? Promise.reject(new DOMException("no", "NotReadableError")) : arrayBuffer.call(this); };
+}`;
+
+/** As in WebKit when the files of the first two originals are gone too: their size is 0, also in a new file that is made from one. */
+const OLD_FILES_GONE = `${OLD_FILES_UNREADABLE} {
+  const { get } = Object.getOwnPropertyDescriptor(Blob.prototype, "size");
+  const gone = new WeakSet();
+  const { getAll } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.getAll = function (...args) {
+    const request = getAll.apply(this, args);
+    if (this.name === "originals") request.addEventListener("success", () => request.result.slice(0, 2).forEach((file) => gone.add(file)));
+    return request;
+  };
+  Object.defineProperty(Blob.prototype, "size", { get() { return gone.has(this) ? 0 : get.call(this); } });
+  self.File = new Proxy(File, { construct: (File, [parts, ...rest]) => new File(parts.map((part) => (gone.has(part) ? new Blob() : part)), ...rest) });
 }`;
 
 /** What the page says about keeping from now on, for `said`. */

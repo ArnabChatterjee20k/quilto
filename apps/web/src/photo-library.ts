@@ -88,8 +88,8 @@ export interface PhotoLibrary {
 
 interface LibraryPhoto {
   file: File;
-  /** For a photo without its original: what that was like. */
-  readonly traits: FileTraits | undefined;
+  /** What its original was like, when that isn't here or may not be readable. WebKit asks the disk for the size of a file, which can be gone. */
+  traits: FileTraits | undefined;
   photo: Photo;
   unreadable: boolean;
   /** It is from an earlier visit. */
@@ -255,7 +255,7 @@ export function createPhotoLibrary(
 
   const traitsOf = (photoId: string) => {
     const { file, traits } = library.get(photoId)!;
-    return isStandIn(file) ? traits! : file;
+    return traits ?? file;
   };
 
   return {
@@ -273,7 +273,7 @@ export function createPhotoLibrary(
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, traits: isStandIn(file) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample, faces });
+        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
         if (!isKnown && !isUnreadable) shapeless.push({ photoId: id, file });
       }
@@ -308,6 +308,7 @@ export function createPhotoLibrary(
         const entry = library.get(id)!;
         if (isIncomplete(entry)) {
           entry.file = file;
+          entry.traits = undefined;
           entry.unreadable = entry.isNamed = false;
           listed = undefined;
           if (!entry.faces) unsearched.set(id, file);
