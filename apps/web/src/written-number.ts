@@ -6,6 +6,8 @@ const SIGNS = Object.keys(FRACTIONS).join("");
 
 /** "8.5" or "10 000", then "8 1/2", "8-1/2" or "1/2", then "8½" or "½". */
 const PLAIN = /^(?:\d+\.?\d*|\.\d+|\d{1,3}(?:\s\d{3})+(?:\.\d*)?)$/;
+/** At the start: "1,080" or "1.080.000". */
+const THOUSANDS = /^[-+−]?[1-9]\d{0,2}([,.])\d{3}(?:\1\d{3})*(?![\d,])/;
 const WITH_SLASH = /^(?:(\d+)(?:\s+|\s*-\s*))?(\d+)\s*[/⁄]\s*(\d+)$/;
 const WITH_SIGN = new RegExp(`^(?:(\\d+)\\s*-?\\s*)?([${SIGNS}])$`);
 const FEET_AND_INCHES = /^(.+?)\s*(?:'|ft\.(?=\s)|ft|foot|feet)\s*-?\s*(\S.*?)\s*(?:"|in|inch|inches)?$/;
@@ -19,6 +21,7 @@ export function writtenNumber(text: string, units: Units): number | undefined {
   if (/[\t\r\n]/.test(text.trim())) return undefined; // Cells of a table.
   const written = text.trim().toLowerCase()
     .replace(/[０-９．]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - 0xfee0)) // As Japanese keyboards write them.
+    .replace(THOUSANDS, (digits) => (isInPixels(units) ? digits.replace(/[,.]/g, "") : digits))
     .replaceAll(",", ".") // As the field shows it.
     .replace(/[‘’′]/g, "'").replace(/''|[“”″]/g, '"')
     .replace(/(\p{L})\.$/u, "$1");
@@ -26,6 +29,9 @@ export function writtenNumber(text: string, units: Units): number | undefined {
   const value = lengthOf(size!, units);
   return value === undefined || !Number.isFinite(value) ? undefined : sign && sign !== "+" ? -value : value;
 }
+
+/** A pixel has no parts, so there "1,080" and "1.080" can only be a thousand and more. */
+const isInPixels = (units: Units) => Object.keys(units).every((unit) => unit === "px");
 
 function lengthOf(size: string, units: Units): number | undefined {
   const [, feet, inches] = (Object.hasOwn(units, "'") && FEET_AND_INCHES.exec(size)) || [];

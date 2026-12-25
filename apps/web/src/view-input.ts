@@ -203,6 +203,8 @@ export function listenForViewInput(element: HTMLElement, view: ViewCommands, pho
     isPanning = false;
     showCursor();
   });
+  // Chrome lets a flick glide on even where nothing scrolls, and the next tap only stops it: Done or Undo right after a swipe did nothing.
+  element.addEventListener("touchmove", (event) => event.cancelable && event.preventDefault(), { passive: false });
   // Holding a finger down also asks for a menu, which would end the touch.
   element.addEventListener("contextmenu", (event) => {
     if (pointers.size > 0) event.preventDefault();
