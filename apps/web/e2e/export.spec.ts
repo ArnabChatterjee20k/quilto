@@ -326,6 +326,38 @@ for (const layout of ["Grid", "Freeform", "Scatter"]) {
   });
 }
 
+for (const [kind, hex] of [["photo", "#d02020"], ["image", "#f0c828"], ["half see-through image", "#f7e393"]] as const)
+  test(`the ${kind} in the background has its colors in the margin, on the screen and in the saved picture`, async ({ page, browserName }) => {
+    if (browserName === "firefox") { // On GitHub's Macs, without a graphics card, everything takes it seconds while the photo is blurred.
+      test.slow();
+      page.setDefaultTimeout(20_000);
+    }
+    await choose(page, await generatePhotos(page, [{ name: "red.jpg", width: 1600, height: 1200, color: "#d02020" }]));
+    await page.locator("aside > details > summary", { hasText: "Background" }).click();
+    await page.getByRole("radio", { name: kind === "photo" ? "Photo" : "Image", exact: true }).click();
+    if (kind === "photo") await page.locator("#background-choices input").first().check();
+    else {
+      const png = await page.evaluate((color) => {
+        const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
+        const context = canvas.getContext("2d")!;
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1600, 1200);
+        return canvas.toDataURL("image/png").split(",")[1]!;
+      }, kind === "image" ? hex : "#f0c82880"); // Over white.
+      await page.locator("#background-file").setInputFiles({ name: "behind", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    }
+    await expect(page.locator("#background-summary")).toHaveText(kind === "photo" ? "Blurred photo" : "Your image");
+    const inMargin = (width: number, height: number) => [[0.5, 0.04], [0.02, 0.5], [0.98, 0.96]].map(([x, y]) => [x! * width, y! * height, hex] as const);
+    await expect.poll(async () => {
+      const stage = (await page.locator("#stage").boundingBox())!;
+      const { scale, offsetX, offsetY } = fitView({ width: 2400, height: 1600 }, { width: stage.width - 56, height: stage.height - 28 - 88 }, 0);
+      const screen = await openSaved(page, await page.locator("#collage").screenshot());
+      return screen.wrongColors(inMargin(2400 * scale, 1600 * scale).map(([x, y]) => [28 + offsetX + x, 28 + offsetY + y, hex]));
+    }, { timeout: 30_000 }).toEqual([]);
+    const saved = await openSaved(page, await exportPicture(page, "PNG", "Quick share"));
+    expect(await saved.wrongColors(inMargin(saved.width, saved.height), 254)).toEqual([]); // WebKit rounds the blurred photo down.
+  });
+
 test("after a photo background went with the last photo, the next collage is saved on white", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Background" }).click();
@@ -1702,11 +1734,11 @@ async function openSaved(page: Page, file: Buffer) {
     width, height,
     dpi: density > 0 ? Math.round(file.readUInt32BE(density + 4) * 0.0254) : file.readUInt16BE(14),
     colorsAt: async (points: readonly (readonly [number, number])[]) => (await look(points.map(([x, y]) => [x, y, ""]))).colors,
-    async wrongColors(expected: readonly (readonly [number, number, string])[]) {
+    async wrongColors(expected: readonly (readonly [number, number, string])[], leastOpacity = 255) {
       const { colors } = await look(expected);
       return expected.flatMap(([x, y, hex], i) => {
         const off = Math.max(...[...Buffer.from(hex.slice(1), "hex")].map((channel, at) => Math.abs(channel - colors[i]![at]!)));
-        return off > 8 || colors[i]![3] !== 255 ? [{ x, y, hex, seen: colors[i] }] : [];
+        return off > 8 || colors[i]![3]! < leastOpacity ? [{ x, y, hex, seen: colors[i] }] : [];
       });
     },
   };

@@ -76,6 +76,14 @@ try {
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk");
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
 
+  // In the list they are larger than their thumbnails, also in a small window.
+  const pressInPage = (label: string) => inPage((label) => [...document.querySelectorAll("button")].find((button) => button.textContent!.trim() === label && button.checkVisibility())!.click(), label);
+  await pressInPage("All photos");
+  await new Promise((done) => setTimeout(done, 5000));
+  const seenInList = await colorsOf(await ask("GET", `${session}/screenshot`));
+  for (const color of COLORS) expect(seenInList.has(String(nearest(color))), `the photo in rgb(${color}) is not shown in the list`);
+  await pressInPage("Done");
+
   // The face finder comes with the app. What it found is kept with the photo.
   const facesOfPhotos = () => inPage(async () => {
     const files = await new Promise<Blob[]>((tell, fail) => {
