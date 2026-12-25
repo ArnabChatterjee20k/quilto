@@ -57,7 +57,7 @@ impl OpenPicture {
         static LAST_NUMBER: AtomicU32 = AtomicU32::new(0);
         let number = LAST_NUMBER.fetch_add(1, Ordering::Relaxed) + 1;
         let mut open = self.lock();
-        // First removes the earlier one, because it can have the same name.
+        // First removes the earlier one, because the disk can be nearly full.
         *open = None;
         if let Some(folder) = chosen.parent() {
             unfinished_files::remove_left_in(folder, notes);
@@ -133,10 +133,7 @@ struct UnfinishedPicture {
 
 impl UnfinishedPicture {
     fn create(chosen: PathBuf, notes: &Path) -> io::Result<Self> {
-        let mut name = OsStr::new(".").to_owned();
-        name.push(chosen.file_name().ok_or(io::ErrorKind::InvalidInput)?);
-        name.push(format!(".{}.unfinished", std::process::id()));
-        let unfinished = chosen.with_file_name(name);
+        let unfinished = chosen.with_file_name(unfinished_files::new_name());
         // Never through a file or link that is already there.
         let file = OpenOptions::new().write(true).create_new(true).open(&unfinished)?;
         Ok(Self {
@@ -410,18 +407,18 @@ mod tests {
     }
 
     #[test]
-    fn never_writes_over_another_file_on_the_way() {
+    fn two_saves_of_one_file_never_share_what_is_unfinished() {
         let folder = Folder::new("another");
         let chosen = folder.0.join("collage.png");
         let first = UnfinishedPicture::create(chosen.clone(), NO_NOTES.as_ref()).unwrap();
-        assert!(UnfinishedPicture::create(chosen, NO_NOTES.as_ref()).is_err());
+        drop(UnfinishedPicture::create(chosen, NO_NOTES.as_ref()).unwrap());
         assert!(first.unfinished.exists());
     }
 
     #[test]
     fn removes_what_a_killed_app_left_and_notes_nothing_more() {
         let (folder, notes) = (Folder::new("killed"), Folder::new("killed-notes"));
-        let left = folder.0.join(".earlier.png.1.unfinished");
+        let left = folder.0.join(".quilto-1.unfinished");
         unfinished_files::note(&notes.0, &left, &File::create(&left).unwrap()).unwrap();
         let open = OpenPicture::default();
         let picture = open.open(folder.0.join("collage.png"), &notes.0).unwrap();
