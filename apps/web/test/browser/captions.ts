@@ -158,6 +158,39 @@ export const captionChecks: Record<string, () => Promise<void>> = {
     const equallyHigh = await place(330, 470, lid, 700, [100, lid, 600, 300]);
     expect(equallyHigh.x === 400 && lowerEdge(equallyHigh) <= lid, "with everything below covered it isn't in the middle");
   },
+  "captions: while photos change their size, they stay where they are on them, unless they get covered": async () => {
+    let seed = 7;
+    const random = (from: number, to: number) => from + (to - from) * ((seed = (seed * 48271) % 2147483647) / 2147483647);
+    const jumpsOf = (steps: readonly (readonly [CaptionsOfPhotos, PlacedCaption])[]) => {
+      const spots = steps.map(([{ placements }, caption]) => {
+        const [x, y, width, height] = placements as unknown as [number, number, number, number];
+        return [(caption.x - x - width / 2) / width, (caption.y - y - height / 2) / height] as const;
+      });
+      return spots.filter(([x, y], i) => i > 0 && Math.hypot(x - spots[i - 1]![0], y - spots[i - 1]![1]) > 0.04).length;
+    };
+    await loadTextFonts([{ font: "montserrat", words: "Mia" }]);
+    let [anew, atEnd] = [0, 0];
+    for (let i = 0; i < 400; i++) {
+      const [width, height, faceX, faceY, size] = [random(300, 700), random(300, 700), random(0.3, 0.7), random(0.3, 0.7), random(0.5, 1.1)];
+      const drag = Array.from({ length: 60 }, (_, step) => {
+        const [wide, high] = [width - step * 2, height - step * 2];
+        const [x, y, side] = [60 + step + wide * faceX, 60 + step + high * faceY, Math.min(wide, high) * size];
+        return captioned({ captions: ["Mia"], placements: Float32Array.of(60 + step, 60 + step, wide, high), faces: [[{ left: x - side * 0.4, right: x + side * 0.4, top: y - side / 2, bottom: y + side / 2 }]] });
+      });
+      anew += jumpsOf(drag.map((photos) => [photos, placeCaptions(photos)[0]!]));
+      let before: readonly PlacedCaption[] = [];
+      const steps = drag.map((photos) => [photos, (before = placeCaptions(photos, before))[0]!] as const);
+      expect(jumpsOf(steps) === 0, `caption ${i} jumps while its photo gets smaller`);
+      atEnd += jumpsOf([steps.at(-1)!, [drag.at(-1)!, placeCaptions(drag.at(-1)!)[0]!]]);
+    }
+    expect(anew > 20 && atEnd > 0, `placed anew in each step they jump ${anew} times, and ${atEnd} at the end of a drag`);
+    // One in the usual place stays there too, until another photo comes over it.
+    const [usual] = await placed(captioned());
+    const withFace = captioned({ faces: [[{ left: 100, right: 700, top: 400, bottom: 900 }]] });
+    expect(placeCaptions(withFace, [usual!])[0]!.y === usual!.y && placeCaptions(withFace)[0]!.y < usual!.y, "it leaves its place for a face");
+    const covered = placeCaptions(captioned({ placements: Float32Array.from([...big, 0, 600, 1200, 200]) }), [usual!])[0]!;
+    expect(lowerEdge(covered) <= 600, "it stays under another photo");
+  },
   "captions: in Snapshots nearly all can be read whole": async () => {
     const words = ["Grandma", "Mia & Tom", "Two weeks by the sea with everyone we love, and the dog", "שלום 2026", "海辺"];
     const { layout, photoStyle, margin } = collagePresets.find(({ id }) => id === "snapshots")!;
@@ -208,7 +241,7 @@ export const captionChecks: Record<string, () => Promise<void>> = {
       angles: Float32Array.from({ length: count }, (_, i) => (i % 5) * 7 - 14), captions: Array.from({ length: count }, (_, i) => (i % 7 === 3 ? undefined : `Photo ${i}`)),
     });
     const captions = await placed(photos);
-    expect(captions.some(({ isMoved }) => isMoved) && captions.some(({ isMoved }) => !isMoved), "they don't lie on each other");
+    expect(captions.some(({ movedTo }) => movedTo) && captions.some(({ movedTo }) => !movedTo), "they don't lie on each other");
     const green = (rows: number) => {
       const context = new OffscreenCanvas(CANVAS.width, rows).getContext("2d", { willReadFrequently: true })!;
       context.fillStyle = "#20a040";
