@@ -2153,6 +2153,7 @@ test("a photo whose file never answers holds up nothing else, and is kept once i
 });
 
 test("while the files of several photos don't answer, the others and new changes are kept, and a collage file names those that it doesn't have in full", async ({ page }) => {
+  test.setTimeout(60_000); // The files get 15 seconds to answer.
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
     const script = `{
