@@ -200,6 +200,8 @@ const SMALL_COPIES_PER_WRITE = 50;
 const THUMBNAILS_PER_MESSAGE = 25;
 /** How often to look whether originals that didn't fit do now, and whether the storage gives back again what it was given. */
 const LOOK_FOR_ROOM_MS = 30_000;
+/** A file on a drive that isn't there any more may never answer. */
+const READ_WITHIN_MS = 30_000;
 /** What was written can't always be read at once, as on a busy device. */
 const READ_BACK_AGAIN_MS = [200, 1000, 3000];
 /** The browser takes a moment to count what was deleted. */
@@ -1035,8 +1037,18 @@ async function removeEmptied(): Promise<void> {
 async function keepOriginal(id: string): Promise<void> {
   const file = known.get(id)!.file!;
   const owner = collageId;
-  const isReadable = await canRead(file);
+  const reading = canRead(file);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const isReadable = await Promise.race([reading, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), READ_WITHIN_MS)))]);
+  clearTimeout(timer);
   if (owner !== collageId) return; // The page started another collage, which can have a photo with the same id.
+  if (isReadable === undefined) {
+    void reading.then((isReadableAfterAll) => {
+      if (!isReadableAfterAll || owner !== collageId || known.get(id)?.file !== file) return;
+      lost.delete(id);
+      void work();
+    });
+  }
   if (!isReadable) {
     lost.add(id);
     return;

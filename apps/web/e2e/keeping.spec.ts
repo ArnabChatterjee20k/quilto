@@ -2071,6 +2071,34 @@ for (const [where, breakIt] of [
     await expect(later.locator("#kept-note")).toContainText("“New” leads to the others.");
   });
 
+test("a photo whose file never answers holds up nothing else, and is kept once it answers", async ({ page }) => {
+  await page.route(/keeping-worker/, async (route) => {
+    const answer = await route.fetch();
+    const script = `{
+      const { slice } = Blob.prototype;
+      let isFirst = true;
+      Blob.prototype.slice = function (start, end) {
+        const part = slice.call(this, start, end);
+        if (isFirst && start === 0 && end === 1) { // Its first byte is read before the photo is kept.
+          isFirst = false;
+          const isBack = new Promise((resolve) => (new BroadcastChannel("the drive is back").onmessage = resolve));
+          part.arrayBuffer = () => isBack.then(() => Blob.prototype.arrayBuffer.call(part));
+        }
+        return part;
+      };
+    }`;
+    await route.fulfill({ response: answer, body: `${script}\n${(await answer.text()).replaceAll(/3e4|30000|30_000/g, "1000")}` });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await expect(page.locator("#kept-note")).toContainText("1 photo couldn’t be kept in full, because the files can’t be read now.");
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 2 });
+  await page.evaluate(() => new BroadcastChannel("the drive is back").postMessage(""));
+  await expect(page.locator("#kept-note")).toBeHidden();
+  await kept(page);
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+});
+
 test("a list with ids of another kind opens with the photos that are there", async ({ page }) => {
   await choose(page, await photos(page, 2));
   await kept(page);
