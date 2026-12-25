@@ -370,15 +370,18 @@ test("a slider always changes something, also when the filter was turned down to
 });
 
 for (const size of [{ width: 320, height: 640 }, { width: 667, height: 375 }, { width: 1280, height: 800 }])
-  test(`at ${size.width}x${size.height}, every filter's name has room in its tile, and the marked one is in sight`, async ({ page }) => {
+  test(`at ${size.width}x${size.height}, every filter's name has room in its tile, and the marked one and Strength are in sight`, async ({ page }) => {
     test.slow();
     await resizeWindow(page, size);
-    if (size.width < 880) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+    if (size.width < 500) await page.locator("#panel-choice").getByRole("radio", { name: "Settings" }).click();
+    const summary = page.locator("aside > details > summary", { hasText: "Photo colors" });
+    await summary.click();
+    await summary.click(); // Opening it moves it to the top.
     for (const { name } of photoFilters.filter(({ group }) => group === "black and white" || group === "film")) {
       await choose(page, name);
       const tile = look(page, name);
       await expect(tile).toBeInViewport({ ratio: 0.99 });
-      if (size.height > 500) await expect(page.locator("#filter-strength")).toBeInViewport({ ratio: 0.99 }); // A lying phone has no room for it.
+      await expect(page.locator("#filter-strength ui-slider-track")).toBeInViewport({ ratio: 0.99 });
       const room = await tile.evaluate((item) => {
         const words = document.createRange();
         words.selectNodeContents(item.lastChild!);

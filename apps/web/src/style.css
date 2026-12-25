@@ -3364,8 +3364,13 @@ body[data-keyboard] {
     gap: 10px;
   }
 
+  #photo-looks ui-segmented-control-item {
+    gap: 4px;
+    padding-block: 5px;
+  }
+
   #photo-looks canvas {
-    height: 44px;
+    height: 38px;
   }
 
   .swatch-group:has(#suggested-backgrounds) h2 {
