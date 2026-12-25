@@ -30,7 +30,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
-        run: npm run check:pictures -w @quilto/web -- "yy"
+        run: npm run check:pictures -w @quilto/web
       - if: contains(matrix.part, '/')
         run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
       - if: always() && matrix.part != 'pictures'
