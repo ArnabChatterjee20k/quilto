@@ -259,8 +259,12 @@
         <button type="button" id="dismiss-added-twice" class="quiet accent">Dismiss</button>
       </div>
 
-      <p id="folder-note" hidden></p>
+      <p id="folder-note" hidden>Reading the folder…</p>
       <p id="mosaic-note" hidden>Making the photomosaic…</p>
+      <div id="mosaic-failed" hidden>
+        <span>The photomosaic couldn’t be made.</span>
+        <button type="button" class="quiet accent">Try again</button>
+      </div>
 
       <div id="removed" class="message" hidden>
         <span></span>
@@ -375,10 +379,10 @@
       <div id="preset-controls">
         <h2 id="presets-title">Presets</h2>
         <span id="preset-name"></span>
-        <span class="spacer"></span>
         <label><ui-checkbox id="keep-layout"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep layout</label>
         <label><ui-checkbox id="keep-background"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep background</label>
         <button type="button" id="shuffle">Shuffle</button>
+        <ui-segmented-control id="preset-groups" aria-label="Kind of presets" default-value="All"></ui-segmented-control>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
     </section>
@@ -1114,10 +1118,11 @@
           if (hasFailed) sayFailed();
           else say("Quilto is still loading. It opens what you chose right after that.");
         };
+        var withoutEntry = function (file) { return { entry: null, file: file }; };
         listen("change", function (event) {
           var source = /^choose-(photos|folder|collage-file)$/.exec(event.target.id);
           if (!source || event.target.files.length === 0) return;
-          hold(source[1], Array.from(event.target.files, function (file) { return { entry: null, file: file }; }));
+          hold(source[1], Array.from(event.target.files, withoutEntry));
           event.target.value = ""; // The next choice would replace it.
         });
         // Otherwise the browser would leave this page to show a dropped photo.
@@ -1126,17 +1131,22 @@
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
         };
-        var take = function (event) {
-          var items = Array.from((event.dataTransfer || event.clipboardData).items).filter(function (item) { return item.kind === "file"; });
+        // Both can only be read now.
+        listen("drop", function (event) {
+          var items = Array.from(event.dataTransfer.items).filter(function (item) { return item.kind === "file"; });
           if (items.length === 0) return;
           event.preventDefault();
-          // They can only be read now. What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
+          // What has a type among many is no folder, and asking takes long, as in chosen-files.ts.
           hold(undefined, items.map(function (item) { return { entry: items.length > 100 && item.type ? null : item.webkitGetAsEntry(), file: item.getAsFile() }; }));
-        };
+        });
+        listen("paste", function (event) {
+          var files = event.clipboardData.files;
+          if (files.length === 0) return;
+          event.preventDefault();
+          hold(undefined, Array.from(files, withoutEntry));
+        });
         listen("dragenter", acceptDrag);
         listen("dragover", acceptDrag);
-        listen("drop", take);
-        listen("paste", take);
         listen("keydown", function (event) {
           if (event.key.toLowerCase() !== "o" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
           event.preventDefault();
