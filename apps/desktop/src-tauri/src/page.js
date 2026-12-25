@@ -65,12 +65,12 @@
     return folder;
   };
 
-  // On Linux the window says that Quilto is starting until then. The second frame begins once the first one is drawn.
+  // On Linux the window says that Quilto is starting until then. Elsewhere nobody listens. The second frame begins once the first one is drawn.
   addEventListener("DOMContentLoaded", () => {
     const tell = () => {
       if (document.body.hasAttribute("data-opening")) return;
       opening.disconnect();
-      requestAnimationFrame(() => requestAnimationFrame(() => window.webkit?.messageHandlers?.shown?.postMessage(null)));
+      requestAnimationFrame(() => requestAnimationFrame(() => invoke("page_is_shown").catch(() => {})));
     };
     const opening = new MutationObserver(tell);
     opening.observe(document.body, { attributeFilter: ["data-opening"] });

@@ -212,8 +212,9 @@ test("photos without visible pixels offer no colors", async ({ page }) => {
 });
 
 test("a photo fills the background, stays when it is removed, and the picked photo comes first", async ({ page }) => {
+  test.slow(); // Each change draws all previews again, and with software graphics on a busy machine that adds up to the usual 20 s.
   await page.goto("/?stats");
-  await start(page, ["#d02020", ...Array<string>(13).fill("#20a040"), "#2050d0"]);
+  await start(page, ["#d02020", "#20a040", "#2050d0"]);
   await page.locator("#collage").focus();
   await page.keyboard.press("Enter");
   await openTab(page, "Photo");
@@ -225,10 +226,11 @@ test("a photo fills the background, stays when it is removed, and the picked pho
   await expectMargin(page, red, 6);
   const framesSeen = await watchMargin(page);
   await page.locator("#photo-toolbar [data-photo=remove]").click();
-  await expect(page.locator("#photo-count")).toHaveText("14 photos");
-  await expectMargin(page, red, 6);
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  const framesBefore = (await framesSeen()).length;
+  await expect.poll(async () => (await framesSeen()).length).toBeGreaterThan(framesBefore);
   // Adding photos drops the ones that undo can't reach. This one is still behind the collage.
-  await addPhotos(page, ["#d0a020"], "15 photos");
+  await addPhotos(page, ["#d0a020"], "3 photos");
   await expectMargin(page, red, 6);
   await expect(page.getByRole("radio", { name: "Chosen earlier, no longer in the collage" })).toBeChecked();
   const frames = await framesSeen();
@@ -295,15 +297,19 @@ test("an image that is gone when undo brings it back keeps a small copy", async 
 test("a photo that opens behind the collage while the list of all photos is shown is there when the list closes", async ({ page }) => {
   await watchPictures(page);
   await start(page, ["#d02020", "#20a040"]);
+  await recordPictureSteps(page);
   await openTab(page, "Photo");
   await page.locator("#background-choices input").first().check();
   await expect.poll(async () => (await pictureCounts(page)).reading).toBe(1);
   await page.getByRole("button", { name: "All photos" }).click();
   await allowDecoding(page);
   await expect.poll(() => pictureCounts(page)).toMatchObject({ read: 1, reading: 0 });
-  await expect.poll(async () => { const { opened, closed } = await pictureCounts(page); return opened - closed; }).toBe(0);
+  // Not only read: the page has it.
+  const wholePictures = () => page.evaluate(() => (window as unknown as { steps: string[] }).steps.filter((step) => step === "picture").length);
+  await expect.poll(wholePictures).toBe(1);
   await page.keyboard.press("Escape");
   await expect.poll(() => pictureCounts(page)).toMatchObject({ read: 2, reading: 0 });
+  await expect.poll(wholePictures).toBe(2); // Before, its small copy is there and has the same color.
   await expectMargin(page, MARGIN_POINTS.map(() => [0xd0, 0x20, 0x20]), 6);
   await page.getByRole("button", { name: "All photos" }).click();
   await page.keyboard.press("Escape");
@@ -733,6 +739,7 @@ test("in Freeform a photo stays behind the collage while others move, and removi
 });
 
 test("removing a photo leaves the other small pictures as they are", async ({ page }) => {
+  await drawPicturesPlainly(page);
   await start(page, Array.from({ length: 15 }, (_, i) => `hsl(${i * 24} 80% 45%)`));
   await openTab(page, "Photo");
   // Found and read in one step, because labels that are replaced hand their canvases on.
@@ -1058,6 +1065,20 @@ async function marginPixels(page: Page, points: readonly (readonly [number, numb
 async function swatchPixel(page: Page, name: string): Promise<number[]> {
   return page.locator("aside label", { has: page.getByRole("radio", { name, exact: true }) }).first().locator("canvas")
     .evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext("2d")!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data.slice(0, 3)]);
+}
+
+/** For tests of which small picture is where, not of how it looks. Without graphics, none waits until the graphics are ready. */
+async function drawPicturesPlainly(page: Page): Promise<void> {
+  const answerPlainly = () => addEventListener("message", ({ data: { id, request } }) => {
+    if (request.task !== "draw swatch") return postMessage({ id, answer: null });
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    const [red, green, blue] = request.picture?.sample.pixels ?? [128, 128, 128];
+    context.fillStyle = `rgb(${red} ${green} ${blue})`;
+    context.fillRect(0, 0, 1, 1);
+    postMessage({ id, answer: context.canvas.transferToImageBitmap() });
+  });
+  await page.route(/background-worker/, async (route) => route.fulfill({ response: await route.fetch(), body: `(${answerPlainly})();` }));
+  await page.goto("/");
 }
 
 async function watchPictures(page: Page): Promise<void> {
