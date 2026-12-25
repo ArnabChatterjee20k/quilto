@@ -1193,12 +1193,7 @@ test("the details of an invitation cover only a small part of the photos in ever
   test.slow();
   for (const [width, height] of [[4000, 1000], [3000, 1500], [1600, 1600], [1000, 4000]] as const) {
     await page.keyboard.press("Escape");
-    if (!(await page.getByRole("radio", { name: "Your own", exact: true }).isVisible())) await page.locator("#size-section > summary").click();
-    await page.getByRole("radio", { name: "Your own", exact: true }).click();
-    for (const [name, side] of [["Width", width], ["Height", height]] as const) {
-      await page.getByRole("textbox", { name, exact: true }).fill(`${side}`);
-      await page.getByRole("textbox", { name, exact: true }).press("Enter");
-    }
+    await chooseSize(page, width, height);
     await startTitle(page);
     await page.keyboard.type("Mira turns 40");
     if (width / height < 4) await addText(page, "Saturday 14 March"); // Has a strip of its own there.
@@ -1210,6 +1205,42 @@ test("the details of an invitation cover only a small part of the photos in ever
     expect(text.height / Math.min(collage.width, collage.height), shape).toBeGreaterThan(0.12); // Three lines.
     while (await page.locator("#undo").getAttribute("title").then((title) => title?.startsWith("Undo: Add text") || title?.startsWith("Undo: Add title"))) await page.locator("#undo").click();
   }
+});
+
+test("on a very wide canvas, details that grow onto the photos get a box, and lose it when they are beside the photos again", async ({ page }) => {
+  await chooseSize(page, 4000, 1000);
+  await startTitle(page);
+  await page.keyboard.type("Mira turns 40");
+  await addText(page, "Saturday 14 March, 7 pm");
+  const behind = (name: string) => page.locator("#text-backing").getByRole("radio", { name, exact: true });
+  await expect(page.getByRole("radio", { name: "On the photos" })).toBeChecked();
+  await expect(behind("Nothing")).toBeChecked();
+  await page.keyboard.type("\nGarden house, Lime Road 4\nBring an umbrella");
+  await expect(behind("Box")).toBeChecked();
+  for (let i = 0; i < "\nGarden house, Lime Road 4\nBring an umbrella".length; i++) await page.keyboard.press("Backspace");
+  await expect(behind("Nothing")).toBeChecked();
+
+  // What the person chose stays.
+  await behind("Outline").click();
+  await page.locator("#text-words").press("End");
+  await page.keyboard.type("\nGarden house, Lime Road 4\nBring an umbrella");
+  await nextFrame(page);
+  await expect(behind("Outline")).toBeChecked();
+});
+
+test("details below the photos can still be read after a change to a very wide canvas, and Size says how large they are", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira turns 40");
+  await addText(page, "Saturday 14 March, 7 pm\nGarden house, Lime Road 4\nBring an umbrella");
+  await expect(page.getByRole("radio", { name: "Bottom", exact: true })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await chooseSize(page, 4000, 1000);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").nth(1).click();
+  await nextFrame(page);
+  const [text, collage] = [await ring(page), await edge(page)];
+  expect(text.height / collage.height).toBeGreaterThan(0.15); // Three lines.
+  await expect(page.locator("#text-size ui-slider-value")).toHaveText("1");
 });
 
 test("a text that had to be smaller in its strip is as large as before once there is room", async ({ page }) => {
@@ -1684,6 +1715,15 @@ test("an open text offers the colors of new photos as soon as they are found", a
   await expect(page.locator("body")).toHaveAttribute("data-asked-for-colors", { timeout: 15_000 });
   await expect.poll(offered).not.toEqual(before);
 });
+
+async function chooseSize(page: Page, width: number, height: number): Promise<void> {
+  if (!(await page.getByRole("radio", { name: "Your own", exact: true }).isVisible())) await page.locator("#size-section > summary").click();
+  await page.getByRole("radio", { name: "Your own", exact: true }).click();
+  for (const [name, side] of [["Width", width], ["Height", height]] as const) {
+    await page.getByRole("textbox", { name, exact: true }).fill(`${side}`);
+    await page.getByRole("textbox", { name, exact: true }).press("Enter");
+  }
+}
 
 async function addText(page: Page, words: string): Promise<void> {
   if (!(await page.locator("#text-section").getAttribute("open").then((open) => open !== null))) await page.locator("#text-section > summary").click();

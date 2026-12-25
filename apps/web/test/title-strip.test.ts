@@ -126,6 +126,18 @@ it("gives texts at both edges a strip each, without moving the one at the top", 
     }
 });
 
+it("leaves less free around details on a wide canvas before their letters get too small to read", () => {
+  for (const [width, margin] of [[2500, 137], [3000, 165], [4000, 220]] as const) {
+    const canvas = { width, height: 1000 };
+    const { texts, room } = placeTitles([title, details], canvas, margin);
+    expect(texts[1]!.size * width, `${width}`).toBeGreaterThan(44);
+    const { top, bottom } = edgesOf(texts[1]!, canvas);
+    expect(1000 - bottom).toBeGreaterThanOrEqual(20);
+    expect(top - (1000 - room.other!.height - margin)).toBeGreaterThanOrEqual(20);
+    expect(room.height + room.other!.height).toBeLessThanOrEqual((1000 - margin * 2) * 0.6 + 0.01);
+  }
+});
+
 it("puts texts at the same edge below each other, in their order, with nothing in common", () => {
   for (const canvas of [story, { width: 1600, height: 1600 }, { width: 4000, height: 1000 }])
     for (const titleAt of ["top", "bottom"] as const)

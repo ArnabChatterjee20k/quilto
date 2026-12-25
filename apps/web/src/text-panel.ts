@@ -60,6 +60,7 @@ export function createTextPanel(
   const colorPart = element<SegmentedControl>("text-color-part");
   const [font, backing, align] = ["text-font", "text-backing", "text-align"].map((id) => element<SegmentedControl>(id)) as [SegmentedControl, SegmentedControl, SegmentedControl];
   const [size, angle] = [slider("text-size"), slider("text-angle")];
+  const smallestSize = size.min;
   const pile = element("text-pile");
   const isBesidePicked = ({ titleAt }: CollageText) => titleAt === texts.picked!.titleAt;
   /** Beside the photos it is the order from top to bottom, among the texts at the same edge. */
@@ -339,7 +340,9 @@ export function createTextPanel(
     for (const [to, onPhotos, beside] of [["front", "To front", "Move down"], ["back", "To back", "Move up"]] as const)
       pile.querySelector(`[data-to=${to}]`)!.textContent = text.titleAt ? beside : onPhotos;
     align.hidden = textFit(text).lineCount < 2; // It does nothing for one line.
-    showWithin(size, Math.round(text.size * 200) / 2, Math.max(30, Math.ceil(text.size * 100)));
+    const shownSize = Math.round(text.size * 200) / 2;
+    size.min = Math.min(smallestSize, Math.max(textLimits.minSize * 100, shownSize)); // Beside the photos of a wide canvas, letters can be smaller than anyone can choose.
+    showWithin(size, shownSize, Math.max(30, Math.ceil(text.size * 100)));
     const degrees = Math.round(text.angle);
     // Both ends are the same angle, so the slider stays at the one that it was dragged to.
     showWithin(angle, Math.abs(degrees) < 180 ? degrees : Number(angle.value) === -180 ? -180 : 180, 180);
