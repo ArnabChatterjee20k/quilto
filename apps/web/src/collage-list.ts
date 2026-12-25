@@ -127,13 +127,15 @@ function explainOnce(): void {
 
 /** It has no name of its own: its title or first text, or else the day it was last changed. */
 export function describe({ words, isCopy, photoCount, changedAt }: Pick<OtherCollage, "words" | "isCopy" | "photoCount" | "changedAt">, now: Date): { name: string; line: string } {
+  const ownWords = words?.trim().replace(/\s+/g, " ");
+  const photos = photoCount === 1 ? "1 photo" : `${numbers.format(photoCount)} photos`;
+  const copy = isCopy ? COPY : "";
+  if (changedAt === 0) return { name: (ownWords || "Date unknown") + copy, line: ownWords ? `${photos}, date unknown` : photos };
   const changed = new Date(changedAt);
   const day = (changed.getFullYear() === now.getFullYear() ? dayOf : dayAndYearOf).format(changed);
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const ownWords = words?.trim().replace(/\s+/g, " ");
   const when = changed.toDateString() === now.toDateString() ? "today " : changed.toDateString() === yesterday.toDateString() ? "yesterday " : ownWords ? `${day}, ` : "";
-  const photos = photoCount === 1 ? "1 photo" : `${numbers.format(photoCount)} photos`;
-  return { name: (ownWords || day) + (isCopy ? COPY : ""), line: `${photos}, ${when}${timeOf.format(changed)}` };
+  return { name: (ownWords || day) + copy, line: `${photos}, ${when}${timeOf.format(changed)}` };
 }
 
 function button(text: string, label: string, onClick: () => void): HTMLButtonElement {
