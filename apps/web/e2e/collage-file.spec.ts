@@ -6,6 +6,7 @@ import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
 import { KEPT_FORMAT } from "../src/kept-collage.ts";
 import { packPicture, unpackPicture } from "../src/kept-files.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { changeRequests } from "./keeping-requests.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
 
@@ -186,14 +187,10 @@ test("nothing of a collage is left when opening it is canceled", async ({ page }
   await kept(page);
   const file = await saveFile(page);
   await deleteAll(page);
-  await page.evaluate(() => {
-    const { postMessage } = Worker.prototype;
-    let count = 0;
-    Worker.prototype.postMessage = function (message: { task: string; part?: Blob }, ...others: []) { // The third photo takes its time.
-      const send = () => postMessage.call(this, message, ...others);
-      if (message.task === "tell part" && message.part && ++count > 4) Object.assign(window, { goOn: send });
-      else send();
-    };
+  await changeRequests(page, (message, send) => { // The third photo takes its time.
+    const all = top as unknown as { partCount?: number; goOn?: () => void };
+    if (message.task === "tell part" && message.part && (all.partCount = (all.partCount ?? 0) + 1) > 4) all.goOn = send;
+    else send();
   });
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#open-file-title")).toHaveText(/^Opening .+…$/);
@@ -490,11 +487,8 @@ test("a start with a file names it at once, and a program is asked for the place
 
 test("a long file name stays inside the window that opens it, and Cancel in sight", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.evaluate(() => {
-    const { postMessage } = Worker.prototype;
-    Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
-      if (message[0].task !== "check file") postMessage.apply(this, message); // Never answered, so the window stays.
-    } as typeof postMessage;
+  await changeRequests(page, (message, send) => {
+    if (message.task !== "check file") send(); // Never answered, so the window stays.
   });
   const name = "Sommerferien_am_See_2026_mit_Oma_".repeat(6);
   await page.locator("#choose-collage-file").setInputFiles({ name: `${name}.quilto`, mimeType: "", buffer: Buffer.alloc(1000) });
@@ -571,12 +565,9 @@ test("the page only gives bytes of a collage file to be kept, because WebKit sto
   await kept(page);
   const file = await saveFile(page);
   await deleteAll(page);
-  await page.evaluate(() => {
-    const { postMessage } = Worker.prototype;
-    Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
-      if (message[0].task === "tell part") sessionStorage.setItem("parts", `${sessionStorage.getItem("parts") ?? ""}${message[0].part instanceof ArrayBuffer ? "bytes " : "other "}`);
-      postMessage.apply(this, message);
-    } as typeof postMessage;
+  await changeRequests(page, (message, send) => {
+    if (message.task === "tell part") top!.sessionStorage.setItem("parts", `${top!.sessionStorage.getItem("parts") ?? ""}${String(message.part) === "[object ArrayBuffer]" ? "bytes " : "other "}`);
+    send();
   });
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
@@ -808,24 +799,24 @@ test.describe("in a browser", () => {
   test("saving again right after Cancel gives the collage as it is now, and leaves nothing of the first file", async () => {
     // The answer to the first save comes only after the second save has asked.
     await page.addInitScript(() => {
-      let held: (() => void) | undefined;
-      const { get, set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
-      Object.defineProperty(Worker.prototype, "onmessage", {
-        get,
-        set(this: Worker, listener: (event: MessageEvent) => void) {
-          set!.call(this, (event: MessageEvent) => {
-            if (event.data.packed && !held) held = () => listener.call(this, event);
-            else listener.call(this, event);
-          });
-        },
-      });
-      const { postMessage } = Worker.prototype;
-      Worker.prototype.postMessage = function (this: Worker, ...message: Parameters<typeof postMessage>) {
-        postMessage.apply(this, message);
-        if (message[0].task === "pack collage") setTimeout(() => held?.());
-      } as typeof postMessage;
+      for (const { prototype } of [Worker, MessagePort]) {
+        const { get, set } = Object.getOwnPropertyDescriptor(prototype, "onmessage")!;
+        Object.defineProperty(prototype, "onmessage", {
+          get,
+          set(this: Worker | MessagePort, listener: (event: MessageEvent) => void) {
+            set!.call(this, (event: MessageEvent) => {
+              if (event.data?.packed && !("sendHeld" in window)) Object.assign(window, { sendHeld: () => listener.call(this, event) });
+              else listener.call(this, event);
+            });
+          },
+        });
+      }
     });
     await page.reload();
+    await changeRequests(page, (message, send) => {
+      send();
+      if (message.task === "pack collage") setTimeout(() => (top as unknown as { sendHeld?: () => void }).sendHeld?.());
+    });
     await addPhotos(page, 2);
     await kept(page);
     await givePlaces("works");
