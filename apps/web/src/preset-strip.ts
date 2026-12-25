@@ -300,6 +300,7 @@ export function createPresetStrip(
       const drawnFor = JSON.stringify([collage, title, devicePixelRatio, title.length > 0 && loadedFileCount()]) + sampleNow;
       if (preview.drawnFor === drawnFor) continue;
       preview.drawnFor = drawnFor;
+      (window as any).note?.(`${preview.preset.id} drawn`);
       const height = Math.round(PREVIEW_HEIGHT * devicePixelRatio);
       const placed = isArranged ? placeTiles(freeform.arrangement, collage.canvas) : places.place(sample, choices);
       drawAndRead(collage, placed, Math.round((height * collage.canvas.width) / collage.canvas.height), height, async (image) => {
@@ -310,9 +311,12 @@ export function createPresetStrip(
           return;
         }
         // The renderer holds one background picture, and that is the collage's own. So another photo comes from the worker.
-        const behind = choices.background.kind === "photo" && !choices.keepBackground
+        const { way, note = () => {} } = window as any;
+        note(`${preview.preset.id} read`);
+        const behind = choices.background.kind === "photo" && !choices.keepBackground && way !== "nothing behind"
           ? await backgrounds.drawWhole(choices.background, collage.canvas, { width: image.width, height: image.height }) : null;
         if (preview.drawnFor !== drawnFor) return behind?.close();
+        if (behind) note(`${preview.preset.id} HAS ITS PICTURE BEHIND`);
         preview.picture.width = image.width;
         preview.picture.height = image.height;
         preview.picture.getContext("2d")!.putImageData(image, 0, 0);
