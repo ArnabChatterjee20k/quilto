@@ -7,7 +7,7 @@ import { drawnScale } from "../../src/picture-background.ts";
 import { UnreadablePhotos } from "../../src/picture-problem.ts";
 import { drawTilesFor, openTilesOnPage } from "../../src/page-tiles.ts";
 import type { OpenTiles } from "../../src/picture-tiles.ts";
-import { drawShrunk } from "../../src/picture-shrinking.ts";
+import { drawShrunk, SHRINKING } from "../../src/picture-shrinking.ts";
 import { pictureSize } from "../../src/picture.ts";
 import type { PhotoToDraw, Picture, PictureChoices } from "../../src/picture.ts";
 import { removeOldPictures } from "../../src/picture-file.ts";
@@ -177,7 +177,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   const originals = await Promise.all(all.map(({ file }) => create(file)));
   for (const [i, original] of originals.entries()) {
     const shrink = 128 / Math.max(original.width, original.height);
-    const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: "high" });
+    const small = await createImageBitmap(original, { resizeWidth: Math.round(original.width * shrink), resizeHeight: Math.round(original.height * shrink), resizeQuality: SHRINKING });
     renderer.setThumbnail(`${i}`, small, original);
   }
   renderer.setCollage(collage, all.map((_, i) => `${i}`), placements, angles, crops, undefined, adjustments, tints);
