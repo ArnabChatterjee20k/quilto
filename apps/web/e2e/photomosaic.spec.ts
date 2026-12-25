@@ -169,6 +169,27 @@ test("which photos look alike moves nothing once it is known, but the same photo
   expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
 });
 
+test("Export pressed in the same moment as the photomosaic doesn't open, says why, and has its sizes once that is made", async ({ page }) => {
+  const make = await holdMosaics(page);
+  await add(page, specs(65), 65);
+  const [exportButton, dialog] = [page.locator("#export"), page.getByRole("dialog", { name: "Export your collage" })];
+  const said = await page.evaluate(() => {
+    document.querySelector<HTMLElement>('#layout [value="photomosaic"]')!.click();
+    const button = document.querySelector<HTMLElement>("#export")!;
+    button.focus();
+    button.click();
+    return document.querySelector("#status")!.textContent;
+  });
+  await expect(exportButton).toBeDisabled();
+  await expect(dialog).toBeHidden();
+  expect(said).toBe("The photomosaic is still being made.");
+  await expect(page.locator("#collage")).toBeFocused();
+  make();
+  await isReady(page);
+  await exportButton.click();
+  await expect(dialog.locator('#export-scale [value="full-quality"]')).toContainText(/\d+ × \d+/);
+});
+
 test("many small photos form one of them, more so with the slider, and undo brings each step back", async ({ page }) => {
   test.slow();
   await holdFaceSearch(page); // A face that is found meanwhile moves the picture a little.

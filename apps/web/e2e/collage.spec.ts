@@ -4257,6 +4257,36 @@ test("the keyboard alone moves and resizes a photo in Freeform", async ({ page }
   await expect(page.locator("#status")).toContainText("Photo 4 of 4");
 });
 
+test("a photo low in an upright collage is there again after it was nudged along the edge of a wide one", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  const turn = async (name: string) => {
+    await page.evaluate(() => document.querySelector<HTMLElement>("#turn-size")!.click());
+    await expect(page.locator("#size-summary")).toHaveText(name);
+    await nextFrame(page);
+  };
+  await drag(page, first, { x: first.x + 20, y: first.y + 20 }); // From here on, there is empty room below in an upright one.
+  await turn("Photo 2:3");
+  const ring = page.locator("#picked-ring");
+  const middle = async () => {
+    const { x, y, width, height } = (await ring.boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  const upright = await wholeCanvas(page);
+  await drag(page, await middle(), { x: upright.x + upright.width / 2, y: upright.y + upright.height - 15 });
+  const low = await middle();
+
+  await turn("Photo 3:2");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowDown"); // It is at the edge already.
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Turn collage");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move photo");
+  await turn("Photo 2:3");
+  const after = await middle();
+  expect(after.y).toBeCloseTo(low.y, 0);
+  expect(after.x).toBeGreaterThan(low.x);
+});
+
 test("a photo covers another, goes behind it and trades places with it", async ({ page }) => {
   const [first, second] = await startFreeform(page, 4);
   const between = { x: (first.x * 2 + second.x) / 3, y: first.y };
@@ -4711,7 +4741,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await expect(angle).toHaveValue("-90°");
   await expect(page.getByRole("slider", { name: "Angle" })).toHaveAttribute("aria-valuetext", "-90°");
   await expect(page.getByRole("slider", { name: "Photo height" })).toHaveAttribute("aria-valuetext", "2%");
-  for (const [typed, shown] of [["450", "90°"], ["-1090", "-10°"]] as const) {
+  for (const [typed, shown] of [["450", "90°"], ["326.7", "-33.3°"], ["33.3", "33.3°"], ["-1090", "-10°"]] as const) {
     await angle.fill(typed);
     await page.keyboard.press("Enter");
     await expect(angle).toHaveValue(shown);
@@ -4726,7 +4756,7 @@ test("a photo's exact width, height and angle can be typed, each as one undo ste
   await angle.fill("-12,5"); // The comma is all that many phones offer.
   await page.keyboard.press("Enter");
   await expect(angle).toHaveValue("-12.5°");
-  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
+  for (const label of ["Turn photo", "Turn photo", "Turn photo", "Turn photo", "Turn photo", "Turn photo", "Resize photo", "Resize photo", "Freeform layout"]) {
     await expect(undo).toHaveAttribute("title", `Undo: ${label}`);
     await page.keyboard.press("Control+z");
   }
