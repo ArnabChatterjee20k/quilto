@@ -162,7 +162,12 @@ export type KeepingState =
    * Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before,
    * `quittingHelps` when quitting the browser usually makes the storage answer again.
    */
-  | { readonly kind: "not kept"; readonly waiting?: { readonly wasUsed: boolean; readonly isLong: boolean; readonly quittingHelps: boolean } };
+  | {
+    readonly kind: "not kept";
+    readonly waiting?: { readonly wasUsed: boolean; readonly isLong: boolean; readonly quittingHelps: boolean };
+    /** The worker broke down before anything was opened, so the last collage doesn't come any more. */
+    readonly neverOpened?: { readonly wasUsed: boolean };
+  };
 
 /** Someone who removes a photo by mistake undoes it soon. Then nothing has to be copied again. */
 const REMOVE_AFTER_MS = 60_000;

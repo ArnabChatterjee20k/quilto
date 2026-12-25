@@ -1828,6 +1828,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await beforeKeepingWorker(page, `{
       const { open } = IDBFactory.prototype;
       const goes = new Promise((resolve) => (new BroadcastChannel("storage answers").onmessage = resolve));
+      new BroadcastChannel("storage breaks").onmessage = () => { throw new Error("no"); };
       IDBFactory.prototype.open = function (...args) {
         const request = {};
         goes.then(() => {
@@ -1934,6 +1935,22 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     await expectPhotos(page, 3);
     await expect(page.locator("#kept-note")).toBeHidden();
     await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  });
+
+  test("a worker that breaks down meanwhile promises nothing more, and the last collage is there next time", async ({ page }) => {
+    await openSlowly(page);
+    await page.evaluate(() => new BroadcastChannel("storage breaks").postMessage(""));
+    const note = page.locator("#kept-note");
+    await expect(note).toContainText("The storage on this device doesn’t answer, so your last collage can’t be shown. Nothing of it was overwritten.");
+    await expect(note).toContainText("What you make now is only in this window, so save the picture before you close it. Then open Quilto again to try once more.");
+    await choose(page, await photos(page, 2, "other"));
+    await expect(page.locator("#keeping")).toHaveText("Not kept");
+    await expect(note).not.toContainText(/waiting|kept once/);
+    await page.unroute(/keeping-worker/);
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await expectPhotos(page, 3);
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
   });
 
   test("a slider that is held while the storage answers changes nothing in the last collage", async ({ page }) => {
@@ -3671,18 +3688,19 @@ const said = (page: Page) => page.evaluate(() => (window as unknown as { said: s
 /** As in some private windows. */
 const KEEPS_NOTHING = `IDBObjectStore.prototype.put = function (value, key) { return this.getKey(key); };`;
 
-for (const [name, script] of [
-  ["a full disk", `IDBObjectStore.prototype.put = function () { this.transaction.abort(); throw new DOMException("", "QuotaExceededError"); };`],
-  ["a browser without storage", `IDBFactory.prototype.open = () => { throw new DOMException("", "SecurityError"); };`],
-  ["a worker that fails to start", `throw new Error("no");`],
-  ["storage that takes everything and keeps nothing", KEEPS_NOTHING],
-  ["storage that gives back empty files", `const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (value, key) { return put.call(this, value instanceof Blob ? new Blob([]) : { ...value, data: new Blob([]) }, key); };`],
+const NOT_KEPT = "This window doesn’t keep your collage. Save the picture before you close it.";
+for (const [name, words, script] of [
+  ["a full disk", NOT_KEPT, `IDBObjectStore.prototype.put = function () { this.transaction.abort(); throw new DOMException("", "QuotaExceededError"); };`],
+  ["a browser without storage", NOT_KEPT, `IDBFactory.prototype.open = () => { throw new DOMException("", "SecurityError"); };`],
+  ["a worker that fails to start", "The storage on this device doesn’t answer. What you make now is only in this window, so save the picture before you close it. Then open Quilto again to try once more.", `throw new Error("no");`],
+  ["storage that takes everything and keeps nothing", NOT_KEPT, KEEPS_NOTHING],
+  ["storage that gives back empty files", NOT_KEPT, `const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (value, key) { return put.call(this, value instanceof Blob ? new Blob([]) : { ...value, data: new Blob([]) }, key); };`],
 ] as const)
   test(`${name}: the collage works, and it is said that it won't be kept`, async ({ page }) => {
     await beforeKeepingWorker(page, script);
     await page.reload();
     await choose(page, await photos(page, 2));
-    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toContainText(words, { timeout: 15_000 });
     await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 15_000 });
     await page.getByRole("radio", { name: "Grid" }).click();
     await exportPicture(page);

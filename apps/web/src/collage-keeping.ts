@@ -356,7 +356,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         missed = [];
         goOnWithout(false);
         onAnswered();
-        show({ kind: "not kept" });
+        show({ kind: "not kept", ...(!hasOpened && { neverOpened: { wasUsed: hasPhotosComing } }) });
         resolve({ ...nothing, hasFailed: false });
       };
       const openLate = (late: OpenedWithPictures) => {

@@ -221,6 +221,10 @@ function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>):
       ? "The storage on this device doesn’t answer, so your last collage can’t be shown yet. Quilto goes on waiting, and overwrites nothing. Photos you add are kept once it answers. Until then they are only in this window."
       : "The storage on this device doesn’t answer yet. Photos you add are kept once it does. Until then they are only in this window, so save the picture before you close it.";
   }
+  if (state.kind === "not kept" && state.neverOpened) {
+    const last = state.neverOpened.wasUsed ? ", so your last collage can’t be shown. Nothing of it was overwritten" : "";
+    return `The storage on this device doesn’t answer${last}. What you make now is only in this window, so save the picture before you close it. Then open Quilto again to try once more.`;
+  }
   if (state.kind === "not kept") return "This window doesn’t keep your collage. Save the picture before you close it.";
   if (state.partlyKept === 0) return "";
   return state.hasNoRoom
