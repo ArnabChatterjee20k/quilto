@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
@@ -39,6 +42,66 @@ test("photos can be chosen before the scripts are there, and are added right aft
   await expect(page.locator("#photo-count")).toHaveText("4 photos");
   expect(count).toBe(1);
 });
+
+/** The page then takes a second for each of its turns. */
+async function getReadySlowly(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const { set } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
+    Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, set(source: string) {
+      if (source.startsWith("data:image/gif")) setTimeout(() => set!.call(this, source), 1500);
+      else set!.call(this, source);
+    } });
+  });
+}
+
+for (const moment of ["before the scripts are there", "between two turns of getting ready"])
+  test(`what is chosen, dropped and pasted ${moment} counts exactly once`, async ({ page, browserName }) => {
+    const isBetween = moment.startsWith("between");
+    const [chosen, dropped, pasted, inFolder] = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0", "#e0b030"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
+    let letGo = () => {};
+    if (isBetween) await getReadySlowly(page);
+    else letGo = await holdMain(page);
+    const folder = await mkdtemp(join(tmpdir(), "quilto-"));
+    try {
+      await page.goto("/", { waitUntil: "commit" });
+      await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
+      if (isBetween) await page.waitForFunction(() => customElements.get("ui-slider"));
+      let choosers = 0;
+      page.on("filechooser", () => choosers++);
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose photos" }).click()]);
+      await chooser.setFiles(chosen!);
+      const give = (type: string, photo: typeof chosen) => page.evaluate(({ type, bytes, name }) => {
+        const given = new DataTransfer();
+        given.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type: "image/jpeg" }));
+        const event = type === "drop" ? new DragEvent("drop", { dataTransfer: given, bubbles: true, cancelable: true }) : new ClipboardEvent("paste", { clipboardData: given, bubbles: true, cancelable: true });
+        return document.body.dispatchEvent(event);
+      }, { type, bytes: photo!.buffer.toString("base64"), name: photo!.name });
+      expect(await give("drop", dropped)).toBe(false); // The browser doesn't open it itself.
+      expect(await give("paste", pasted)).toBe(false);
+      let count = 3;
+      if (browserName === "chromium") {
+        await mkdir(join(folder, "trip"));
+        await writeFile(join(folder, "trip", "4.jpg"), inFolder!.buffer);
+        const session = await page.context().newCDPSession(page);
+        for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+          await session.send("Input.dispatchDragEvent", { type, x: 600, y: 300, data: { items: [], files: [join(folder, "trip")], dragOperationsMask: 1 } });
+          await page.waitForTimeout(100);
+        }
+        count = 4;
+      }
+      const [again] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Control+O")]);
+      expect(again.isMultiple()).toBe(false);
+      expect(await page.evaluate(() => document.body.hasAttribute("data-opening") && document.querySelector("#preset-strip")!.childElementCount === 0)).toBe(true); // All that was before it was ready.
+      letGo();
+      await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+      await expect(page.locator("#before-start")).toBeEmpty();
+      await page.waitForTimeout(500);
+      await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
+      expect(choosers).toBe(2);
+    } finally {
+      await rm(folder, { recursive: true });
+    }
+  });
 
 test("a collage file can be chosen before the scripts are there", async ({ page }) => {
   const letGo = await holdMain(page);
