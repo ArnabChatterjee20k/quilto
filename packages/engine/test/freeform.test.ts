@@ -702,3 +702,20 @@ it("moves, resizes and places 1,000 tiles well inside one frame", () => {
     expect(partOfAllowedTime(2, 30, (run) => { step(run * 2); step(run * 2 + 1); }), "move and resize").toBeLessThan(1);
   }
 });
+
+describe("an exact angle", () => {
+  const one = arranged(tile("a", 0, 0, 100, 100));
+  const angleFor = (angle: number) => setTileShape(one, canvas, "a", { angle }).tiles[0]!.angle;
+
+  it("is stored as it was typed", () => {
+    for (let tenths = -1800; tenths < 1800; tenths++) expect(angleFor(tenths / 10)).toBe(tenths === 0 ? 0 : tenths / 10);
+    expect(angleFor(-0), "no minus").toBe(0);
+  });
+
+  it("from further around is the usual one, without a long number", () => {
+    for (const [typed, stored] of [[180, -180], [326.7, -33.3], [393.3, 33.3], [-200.1, 159.9], [359.9, -0.1], [-326.7, 33.3], [753.3, 33.3], [360, 0], [-540, -180]] as const)
+      expect(angleFor(typed), `${typed}`).toBe(stored);
+    expect(angleFor(180 - 1e-14)).toBeLessThan(180);
+    expect(angleFor(540 - 1e-12)).toBe(-180);
+  });
+});
