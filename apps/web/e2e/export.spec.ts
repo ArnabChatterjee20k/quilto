@@ -1599,11 +1599,31 @@ test.describe("on a phone that can share files", () => {
     await answerWith(page, "too large");
     await prepare(page, "PNG");
     await page.locator("#share-saved").tap();
-    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it instead.");
     await saveInstead(page);
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work, but it is in Downloads.");
     await expect(page.locator("#share-saved")).toBeHidden();
+  });
+
+  test("a smaller size is only advised if there is one", async ({ page }) => {
+    await answerWith(page, "too large");
+    const shareAtFullQuality = async () => {
+      await page.getByRole("button", { name: "Export" }).tap();
+      await page.getByRole("radio", { name: "Full quality" }).tap();
+      await page.getByRole("dialog").getByRole("button", { name: "Share", exact: true }).tap();
+      await page.locator("#share-saved").tap();
+    };
+    await shareAtFullQuality();
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
+    await page.locator("#dismiss-saving-result").tap();
+
+    // This one has no more pixels than are sent in messages, so full quality is the smallest.
+    await page.getByRole("radio", { name: "Settings" }).tap();
+    await page.locator("details").filter({ hasText: "To share" }).locator("summary").tap();
+    await page.getByRole("radio", { name: "Post 4:5" }).tap();
+    await shareAtFullQuality();
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it instead.");
   });
 
   test("a picture that the browser refuses once it is finished can be saved from its message", async ({ page }) => {
@@ -1612,7 +1632,7 @@ test.describe("on a phone that can share files", () => {
       navigator.canShare = (shown) => canShare.call(navigator, shown) && shown!.files!.every(({ size }) => size <= 1000);
     });
     await prepare(page, "PNG");
-    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it, or try a smaller size.");
+    await expect(page.locator(result)).toContainText("Sharing didn’t work. Save it instead.");
     await expect(page.locator("#share-saved")).toBeHidden();
     await saveInstead(page);
     await expect(page.locator("#share-saved")).toBeHidden();
