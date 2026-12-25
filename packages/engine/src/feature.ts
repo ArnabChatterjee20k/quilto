@@ -200,6 +200,8 @@ interface Look {
   readonly part: number;
   /** How many times as large as the largest other photo the smallest large one is. */
   readonly contrast: number;
+  /** How long the smallest other photo is, as a part of what the others have on average. Lengths are square roots of areas. */
+  readonly evenness: number;
   /** How many pairs of them touch. */
   readonly touching: number;
   /** How far the middle of all of them is from the middle of the canvas, as a part of it. */
@@ -213,6 +215,8 @@ const GROWTH = 1.18;
 const LEAST_GROWTH = 1.05;
 /** A large photo that gets smaller by less than this is not seen to. */
 const NEARLY_SAME = 0.99;
+/** At any size, no other photo has less than this part of their average length, or one row of them would be tiny. */
+const LEAST_EVEN = 0.55;
 /** Where the jump is larger than this, arrangements in between are looked for, this far on the way. */
 const JUMP = 1.25;
 const IN_BETWEEN = [0.5, 0.3, 0.7];
@@ -300,7 +304,7 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
   const slice = arrangedAt(undefined) ?? justifiedRows(photos, { kind: "justified", rows: "auto" }, shape);
   yield slice;
   const usual = { slice, ...lookOf(slice, count, shape) };
-  const isClear = ({ contrast, touching }: Look) => contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && (!isSpread(layout, count) || touching <= usual.touching);
+  const isClear = ({ contrast, evenness, touching }: Look) => contrast >= Math.min(CLEARLY_LARGER, usual.contrast) && evenness >= Math.min(LEAST_EVEN, usual.evenness) && (!isSpread(layout, count) || touching <= usual.touching);
   /** The difference can be seen, and no large photo gets smaller when the others get larger. */
   const isStep = (one: Look, other: Look): boolean => {
     const [small, large] = one.part < other.part ? [one, other] : [other, one];
@@ -347,11 +351,15 @@ function* findSizes(photos: readonly Photo[], layout: FeatureLayout, shapes: Sha
 
 function lookOf(slice: Slice, count: number, shape: number): Look {
   const large: Box[] = [];
-  let largestOther = 0;
+  let largestOther = 0, smallestOther = Infinity, others = 0;
   const visit = (slice: Slice, x: number, y: number, width: number, height: number): void => {
     if (typeof slice === "number") {
       if (slice < count) large[slice] = { x, y, width, height };
-      else largestOther = Math.max(largestOther, width * height);
+      else {
+        largestOther = Math.max(largestOther, width * height);
+        smallestOther = Math.min(smallestOther, width * height);
+        others++;
+      }
       return;
     }
     const { across, parts, shares } = slice;
@@ -366,8 +374,9 @@ function lookOf(slice: Slice, count: number, shape: number): Look {
   visit(slice, 0, 0, shape, 1);
   const areas = Array.from({ length: count }, (_, i) => large[i]!.width * large[i]!.height);
   const middleOf = (at: (box: Box) => number) => large.reduce((sum, box) => sum + at(box), 0) / count - 0.5;
+  const part = areas.reduce((sum, area) => sum + area, 0) / shape;
   return {
-    part: areas.reduce((sum, area) => sum + area, 0) / shape, contrast: Math.min(...areas) / largestOther, areas,
+    part, contrast: Math.min(...areas) / largestOther, evenness: Math.sqrt((smallestOther * others) / ((1 - part) * shape)), areas,
     lopsided: Math.hypot(middleOf(({ x, width }) => (x + width / 2) / shape), middleOf(({ y, height }) => y + height / 2)),
     touching: large.reduce((sum, one, i) => sum + large.slice(0, i).filter((other) => isTouching(one, other)).length, 0),
   };
@@ -507,7 +516,7 @@ function spreadOut(photos: readonly Photo[], count: number, { shape, untitledSha
   };
   const isAsGood = (slice: Slice, before: Slice, shapeBefore: number): boolean => {
     const [now, then] = [lookOf(slice, count, shape), lookOf(before, count, shapeBefore)];
-    return now.touching <= then.touching && now.contrast >= Math.min(CLEARLY_LARGER, then.contrast * 0.95)
+    return now.touching <= then.touching && now.contrast >= Math.min(CLEARLY_LARGER, then.contrast * 0.95) && now.evenness >= Math.min(LEAST_EVEN, then.evenness)
       && mostLost(slice, photos, count, shape) <= Math.max(MOST_LOST, mostLost(before, photos, count, shapeBefore));
   };
   const findUsual = (): Spread | undefined => {

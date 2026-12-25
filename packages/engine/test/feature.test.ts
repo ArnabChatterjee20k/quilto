@@ -420,6 +420,14 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
     }
   });
 
+  it("shows the first step soon also with large photos among few others, once the usual size is there", () => {
+    for (const [count, large] of [[36, 6], [30, 5], [18, 6]] as const) {
+      const inputs = Array.from({ length: 9 }, (_, i) => photos(count, 3 / 4, i + 101));
+      for (const input of inputs) place(input, canvases[1]!, layoutOf(large));
+      expect(partOfAllowedTime(40, 9, (run) => place(inputs[run]!, canvases[1]!, layoutOf(large, 20))), `${large} of ${count}`).toBeLessThan(1);
+    }
+  });
+
   it("still knows its sizes after the previews of all presets were drawn", () => {
     const input = photos(1000, 3 / 4);
     const collage = collageOf(canvases[1]!, layoutOf(1));
@@ -483,6 +491,18 @@ describe("spread large photos", () => {
     // Only the corners of the large ones meet here.
     const alike = Array.from({ length: 12 }, (_, i) => ({ id: String(i), width: 4000, height: 3000 }));
     expect(touchingPairs(place(alike, { width: 2000, height: 3000 }, layoutOf(4)), 4)).toBe(0);
+  });
+
+  it("leave no row of the others tiny, at any size", () => {
+    for (const [count, large] of [[60, 6], [100, 3], [100, 6], [191, 6]] as const)
+      for (const canvas of canvases)
+        for (const seed of [1, 2, 3]) {
+          const input = photos(count, 3 / 4, seed * 7919 + count);
+          for (let size: number = largeSizeLimits.min; size <= largeSizeLimits.max; size += 20) {
+            const lengths = place(input, canvas, layoutOf(large, size)).slice(large).map(({ area }) => Math.sqrt(area)).sort((a, b) => a - b);
+            expect(lengths[0]! / lengths[lengths.length >> 1]!, `${large} of ${count}, size ${size}, ${canvas.width}x${canvas.height}, seed ${seed}`).toBeGreaterThan(0.5);
+          }
+        }
   });
 
   it("are all over the canvas", () => {
