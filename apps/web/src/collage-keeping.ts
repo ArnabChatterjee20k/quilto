@@ -16,6 +16,8 @@ const SETTLED_MS = 500;
 const ANSWER_MS = 6000;
 /** After that much more, it may never answer: WebKit's can hang for good. The page goes on waiting. */
 const LONG_WAIT_MS = 55_000;
+/** How long the first storage has precedence once the second one is open. One that is only slow is never replaced. */
+const PRECEDENCE_MS = 2000;
 const READ_MS = 20_000;
 const LOOK_AGAIN_MS = 100;
 /** Safari, and every browser on an iPhone. */
@@ -33,6 +35,8 @@ const LAST_IN_FRONT = "last-in-front";
 const LAST_WITH_PHOTOS_ID = "last-collage-with-photos";
 /** The copy that was just made. Only the page that starts for it says so. */
 const NEW_COPY_ID = "new-copy";
+/** There may be collages in the second storage. Set before anything is. */
+const HAS_SECOND = "has-second-storage";
 
 declare global {
   interface Window {
@@ -44,7 +48,12 @@ declare global {
   }
 }
 
-export type OpenedWithPictures = OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy: boolean };
+export type OpenedWithPictures = OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy: boolean; /** What was opened is in the second storage, because the first one doesn't answer. */ readonly inSecond?: Pick<Waiting, "wasUsed" | "quittingHelps"> };
+
+type Waiting = NonNullable<Extract<KeepingState, { kind: "not kept" }>["waiting"]>;
+
+/** About the first storage, after it hadn't answered: it does again, or has what the second one had. */
+export type StorageNews = "answers again" | Extract<KeepingNews, { takenIn: unknown }>["takenIn"];
 
 /** What the page starts with. */
 export type StartedWith = OpenedWithPictures & {
@@ -129,8 +138,12 @@ export interface ReadableCollageFile {
   read(start: number, end: number): Promise<ArrayBuffer | undefined>;
 }
 
-export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void): CollageKeeping {
-  const worker = IS_WEBKIT ? runInFrame(new URL(keepingUrl, location.href).href) : new Worker(keepingUrl, { type: "module" });
+export function createCollageKeeping(nameOf: (photoId: string) => string, placesOf: (choices: CollageChoices) => KeptPlaces | undefined, onThumbnail: (photoId: string, bitmap: ImageBitmap | null) => void, onOthers: (others: readonly OtherCollage[]) => void, onState: (state: KeepingState) => void, onStorage: (news: StorageNews) => void): CollageKeeping {
+  const startWorker = () => (IS_WEBKIT ? runInFrame(new URL(keepingUrl, location.href).href) : new Worker(keepingUrl, { type: "module" }));
+  let worker = startWorker();
+  /** The ids of its collages are noted apart, so that the last one of the first storage still opens once that answers. */
+  let inSecond = false;
+  const placeOf = (name: string, isSecond = inSecond) => (isSecond ? `${name}-in-second` : name);
   let requestCount = 0;
   const ask = (request: KeepingRequest) => {
     requestCount++;
@@ -192,6 +205,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   /** `knows` is the number of the choices that it is about. News can cross the last ones on their way (#1012). */
   function show(news: KeepingState, knows = sentCount): void {
     state = news;
+    if (inSecond) noteSecond(); // Another tab may have found it empty before.
     isStateOld = knows !== sentCount;
     // The photos can take much longer, and before that the tab may go to the background or be closed (#732).
     if (state.kind === "kept" || (state.kind === "keeping" && state.canBeOpened)) noteOpenIfLast();
@@ -200,7 +214,25 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     onState(news);
   }
 
+  /** Returns whether a later visit will look there. */
+  function noteSecond(): boolean {
+    try {
+      localStorage.setItem(HAS_SECOND, "yes");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The first storage answered, so the next start waits for it as long as ever. */
+  function forgetHang(): void {
+    try {
+      if (!inSecond) sessionStorage.removeItem(placeOf(WANTED_ID, true));
+    } catch {}
+  }
+
   function notePhotosOf(id: string): void {
+    if (inSecond) return;
     try {
       localStorage.setItem(LAST_WITH_PHOTOS_ID, id);
     } catch {}
@@ -292,7 +324,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function rememberId(id: string): void {
     collageId = id;
     try {
-      sessionStorage.setItem(WANTED_ID, id);
+      sessionStorage.setItem(placeOf(WANTED_ID), id);
     } catch {} // Turned off. Then a reload opens the latest collage.
   }
 
@@ -313,7 +345,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   function noteOpen(isAskedFor = false): void {
     if (state.kind === "not kept" || isLettingGo || (!isAskedFor && !written?.photoIds.length)) return;
     try {
-      localStorage.setItem(LAST_OPEN_ID, collageId);
+      localStorage.setItem(placeOf(LAST_OPEN_ID), collageId);
     } catch {} // Turned off. Then the next visit opens the collage that was changed last.
     if (written?.photoIds.length) notePhotosOf(collageId);
   }
@@ -353,8 +385,46 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         goOnWithout(true);
         const waiting = { wasUsed: hasPhotosComing, quittingHelps: IS_WEBKIT && !window.smallCopies }; // The desktop app is no browser.
         show({ kind: "not kept", waiting: { ...waiting, isLong: false } });
-        setTimeout(() => canStillAnswer && show({ kind: "not kept", waiting: { ...waiting, isLong: true } }), LONG_WAIT_MS);
+        setTimeout(() => {
+          if (!canStillAnswer) return;
+          show({ kind: "not kept", waiting: { ...waiting, isLong: true } });
+          startSecond(waiting);
+        }, wasInSecond ? 0 : LONG_WAIT_MS);
         resolve({ ...nothing, hasFailed: true, isStillOpening: true });
+      };
+      /** The first one still has precedence, until this one has opened and a moment has passed. */
+      const startSecond = (waiting: NonNullable<OpenedWithPictures["inSecond"]>) => {
+        if (!noteSecond()) return; // What is there would never be found again.
+        const [first, second] = [worker, startWorker()];
+        const secondPictures: OpenedPicture[] = [];
+        /** What comes while the first one still has precedence. */
+        let early: KeepingNews[] | undefined;
+        const ids = idsIn(true);
+        const takeOver = (opened: OpenedCollage) => {
+          if (!canStillAnswer) return second.terminate();
+          first.onerror = () => first.terminate();
+          first.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
+            if (!("opened" in data)) return;
+            first.terminate(); // So another tab can have the collage.
+            if (data.opened.collageId) onStorage("answers again");
+          };
+          worker = second;
+          inSecond = true;
+          second.onerror = breakDown;
+          second.onmessage = listen;
+          openLate({ ...opened, pictures: secondPictures, isNewCopy: opened.collageId === ids.newCopyId, inSecond: waiting });
+          for (const data of early!) listen({ data });
+        };
+        second.onerror = () => second.terminate();
+        second.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
+          if ("pictures" in data) secondPictures.push(...data.pictures);
+          else if (!("opened" in data)) early?.push(data);
+          else if (data.opened.collageId) {
+            early = [];
+            setTimeout(takeOver, PRECEDENCE_MS, data.opened);
+          } else second.terminate(); // It can't be used either.
+        };
+        second.postMessage({ ...openRequest(ids), inSecond: true, hasSecond: false } satisfies KeepingRequest);
       };
       const breakDown = () => {
         void hasNewVersion();
@@ -362,7 +432,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         missed = [];
         goOnWithout(false);
         onAnswered();
-        show({ kind: "not kept" });
+        show({ kind: "not kept", ...(!hasOpened && { neverOpened: { wasUsed: hasPhotosComing } }) });
         resolve({ ...nothing, hasFailed: false });
       };
       const openLate = (late: OpenedWithPictures) => {
@@ -373,6 +443,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         clearTimeout(timer);
         unwritten = undefined; // What there is, the page notes again when it stays.
         hasOpened = true;
+        forgetHang();
         noteOpened(late);
         comeToFront();
         noteOpenIfLast();
@@ -382,7 +453,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         onAnswered();
       };
       let waiting = setTimeout(wait, ANSWER_MS);
-      worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
+      const listen = ({ data }: { readonly data: KeepingNews }) => {
         if ("leftAreDone" in data) return data.leftAreDone.forEach(forgetLeftChoices);
         if (hasGivenUp) {
           if ("pictures" in data) pictures.push(...data.pictures);
@@ -403,6 +474,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("opened" in data) {
           clearTimeout(waiting);
           hasOpened = true;
+          forgetHang();
           noteOpened(data.opened);
           comeToFront();
           noteOpenIfLast();
@@ -424,23 +496,40 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         else if ("others" in data) onOthers(data.others);
         else if ("otherCountAfterStart" in data) onStartedAnew?.(data.otherCountAfterStart);
         else if ("copied" in data) onCopied(data.copied);
+        else if ("takenIn" in data) {
+          if (data.takenIn.isSecondEmpty) localStorage.removeItem(HAS_SECOND);
+          if (data.takenIn.count + data.takenIn.leftOutCount + data.takenIn.failedCount > 0) onStorage(data.takenIn);
+        }
         else if ("settled" in data) onKept();
         else if ("isReadyToClose" in data) onReadyToClose();
         else if (!isLettingGo) show(data.state, data.knows);
       };
+      const idsIn = (second: boolean) => {
+        try {
+          const copyId = sessionStorage.getItem(placeOf(NEW_COPY_ID, second));
+          sessionStorage.removeItem(placeOf(NEW_COPY_ID, second));
+          return { wantedId: sessionStorage.getItem(placeOf(WANTED_ID, second)) || undefined, lastOpenId: localStorage.getItem(placeOf(LAST_OPEN_ID, second)) || undefined, newCopyId: copyId };
+        } catch {
+          return { wantedId: undefined, lastOpenId: undefined, newCopyId: null };
+        }
+      };
+      const openRequest = ({ wantedId, lastOpenId }: ReturnType<typeof idsIn>) =>
+        ({ task: "open", wantedId, lastOpenId, left: IS_WEBKIT ? leftChoices() : [], asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT }) as const;
+      worker.onmessage = listen;
       worker.onerror = breakDown;
-      let wantedId: string | undefined;
-      let lastOpenId: string | undefined;
+      const ids = idsIn(false);
+      newCopyId = ids.newCopyId;
       let hasPhotosComing = false;
+      let hasSecond = false;
+      /** The page before this one was there, so the first storage is known to hang. */
+      let wasInSecond = false;
       try {
-        wantedId = sessionStorage.getItem(WANTED_ID) || undefined;
-        newCopyId = sessionStorage.getItem(NEW_COPY_ID);
-        sessionStorage.removeItem(NEW_COPY_ID);
-        lastOpenId = localStorage.getItem(LAST_OPEN_ID) || undefined;
         const withPhotosId = localStorage.getItem(LAST_WITH_PHOTOS_ID);
-        hasPhotosComing = withPhotosId !== null && withPhotosId === (wantedId ?? lastOpenId);
+        hasPhotosComing = withPhotosId !== null && withPhotosId === (ids.wantedId ?? ids.lastOpenId);
+        hasSecond = localStorage.getItem(HAS_SECOND) !== null;
+        wasInSecond = sessionStorage.getItem(placeOf(WANTED_ID, true)) !== null;
       } catch {}
-      ask({ task: "open", wantedId, lastOpenId, left: IS_WEBKIT ? leftChoices() : [], asksForRoom: window.roomToKeep !== undefined, isWebKit: IS_WEBKIT });
+      ask({ ...openRequest(ids), inSecond: false, hasSecond });
     }),
     noteChange(choices, isDragging, isByPerson) {
       if (choices === (unwritten ?? written)) {
@@ -538,7 +627,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       written = undefined; // What is noted now is the next one.
       rememberId(otherId ?? crypto.randomUUID());
       try {
-        if (otherId && isNewCopy) sessionStorage.setItem(NEW_COPY_ID, otherId);
+        if (otherId && isNewCopy) sessionStorage.setItem(placeOf(NEW_COPY_ID), otherId);
       } catch {} // Turned off. Then nothing says that it is the copy.
       noteOpen(true);
       location.reload();

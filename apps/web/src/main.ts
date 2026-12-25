@@ -722,15 +722,21 @@ function showFolderNote(text: string): void {
 let foldersBeingRead = 0;
 listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
   choicesBeingRead++;
+  const idsToComplete = () => {
+    const { photoIds, background } = editing.choices;
+    return [...photoIds, ...(background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [])];
+  };
   askBeforeLosing();
   if (isFolder) {
     foldersBeingRead++;
     showFolderNote("Reading the folder…");
   }
-  const [chosen] = await Promise.all([files, comeBack]).finally(() => {
-    choicesBeingRead--;
-    askBeforeLosing();
-  });
+  const [chosen, marks] = await Promise.all([files, comeBack])
+    .then(async ([chosen]) => [chosen, await library.marksOfTwins(chosen, idsToComplete())] as const)
+    .finally(() => {
+      choicesBeingRead--;
+      askBeforeLosing();
+    });
   if (isFolder && --foldersBeingRead === 0) folderNote.hidden = true;
   if (isClosing()) return; // Quilto is closing.
   if (chosen.length === 0) {
@@ -740,10 +746,8 @@ listenForFiles(dropTargets, async (files, { droppedOn, isFolder = false }) => {
     return;
   }
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
-  const { photoIds, background } = editing.choices;
-  const behind = background.kind === "photo" && !photoIds.includes(background.photoId) ? [background.photoId] : [];
-  const { completedIds, others } = library.complete(chosen, [...photoIds, ...behind]);
-  if (others.length === 1 && droppedOn && photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
+  const { completedIds, others } = library.complete(chosen, idsToComplete(), marks);
+  if (others.length === 1 && droppedOn && editing.choices.photoIds.includes(droppedOn)) replacePhoto(droppedOn, others[0]!);
   else if (others.length > 0) addPhotos(others);
   if (completedIds.length > 0) finishPhotos(completedIds);
 });
@@ -870,7 +874,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   }
   showKeptWithoutGraphics();
   askBeforeLosing();
-});
+}, (news) => announce(keepingNotes.showStorage(news)));
 const comeBack = bringBack();
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
@@ -909,16 +913,21 @@ function openLate(opened: OpenedWithPictures): (() => void) | undefined {
   return () => {
     keepingNotes.hideWaiting();
     const hasPhotos = choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0;
-    saysWhenKept = editing.choices.photoIds.length > 0;
-    if (!hasPhotos && !(hasBegun && opened.choices)) return bringBackOpened(opened, true);
+    saysWhenKept = !opened.inSecond && editing.choices.photoIds.length > 0;
+    if (!hasPhotos && !(hasBegun && opened.choices)) {
+      bringBackOpened(opened, true);
+      if (opened.inSecond) announce(keepingNotes.showSecond(opened.inSecond));
+      return;
+    }
     if (opened.choices) {
       void keeping.startAnew().then(() => keeping.listOthers());
-      announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
+      if (!opened.inSecond) announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
     } else {
       const news = opened.collageId && keepingNotes.showOpened(opened); // Without an id the storage failed, which the next state tells.
       if (news) announce(news);
       keeping.listOthers();
     }
+    if (opened.inSecond) announce(keepingNotes.showSecond(opened.inSecond));
     noteChange();
   };
 }
@@ -1113,7 +1122,11 @@ function finishPhotos(completedIds: readonly string[]): void {
   requestFrame();
   sharperPhotos.tryAgain();
   backgroundPictures.showAgain();
-  announce(keepingNotes.showCompleted(completedIds.length, editing.choices.photoIds.map(library.fileOf).filter(isStandIn).map(({ name }) => name)));
+  const { photoIds } = editing.choices;
+  const visible = new Set(library.photosOf(photoIds).map(({ id }) => id));
+  const incomplete = photoIds.filter((id) => visible.has(id) && isStandIn(library.fileOf(id)));
+  const namesOf = (ids: readonly string[]) => ids.map((id) => library.fileOf(id).name);
+  announce(keepingNotes.showCompleted(completedIds.length, namesOf(incomplete), namesOf(photoIds.filter((id) => !visible.has(id)))));
 }
 
 /** Whether files are being opened that will be in the collage. What comes back is stored already. */

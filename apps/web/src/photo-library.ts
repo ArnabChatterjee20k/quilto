@@ -1,9 +1,10 @@
 import type { FaceBox, Photo, Thumbnail } from "@quilto/engine";
 import { THUMBNAIL_SIZE } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
+import { markOf } from "./file-mark.ts";
 import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
-import { isStandIn, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
+import { isStandIn, isWholeSecond, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
 import type { FileTraits } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
@@ -53,11 +54,13 @@ export interface PhotoLibrary {
    * It is the same list every time until something changes.
    */
   photosOf(photoIds: readonly string[]): readonly Photo[];
+  /** For `complete`: what tells photos apart that have the same name, size and second. Usually nothing has to be read. */
+  marksOfTwins(files: readonly File[], photoIds: readonly string[]): Promise<ReadonlyMap<File, string>>;
   /**
    * Gives photos that were brought back without their originals, or that can't be read, the files that are most likely theirs. If there are any,
    * files that these photos already have are left out too: the person added everything once more. Returns the rest.
    */
-  complete(files: readonly File[], photoIds: readonly string[]): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
+  complete(files: readonly File[], photoIds: readonly string[], marks: ReadonlyMap<File, string>): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
   has(photoId: string): boolean;
   /** Empty when the original of a photo from an earlier visit is gone. */
   fileOf(photoId: string): File;
@@ -267,6 +270,28 @@ export function createPhotoLibrary(
     withThumbnail.delete(photoId);
   }
 
+  const isIncomplete = ({ file, unreadable }: LibraryPhoto) => isStandIn(file) || unreadable;
+
+  /**
+   * Different photos can have the same name, size and whole second. Gives the files and photos of which the bytes have to tell whose
+   * original a file is, and only if one is missing.
+   */
+  function twinsOf(files: readonly File[], photoIds: readonly string[]): readonly { ids: string[]; twins: File[] }[] {
+    const groups = new Map<string, { ids: string[]; twins: File[] }>();
+    const missing = new Set(photoIds.filter((id) => isIncomplete(library.get(id)!)).map((id) => likenessOf(traitsOf(id))));
+    if (missing.size === 0) return [];
+    for (const id of photoIds) {
+      const key = likenessOf(traitsOf(id));
+      if (!missing.has(key) || !isWholeSecond(traitsOf(id)) || traitsOf(id).lastModified === 0) continue;
+      const group = groups.get(key);
+      if (group) group.ids.push(id);
+      else groups.set(key, { ids: [id], twins: [] });
+    }
+    const names = new Set([...missing].map((key) => key.split(" ").slice(2).join(" ")));
+    for (const file of files) if (names.has(file.name)) groups.get(likenessOf(file))?.twins.push(file);
+    return [...groups.values()].filter(({ ids, twins }) => twins.length > 0 && ids.length + twins.length > 2);
+  }
+
   const traitsOf = (photoId: string) => {
     const { file, traits } = library.get(photoId)!;
     return traits ?? file;
@@ -293,8 +318,15 @@ export function createPhotoLibrary(
       }
       readNextShapes();
     },
-    complete(files, photoIds) {
-      const isIncomplete = ({ file, unreadable }: LibraryPhoto) => isStandIn(file) || unreadable;
+    async marksOfTwins(files, photoIds) {
+      const marks = new Map<File, string>();
+      for (const { ids, twins } of twinsOf(files, photoIds)) {
+        const whole = ids.map((id) => library.get(id)).filter((entry) => entry && !isIncomplete(entry)).map((entry) => entry!.file);
+        await Promise.all([...whole, ...twins].map((file) => markOf(file).then((mark) => marks.set(file, mark), () => undefined)));
+      }
+      return marks;
+    },
+    complete(files, photoIds, marks) {
       if (!photoIds.some((id) => isIncomplete(library.get(id)!))) return { completedIds: [], others: files };
       const waiting = new Map<string, string[]>();
       const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
@@ -305,7 +337,20 @@ export function createPhotoLibrary(
       const idOf = new Map<File, string>();
       const match = (file: File, id: string | undefined) => void (id !== undefined && idOf.set(file, id));
       // The browser reads the size and date from the disk, which adds up with 1,000 files.
-      const named = files.filter((file) => names.has(file.name));
+      const known = files.filter((file) => names.has(file.name));
+      const isTwin = new Set<File>();
+      for (const { ids, twins } of twinsOf(files, photoIds)) {
+        waiting.delete(likenessOf(twins[0]!));
+        for (const file of twins) isTwin.add(file);
+        const ofWhole = new Map(ids.filter((id) => !isIncomplete(library.get(id)!)).map((id) => [marks.get(library.get(id)!.file), id]));
+        const incompleteIds = ids.filter((id) => isIncomplete(library.get(id)!));
+        const unknown = twins.filter((file) => !ofWhole.has(marks.get(file)));
+        const canTell = !ofWhole.has(undefined) && twins.every((file) => marks.has(file));
+        if (!canTell) continue;
+        for (const file of twins) match(file, ofWhole.get(marks.get(file)));
+        if (incompleteIds.length === 1 && new Set(unknown.map((file) => marks.get(file))).size === 1) match(unknown[0]!, incompleteIds[0]);
+      }
+      const named = known.filter((file) => !isTwin.has(file));
       for (const file of named) match(file, waiting.get(likenessOf(file))?.shift());
       const unmatched = () => named.filter((file) => !idOf.has(file));
       const left = [...waiting.values()].flat().map((id) => [id, traitsOf(id)] as const);

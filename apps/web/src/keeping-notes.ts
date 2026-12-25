@@ -1,4 +1,4 @@
-import type { CollageKeeping } from "./collage-keeping.ts";
+import type { CollageKeeping, OpenedWithPictures, StorageNews } from "./collage-keeping.ts";
 import { LATER_CHANGES } from "./exporting.ts";
 import type { KeepingState, OpenedCollage, OpenedPicture } from "./keeping-worker.ts";
 import { isShown } from "./shown.ts";
@@ -10,6 +10,7 @@ const SAY_KEEPING_AFTER_MS = 1000;
 const KEPT_MESSAGE_S = 6;
 /** That the last collage is back, when all is well. */
 const BACK_MESSAGE_S = 8;
+const QUITTING_HELPS = " Quit your browser completely and open it again. That usually helps.";
 
 /** Says whether the collage is kept on this device, and what came back when it was opened. */
 export interface KeepingNotes {
@@ -19,6 +20,10 @@ export interface KeepingNotes {
   showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy?: boolean; readonly isStillOpening?: boolean }): string;
   /** The storage answered, so the message that it hasn't yet goes. */
   hideWaiting(): void;
+  /** What is made now goes into the second storage. Returns what to announce. */
+  showSecond(about: NonNullable<OpenedWithPictures["inSecond"]>): string;
+  /** Returns what to announce. */
+  showStorage(news: StorageNews): string;
   /** The last collage could be opened after all, but the person has begun with something else. Returns what to announce. */
   offerLast(open: () => void): string;
   /** A collage can't be shown. Nothing works when none of the kept ones (`otherCount`) was found. Returns what to announce. */
@@ -36,8 +41,8 @@ export interface KeepingNotes {
   noteChange(): void;
   /** The program closes when everything is written and removed. Returns what to announce. */
   showClosing(hasPhotos: boolean): string;
-  /** After files were added again. `incomplete` are names of photos that are still small copies. Returns what to announce. */
-  showCompleted(count: number, incomplete: readonly string[]): string;
+  /** After files were added again. `incomplete` are names of photos that are still small copies, `hidden` of those that can't be shown at all. Returns what to announce. */
+  showCompleted(count: number, incomplete: readonly string[], hidden: readonly string[]): string;
 }
 
 export function createKeepingNotes(keepFocus: (change: () => void) => void): KeepingNotes {
@@ -153,6 +158,25 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       problem = putAside = ""; // The storage says anew what is kept.
       keepFocus(() => (note.hidden = true));
     },
+    showSecond({ wasUsed, quittingHelps }) {
+      const text = `The storage on this device still doesn’t answer.${wasUsed ? " Your earlier collages can’t be opened right now, but nothing of them was overwritten." : ""} What you make now goes into a second one until it does.${quittingHelps ? QUITTING_HELPS : ""}`;
+      isAboutOpening = false;
+      say(text);
+      return text;
+    },
+    showStorage(news) {
+      const sentences = ["The storage on this device answers again."];
+      if (news === "answers again") sentences.push("Load the page again to open your earlier collages.");
+      else {
+        const { count, leftOutCount, failedCount } = news;
+        if (count > 0) sentences.push(`${count === 1 ? "The collage you made meanwhile is" : `${numbers.format(count)} collages you made meanwhile are`} in “Your collages” now.`);
+        if (leftOutCount > 0) sentences.push(`There isn’t enough room to put ${leftOutCount === 1 ? "a collage" : `${numbers.format(leftOutCount)} collages`} from that time there. ${leftOutCount === 1 ? "It stays" : "They stay"} kept. Free some space, then load the page again.`);
+        if (failedCount > 0) sentences.push(`${failedCount === 1 ? "A collage" : `${numbers.format(failedCount)} collages`} from that time couldn’t be put there. ${failedCount === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`);
+      }
+      isAboutOpening = false;
+      say(sentences.join(" "));
+      return sentences.join(" ");
+    },
     offerLast(open) {
       const text = "Your last collage can be opened now.";
       say(text);
@@ -168,15 +192,15 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       goAfter(KEPT_MESSAGE_S);
       return words;
     },
-    showCompleted(count, incomplete) {
+    showCompleted(count, incomplete, hidden) {
       isAboutOpening = true;
-      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}`;
-      say(text, incomplete);
+      const text = `${photos(count)} ${count === 1 ? "is" : "are"} complete again.${incomplete.length > 0 ? ` Of ${photos(incomplete.length)} there is still only a small copy.` : ""}${hidden.length > 0 ? ` ${hiddenText(hidden.length, "still ")}` : ""}`;
+      say(text, [...incomplete, ...hidden]);
       return text;
     },
     showFailed: (otherCount, problem) => showOpened({ collageId: "", pictures: [], missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount, hasFailed: true }, problem),
     showUnreadable(names) {
-      const text = `${photos(names.length)} can’t be shown now. ${names.length === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
+      const text = hiddenText(names.length);
       isAboutOpening = true;
       say(note.hidden ? text : `${element("kept-note-text").textContent} ${text}`, note.hidden ? names : [...shownNames, ...names]);
       return text;
@@ -216,10 +240,14 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
 function problemOf(state: Extract<KeepingState, { kind: "kept" | "not kept" }>): string {
   if (state.kind === "not kept" && state.waiting) {
     const { wasUsed, isLong, quittingHelps } = state.waiting;
-    if (isLong) return `The storage on this device still doesn’t answer.${wasUsed ? " Your last collage can’t be opened right now, but nothing of it was overwritten." : ""} What you make now is only in this window, so save the picture before you close it.${quittingHelps ? " Quit your browser completely and open it again. That usually helps." : ""}`;
+    if (isLong) return `The storage on this device still doesn’t answer.${wasUsed ? " Your last collage can’t be opened right now, but nothing of it was overwritten." : ""} What you make now is only in this window, so save the picture before you close it.${quittingHelps ? QUITTING_HELPS : ""}`;
     return wasUsed
       ? "The storage on this device doesn’t answer, so your last collage can’t be shown yet. Quilto goes on waiting, and overwrites nothing. Photos you add are kept once it answers. Until then they are only in this window."
       : "The storage on this device doesn’t answer yet. Photos you add are kept once it does. Until then they are only in this window, so save the picture before you close it.";
+  }
+  if (state.kind === "not kept" && state.neverOpened) {
+    const last = state.neverOpened.wasUsed ? ", so your last collage can’t be shown. Nothing of it was overwritten" : "";
+    return `The storage on this device doesn’t answer${last}. What you make now is only in this window, so save the picture before you close it. Then open Quilto again to try once more.`;
   }
   if (state.kind === "not kept") return "This window doesn’t keep your collage. Save the picture before you close it.";
   if (state.partlyKept === 0) return "";
@@ -241,6 +269,8 @@ function smallCopiesIn({ smallPhotoCount: count, hasSmallImage }: Extract<Keepin
   const aboutPhotos = `Only a small copy of ${photos(count)} is kept. Add the same files again to complete ${count === 1 ? "it" : "them"}.`;
   return [count > 0 && aboutPhotos, hasSmallImage && "The background image is not kept in full. Choose it again before you export."].filter(Boolean).join(" ");
 }
+
+const hiddenText = (count: number, still = "") => `${photos(count)} ${still}can’t be shown now. ${count === 1 ? "It stays" : "They stay"} kept, and the next visit tries again.`;
 
 function photos(count: number): string {
   return count === 1 ? "1 photo" : `${numbers.format(count)} photos`;
