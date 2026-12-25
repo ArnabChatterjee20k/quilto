@@ -1,3 +1,5 @@
+import type { CollageKeeping } from "./collage-keeping.ts";
+import { LATER_CHANGES } from "./exporting.ts";
 import type { KeepingState, OpenedCollage, OpenedPicture } from "./keeping-worker.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
@@ -8,7 +10,8 @@ const KEPT_MESSAGE_MS = 6000;
 
 /** Says whether the collage is kept on this device, and what came back when it was opened. */
 export interface KeepingNotes {
-  showState(state: KeepingState): void;
+  /** `inFile` is what the last collage file has. */
+  showState(state: KeepingState, inFile: CollageKeeping["inFile"]): void;
   /** Returns what to announce. */
   showOpened(opened: OpenedCollage & { readonly pictures: readonly OpenedPicture[]; readonly isNewCopy?: boolean; readonly isStillOpening?: boolean }): string;
   /** The storage answered, so the message that it hasn't yet goes. */
@@ -91,7 +94,7 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
   }
 
   return {
-    showState(state) {
+    showState(state, inFile) {
       clearTimeout(timer);
       const where = element("keeping-where");
       if (state.kind === "keeping") {
@@ -105,8 +108,8 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
       }
       const text = problemOf(state);
       const small = state.kind === "kept" ? smallCopiesIn(state) : "";
-      where.textContent = [text, small].filter((part) => part !== "").join(" ") || "Quilto keeps the collage, only on this device.";
-      showShort(text || small ? "Not all kept" : "Kept on this device", Boolean(text || small));
+      where.textContent = [text, small].filter((part) => part !== "").join(" ") || `Quilto keeps the collage, only on this device.${inFile === "nothing" ? "" : ` ${LATER_CHANGES}`}`;
+      showShort(text || small ? "Not all kept" : inFile === "earlier" ? "Kept on this device, not in your file" : "Kept on this device", Boolean(text || small));
       if (state.kind === "not kept") showShort(state.waiting ? "Not kept yet" : "Not kept", true);
       if (text === problem) return;
       problem = text;

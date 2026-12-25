@@ -133,7 +133,8 @@ async function privateFolder(): Promise<FileSystemDirectoryHandle | undefined> {
   }
 }
 
-async function openOnDisk(name: string): Promise<PictureFile | undefined> {
+/** Undefined where there are no private files, as in some private windows. */
+export async function openOnDisk(name: string): Promise<PictureFile | undefined> {
   const folder = await privateFolder();
   if (!folder) return undefined;
   let handle: WorkerFileHandle;

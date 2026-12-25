@@ -61,7 +61,7 @@ export interface ShownCollage {
   readonly margin: number;
   /** Where the photos are now. */
   readonly arrangement: Arrangement;
-  /** What a new text should stay off. */
+  /** What a new text or sticker should stay off. */
   readonly takenAreas: Omit<TakenAreas, "texts">;
   /** Nothing in the frame has a photo behind it. */
   isBesidePhotos(frame: TextFrame): boolean;

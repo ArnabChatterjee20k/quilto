@@ -105,8 +105,6 @@ fn ask_page(window: &WebviewWindow, script: &str) -> Option<String> {
     told.recv_timeout(WAIT_FOR_PAGE).ok()
 }
 
-/// Space and Enter keep the app open, and so does closing the question itself. The dialog plugin can't tell that apart
-/// from "Close anyway".
 fn wants_to_close(window: &WebviewWindow, is_saving: bool) -> bool {
     let (text, stay) = if is_saving {
         (
@@ -119,15 +117,21 @@ fn wants_to_close(window: &WebviewWindow, is_saving: bool) -> bool {
             "Keep open",
         )
     };
+    ask(window, "Close Quilto?", text, "Close anyway", stay)
+}
+
+/// Whether the person wants to `act`. Space, Enter and closing the question itself mean `stay`. The dialog plugin can't tell
+/// that apart.
+pub fn ask(window: &WebviewWindow, title: &'static str, text: &str, act: &'static str, stay: &'static str) -> bool {
     let (tell, told) = channel();
-    let parent = window.clone();
+    let (parent, text) = (window.clone(), text.to_owned());
     // It has to open on the main thread.
-    let _ = window.run_on_main_thread(move || show_question(&parent, text, stay, tell));
+    let _ = window.run_on_main_thread(move || show_question(&parent, title, &text, act, stay, tell));
     told.recv().unwrap_or(false)
 }
 
 #[cfg(target_os = "linux")]
-fn show_question(parent: &WebviewWindow, text: &str, stay: &str, tell: Sender<bool>) {
+fn show_question(parent: &WebviewWindow, title: &str, text: &str, act: &str, stay: &str, tell: Sender<bool>) {
     use gtk::{ButtonsType, DialogFlags, MessageDialog, MessageType, ResponseType, prelude::*};
 
     let parent = parent.gtk_window().ok();
@@ -136,11 +140,11 @@ fn show_question(parent: &WebviewWindow, text: &str, stay: &str, tell: Sender<bo
         DialogFlags::MODAL,
         MessageType::Warning,
         ButtonsType::None,
-        "Close Quilto?",
+        title,
     );
     dialog.set_title("Quilto");
     dialog.set_secondary_text(Some(text));
-    dialog.add_button("Close anyway", ResponseType::Accept);
+    dialog.add_button(act, ResponseType::Accept);
     dialog.add_button(stay, ResponseType::Cancel);
     dialog.set_default_response(ResponseType::Cancel);
     dialog.connect_response(move |dialog, response| {
@@ -151,22 +155,21 @@ fn show_question(parent: &WebviewWindow, text: &str, stay: &str, tell: Sender<bo
 }
 
 #[cfg(not(target_os = "linux"))]
-fn show_question(parent: &WebviewWindow, text: &str, stay: &str, tell: Sender<bool>) {
+fn show_question(parent: &WebviewWindow, title: &str, text: &str, act: &'static str, stay: &str, tell: Sender<bool>) {
     use rfd::{AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
 
-    let close = "Close anyway";
     let answer = AsyncMessageDialog::new()
         .set_parent(parent)
         .set_level(MessageLevel::Warning)
-        .set_title("Close Quilto?")
+        .set_title(title)
         .set_description(text)
         // The first one has the focus.
-        .set_buttons(MessageButtons::OkCancelCustom(stay.into(), close.into()))
+        .set_buttons(MessageButtons::OkCancelCustom(stay.into(), act.into()))
         .show();
     // Not on a thread of the async runtime: a picture that waits for this question can have the only one.
     thread::spawn(move || {
         let answer = tauri::async_runtime::block_on(answer);
-        let _ = tell.send(answer == MessageDialogResult::Custom(close.into()));
+        let _ = tell.send(answer == MessageDialogResult::Custom(act.into()));
     });
 }
 
