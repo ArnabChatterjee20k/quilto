@@ -126,7 +126,7 @@ test("a damaged, foreign or too large file gets one sentence, and the open colla
 
 test("nothing of a collage is left when opening it is canceled", async ({ page }) => {
   test.slow();
-  await addPhotos(page, 3);
+  await addLargePhotos(page, 3);
   await kept(page);
   const file = await saveFile(page);
   await deleteAll(page);
@@ -135,7 +135,7 @@ test("nothing of a collage is left when opening it is canceled", async ({ page }
     let count = 0;
     Worker.prototype.postMessage = function (message: { task: string; part?: Blob }, ...others: []) { // The third photo takes its time.
       const send = () => postMessage.call(this, message, ...others);
-      if (message.task === "tell part" && message.part && ++count > 5) Object.assign(window, { goOn: send });
+      if (message.task === "tell part" && message.part && ++count > 4) Object.assign(window, { goOn: send });
       else send();
     };
   });
@@ -151,7 +151,7 @@ test("nothing of a collage is left when opening it is canceled", async ({ page }
 
 test("nothing of a collage is left when Cancel is pressed while its last photo is read", async ({ page }) => {
   test.slow();
-  await addPhotos(page, 3);
+  await addLargePhotos(page, 3);
   await kept(page);
   const file = await saveFile(page);
   await deleteAll(page);
@@ -524,7 +524,7 @@ test("the page only gives bytes of a collage file to be kept, because WebKit sto
   });
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
-  expect(await page.evaluate(() => sessionStorage.getItem("parts"))).toMatch(/^(bytes ){6}$/); // The start, the text, and two parts of each photo.
+  expect(await page.evaluate(() => sessionStorage.getItem("parts"))).toMatch(/^(bytes ){3}$/); // The start, the text, and the photos.
 });
 
 test("a photo that is kept with the bytes of another file counts as missing, and its collage file brings it back", async ({ page }) => {
@@ -549,7 +549,7 @@ test("a photo that is kept with the bytes of another file counts as missing, and
   }, [...await readFile(file)]);
   await page.reload();
   await expect(page.locator("#photo-count")).toHaveText("2 photos");
-  await expect(page.locator("#kept-note")).toContainText("Only a small copy of 1 photo was kept");
+  await expect(page.locator("#kept-note")).toContainText("Of 1 photo only a small copy is here");
 
   // It says so before a good file is replaced, and what is saved is no broken photo.
   await page.getByRole("button", { name: "Export" }).click();
@@ -566,6 +566,62 @@ test("a photo that is kept with the bytes of another file counts as missing, and
   await kept(page);
   const now = await storedOriginals(page);
   for (const original of originals) expect(now).toContain(original);
+});
+
+test("before and after saving, the image behind counts among the small copies", async ({ page }) => {
+  await addPhotos(page, 2);
+  await page.locator("aside summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "Image", exact: true }).click();
+  await page.locator("#background-file").setInputFiles((await generatePhotos(page, [{ name: "behind.jpg", width: 900, height: 600, color: "#305080" }]))[0]!);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+  await kept(page);
+  await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const opening = indexedDB.open("quilto");
+      opening.onsuccess = () => resolve(opening.result);
+    });
+    await new Promise<void>((resolve) => {
+      const changing = database.transaction("originals", "readwrite");
+      changing.objectStore("originals").clear();
+      changing.oncomplete = () => resolve();
+    });
+    database.close();
+  });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos");
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.locator("#collage-file-size")).toContainText("Of 3 photos it has only a small copy.");
+  await page.keyboard.press("Escape");
+  await saveFile(page);
+  await expect(page.locator("#saving-result-text")).toContainText("Of 3 photos it has only a small copy");
+});
+
+test("a file with originals of a wrong length opens with small copies, and once more without a second copy", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 2);
+  await kept(page);
+  const good = await readFile(await saveFile(page));
+  const textEnd = 12 + good.readUInt32LE(8);
+  const content = JSON.parse(good.subarray(12, textEnd).toString()) as { pictures: { originalBytes: number }[] };
+  const extra = Buffer.alloc(5000);
+  content.pictures.at(-1)!.originalBytes += extra.length; // As files were that were saved from a damaged collage.
+  const text = Buffer.from(JSON.stringify(content));
+  const start = Buffer.from(good.subarray(0, 12));
+  start.writeUInt32LE(text.length, 8);
+  const buffer = Buffer.concat([start, text, good.subarray(textEnd), extra]);
+  await deleteAll(page);
+  const open = () => page.locator("#choose-collage-file").setInputFiles({ name: "Lake.quilto", mimeType: "", buffer });
+  await open();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await expect(page.locator("#keeping-where")).toContainText("Only a small copy of 1 photo is kept.");
+  await open();
+  await expect(page.locator("#status")).toHaveText("This collage is open already");
+  await page.getByRole("button", { name: "New collage" }).click();
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(1);
+  await open();
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+  await page.getByRole("button", { name: "New collage" }).click();
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(1);
 });
 
 test("photos whose files were moved are named, and come back as small copies", async ({ page }, testInfo) => {
@@ -804,6 +860,13 @@ const photos = (page: Page, count: number, name = "photo") => generatePhotos(pag
 async function addPhotos(page: Page, count: number, name?: string): Promise<void> {
   await page.locator("#choose-photos").setInputFiles(await photos(page, count, name));
   await expect(page.locator("#status")).toHaveText(count === 1 ? "Added 1 photo" : `Added ${count} photos`, { timeout: 20_000 });
+}
+
+/** Each is read alone from a collage file. */
+async function addLargePhotos(page: Page, count: number): Promise<void> {
+  const files = (await photos(page, count)).map((photo) => ({ ...photo, buffer: Buffer.concat([photo.buffer, Buffer.alloc(3_000_000)]) }));
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#photo-count")).toHaveText(`${count} photos`, { timeout: 20_000 });
 }
 
 async function kept(page: Page): Promise<void> {

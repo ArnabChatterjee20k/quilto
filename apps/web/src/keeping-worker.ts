@@ -1073,7 +1073,13 @@ async function checkFile(size: number): Promise<{ keptId: string | undefined }> 
     const ids = (await stored<[string, string][]>("originals", (all) => all.getAllKeys(ofCollage(id)))).map(([, fileId]) => fileId);
     const originals = await stored<unknown[]>("originals", (all) => all.getAll(ofCollage(id)));
     const sizeOf = new Map(ids.map((fileId, i) => [fileId, originals[i] instanceof Blob ? originals[i].size : 0]));
-    if (inFile.pictures.every((each) => each.originalBytes === 0 || sizeOf.get(each.id) === each.originalBytes)) return { keptId: id };
+    const missing = inFile.pictures.filter(({ id: fileId, originalBytes }) => originalBytes > 0 && sizeOf.get(fileId) !== originalBytes);
+    // `keepFile` leaves out an original with a wrong length.
+    const wasLeftOut = await Promise.all(missing.map(async ({ id: fileId, originalBytes }) => {
+      const picture = await unpackPicture(await stored<unknown>("pictures", (pictures) => pictures.get([id, fileId])));
+      return !isWhole(originalBytes, picture?.fileSize);
+    }));
+    if (wasLeftOut.every(Boolean)) return { keptId: id };
   }
   return { keptId: undefined };
 }
