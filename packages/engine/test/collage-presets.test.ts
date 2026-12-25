@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
+import { collagePresets, cornerRadiusOf, outlineOf, gradientPresets, lookOf, meshPresets, parseBackground, parsePhotoStyle, photoArea, photoGradient, photoMesh, placeLayout, placePhotos, presetGroups, shuffledLook, shuffledPhotos, spacesOf } from "../src/index.ts";
 import { planks } from "../src/collage-presets.ts";
 import type { CollageLook, KeptParts, Photo, PhotoColor, PhotosToSuit, Random } from "../src/index.ts";
 import { randomFrom } from "./random.ts";
@@ -13,6 +13,11 @@ describe("collagePresets", () => {
     expect(collagePresets.length).toBeGreaterThanOrEqual(12);
     for (const part of [(i: number) => collagePresets[i]!.id, (i: number) => collagePresets[i]!.name, (i: number) => JSON.stringify(lookOf(collagePresets[i]!, photos(24)))])
       expect(new Set(collagePresets.map((_, i) => part(i))).size).toBe(collagePresets.length);
+  });
+
+  it("start with the nineteen that were there first, and have at least four in each group", () => {
+    expect(collagePresets.slice(0, 19).map(({ id }) => id)).toEqual(["gallery", "snapshots", "classic", "daydream", "spotlight", "blush", "edge-to-edge", "prints", "centerpiece", "sunshine", "aurora", "photo-pile", "beehive", "pebbles", "exhibition", "backdrop", "darkroom", "picnic", "deckchair"]);
+    for (const group of presetGroups) expect(collagePresets.filter((preset) => preset.group === group).length, group).toBeGreaterThanOrEqual(4);
   });
 
   it("stay within what the sliders can set, with backgrounds that can be saved", () => {
@@ -43,6 +48,8 @@ describe("collagePresets", () => {
 
   it("leave about a quarter of the canvas empty at most with 40 photos or more, also on a wide one", () => {
     const shapes = [[4, 3], [3, 2], [3, 4], [2, 3], [4, 3], [16, 9], [9, 16], [1, 1]] as const;
+    /** Rows of hexagons and circles can't always fill the shape, and circles leave hollows between them. */
+    const allowed: Partial<Record<CollageLook["layout"]["kind"], number>> = { honeycomb: 0.05, circles: 0.2 };
     for (const [canvas, most] of [[{ width: 3000, height: 2000 }, 0.275], [{ width: 3000, height: 1500 }, 0.34], [{ width: 1080, height: 1920 }, 0.25]] as const)
       for (const count of [40, 100, 200, 1000])
         for (const preset of collagePresets.filter(({ layout }) => layout.kind !== "scatter")) { // There, photos overlap and always cover the inside.
@@ -56,7 +63,7 @@ describe("collagePresets", () => {
             const [width, height] = [placements[i + 2]!, placements[i + 3]!];
             covered += outlineOf(collage) === "hexagon" ? width * height * 0.75 : width * height - (4 - Math.PI) * Math.min(cornerRadiusOf(collage), width / 2, height / 2) ** 2;
           }
-          expect(1 - covered / (canvas.width * canvas.height), `${preset.name}, ${count} photos, ${canvas.width}x${canvas.height}`).toBeLessThan(most + (layout.kind === "honeycomb" ? 0.05 : 0)); // Its rows can't always fill the shape.
+          expect(1 - covered / (canvas.width * canvas.height), `${preset.name}, ${count} photos, ${canvas.width}x${canvas.height}`).toBeLessThan(most + (allowed[layout.kind] ?? 0));
         }
   });
 
@@ -91,7 +98,7 @@ describe("collagePresets", () => {
     }));
   });
 
-  it("show most of the height of the few upright photos among wide ones, except for the grid that people know", () => {
+  it("show most of the height of the few upright photos among wide ones, except where all have one shape", () => {
     const canvas = { width: 2400, height: 1600 };
     const shapes = [[4, 3], [3, 2], [4, 3], [2, 3]] as const;
     /** Of the upright photos, on average. */
@@ -102,7 +109,7 @@ describe("collagePresets", () => {
       return shown.reduce((sum, part) => sum + part) / shown.length;
     };
     for (const count of [12, 24]) {
-      for (const preset of collagePresets.filter(({ id }) => id !== "classic")) expect(heightShown(count, lookOf(preset, photos(count))), `${preset.name}, ${count} photos`).toBeGreaterThan(0.75);
+      for (const preset of collagePresets.filter(({ layout: { kind } }) => kind !== "grid" && kind !== "circles")) expect(heightShown(count, lookOf(preset, photos(count))), `${preset.name}, ${count} photos`).toBeGreaterThan(0.75);
       expect(heightShown(count, { layout: { kind: "grid", columns: "auto" }, gap: 14, margin: 56 })).toBeLessThan(0.7);
     }
   });
@@ -300,6 +307,25 @@ describe("shuffledLook", () => {
         if (keep.background) expect(look.background).toBe(own.background);
       }
     }
+  });
+
+  it("keeps the size of the large photo that a preset has", () => {
+    const sizes = new Set<number | undefined>();
+    shuffles(24, { layout: false, background: false }, (_, { layout }) => layout.kind === "feature" && sizes.add(layout.size));
+    for (const { layout } of collagePresets) if (layout.kind === "feature") expect(sizes).toContain(layout.size);
+  });
+
+  it("only draws large photos, none smaller than usual, while the person's own ones must stay large", () => {
+    for (const background of [false, true])
+      for (const count of [1, 3, 24, 300])
+        shuffles(count, { layout: false, background, large: true }, (before, { layout, background: behind, margin, corners, photoStyle }) => {
+          expect(layout.kind === "feature" && (layout.size ?? 0) >= 0, JSON.stringify(layout)).toBe(true);
+          if (background) expect(behind).toBe(before.background);
+          expect([layout, margin, corners, photoStyle]).not.toEqual([before.layout, before.margin, before.corners, before.photoStyle]);
+        });
+    const own: CollageLook = { ...lookOf(collagePresets[0]!, photos(24)), background: planks }; // Which none of them suits.
+    for (const value of [0, 0.5, 1 - 2 ** -53]) expect(shuffledLook(own, photos(24), { layout: false, background: true, large: true }, () => value).layout.kind).toBe("feature");
+    expect(shuffledLook(own, photos(24), { layout: true, background: false, large: true }, () => 0.5).layout).toBe(own.layout);
   });
 
   it("puts the large photo in the corner or in the middle, and changes that also when nothing else can", () => {

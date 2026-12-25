@@ -195,8 +195,8 @@ describe("meshColorAt", () => {
 describe("presets", () => {
   const presets = [...gradientPresets, ...meshPresets];
 
-  it("has 40 gradients and 12 meshes with their own ids and names", () => {
-    expect([gradientPresets.length, meshPresets.length]).toEqual([40, 12]);
+  it("has 41 gradients and 13 meshes with their own ids and names", () => {
+    expect([gradientPresets.length, meshPresets.length]).toEqual([41, 13]);
     expect(new Set(presets.map(({ id }) => id)).size).toBe(presets.length);
     expect(new Set(presets.map(({ name }) => name)).size).toBe(presets.length);
     for (const { id } of presets) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
