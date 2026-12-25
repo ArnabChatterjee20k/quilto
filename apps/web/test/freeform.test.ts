@@ -344,6 +344,29 @@ describe("freeform", () => {
     expect(editing.choices.arrangement).toBe(first);
   });
 
+  it("changes only what was changed meanwhile when the first shape comes back", () => {
+    const { editing, freeform, drag } = startWith(["a", "b", "c", "d", "e", "f"]);
+    const canvas = createOtherCanvas(() => ({ placements: [], angles: [] }), freeform);
+    const resize = (width: number, height: number) => editing.change("Size", { size: { width, height, unit: "px" }, ...canvas.move(editing.choices, { width, height, unit: "px" }) });
+    const tile = (id: string) => editing.choices.arrangement!.tiles.find(({ photoId }) => photoId === id)!;
+    freeform.start();
+    resize(2000, 3000);
+    drag("b", 40, 700); // To the lower edge.
+    freeform.drop();
+    const [low, first] = [tile("b"), editing.choices.arrangement!];
+    resize(3000, 2000);
+    freeform.nudge("b", { x: 1, y: 0 }, false);
+    const wide = editing.choices.arrangement;
+    for (const [width, height] of [[2000, 3000], [2000, 2800]] as const) {
+      resize(width, height);
+      expect(tile("b").y).toBe(low.y);
+      expect(tile("b").x).toBeGreaterThan(low.x);
+      expect(editing.choices.arrangement!.tiles.filter(({ photoId }) => photoId !== "b")).toEqual(first.tiles.filter(({ photoId }) => photoId !== "b"));
+      resize(3000, 2000);
+      expect(editing.choices.arrangement).toBe(wide);
+    }
+  });
+
   it("arranges up to 200 photos anew, and keeps more together, which would take too long", () => {
     for (const [count, isAnew] of [[200, true], [201, false]] as const) {
       const { editing, freeform, drag } = startWith(Array.from({ length: count }, (_, i) => `${i}`));

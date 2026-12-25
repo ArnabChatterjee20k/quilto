@@ -4285,7 +4285,7 @@ test("the keyboard alone moves and resizes a photo in Freeform", async ({ page }
   await expect(page.locator("#status")).toContainText("Photo 4 of 4");
 });
 
-test("a photo low in an upright collage is there again after it was nudged along the edge of a wide one", async ({ page }) => {
+test("a photo low in an upright collage is there again after it was nudged sideways in a wide one", async ({ page }) => {
   const [first] = await startFreeform(page, 4);
   const turn = async (name: string) => {
     await page.evaluate(() => document.querySelector<HTMLElement>("#turn-size")!.click());
@@ -4305,9 +4305,7 @@ test("a photo low in an upright collage is there again after it was nudged along
 
   await turn("Photo 3:2");
   await page.locator("#collage").focus();
-  await page.keyboard.press("ArrowDown"); // It is at the edge already.
-  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Turn collage");
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight"); // Not down: the photos fill this shape too, so it isn't at the edge here.
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move photo");
   await turn("Photo 2:3");
   const after = await middle();
