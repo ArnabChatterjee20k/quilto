@@ -542,6 +542,28 @@ test("the import count stays on one line at every width", async ({ page }) => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("the zoom buttons stay within reach while photos are added", async ({ page }) => {
+    await watchPictures(page);
+    const files = await solidPhotos(page, Array(3).fill([200, 200]));
+    await page.evaluate(() => window.letFilesDecode());
+    await choose(page, [...files.slice(0, 2), { ...files[2]!, name: "slow.jpg" }]);
+    await expect(page.locator("#import-count")).toHaveText("2 of 3");
+    const boxOf = async (id: string) => (await page.locator(id).boundingBox())!;
+    for (const [width, height] of [[390, 844], [320, 568], [480, 320], [667, 375]] as const) {
+      await page.setViewportSize({ width, height });
+      await nextFrame(page);
+      const [progress, zoom, stage] = [await boxOf("#import-progress"), await boxOf("#zoom"), await boxOf("#stage")];
+      expect(progress.x + progress.width <= zoom.x || progress.y + progress.height <= zoom.y, `${width} x ${height}`).toBe(true);
+      expect(progress.x).toBeGreaterThanOrEqual(stage.x);
+      expect(progress.y).toBeGreaterThan(stage.y + stage.height - 72); // Where the collage never is.
+      for (const button of ["All photos", "Zoom in", "Fit"]) await page.locator("#zoom").getByRole("button", { name: button }).click({ trial: true });
+    }
+    await page.locator("#zoom").getByRole("button", { name: "All photos" }).tap();
+    await expect(page.locator("#all-photos")).toBeVisible();
+    await page.evaluate(() => new BroadcastChannel("pictures").postMessage("decode slow"));
+    await expect(page.locator("#import-progress")).toBeHidden();
+  });
+
   test("the number of photos stays in view beside the zoom buttons, and the header fits", async ({ page }) => {
     await choose(page, await solidPhotos(page, Array(24).fill([60, 60])));
     await importFinished(page, "24 photos");
