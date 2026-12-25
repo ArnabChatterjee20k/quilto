@@ -2264,6 +2264,34 @@ test.describe("storage that doesn't answer at all", () => {
   });
 });
 
+test("PROBE a copy can still be saved once the first one is deleted for good", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await kept(page, 2000);
+  await page.locator("#new-collage").click();
+  await copyButton(page).click();
+  await expectPhotos(page, 0).catch(() => {});
+  await expect(page.locator("#kept-collages li")).toHaveCount(2);
+  await page.waitForTimeout(3000);
+  await page.reload();
+  const ids = await read(page, `(await ask(stores("collages").getAllKeys())).length`);
+  await page.waitForTimeout(2000);
+  // The older one is the last in the list.
+  if (await page.locator("#photo-count").textContent() !== "0 photos") await page.locator("#new-collage").click();
+  await page.locator("#kept-collages li").last().getByRole("button", { name: /^Delete/ }).click();
+  await page.waitForTimeout(12_000);
+  await page.reload();
+  await page.waitForTimeout(2000);
+  if (await page.locator("#photo-count").textContent() === "0 photos") await page.locator("#kept-collages li").first().getByRole("button").first().click();
+  await expectPhotos(page, 2);
+  const left = await read(page, `(await ask(stores("originals").getAllKeys())).length`);
+  await exportPicture(page).catch(async (error) => {
+    console.log("EXPORT", ids, left, await page.locator("#saving-result-text").textContent(), await page.locator("#status").textContent());
+    throw error;
+  });
+  console.log("COPY-OK", ids, left);
+});
+
 test("photos added on a first visit are kept once the storage answers", async ({ page }) => {
   test.slow();
   await beforeKeepingWorker(page, lateDatabase(15_000));
