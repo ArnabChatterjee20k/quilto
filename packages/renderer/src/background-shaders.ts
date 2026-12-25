@@ -4,7 +4,7 @@ void main() {
   gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1);
 }`;
 
-export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8 } as const;
+export const SHAPE_KINDS = { solid: 0, line: 1, circle: 2, mesh: 3, dots: 4, lines: 5, checks: 6, picture: 7, blurred: 8, grid: 9, waves: 10, zigzag: 11, gingham: 12, hearts: 13, stars: 14, scales: 15, confetti: 16, linen: 17, paper: 18 } as const;
 
 const PRECISION = `#version 300 es
 precision highp float;
@@ -101,6 +101,105 @@ float shareCovered(float x, float period, float pixel) {
   return (lengthUpTo(x + pixel * 0.5, period) - lengthUpTo(x - pixel * 0.5, period)) / pixel;
 }
 
+/** Evenly from 0 to 1, the same for a cell each time. */
+vec3 randomIn(vec2 cell, uint salt) {
+  return vec3(hash(uvec3(uvec2(ivec2(floor(cell))), salt))) / 4294967296.0;
+}
+
+/** Quiet noise from 0 to 1 with a mean of a half, about one bump per unit. Too small to see, it is its mean. */
+float noise(vec2 at, uint salt, float pixel) {
+  vec2 part = smoothstep(0.0, 1.0, fract(at));
+  float value = mix(
+    mix(randomIn(at, salt).x, randomIn(at + vec2(1, 0), salt).x, part.x),
+    mix(randomIn(at + vec2(0, 1), salt).x, randomIn(at + 1.0, salt).x, part.x), part.y);
+  return mix(value, 0.5, smoothstep(0.4, 1.0, pixel));
+}
+
+/** How far outside a heart that is 1 wide. */
+float outsideHeart(vec2 at) {
+  at = vec2(abs(at.x), -at.y * 1.02 + 0.44) * 1.21;
+  float past = at.x + at.y > 1.0 ? length(at - vec2(0.25, 0.75)) - 0.353553
+    : min(length(at - vec2(0, 1)), length(at - 0.5 * max(at.x + at.y, 0.0))) * sign(at.x - at.y);
+  return past / 1.21;
+}
+
+/** How far outside a star with five points and a width of 1. */
+float outsideStar(vec2 at) {
+  at.y = -at.y - 0.03;
+  float turn = mod(atan(at.x, at.y) + 0.628318531, 1.256637061) - 0.628318531;
+  at = length(at) * vec2(abs(sin(turn)), cos(turn)) - vec2(0, 0.5257);
+  // The side from the point to the inner corner, which is 0.45 as far out.
+  const vec2 side = vec2(0.13906, -0.33430);
+  at -= side * clamp(dot(at, side) / dot(side, side), 0.0, 1.0);
+  return length(at) * sign(at.x);
+}
+
+/** The shapes that came later, in tiles. */
+float laterCoverage(vec2 at, float pixel) {
+  float isMerged = smoothstep(0.35, 0.7, pixel); // Too small to tell apart, shapes become their average.
+  switch (kind) {
+    case ${SHAPE_KINDS.grid}:
+    case ${SHAPE_KINDS.gingham}: {
+      vec2 both = vec2(shareCovered(at.x, 1.0, pixel), shareCovered(at.y, 1.0, pixel));
+      return kind == ${SHAPE_KINDS.grid} ? both.x + both.y - both.x * both.y : (both.x + both.y) * 0.5;
+    }
+    case ${SHAPE_KINDS.waves}: {
+      float turn = fract(at.x) * 6.283185307;
+      return shareCovered(at.y - 0.16 * sin(turn), 1.0, pixel * length(vec2(1, 1.00531 * cos(turn))));
+    }
+    case ${SHAPE_KINDS.zigzag}: return shareCovered(at.y - 0.25 + abs(fract(at.x) - 0.5), 1.0, pixel * 1.414213562);
+    case ${SHAPE_KINDS.hearts}:
+    case ${SHAPE_KINDS.stars}: {
+      float row = floor(at.y + 0.5);
+      vec2 inTile = vec2(fract(at.x + 0.5 * mod(row, 2.0) + 0.5) - 0.5, at.y - row) / max(shapeSize, 1e-3);
+      float past = kind == ${SHAPE_KINDS.hearts} ? outsideHeart(inTile) : outsideStar(inTile);
+      return mix(clamp(0.5 - past * shapeSize / pixel, 0.0, 1.0), (kind == ${SHAPE_KINDS.hearts} ? 0.6 : 0.367) * shapeSize * shapeSize, isMerged);
+    }
+    case ${SHAPE_KINDS.scales}: {
+      float rim = 0.0;
+      float first = floor(at.y * 2.0) + 2.0;
+      // From the front one back, until one covers what is behind it.
+      for (float row = first; row > first - 4.0; row--) {
+        float x = fract(at.x + 0.5 * mod(row, 2.0) + 0.5) - 0.5;
+        float past = length(vec2(x, at.y - row * 0.5)) - 0.5;
+        rim = max(rim, clamp(0.5 - past / pixel, 0.0, 1.0) * clamp((past + shapeSize * 0.25) / pixel + 0.5, 0.0, 1.0));
+        if (past < -pixel * 0.5) break;
+      }
+      return mix(rim, 0.785398163 * shapeSize * (1.0 - shapeSize * 0.25), isMerged);
+    }
+    case ${SHAPE_KINDS.confetti}: {
+      float covered = 0.0;
+      // No piece reaches farther than the four cells around a point.
+      for (int i = 0; i < 4; i++) {
+        vec2 cell = floor(at - 0.5) + vec2(i % 2, i / 2);
+        vec3 place = randomIn(cell, 5u);
+        vec3 look = randomIn(cell, 6u);
+        float turn = place.z * 6.283185307;
+        vec2 inPiece = (at - cell - 0.5 - (place.xy - 0.5) * 0.7) * mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+        vec2 reach = shapeSize * 0.5 * (look.x < 0.4 ? vec2(0.55) : vec2(1, 0.38));
+        float past = look.x < 0.4 ? length(inPiece) - reach.x : max(abs(inPiece.x) - reach.x, abs(inPiece.y) - reach.y);
+        covered = mix(covered, 0.35 + 0.65 * look.y, clamp(0.5 - past / pixel, 0.0, 1.0));
+      }
+      return mix(covered, 0.23 * shapeSize * shapeSize, isMerged);
+    }
+    case ${SHAPE_KINDS.linen}: {
+      // Threads as thick as an eighth of a tile, each a little uneven along its way, over and under each other.
+      vec2 thread = at * 8.0;
+      float over = mod(floor(thread.x) + floor(thread.y), 2.0) * 2.0 - 1.0;
+      float threadPixel = pixel * 8.0;
+      float across = noise(vec2(thread.x * 0.12 + 40.0, floor(thread.y)), 7u, threadPixel);
+      float down = noise(vec2(floor(thread.x), thread.y * 0.12 + 40.0), 8u, threadPixel);
+      float weave = over * 0.1 * (1.0 - smoothstep(0.4, 1.0, threadPixel));
+      return clamp(0.5 + (across + down - 1.0) * 0.75 + weave, 0.0, 1.0) * shapeSize;
+    }
+    case ${SHAPE_KINDS.paper}: {
+      float cloud = noise(at * 1.3, 9u, pixel * 1.3) * 0.35 + noise(at * 5.0, 10u, pixel * 5.0) * 0.3 + noise(at * 13.0, 11u, pixel * 13.0) * 0.35;
+      return clamp((cloud - 0.5) * 1.5 + 0.4, 0.0, 1.0) * shapeSize;
+    }
+  }
+  return 0.0;
+}
+
 float patternCoverage(vec2 point) {
   vec2 fromCenter = (point - canvasSize * 0.5) * mat2(patternTurn.x, patternTurn.y, -patternTurn.y, patternTurn.x) / spacing;
   float pixel = 1.0 / (spacing * viewPx.x);
@@ -111,6 +210,7 @@ float patternCoverage(vec2 point) {
     vec2 odd = vec2(shareCovered(inPair.x - 1.0, 2.0, pixel), shareCovered(inPair.y - 1.0, 2.0, pixel));
     return even.x * even.y + odd.x * odd.y;
   }
+  if (kind != ${SHAPE_KINDS.dots}) return laterCoverage(fromCenter, pixel);
   vec2 inTile = abs(fromCenter - floor(fromCenter + 0.5));
   float radius = shapeSize * 0.5;
   // Dots never overlap, so the ones a pixel touches add up.
@@ -136,7 +236,17 @@ vec4 backgroundAt(vec2 point) {
     }
     case ${SHAPE_KINDS.dots}:
     case ${SHAPE_KINDS.lines}:
-    case ${SHAPE_KINDS.checks}: return over(shapeColor * patternCoverage(point), color);
+    case ${SHAPE_KINDS.checks}:
+    case ${SHAPE_KINDS.grid}:
+    case ${SHAPE_KINDS.waves}:
+    case ${SHAPE_KINDS.zigzag}:
+    case ${SHAPE_KINDS.gingham}:
+    case ${SHAPE_KINDS.hearts}:
+    case ${SHAPE_KINDS.stars}:
+    case ${SHAPE_KINDS.scales}:
+    case ${SHAPE_KINDS.confetti}:
+    case ${SHAPE_KINDS.linen}:
+    case ${SHAPE_KINDS.paper}: return over(shapeColor * patternCoverage(point), color);
     case ${SHAPE_KINDS.picture}: return pictureAt(point, viewPx.x);
     case ${SHAPE_KINDS.blurred}: return texture(blurredPicture, point * blurredArea.xy + blurredArea.zw);
   }

@@ -31,6 +31,10 @@ export const gradientPresets: readonly BackgroundPreset[] = [
   linear("lilac", "Lilac", "Soft", 145, "#e2e8fc", "#d2b5ec"),
   linear("sorbet", "Sorbet", "Soft", 120, "#ffd8b8", "#f5b9dc"),
 
+  linear("rose-gold", "Rose gold", "Soft", 135, "#f7ded2", "#e6b3a3", "#f8e6dc"),
+  linear("bubblegum", "Bubblegum", "Soft", 130, "#ffd1e3", "#c9d6ff"),
+
+  linear("golden-hour", "Golden hour", "Warm", 180, "#ffe7a8", "#fbb07a", "#d9798a"),
   linear("honey", "Honey", "Warm", 150, "#f9d777", "#e0912f"),
   linear("apricot", "Apricot", "Warm", 140, "#ffcf98", "#f58c66"),
   linear("coral", "Coral", "Warm", 155, "#ffb58c", "#e4507a"),
@@ -38,6 +42,7 @@ export const gradientPresets: readonly BackgroundPreset[] = [
   linear("cinnamon", "Cinnamon", "Warm", 150, "#c08c60", "#6b3f26"),
   linear("rosewood", "Rosewood", "Warm", 150, "#d08a7c", "#5c2342"),
 
+  linear("lavender-field", "Lavender field", "Cool", 180, "#dfe3fb", "#a99be0", "#6b5aa8"),
   linear("glacier", "Glacier", "Cool", 170, "#d2f0f3", "#6db2d4"),
   linear("lagoon", "Lagoon", "Cool", 150, "#86e3cf", "#1d8bb0"),
   linear("harbor", "Harbor", "Cool", 165, "#6f9fb2", "#224a60"),
@@ -51,11 +56,13 @@ export const gradientPresets: readonly BackgroundPreset[] = [
   linear("night-forest", "Night forest", "Dark", 160, "#23493b", "#08170f"),
   linear("plum", "Plum", "Dark", 150, "#6c2b5a", "#150b28"),
   linear("espresso", "Espresso", "Dark", 160, "#543b2f", "#1a100b"),
+  linear("northern-sky", "Northern sky", "Dark", 175, "#0b1230", "#1d3f66", "#2f8f86"),
   radial("ember", "Ember", "Dark", 0.5, 1, "#a63a22", "#220a10"),
 
   linear("tangerine", "Tangerine", "Vivid", 135, "#ffa53a", "#ff3f74"),
   linear("limeade", "Limeade", "Vivid", 140, "#e6ee4a", "#20b574"),
   linear("electric", "Electric", "Vivid", 135, "#2f8bff", "#7a2be6"),
+  linear("citrus", "Citrus", "Vivid", 140, "#fff04f", "#ff9a3c", "#ff5f6d"),
   linear("sundown", "Sundown", "Vivid", 180, "#4a36a8", "#a5469c", "#ea667a", "#ffb765"),
 ];
 
@@ -65,12 +72,14 @@ export const meshPresets: readonly BackgroundPreset[] = [
   mesh("petals", "Petals", "Soft", [[0, 0.2, "#ffe0d6"], [0.8, -0.1, "#f7bdd0"], [1.1, 0.8, "#dcc3f5"], [0.3, 1.1, "#fff3de"]]),
   mesh("sea-glass", "Sea glass", "Soft", [[-0.1, 0.1, "#d4f3de"], [0.7, -0.1, "#a5dedb"], [1.1, 0.9, "#bcd6f5"], [0.2, 1.1, "#f4f9df"]]),
   mesh("first-light", "First light", "Soft", [[0.2, -0.1, "#bcd5f6"], [1.1, 0.2, "#dccdf6"], [0.8, 1.1, "#ffc9b4"], [-0.1, 0.9, "#ffeabf"]]),
+  mesh("macaron", "Macaron", "Soft", [[0, 0, "#ffd9e6"], [1, -0.1, "#fff1c9"], [1.1, 1, "#cdeedd"], [-0.1, 0.9, "#d9d2fb"]]),
   mesh("orchard", "Orchard", "Warm", [[0.1, -0.1, "#ffdc8f"], [1.1, 0.2, "#f99c5e"], [0.8, 1.1, "#d24f54"], [-0.1, 0.8, "#f6b068"]]),
   mesh("desert", "Desert", "Warm", [[0.3, -0.1, "#f0d0a8"], [1.1, 0.3, "#d08a68"], [0.7, 1.1, "#87413f"], [-0.1, 0.7, "#cd7657"]]),
   mesh("reef", "Reef", "Cool", [[-0.1, 0.1, "#a6ecd8"], [0.8, -0.1, "#45b5d6"], [1.1, 0.9, "#3a69b0"], [0.2, 1.1, "#5bb5a4"]]),
   mesh("wisteria", "Wisteria", "Cool", [[0.1, -0.1, "#cfc4f7"], [1.1, 0.2, "#86a2ee"], [0.8, 1.1, "#5254bd"], [-0.1, 0.8, "#a878d6"]]),
   mesh("aurora", "Aurora", "Dark", [[-0.1, 0, "#081428"], [0.75, -0.1, "#158070"], [1.1, 0.9, "#080e20"], [0.2, 1.1, "#4c3585"], [0.45, 0.5, "#0f3a52"]]),
   mesh("velvet", "Velvet", "Dark", [[0.2, -0.1, "#7a2355"], [1.1, 0.2, "#2f1350"], [0.8, 1.1, "#0d0716"], [-0.1, 0.9, "#451428"]]),
+  mesh("tropics", "Tropics", "Vivid", [[0, -0.1, "#35c4a8"], [1.1, 0.1, "#ffd84a"], [0.9, 1.1, "#ff5a8a"], [-0.1, 0.9, "#2f7de8"]]),
   mesh("carnival", "Carnival", "Vivid", [[0, -0.1, "#ffbb2e"], [1.1, 0.1, "#ff4488"], [0.9, 1.1, "#6a35ea"], [-0.1, 0.9, "#ff6446"]]),
 ];
 

@@ -52,4 +52,17 @@ function website(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [website()] });
+/** The browser gets the shaders' text as it is written, so what is only for reading them is left out. */
+function shorterShaders(): Plugin {
+  return {
+    name: "shorter-shaders",
+    apply: "build",
+    enforce: "pre",
+    transform: {
+      filter: { id: /packages\/renderer\/src\/(background-shaders|shaders|photo-adjusting)\.ts$/ },
+      handler: (code) => ({ code: code.replace(/^\s*\/\*\*?[^]*?\*\/\n/gm, "").replace(/\s*\/\/[^`\n]*/g, "").replace(/^\s+/gm, ""), map: null }),
+    },
+  };
+}
+
+export default defineConfig({ plugins: [website(), shorterShaders()], worker: { plugins: () => [shorterShaders()] } });

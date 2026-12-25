@@ -2,7 +2,7 @@ export type * from "./collage.ts";
 export { areaForPhotos, largeSizesFor, placeLayout, placePhotos } from "./place-photos.ts";
 export { largeCount, largeSizeLimits, mostLarge } from "./feature.ts";
 export type * from "./background.ts";
-export { backgroundLimits } from "./background.ts";
+export { backgroundLimits, patternShapes } from "./background.ts";
 export { parseBackground, parseBackgroundText } from "./parse-background.ts";
 export type { ParsedBackground } from "./parse-background.ts";
 export type * from "./photo-style.ts";
