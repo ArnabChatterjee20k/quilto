@@ -5,7 +5,7 @@ import type { CollageChoices } from "./collage-choices.ts";
 import { textsForName, withoutPhotos } from "./collage-choices.ts";
 import { isDate, KEPT_FORMAT, NEWEST_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
-import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
+import { fileOfPacked, packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
 import { openCopy } from "./small-copies.ts";
 
@@ -387,12 +387,12 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   for (const id of originalIds) storedOriginals.add(id);
   const pictureOf = new Map<string, KeptPicture | undefined>();
   /** They stay stored, because the next visit may be able to read them. */
-  const unreadable = new Set<string>();
+  const unreadable = new Map<string, ReturnType<typeof fileOfPacked>>();
   await Promise.all(pictureIds.map(async (id, i) => {
     try {
       pictureOf.set(id, await unpackPicture(pictures[i]));
     } catch {
-      unreadable.add(id);
+      unreadable.set(id, fileOfPacked(pictures[i] as Blob));
     }
   }));
   const fileOf = new Map(originalIds.map((id, i) => [id, originals[i]]));
@@ -420,12 +420,12 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
     if (!original) storedOriginals.delete(id); // Its file can be added again.
     const name = picture?.name ?? (nameOf.get(id) || "photo");
     // Its own date, also when the picture can't be read now, or the photo would be another one from then on.
-    const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
+    const lastModified = original instanceof File ? original.lastModified : ((picture ?? unreadable.get(id))?.fileDate ?? 0);
     const file = original ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
     if (file) onlyStored.add(id);
     const { small, ...rest } = picture ?? {};
-    return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
+    return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { ...unreadable.get(id), isUnreadable: true }) };
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
