@@ -413,15 +413,8 @@ test("a click is kept although the worker ends before it hears that the page goe
   await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
 });
 
-test("in WebKit the choices are bytes, the page ends the worker when it goes, and loads again when Back shows it", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." });
-    const { terminate } = Worker.prototype;
-    Worker.prototype.terminate = function () {
-      Object.assign(window, { hasEnded: true });
-      terminate.call(this);
-    };
-  });
+test("in WebKit the choices are bytes, a frame of the page keeps them until the page goes, and Back loads it again", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
   await page.reload();
   await choose(page, await photos(page, 3));
   await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
@@ -438,8 +431,9 @@ test("in WebKit the choices are bytes, the page ends the worker when it goes, an
   }));
   expect(await areBytes()).toEqual([true]);
 
+  await expect(page.locator("iframe")).toHaveCount(1);
   await page.evaluate(() => void dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
-  expect(await page.evaluate(() => "hasEnded" in window)).toBe(true);
+  await expect(page.locator("iframe")).toHaveCount(0);
   await Promise.all([page.waitForEvent("load"), page.evaluate(() => void setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))))]);
   await expectPhotos(page, 3);
   await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
