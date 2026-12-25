@@ -808,6 +808,8 @@ test.describe("on a phone", () => {
     // A finger that moves at once scrolls.
     await touch("touchStart", first, top + 300);
     for (let y = 280; y >= 100; y -= 20) await touch("touchMove", first, top + y);
+    await page.waitForTimeout(200); // Lifted at once, the list would glide on after that.
+    await touch("touchMove", first, top + 101);
     await touch("touchEnd");
     await expect.poll(() => scrolled(page)).toBeGreaterThan(50);
     await expect(remove).toBeHidden();
@@ -1245,7 +1247,32 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
         expect(await undo.getAttribute("title")).toBe(before);
         await page.keyboard.press("Escape");
       }
+      // On a busy page, both presses come before the first click.
       await open.click();
+      await page.keyboard.press("Home");
+      await expect(page.locator("#look-closer")).toBeVisible();
+      const landed = await page.evaluate((pointerType) => {
+        const { left, top } = document.querySelector("#look-closer")!.getBoundingClientRect(); // On the first photo.
+        const [clientX, clientY] = [left - 10, top - 10];
+        const on: string[] = [];
+        document.addEventListener("click", ({ target }) => on.push((target as Element).closest("[id]")!.id));
+        for (const type of ["pointerdown", "pointerup", "pointerdown", "pointerup", "click", "click"]) {
+          document.elementFromPoint(clientX, clientY)!.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, detail: 1, isPrimary: true, pointerId: 1, pointerType, clientX, clientY }));
+        }
+        return on;
+      }, hasTouch ? "touch" : "mouse");
+      expect(landed).toEqual(["photo-list"]);
+      expect(await undo.getAttribute("title")).toBe(before);
+      for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+
+      // Something else pressed in between makes it two separate presses.
+      await open.click();
+      await page.keyboard.press("Escape");
+      await open.click();
+      await expect(list(page)).toBeVisible();
+      await page.locator("#all-photos-done").click();
+      await open.click();
+      await expect(list(page)).toBeVisible();
       await page.keyboard.press("Home");
       await page.keyboard.press("Space");
       const keep = (await page.locator("#keep-ticked").boundingBox())!;

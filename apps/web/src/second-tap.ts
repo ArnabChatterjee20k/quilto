@@ -11,25 +11,30 @@ interface Tap {
 
 /** The last one, unless a key was pressed since. */
 let tapped: Tap | undefined;
+/** Until the next press somewhere else, or of a key. */
 let ignored: (Tap & { readonly until: number }) | undefined;
-/** Its click means nothing either. */
+/** Of the press before. Its click means nothing either, however late it is. */
 let isIgnoring = false;
+let reach = REACH;
 
 /** Call it when a tap puts something else under the finger. A second one at that place does nothing for a moment. Elsewhere, and for keys, a swipe or a mouse that only moves, nothing changes. */
 export function ignoreSecondTap(): void {
   ignored = tapped && { ...tapped, until: performance.now() + SECOND_TAP_MS };
 }
 
+const isSecond = ({ clientX, clientY, timeStamp }: MouseEvent) => ignored !== undefined && timeStamp < ignored.until && Math.hypot(clientX - ignored.x, clientY - ignored.y) <= reach;
+
 addEventListener("pointerdown", (event) => {
-  const { clientX, clientY, pointerType, timeStamp } = event;
-  const reach = pointerType === "mouse" ? MOUSE_REACH : REACH;
-  isIgnoring = ignored !== undefined && timeStamp < ignored.until && Math.hypot(clientX - ignored.x, clientY - ignored.y) <= reach;
+  reach = event.pointerType === "mouse" ? MOUSE_REACH : REACH;
+  isIgnoring = isSecond(event);
   if (isIgnoring) event.stopPropagation();
+  else ignored = undefined;
 }, { capture: true });
 for (const type of ["mousedown", "click", "dblclick"] as const) addEventListener(type, (event) => {
-  if (isIgnoring && event.detail > 0) { // A key's click has none.
+  // On a busy page, both presses come before the first click, so nothing was to be ignored then.
+  if (event.detail > 0 && (isIgnoring || isSecond(event))) { // A key's click has none.
     event.preventDefault(); // The focus and the selected text stay, too.
     event.stopPropagation();
   } else if (type === "click") tapped = event.detail > 0 ? { x: event.clientX, y: event.clientY } : undefined;
 }, { capture: true });
-addEventListener("keydown", () => (tapped = undefined), { capture: true });
+addEventListener("keydown", () => (tapped = ignored = undefined), { capture: true });
