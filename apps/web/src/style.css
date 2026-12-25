@@ -829,13 +829,6 @@ button.kept-collage:hover {
   color: var(--soft);
 }
 
-/* Over everything, for the moment in which a second tap can come. */
-#second-tap {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-}
-
 /* What is done with the ticked photos lies over the end of the list there, where a thumb reaches it. The list stays at its place. */
 @container (width < 960px) {
   #ticked-actions {
