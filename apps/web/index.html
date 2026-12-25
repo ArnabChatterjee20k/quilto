@@ -1152,14 +1152,18 @@
         }, true);
         try {
           var id = sessionStorage.getItem("collage") || localStorage.getItem("last-open-collage");
-          // As the scripts say it, only that those can take seconds to come. Not when another tab has that collage open.
-          if (id && id === localStorage.getItem("last-collage-with-photos")) coming = setTimeout(function () {
+          // As the scripts say it, only that those can take seconds to come. It shows half a second later, also while they start.
+          if (id && id === localStorage.getItem("last-collage-with-photos")) {
+            var opening = document.getElementById("opening");
+            opening.hidden = false;
+            coming = setTimeout(function () {
+              if (opening.getClientRects().length > 0) document.getElementById("status").textContent = "Opening your collage…";
+            }, 500);
             navigator.locks.query().then(function (locks) {
-              if (!body.hasAttribute("data-opening") || body.hasAttribute("data-first-visit") || locks.held.some(function (lock) { return lock.name === "quilto-collage-" + id; })) return;
-              document.getElementById("opening").hidden = false;
-              document.getElementById("status").textContent = "Opening your collage…";
+              // Another tab has it open, so this one starts without.
+              if (body.hasAttribute("data-opening") && locks.held.some(function (lock) { return lock.name === "quilto-collage-" + id; })) opening.hidden = true;
             });
-          }, Math.max(0, 500 - performance.now()));
+          }
           if (id) return;
         } catch (error) {} // Turned off, so there is no collage to come back either.
         body.setAttribute("data-first-visit", "");

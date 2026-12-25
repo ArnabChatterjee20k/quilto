@@ -248,7 +248,7 @@ p:has(+ #before-start:not(:empty)) {
   margin: 0;
   color: #b9b7b3;
   font-size: 17px;
-  animation: appear 0.3s; /* So one that goes again at once is no flash. */
+  animation: appear 0.3s 0.5s backwards; /* So one that goes again at once is no flash. A timer would wait for a busy page. */
 }
 
 @keyframes appear {
@@ -470,7 +470,7 @@ canvas[data-is-lost] {
 }
 
 /* They would lie on top of each other, and what these change can't be seen. */
-#stage:has(:is(#graphics-stopped, #no-graphics, #too-old):not([hidden])) :is(#empty, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
+#stage:has(:is(#graphics-stopped, #no-graphics, #too-old):not([hidden])) :is(#empty, #opening, #zoom, #photo-toolbar, #text-toolbar, #crop-toolbar) {
   display: none;
 }
 
