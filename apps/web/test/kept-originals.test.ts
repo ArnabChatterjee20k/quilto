@@ -27,7 +27,7 @@ class Person {
   constructor(world: World, page: ModelPage) {
     [this.#world, this.page] = [world, page];
     const { createCollageKeeping: create } = keepingIn<{ createCollageKeeping: typeof createCollageKeeping }>(page);
-    this.keeping = create((id) => this.files.get(id)?.name ?? "", () => undefined, () => {}, (others) => (this.others = others), () => {});
+    this.keeping = create((id) => this.files.get(id)?.name ?? "", () => undefined, () => {}, (others) => (this.others = others), () => {}, () => {});
     void this.keeping.open(() => {}, (late) => this.#openLate(late)).then((opened) => {
       this.hasOpened = true;
       this.isWaiting = opened.isStillOpening === true;

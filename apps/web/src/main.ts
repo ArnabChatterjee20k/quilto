@@ -809,7 +809,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   }
   showKeptWithoutGraphics();
   askBeforeLosing();
-});
+}, (news) => announce(keepingNotes.showStorage(news)));
 const comeBack = bringBack();
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;
@@ -848,16 +848,21 @@ function openLate(opened: OpenedWithPictures): (() => void) | undefined {
   return () => {
     keepingNotes.hideWaiting();
     const hasPhotos = choicesBeingRead > 0 || reachablePhotoIds(editing.history).size > 0;
-    saysWhenKept = editing.choices.photoIds.length > 0;
-    if (!hasPhotos && !(hasBegun && opened.choices)) return bringBackOpened(opened, true);
+    saysWhenKept = !opened.inSecond && editing.choices.photoIds.length > 0;
+    if (!hasPhotos && !(hasBegun && opened.choices)) {
+      bringBackOpened(opened, true);
+      if (opened.inSecond) announce(keepingNotes.showSecond(opened.inSecond));
+      return;
+    }
     if (opened.choices) {
       void keeping.startAnew().then(() => keeping.listOthers());
-      announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
+      if (!opened.inSecond) announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
     } else {
       const news = opened.collageId && keepingNotes.showOpened(opened); // Without an id the storage failed, which the next state tells.
       if (news) announce(news);
       keeping.listOthers();
     }
+    if (opened.inSecond) announce(keepingNotes.showSecond(opened.inSecond));
     noteChange();
   };
 }
