@@ -76,6 +76,8 @@ type SharingSoFar = "none" | "failed" | "unanswered";
 interface PictureReady {
   readonly kind: "ready";
   readonly picture: FinishedPicture;
+  /** There is no choice with fewer pixels. */
+  readonly isSmallest: boolean;
   /** Where it was saved, if it was. */
   readonly folder: string | undefined;
   readonly sharing: SharingSoFar;
@@ -402,7 +404,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     if (problem === "canceled") announce("Export canceled");
     else if (problem) showResult(problem);
     else if (hasChanged && isShareable) showResult({ kind: "outdated", folder });
-    else showResult({ kind: "ready", picture: drawn, folder, sharing: isRefused ? "failed" : "none", hasFonts });
+    else showResult({ kind: "ready", picture: drawn, isSmallest: factor <= pictureScales["quick-share"](picture.collage.canvas), folder, sharing: isRefused ? "failed" : "none", hasFonts });
   }
 
   function begin(cancel: () => void): void {
@@ -550,9 +552,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     return `Nothing was saved. ${explanationOf(problem, choices.isCollageFile ? collage.fileSize : undefined)}`;
   }
 
-  function newsOf({ folder, sharing, hasFonts }: PictureReady): string {
+  function newsOf({ isSmallest, folder, sharing, hasFonts }: PictureReady): string {
     if (sharing === "unanswered") return folder !== undefined ? `It is in ${folder}. If it wasn’t shared, share it again.` : "If it wasn’t shared, share it again or save it.";
-    if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : "Sharing didn’t work. Save it, or try a smaller size.";
+    if (sharing === "failed") return folder !== undefined ? `Sharing didn’t work, but it is in ${folder}.` : `Sharing didn’t work. Save it${isSmallest ? " instead" : ", or try a smaller size"}.`;
     if (!hasFonts && !isOfEarlierCollage) return `${folder !== undefined ? `Now in ${folder}` : "Ready to share"}, as you see it here: the font of a text couldn’t be loaded. Check your connection, then export again.`;
     return `${isOfEarlierCollage ? "The picture of the earlier collage" : "Your picture"} is ${folder !== undefined ? `now in ${folder}` : "ready to share"}`;
   }
