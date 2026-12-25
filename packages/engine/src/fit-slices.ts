@@ -132,10 +132,14 @@ export function fitSlices(slice: Slice, photos: readonly Photo[], { count, shape
   // Whole rows are harder to move out of the way.
   const largeWeight = rowsStay ? 120 : 40;
   const rounds = isRough ? ROUGH_ROUNDS : rowsStay ? ROUNDS_WITH_ROWS : ROUNDS;
-  let best = shares.slice(), least = Infinity;
+  const best = shares.slice();
+  let least = Infinity;
   for (let round = 1; round <= rounds; round++) {
     const cost = costNow();
-    if (cost < least) [best, least] = [shares.slice(), cost];
+    if (cost < least) {
+      best.set(shares);
+      least = cost;
+    }
     const step = 0.06 * (1 - round / (rounds + 1)) + 0.002;
     const meansAreNow = 1 - 0.8 ** round, squaresAreNow = 1 - 0.95 ** round; // They begin at 0.
     for (const { from, to } of cuts) {
