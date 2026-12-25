@@ -1885,6 +1885,23 @@ details.names ul {
   }
 }
 
+/* The same choice as one small button. Only a phone held sideways shows it. */
+#preset-group {
+  display: none;
+  flex: none;
+  field-sizing: content;
+  min-height: 44px;
+  padding: 0 34px 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  appearance: none;
+  background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23c9c7c3' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 /* The strip marks it too, and the groups need the room. */
 @media (width < 1240px) {
   #preset-name {
@@ -3287,14 +3304,13 @@ body[data-keyboard] {
     flex: none;
   }
 
-  /* After the presets, so that some of those are in sight. */
+  /* The groups side by side would need more room than there is, so one button opens them. */
   #preset-groups {
-    order: 2;
-    flex: none;
-    align-items: center;
-    margin: 0;
-    padding: 0;
-    mask-image: none;
+    display: none;
+  }
+
+  #preset-group {
+    display: block;
   }
 
   #preset-controls :is(h2, #preset-name),
