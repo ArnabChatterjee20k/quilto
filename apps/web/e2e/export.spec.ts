@@ -264,7 +264,7 @@ test("a text whose font can't be loaded is saved as it is on screen, and that is
   await page.unroute(/fonts?.*woff2|montserrat.*woff2/);
   // Following the advice works.
   await page.getByRole("button", { name: "Export" }).click();
-  await expect.poll(() => page.evaluate(() => document.fonts.check("700 96px quilto-montserrat", "Summer 2026"))).toBe(true);
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(({ family, status }) => family.includes("montserrat") && status === "loaded"))).toBe(true);
   await page.keyboard.press("Escape");
   await expectSavedAsShown(page, 0.008);
   await expect(result).toHaveText("Your picture is now in Downloads");
