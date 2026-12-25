@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { arrangementFrom, placeTiles } from "@quilto/engine";
 import type { FaceBox, Photo } from "@quilto/engine";
 import { collageFrom, startingChoices, withoutPhotos } from "../src/collage-choices.ts";
@@ -38,8 +38,8 @@ function start(photoIds: readonly string[]) {
   const arrangement = arrangementFrom(photosOf(photoIds), Float32Array.from(photoIds.flatMap((id) => tiles[Number(id)]!)), canvas, undefined, "rectangle");
   editing.change("Move", { arrangement });
   const { showEverybody } = createShowEverybody(places, freeform, { photosOf } as Partial<PhotoLibrary> as PhotoLibrary, (id) => (id === "0" ? { zoom: 1, faces: [face(0.5), face(1 / 6), face(5 / 6)] } : undefined));
-  const show = () => {
-    const choices = showEverybody(editing.choices);
+  const show = (mostMs?: number) => {
+    const choices = showEverybody(editing.choices, mostMs);
     if (choices !== editing.choices) editing.change("Show everybody", choices);
     return editing.choices.arrangement!.tiles;
   };
@@ -55,6 +55,18 @@ it("trades places in Freeform", () => {
   const wide = placeOf("1");
   show();
   expect(placeOf("0")).toEqual(wide);
+});
+
+it("trades places when no time is left, but not for longer than usual", () => {
+  for (const [msForEach, isFound] of [[5, true], [200, false]] as const) {
+    const { show, placeOf } = start(["0", "1", "2"]);
+    const [narrow, wide] = [placeOf("0"), placeOf("1")];
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += msForEach));
+    show(-1);
+    clock.mockRestore();
+    expect(placeOf("0")).toEqual(isFound ? wide : narrow);
+  }
 });
 
 it("does the same after a photo was removed and after another was added", () => {

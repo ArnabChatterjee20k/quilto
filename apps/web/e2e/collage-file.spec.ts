@@ -50,11 +50,11 @@ test("a collage saved as a file opens again with everything, and once more witho
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#status")).toHaveText("This collage is open already");
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(2); // The other one was kept first.
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(2); // The other one was kept first.
   await page.locator("#choose-collage-file").setInputFiles(file);
   await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(2);
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(2);
 });
 
 test("a collage file opens when it is dropped, and when the program was started with it", async ({ page }) => {
@@ -250,7 +250,7 @@ test("a file that is opened while another collage is copied opens, and the copy 
   await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 30_000 });
   await kept(page);
   await page.getByRole("button", { name: "New collage" }).click();
-  await expect(page.locator("#kept-collages li")).toHaveCount(3);
+  await expect(page.locator("#kept-collages li:not(.coming)")).toHaveCount(3);
 });
 
 test.describe("while the storage doesn't answer", () => {
