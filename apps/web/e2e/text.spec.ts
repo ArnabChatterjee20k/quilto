@@ -1230,6 +1230,58 @@ test("a text that had to be smaller in its strip is as large as before once ther
   expect((await ring(page)).height).toBeCloseTo(height, 0);
 });
 
+test("a text that nobody has moved makes room for other texts while it grows, and one that was put somewhere stays there", async ({ page }) => {
+  test.slow();
+  await page.locator("#size-section > summary").click();
+  await page.getByRole("radio", { name: "Banner 2:1", exact: true }).click();
+  await startTitle(page);
+  await page.keyboard.type("Mira turns 40");
+  await addText(page, "With Lena and Jonas");
+  await page.getByRole("radio", { name: "On the photos" }).click(); // Wherever it started.
+  await page.keyboard.press("Escape");
+  const other = await ringOf(page, "With Lena and Jonas");
+  const covers = (text: Ring) => Math.abs(text.x - other.x) < (text.width + other.width) / 2 - 1 && Math.abs(text.y - other.y) < (text.height + other.height) / 2 - 1;
+
+  await page.locator("#add-text").click();
+  const places = new Set<number>();
+  for (const letter of "Saturday 14 March, 7 pm\nGarden house, Lime Road 4\nBring an umbrella\nand a cake\nor two") {
+    await page.keyboard.press(letter === "\n" ? "Enter" : letter);
+    await nextFrame(page);
+    const text = await ring(page);
+    expect(covers(text), `after ${letter}`).toBe(false);
+    places.add(Math.round(text.y));
+  }
+  expect(places.size).toBeLessThan(4); // It doesn't jump at every letter.
+  const small = await ring(page);
+  await page.locator("#text-size").getByRole("slider").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await nextFrame(page);
+  expect((await ring(page)).height).toBeGreaterThan(small.height * 1.3);
+  expect(covers(await ring(page))).toBe(false);
+  while ((await page.locator("#undo").getAttribute("title")) !== "Undo: Add text") await page.locator("#undo").click();
+  await nextFrame(page);
+  expect(await ring(page)).toEqual(small);
+  await page.keyboard.press("Escape");
+  await page.locator("#undo").click();
+  await expect(page.locator("#text-list button")).toHaveCount(2); // One step.
+
+  // Also when it was only moved there and back.
+  await page.locator("#add-text").click();
+  await page.keyboard.type("7 pm");
+  await page.locator("#collage").focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  const put = await ring(page);
+  await page.locator("#text-words").focus();
+  await page.locator("#text-words").press("End");
+  await page.keyboard.type("\n\n\nGarden house");
+  await nextFrame(page);
+  const grown = await ring(page);
+  expect(grown.height).toBeGreaterThan(put.height * 2);
+  expect(grown.y).toBeCloseTo(put.y, 0);
+  expect(covers(grown)).toBe(true);
+});
+
 test("in Freeform, no title moves a photo", async ({ page }) => {
   await startTitle(page);
   await page.keyboard.type("Mira & Jonas");
@@ -1639,6 +1691,17 @@ async function addText(page: Page, words: string): Promise<void> {
   await expect(page.locator("#text-words")).toBeFocused();
   await page.keyboard.type(words);
   await nextFrame(page);
+}
+
+type Ring = Awaited<ReturnType<typeof ring>>;
+
+/** Of a text in the list, which is open while none is picked. */
+async function ringOf(page: Page, words: string): Promise<Ring> {
+  await page.locator("#text-list button", { hasText: words }).click();
+  await nextFrame(page);
+  const found = await ring(page);
+  await page.keyboard.press("Escape");
+  return found;
 }
 
 async function startTitle(page: Page): Promise<void> {
