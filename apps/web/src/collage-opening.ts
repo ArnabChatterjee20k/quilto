@@ -1,5 +1,6 @@
 import "@ui-sdk/web/dialog";
 import "@ui-sdk/web/progress";
+import { isClosing } from "./closing.ts";
 import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
 import type { FileProblem } from "./collage-file.ts";
 import type { CollageKeeping, ReadableCollageFile } from "./collage-keeping.ts";
@@ -60,7 +61,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
   }
 
   async function open(file: ReadableCollageFile): Promise<void> {
-    if (document.body.inert) return; // Quilto is closing.
+    if (isClosing()) return; // Quilto is closing.
     const mine = ++attempt;
     showOpening(file.name, CHECKING);
     await isReady;
@@ -77,7 +78,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
       show("Waiting to open this file…", "It opens as soon as the storage on this device answers.", false);
       progress.hidden = true;
       await untilAnswered;
-      if (mine !== attempt || document.body.inert) return;
+      if (mine !== attempt || isClosing()) return;
       showOpening(file.name, CHECKING);
     }
     const checking = keeping().checkFile({ ...file, read });

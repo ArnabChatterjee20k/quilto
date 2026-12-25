@@ -650,6 +650,46 @@ test("a collage that stays is not said to be removed when a program closes", asy
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 1 });
 });
 
+test("a screen reader hears why closing takes long, also when a dialog was open", async ({ page }) => {
+  const { goOn } = await chooseWhileCopying(page);
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.evaluate(() => void window.prepareToClose().then(() => document.body.setAttribute("data-ready", "")));
+  await expect(page.locator("#status")).toHaveText("Saving the last changes. Then Quilto closes.");
+  await expect(page.getByRole("dialog")).toBeHidden(); // The message would be behind it.
+  // What a screen reader leaves out.
+  const silent = (id: string) => page.evaluate((id) => document.getElementById(id)!.closest("[inert], [aria-hidden=true], [hidden]") !== null, id);
+  expect(await silent("status")).toBe(false);
+  for (const id of ["export", "stage", "photo-count"]) expect(await silent(id)).toBe(true);
+  await goOn();
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "");
+});
+
+for (const kind of ["replacement", "background picture"] as const)
+  test(`a ${kind} that is picked while a program closes changes nothing`, async ({ page }) => {
+    await choose(page, await photos(page, 3));
+    await kept(page);
+    if (kind === "replacement") {
+      await page.locator("#collage").focus();
+      await page.keyboard.press("Enter");
+    } else {
+      await page.locator("aside > details > summary", { hasText: "Background" }).click();
+      await page.locator("#background-tab [value=image]").click();
+    }
+    const opened = page.waitForEvent("filechooser");
+    if (kind === "replacement") await page.getByRole("button", { name: "Replace" }).click();
+    else await page.locator("#choose-background").click();
+    const [picture] = await photos(page, 1);
+    const undo = page.locator("#undo");
+    const before = await undo.getAttribute("title");
+    const stored = await storedIds(page);
+    await page.evaluate(() => window.prepareToClose());
+    await (await opened).setFiles([picture!]);
+    await page.waitForTimeout(1500); // Nothing should come, so there is nothing to wait for.
+    expect(await undo.getAttribute("title")).toBe(before);
+    expect(await storedIds(page)).toEqual(stored);
+  });
+
 test("a page without storage doesn't hold up a program that closes", async ({ page }) => {
   await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => { throw new Error("no"); };`);
   await page.reload();
@@ -2814,7 +2854,7 @@ test("small copies that can't be read in one visit stay kept, and can still be c
   await expect(page.locator("#kept-note")).toContainText("2 photos are complete again.");
 });
 
-test("files that are added while their photos can't be shown bring them back in their places", async ({ page }) => {
+for (const areGone of [false, true]) test(`files that are added while their photos can't be shown bring them back in their places${areGone ? ", also when the browser asks the disk for the size of the old ones" : ""}`, async ({ page }) => {
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
   await writeFiles(files, folder);
@@ -2823,8 +2863,8 @@ test("files that are added while their photos can't be shown bring them back in 
   await expectPhotos(page, 4);
   await kept(page);
   const before = await screenshotOf(page);
-  await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
-  await beforeKeepingWorker(page, OLD_FILES_UNREADABLE);
+  if (!areGone) await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
+  await beforeKeepingWorker(page, areGone ? OLD_FILES_GONE : OLD_FILES_UNREADABLE);
   await page.reload();
   await expectPhotos(page, 2);
   await expect(page.locator("#kept-note")).toContainText("2 photos can’t be shown now.");
@@ -3566,6 +3606,20 @@ test("a program that knows how much room the disk has is asked before each photo
 const OLD_FILES_UNREADABLE = `{
   const { arrayBuffer } = Blob.prototype;
   Blob.prototype.arrayBuffer = function () { return this.size > 1 ? Promise.reject(new DOMException("no", "NotReadableError")) : arrayBuffer.call(this); };
+}`;
+
+/** As in WebKit when the files of the first two originals are gone too: their size is 0, also in a new file that is made from one. */
+const OLD_FILES_GONE = `${OLD_FILES_UNREADABLE} {
+  const { get } = Object.getOwnPropertyDescriptor(Blob.prototype, "size");
+  const gone = new WeakSet();
+  const { getAll } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.getAll = function (...args) {
+    const request = getAll.apply(this, args);
+    if (this.name === "originals") request.addEventListener("success", () => request.result.slice(0, 2).forEach((file) => gone.add(file)));
+    return request;
+  };
+  Object.defineProperty(Blob.prototype, "size", { get() { return gone.has(this) ? 0 : get.call(this); } });
+  self.File = new Proxy(File, { construct: (File, [parts, ...rest]) => new File(parts.map((part) => (gone.has(part) ? new Blob() : part)), ...rest) });
 }`;
 
 /** What the page says about keeping from now on, for `said`. */
