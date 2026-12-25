@@ -243,6 +243,8 @@ const preparation = createGraphicsPreparation([
 ], () => !library.isImporting && !library.isBringingBack && !canvas.getContext("webgl2")!.isContextLost(),
 () => drawn.ids.length === 0 || (sharperPhotos.isDone && !presetStrip.isDrawing && performance.now() - drawnAt > STILL_FOR_MS),
 () => isPressed || !searchPause.isQuiet || choicesBeingRead > 0 || document.body.dataset.draggingFiles !== undefined); // Photos may come any moment.
+/** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
+const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
   if (!looksTheSame(editing.choices, before)) exporting.noteChange();
   showChange(before);
@@ -925,6 +927,7 @@ function startRenderer(): Renderer {
         isBringingBack = true;
         backgroundPictures.showAgain();
         preparation.startAgain();
+        tintsPreparation.startAgain();
         textPicking.drawAgain();
         presetStrip.drawAllAgain();
         sharperPhotos.postpone();
@@ -1620,7 +1623,7 @@ function placeAll(): void {
   const wasDue = isMosaicDue;
   const mosaic = photos.length > 0 ? photomosaicIn(shownChoices()) : undefined;
   isMosaicDue = mosaic !== undefined && (library.isImporting || !photomosaics.make(photos, shownChoices()));
-  if (isMosaicDue) void renderer.prepareTints();
+  if (isMosaicDue) requestAnimationFrame(() => setTimeout(tintsPreparation.goOn)); // Once this frame is on screen.
   if (isMosaicDue && canStayMeanwhile(photos)) {
     settings.show(editing.choices, drawn);
     presetStrip.show(editing.choices);
