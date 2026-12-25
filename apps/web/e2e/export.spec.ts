@@ -877,6 +877,7 @@ test("the message that a picture was saved goes away by itself, but not from und
 
   const { x, y } = (await page.locator("#stage").boundingBox())!;
   await page.mouse.move(x + 20, y + 20);
+  await expect.poll(() => message.evaluate((element) => element.matches(":hover"))).toBe(false); // WebKit doesn't look again while the button is down.
   await page.mouse.down();
   await expect(message).toBeHidden({ timeout: 3000 });
   await page.waitForTimeout(200);
@@ -1172,7 +1173,7 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await beforePictureWorker(page, `{
     const open = FileSystemFileHandle.prototype.createSyncAccessHandle;
     FileSystemFileHandle.prototype.createSyncAccessHandle = function () {
-      setTimeout(() => { throw new Error("crash"); }, 20);
+      queueMicrotask(() => { throw new Error("crash"); });
       return open.call(this);
     };
   }`);
@@ -1180,6 +1181,7 @@ test("a worker that crashes halfway says so and leaves nothing behind", async ({
   await startExport(page, "PNG", "Full quality");
   await expect(page.locator("#saving-result-text")).toHaveText("Nothing was saved. Something went wrong. Try again, or pick a smaller size.");
   await expect.poll(() => storedPictures(page)).toBe(0);
+  pageErrors = pageErrors.filter(({ message }) => message !== "crash"); // WebKit tells errors of workers too.
 });
 
 test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {

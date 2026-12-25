@@ -1950,7 +1950,9 @@ test("a photo that is being decoded isn't decoded again when more are added", as
   await expect.poll(() => pictures(page).then(({ decoding }) => decoding)).toBe(3);
   await page.evaluate(() => window.letFilesDecode());
   await importFinished(page, "3 photos");
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 6, closed: 6 });
+  await expect.poll(() => sharperCopyCount(page)).toBe(3);
+  // Of each photo the original twice, the thumbnail and the sharper copy.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 12, closed: 12 });
 });
 
 test("a held key is one undo step, and an interrupted slider drag ends", async ({ page }) => {
@@ -4904,7 +4906,8 @@ test("a field keeps every sign that is typed, and takes the number that the text
     await width.fill("10");
     await width.press("Enter");
     await expect(width).toHaveValue("10");
-    await width.press("Control+a");
+    await width.focus();
+    await page.keyboard.press("Control+a");
     await page.keyboard.type(text);
     await expect(width).toHaveValue(text.replaceAll(",", "."));
     await width.press("Enter");
