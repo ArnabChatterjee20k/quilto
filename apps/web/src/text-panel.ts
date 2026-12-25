@@ -14,6 +14,8 @@ import { fontShapes, hasTextFonts, loadedFileCount, loadTextFonts } from "./text
 import type { TextPicking } from "./text-picking.ts";
 import { forgetEarlyRooms } from "./title-strip.ts";
 
+const numbers = new Intl.NumberFormat("en");
+
 const plainColors: readonly (readonly [name: string, hex: string])[] = [
   ["White", "#ffffff"], ["Ink", "#1b1b1c"], ["Red", "#d2402f"], ["Yellow", "#ffd23f"], ["Pink", "#f39ab3"],
 ];
@@ -57,13 +59,23 @@ export function createTextPanel(
   const colorPart = element<SegmentedControl>("text-color-part");
   const [font, backing, align] = ["text-font", "text-backing", "text-align"].map((id) => element<SegmentedControl>(id)) as [SegmentedControl, SegmentedControl, SegmentedControl];
   const [size, angle] = [slider("text-size"), slider("text-angle")];
-  const showPile = createPileButtons(element("text-pile"), () => ({ pile: editing.choices.texts, picked: texts.picked }), (pile, to) => editing.change(`Text to the ${to}`, { texts: pile }));
+  const pile = element("text-pile");
+  const isBesidePicked = ({ titleAt }: CollageText) => titleAt === texts.picked!.titleAt;
+  /** Beside the photos it is the order from top to bottom, among the texts at the same edge. */
+  const showPile = createPileButtons(pile, () => {
+    const { picked } = texts;
+    return { pile: picked?.titleAt ? editing.choices.texts.filter(isBesidePicked) : editing.choices.texts, picked };
+  }, (moved, to) => {
+    if (!texts.picked!.titleAt) return editing.change(`Text to the ${to}`, { texts: moved });
+    const next = moved.values();
+    editing.change("Move text", { texts: editing.choices.texts.map((text) => (isBesidePicked(text) ? next.next().value! : text)) });
+  });
   let shownText: CollageText | undefined;
   let shownChoices: CollageChoices | undefined;
   /** The text as it was before typing or a drag of a slider, and what it became. */
   let start: { readonly label: string; readonly text: CollageText; made: CollageText } | undefined;
   /** What was fitted to the device's font because ours wasn't there yet, and how to do that again. */
-  let fittedEarly: readonly { readonly before: CollageText; readonly made: CollageText; again(): CollageText }[] = [];
+  let fittedEarly: readonly { readonly before: CollageText; readonly made: CollageText; readonly chosenSize: number; again(): CollageText }[] = [];
 
   // For the buttons, and before a text is added. If it fails, they show the device's fonts.
   const loadForButtons = (retries: boolean) => {
@@ -94,14 +106,14 @@ export function createTextPanel(
     if (start?.label !== label || start.made !== text || (editing.history.gesture && editing.history.gesture.label !== label)) {
       // Typed again before the font came: that is one fit, from where the first began.
       const { before = text } = isTyping(label) ? fittedEarly.find(({ made, before }) => made === text && before.font === text.font) ?? {} : {};
-      start = { label, text: before, made: text };
+      start = { label, text: before === text ? texts.asChosen(text) : before, made: text };
     }
     texts.change(label, changesOf(changed(start.text)));
     start.made = texts.picked!;
   }
 
   function noteEarlyFit(before: CollageText, made: CollageText, again: () => CollageText): void {
-    if (!hasTextFonts([made])) fittedEarly = [...fittedEarly, { before, made, again }];
+    if (!hasTextFonts([made])) fittedEarly = [...fittedEarly, { before, made, chosenSize: texts.asChosen(made).size, again }];
   }
 
   /** Our letters can be wider than the device's, and break a line or cut a word. It is part of the steps that are there. While a file is missing, nothing is fitted: that would be kept, and stay wrong once all are there. */
@@ -110,7 +122,7 @@ export function createTextPanel(
     const arrived = fittedEarly.filter(({ made }) => hasTextFonts([made]));
     if (arrived.length === 0) return;
     fittedEarly = fittedEarly.filter((fit) => !arrived.includes(fit));
-    const fits = arrived.map(({ made, again }) => ({ made, fitted: again() }));
+    const fits = arrived.map(({ made, chosenSize, again }) => ({ made, chosenSize, fitted: again() }));
     const titles: CollageText[] = [];
     editing.correctTexts((text) => fits.reduce(fit, text), (before, after) => {
       titles.push(...before.texts.filter((text) => text.titleAt && hasTextFonts([text])));
@@ -119,10 +131,10 @@ export function createTextPanel(
     forgetEarlyRooms(titles);
   }
 
-  function fit(text: CollageText, { made, fitted }: { readonly made: CollageText; readonly fitted: CollageText }): CollageText {
+  function fit(text: CollageText, { made, chosenSize, fitted }: { readonly made: CollageText; readonly chosenSize: number; readonly fitted: CollageText }): CollageText {
     if (text.id !== made.id || text.words !== made.words || text.font !== made.font) return text;
     // Resized since, so its size is the person's own.
-    if (text.titleAt) return text.size === made.size ? changeText([text], text.id, { size: fitted.size })[0]! : text;
+    if (text.titleAt) return text.size === chosenSize ? changeText([text], text.id, { size: fitted.size })[0]! : text;
     if (text.width !== made.width || text.size !== made.size) {
       fitOnScreen(text);
       return text;
@@ -211,8 +223,9 @@ export function createTextPanel(
       if (!isLoaded) continue;
       if (texts.isCarrying || !pauseTyping()) return;
       awaitedFonts.delete(id);
-      const text = textWith(id);
-      if (!text) continue;
+      const drawn = textWith(id);
+      if (!drawn) continue;
+      const text = texts.asChosen(drawn);
       const again = () => withFont(text, name, canvasSize());
       texts.change("Font", changesOf(again()), id);
       noteEarlyFit(text, textWith(id)!, again);
@@ -284,13 +297,12 @@ export function createTextPanel(
     }
     [shownText, shownChoices] = [text, choices];
     const count = choices.texts.length;
-    summarize("text", count === 0 ? "None" : count === 1 ? choices.texts[0]!.words.split("\n")[0]! : `${count} texts`);
+    summarize("text", textsInWords(choices));
     controls.hidden = text === undefined;
     addButton.hidden = text !== undefined && !choices.texts.some(({ id }) => id === text.id);
     addButton.textContent = count === 0 ? "Add text" : "Add another text";
     addButton.disabled = count >= textLimits.texts;
-    const hasTitle = choices.texts.some(({ titleAt }) => titleAt);
-    addTitleButton.hidden = addButton.hidden || hasTitle;
+    addTitleButton.hidden = addButton.hidden || choices.texts.some(({ titleAt }) => titleAt === "top");
     addTitleButton.classList.toggle("primary", count === 0);
     addTitleButton.disabled = addButton.disabled;
     list.hidden = text !== undefined || count === 0;
@@ -312,10 +324,12 @@ export function createTextPanel(
     if (font.value !== shownFont) font.value = shownFont;
     if (backing.value !== text.backing.kind) backing.value = text.backing.kind;
     if (align.value !== text.align) align.value = text.align;
-    titlePlace.hidden = !text.titleAt && (hasTitle || choices.isFreeform);
+    titlePlace.hidden = !text.titleAt && choices.isFreeform;
     const place = text.titleAt ?? "photos";
     if (titlePlace.value !== place) titlePlace.value = place;
     angle.hidden = text.titleAt !== undefined;
+    for (const [to, onPhotos, beside] of [["front", "To front", "Move down"], ["back", "To back", "Move up"]] as const)
+      pile.querySelector(`[data-to=${to}]`)!.textContent = text.titleAt ? beside : onPhotos;
     align.hidden = textFit(text).lineCount < 2; // It does nothing for one line.
     showWithin(size, Math.round(text.size * 200) / 2, Math.max(30, Math.ceil(text.size * 100)));
     const degrees = Math.round(text.angle);
@@ -332,7 +346,7 @@ export function createTextPanel(
     pauseTyping,
     noteOpened(texts) {
       texts.forEach(fitOnScreen);
-      fittedEarly = texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, again: () => text })); // For its room.
+      fittedEarly = texts.filter(({ titleAt }) => titleAt).map((text) => ({ before: text, made: text, chosenSize: text.size, again: () => text })); // For its room.
     },
     get awaitsFont() {
       return lastAwaited() !== undefined;
@@ -372,6 +386,14 @@ export function showInFont({ style }: HTMLElement, font: TextFont): void {
 /** Until then, and if it fails, the buttons show the device's fonts. */
 export function loadShownFonts(retries: boolean): void {
   void loadTextFonts(textFonts.map((font) => ({ font, words: "Aa" })), retries).catch(() => undefined);
+}
+
+/** The value next to the closed section's title. */
+function textsInWords({ texts, captions }: Pick<CollageChoices, "texts" | "captions">): string {
+  const captionCount = Object.keys(captions).length;
+  if (texts.length === 1 && captionCount === 0) return texts[0]!.words.split("\n")[0]!;
+  const parts = [[texts.length, "text"], [captionCount, "caption"]] as const;
+  return parts.flatMap(([count, name]) => (count > 0 ? [`${numbers.format(count)} ${name}${count === 1 ? "" : "s"}`] : [])).join(", ") || "None";
 }
 
 /** Whether this names a gesture that lasts as long as the field for words is used. */

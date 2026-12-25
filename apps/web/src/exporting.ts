@@ -7,7 +7,7 @@ import { COLLAGE_ENDING, sizeText } from "./collage-file.ts";
 import { missingText } from "./everybody-note.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { removeOldPictures } from "./picture-file.ts";
-import { pictureDpi, pictureScales, pictureSize } from "./picture.ts";
+import { paperScaleOf, pictureDpi, pictureScales, pictureSize } from "./picture.ts";
 import type { Picture, PictureFormat } from "./picture.ts";
 import type { PictureProblem } from "./picture-problem.ts";
 import { collageFileName, pictureName } from "./picture-name.ts";
@@ -98,8 +98,8 @@ export type PictureScale = keyof typeof pictureScales;
 
 /** For a size in cm or inches, printing comes first. */
 const scaleOrder: Readonly<Record<"print" | "other", readonly PictureScale[]>> = {
-  print: ["full-quality", "large-print", "quick-share"],
-  other: ["quick-share", "full-quality", "large-print"],
+  print: ["full-quality", "large-print", "smaller-print", "quick-share"],
+  other: ["quick-share", "smaller-print", "full-quality", "large-print"],
 };
 
 /** A file isn’t written again by itself. */
@@ -129,6 +129,9 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   const scaleItems = Object.fromEntries((Object.keys(pictureScales) as PictureScale[]).map((name) => [name, scale.querySelector<HTMLElement>(`[value=${name}]`)!])) as Record<PictureScale, HTMLElement>;
   /** What the person picked for a print and for other sizes. It comes back when it makes sense again. */
   const chosenScales: { print: PictureScale; other: PictureScale } = { print: "full-quality", other: "full-quality" };
+  /** The same for the file type, once the person picked it. A picture for messages is a JPEG until then. */
+  const chosenFormats: { message?: PictureFormat; other: PictureFormat } = { other: "png" };
+  const isForMessages = () => scale.value === "quick-share";
   const kindOfSize = () => (sheetOf(collage.size) ? "print" : "other");
   const saving = element("saving");
   const progress = saving.querySelector("ui-progress")!;
@@ -168,6 +171,12 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     current = saving;
     onPicture();
   };
+  const useFormatForScale = () => {
+    const background = collage.picture()?.collage.background;
+    const isSeeThrough = background !== undefined && "kind" in background && background.kind === "transparent";
+    format.value = isForMessages() ? chosenFormats.message ?? (isSeeThrough ? "png" : "jpeg") : chosenFormats.other;
+    showForFormat();
+  };
   const showForFormat = () => {
     element("jpeg-credit").hidden = format.value !== "jpeg";
     element("share-picture").hidden = !canShare(pictureFile("collage", format.value as PictureFormat, ["x"]));
@@ -186,12 +195,13 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const picture = collage.picture();
     if (!picture) return;
     const factor = pictureScales[scale.value as PictureScale](picture.collage.canvas);
-    const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size));
+    const paperScale = paperScaleOf(scale.value as PictureScale, factor);
+    const dpi = pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScale);
     const soft = softPhotos(picture, factor, dpi);
     blurThatHides = blurForSoftBackground(picture, factor, dpi);
     const hasSoftBackground = blurThatHides !== undefined;
     const softCount = new Set(soft.map((index) => picture.photos[index]!.file)).size; // A photomosaic has them more than once.
-    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground);
+    element("print-note").textContent = printNote(picture.collage, factor, collage.size, softCount, hasSoftBackground, paperScale);
     isPrintSoft = soft.length > 0 || hasSoftBackground;
     blurButton.hidden = !hasSoftBackground;
     showSoftButton.hidden = soft.length === 0;
@@ -281,7 +291,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     }
     if (scale.firstElementChild !== scaleItems[scaleOrder[kind][0]!]) scale.append(...scaleOrder[kind].map((name) => scaleItems[name]));
     scale.value = scaleItems[chosenScales[kind]].hidden ? "full-quality" : chosenScales[kind];
-    showForFormat();
+    useFormatForScale();
     void showFileSize();
     const hasEarlier = collage.inFile === "earlier";
     element("collage-file-is-earlier").hidden = !hasEarlier;
@@ -292,9 +302,15 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
   });
   scale.addEventListener("valuechange", ({ detail }) => { // Not for a value set above.
     chosenScales[kindOfSize()] = detail.value as PictureScale;
-    queueMicrotask(showPrintNote);
+    queueMicrotask(() => {
+      showPrintNote();
+      useFormatForScale();
+    });
   });
-  format.addEventListener("valuechange", () => queueMicrotask(showForFormat));
+  format.addEventListener("valuechange", ({ detail }) => {
+    chosenFormats[isForMessages() ? "message" : "other"] = detail.value as PictureFormat;
+    queueMicrotask(showForFormat);
+  });
   element("save-picture").addEventListener("click", () => saveAsChosen(false));
   // Making the picture takes longer than the browser lets a click open the sheet for sharing. So that needs one more click.
   element("save-collage-file").addEventListener("click", () => void saveAsFile());
@@ -339,7 +355,7 @@ export function createExporting(collage: ExportedCollage, announce: (text: strin
     const factor = pictureScales[choices.scale](picture.collage.canvas);
     const hasFonts = hasTextFonts([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]);
     const stopsBefore = collage.graphicsStops;
-    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size)), pictureName(collage.size, choices.scale, factor, picture.texts, new Date()), showPart);
+    const thisSaving = savePicture(picture, { format: choices.format, scale: factor }, pictureDpi(picture.collage, factor, sheetOf(collage.size), paperScaleOf(choices.scale, factor)), pictureName(collage.size, choices.scale, factor, picture.texts, new Date()), showPart);
     const writing = new AbortController();
     begin(() => {
       writing.abort();

@@ -134,7 +134,7 @@ test("photos come back with the background, texts and sharper copies when the gr
   await expect.poll(async () => (await picture()) === before, { timeout: 15_000 }).toBe(true);
 });
 
-test("when the browser's graphics process stops, no canvas shows the browser's sad face", async ({ playwright, baseURL }) => {
+test("when the browser's graphics process stops, no canvas shows the browser's sad face", { tag: "@alone" }, async ({ playwright, baseURL }) => {
   test.slow();
   // Its own browser, because one whose graphics stopped a few times gives pages none any more.
   const browser = await playwright.chromium.launch({ args: ["--enable-unsafe-swiftshader"] });

@@ -37,6 +37,29 @@ test("a caption stays on its photo through a reload, Shuffle, other layouts and 
   await expectOnPhoto(page, colors[2]!);
 });
 
+test("the heading of the texts counts the captions too", async ({ page }) => {
+  const heading = page.locator("#text-summary");
+  await expect(heading).toHaveText("None");
+  await openWithCaption(page, 2, "Grandma");
+  await expect(heading).toHaveText("1 caption");
+  await pickFirst(page);
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).click();
+  await page.keyboard.type("Uncle Rob");
+  await expect(heading).toHaveText("2 captions");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.locator("#add-title").click();
+  await page.keyboard.type("Our summer");
+  await expect(heading).toHaveText("1 text, 2 captions");
+  await page.locator("#undo").click();
+  await expect(heading).toHaveText("2 captions");
+});
+
+test("the end of the settings leads to the license of the face finder", async ({ page }) => {
+  await expect(page.locator("#credits")).toHaveText("Faces are found on this device only. License of the face finder");
+  await expect(page.locator("#credits a")).toHaveAttribute("href", "./licenses/yunet.txt");
+});
+
 test("a photomosaic shows none, says so, and leaves them to the other layouts", async ({ page }) => {
   test.slow();
   await openWithCaption(page, 2, "Grandma");
@@ -215,7 +238,7 @@ for (const [width, height] of [[1200, 800], [390, 780]] as const)
     await expect.poll(async () => (await ink(page))!.y).toBeCloseTo(bottom.y, 0);
     await page.locator("#undo").click();
     await page.locator("#undo").click();
-    await expect(place.getByRole("radio", { name: "Off faces" })).toBeChecked();
+    await expect(place.getByRole("radio", { name: "Away from faces" })).toBeChecked();
     await expect(field).toHaveValue("Mia");
   });
 
@@ -261,7 +284,7 @@ test("all captions go under their photos at once, in one font, and presets leave
   test.slow();
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
-  await page.getByText("Look of all captions").click();
+  await page.getByText("Font and place of all captions").click();
   const [on, under, handwritten] = [page.getByRole("radio", { name: "On the photo", exact: true }), page.getByRole("radio", { name: "Under the photo" }), page.locator("#caption-font").getByRole("radio", { name: "Caveat" })];
   const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
   await expect(on).toBeChecked();
@@ -303,7 +326,7 @@ test("on a phone a caption is written beside the fonts, because those on the col
   await page.setViewportSize({ width: 390, height: 844 });
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#panel-choice").getByText("Text").click();
-  await page.getByText("Look of all captions").click();
+  await page.getByText("Font and place of all captions").click();
   const [sample, fonts] = [page.locator("#caption-sample"), page.locator("#caption-font")];
   await expect(sample).toHaveText("Grandma");
   const width = () => sample.evaluate((element) => {
@@ -315,7 +338,7 @@ test("on a phone a caption is written beside the fonts, because those on the col
   await expect(sample).toHaveCSS("font-family", /^quilto-caveat/);
   await expect(sample).toBeInViewport({ ratio: 1 });
   await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 1 });
-  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Look of all captions").boundingBox())!.y; // The panel can be scrolled.
+  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Font and place of all captions").boundingBox())!.y; // The panel can be scrolled.
   const place = await fontsBelow();
   const inCaveat = await width();
   await fonts.getByRole("radio", { name: "Pacifico" }).click();
@@ -420,7 +443,7 @@ test.describe("above a phone's keyboard", () => {
       await page.keyboard.press("Enter");
       await page.locator("#photo-toolbar [data-photo=caption]").tap();
       await page.keyboard.type("Mia");
-      await page.getByText("Look of all captions").tap();
+      await page.getByText("Font and place of all captions").tap();
       await page.getByRole("radio", { name: "Under the photo" }).tap();
       await page.locator("#caption-words").tap();
       await openKeyboard(page, 300);
@@ -474,7 +497,7 @@ const colorIn = (canvas: Locator) => canvas.evaluate((canvas: HTMLCanvasElement,
 test("the photo gives way to the first letter of a caption under it, and takes the room back without one", async ({ page }) => {
   await openWithCaption(page, 2, "Grandma");
   await page.locator("#text-section > summary").click();
-  await page.getByText("Look of all captions").click();
+  await page.getByText("Font and place of all captions").click();
   await page.getByRole("radio", { name: "Under the photo" }).click();
   await pickFirst(page);
   const height = async () => (await middleOf(page, colors[0]!)).height;
@@ -491,7 +514,7 @@ test("in Freeform a caption under a photo goes along when that is moved", async 
   await openWithCaption(page, 2, "Grandma");
   await page.getByRole("radio", { name: "Freeform", exact: true }).click();
   await page.locator("#text-section > summary").click();
-  await page.getByText("Look of all captions").click();
+  await page.getByText("Font and place of all captions").click();
   await page.getByRole("radio", { name: "Under the photo" }).click();
   await expectUnder(page, colors[2]!, "#ffffff");
   const { x, y } = (await ink(page))!;

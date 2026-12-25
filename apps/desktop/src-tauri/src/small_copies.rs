@@ -1,4 +1,4 @@
-//! Keeps the small copies that the page makes of photos, so that the same photos open faster the next time. The page
+//! Keeps the small copies that the page makes of photos, with where the faces are, so that the same photos open faster the next time. The page
 //! names a photo by its file name, size and date. It reads no photo here, and no other file.
 
 use std::fs::{self, File};
