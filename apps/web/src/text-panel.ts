@@ -356,11 +356,17 @@ export function showFontsIn(control: SegmentedControl, fonts: readonly TextFont[
     item.value = name;
     item.textContent = "Aa";
     item.ariaLabel = item.title = fontShapes[name].name;
-    item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
-    item.style.fontWeight = `${fontShapes[name].weight}`;
-    item.style.fontSize = `${fontShapes[name].size * 22}px`;
+    showInFont(item, name);
     control.append(item);
   }
+}
+
+/** In all fonts letters look about as large. */
+export function showInFont({ style }: HTMLElement, font: TextFont): void {
+  const { fallback, weight, size } = fontShapes[font];
+  style.fontFamily = `quilto-${font}, ${fallback}`;
+  style.fontWeight = `${weight}`;
+  style.fontSize = `${size * 22}px`;
 }
 
 /** Until then, and if it fails, the buttons show the device's fonts. */

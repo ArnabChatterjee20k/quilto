@@ -3,13 +3,14 @@ import type { TextFont } from "@quilto/engine";
 import { captionsGoUnder } from "./collage-choices.ts";
 import type { CaptionLook } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
-import { showFontsIn } from "./text-panel.ts";
+import { showFontsIn, showInFont } from "./text-panel.ts";
 
 /** What the panel needs to know about the captions as they are drawn. */
 export interface DrawnCaptions {
   font(): TextFont;
   /** Not under circles and hexagons, or in a photomosaic. */
   canGoUnder(): boolean;
+  pickedId(): string | undefined;
 }
 
 export interface CaptionLookPanel {
@@ -24,6 +25,16 @@ export function createCaptionLookPanel(editing: Editing, drawn: DrawnCaptions): 
   // One in handwriting comes right after the usual one.
   showFontsIn(font, ["montserrat", "caveat", ...textFonts.filter((name) => name !== "montserrat" && name !== "caveat")]);
 
+  /** On a small screen the captions on the collage are too small to read, so one is written here. */
+  const sample = element("caption-sample");
+  let sampleIsFor = "";
+  function showSample(words: string, name: TextFont): void {
+    if (sampleIsFor === `${name} ${words}`) return; // This runs in every frame.
+    sampleIsFor = `${name} ${words}`;
+    sample.textContent = words;
+    showInFont(sample, name);
+  }
+
   const change = (label: string, look: CaptionLook) => editing.change(label, { captionLook: { ...editing.choices.captionLook, ...look } });
   place.addEventListener("valuechange", ({ detail }) => change("Move captions", { place: detail.value as NonNullable<CaptionLook["place"]> }));
   font.addEventListener("valuechange", ({ detail }) => change("Caption font", { font: detail.value as TextFont }));
@@ -36,6 +47,8 @@ export function createCaptionLookPanel(editing: Editing, drawn: DrawnCaptions): 
       place.hidden = !drawn.canGoUnder();
       place.value = captionsGoUnder(choices) ? "under" : "photo";
       font.value = drawn.font();
+      const captionOf = (id: string | undefined) => (id === undefined ? undefined : choices.captions[id]?.words);
+      showSample(captionOf(drawn.pickedId()) ?? captionOf(choices.photoIds.find(captionOf)) ?? "", drawn.font());
     },
   };
 }
