@@ -211,6 +211,106 @@ test("photos that wait for a storage that doesn't answer are still there after B
   await kept(page, 2);
 });
 
+/** Leaves the page and comes back to it as it was, which only WebKit's own page cache does for real. */
+async function goAndBack(page: Page, meanwhile?: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    Object.assign(window, { isSamePage: true });
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  });
+  await meanwhile?.();
+  await page.evaluate(() => void setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))));
+}
+
+const isSamePage = (page: Page) => page.evaluate(() => "isSamePage" in window);
+
+test("photos that aren't kept yet stay in the page after Back, and are kept then", async ({ page }) => {
+  await choose(page, 3);
+  await expectPhotos(page, 3);
+  expect(await asks(page)).toBe(true); // The originals wait a second before they are stored.
+  await goAndBack(page);
+  await kept(page, 3);
+  expect(await isSamePage(page)).toBe(true);
+  await expectPhotos(page, 3);
+  await expect.poll(() => asks(page)).toBe(false);
+
+  await goAndBack(page); // Nothing would be lost, so it is the simple way.
+  await expect.poll(() => isSamePage(page).catch(() => true)).toBe(false);
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await expect(page.locator("#kept-note")).not.toContainText("couldn’t");
+});
+
+test("after Back, photos of an earlier visit are still there for Undo, and everything is kept in the same collage", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await page.reload();
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await pickFirst(page);
+  await page.keyboard.press("Delete");
+  await expectPhotos(page, 2);
+  await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(0, 2));
+  await expectPhotos(page, 4);
+  expect(await asks(page)).toBe(true);
+  await goAndBack(page);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  expect(await isSamePage(page)).toBe(true);
+  await page.locator("#undo").click(); // The photos that were added.
+  await page.locator("#undo").click(); // The one that was removed.
+  await expectPhotos(page, 3);
+  await page.locator("#redo").click();
+  await page.locator("#redo").click();
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expectPhotos(page, 3);
+  await kept(page, 3);
+  await expect(page.locator("#kept-note")).not.toContainText(/couldn’t|small cop/);
+  await expect(page.locator("#kept-collages li")).toHaveCount(0);
+});
+
+test("photos that were still coming back come after Back, also with others that were just added", async ({ page }) => {
+  await choose(page, 3);
+  await kept(page, 3);
+  await page.addInitScript(() => { // The frame that keeps the collage goes before it has sent them.
+    const { get, set } = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage")!;
+    Object.assign(window, { isWithout: true });
+    Object.defineProperty(MessagePort.prototype, "onmessage", { get, set(this: MessagePort, take: (event: MessageEvent) => void) {
+      set!.call(this, (event: MessageEvent) => (event.data?.thumbnails && "isWithout" in window) || take.call(this, event));
+    } });
+  });
+  await page.reload();
+  await expectPhotos(page, 3);
+  await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(0, 2));
+  await expectPhotos(page, 5);
+  expect(await asks(page)).toBe(true);
+  await goAndBack(page, () => page.evaluate(() => void delete (window as { isWithout?: true }).isWithout));
+  await expect(page.locator("#status")).toContainText("Added", { timeout: 15_000 });
+  await expect(page.locator("#import-progress")).toBeHidden();
+  await kept(page, 5);
+  expect(await isSamePage(page)).toBe(true);
+});
+
+test("after Back, what another page did to the collage meanwhile counts", async ({ page, context }) => {
+  await choose(page, 2);
+  await kept(page, 2);
+  await page.locator("#choose-photos").setInputFiles((await files(page, 5)).slice(0, 1));
+  await expectPhotos(page, 3);
+  expect(await asks(page)).toBe(true);
+  await goAndBack(page, async () => {
+    const next = await context.newPage();
+    await next.goto("/");
+    await expect(next.locator("#collage")).toBeVisible();
+    await layout(next, "Patchwork").click();
+    await expect(next.locator("#keeping")).toHaveText(/Kept on this device|Not all kept/ /* When only the small copy of the last photo was stored. */, { timeout: 15_000 });
+    await next.close();
+  });
+  await expect.poll(() => isSamePage(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+  await expect(page.locator("#collage")).toBeVisible();
+  await expect(layout(page, "Patchwork")).toBeChecked();
+});
+
 const asks = (page: Page) => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
 
 test("leaving asks while chosen photos are still being read, and not any more once they are kept", async ({ page }) => {
