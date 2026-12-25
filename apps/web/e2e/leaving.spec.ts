@@ -87,7 +87,7 @@ test("a photo that is replaced right before leaving stays when the new one isn't
         opening.result.close();
         const { data } = asked.result[0] as { data: Uint8Array<ArrayBuffer> };
         const { choices, photoNames } = JSON.parse(new TextDecoder().decode(data)) as { choices: { photoIds: string[] }; photoNames: string[] };
-        choices.photoIds[0] = "photo-that-isnt-stored";
+        choices.photoIds[0] = "photo-99";
         localStorage.setItem(`left-choices-${sessionStorage.getItem("collage")}`, JSON.stringify({ changedAt: Date.now() + 1000, choices, photoNames }));
         resolve();
       };
