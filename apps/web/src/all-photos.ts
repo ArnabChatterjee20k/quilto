@@ -345,6 +345,7 @@ export function createAllPhotos(
 
   const look = createPhotoLook({
     fileOf: listed.fileOf,
+    sizeOf: (photoId) => photos[indexOf(photoId)] ?? { width: 1, height: 1 },
     async smallPictureOf(photoId) {
       const photo = photos[indexOf(photoId)];
       if (!photo) return undefined;
@@ -431,6 +432,7 @@ export function createAllPhotos(
     const showsAllAgain = wasOnlyTicked && !onlyIds; // At the place where that list was left.
     if (currentId !== undefined && !showsAllAgain) bringIntoSight(indexOf(currentId));
     scroller.focus({ preventScroll: true });
+    if (usesKeys) placeLookButton(currentId); // The next key can lead to it.
     hasScrolled = true;
     requestFrame();
   }
