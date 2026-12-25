@@ -151,7 +151,7 @@ async function onlyBackground(background: Background): Promise<Picture> {
 }
 
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
+type SimplePicture = Omit<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
 
 async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
@@ -710,6 +710,26 @@ for (const [name, photoStyle] of [["no frame", {}], ["a shadow", { shadow: SHADO
       }
     }
   };
+
+checks["saves a photo with its strip, then the caption, the stickers and the texts over each other, in any bands"] = async () => {
+  const collage: Collage = { canvas: { width: 600, height: 400 }, layout: { kind: "grid", columns: 2 }, margin: 0, gap: 20, cornerRadius: 0, background: [0, 1, 0, 1], captionStrips: { heights: Float32Array.of(80, 80), sizes: Float32Array.of(20, 20), color: [0, 1, 0, 1] } };
+  const captioned = { collage, photos: (await photos).slice(0, 2), placements: Float32Array.of(0, 0, 290, 400, 310, 0, 290, 400), captions: ["WWWWWWWW", "WWWWWWWW"], hasOneSize: true };
+  const heart = { id: "s", drawing: "heart", x: 145 / 600, y: 350 / 400, size: 0.2, angle: 0, color: [1, 0, 0, 1] } as const;
+  const text = { ...mixedTexts[0]!, words: "I", x: heart.x, y: heart.y, width: 0.05, size: 0.05, angle: 0, color: [0, 0, 1, 1], backing: { kind: "box", color: [0, 0, 1, 1] } } as const;
+  await loadTextFonts([text, { words: "W", font: "montserrat" }]);
+  const [plain, all, inBands] = [await drawn(captioned, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1, 600 * 90)];
+  const colorAt = (data: Uint8ClampedArray, x: number, y: number) => data.slice((y * 600 + x) * 4, (y * 600 + x) * 4 + 3).join();
+  const lettersIn = (data: Uint8ClampedArray, from: number, to: number) => {
+    let count = 0;
+    for (let y = 325; y < 375; y++) for (let x = from; x < to; x++) if (data[(y * 600 + x) * 4 + 1]! < 80 && data[(y * 600 + x) * 4]! < 80 && data[(y * 600 + x) * 4 + 2]! < 80) count++;
+    return count;
+  };
+  expect(lettersIn(plain, 115, 175) > 50 && lettersIn(all, 115, 175) < 5, `under the heart are ${lettersIn(all, 115, 175)} pixels of ${lettersIn(plain, 115, 175)}`);
+  expect(colorAt(all, 145, 350) === "0,0,255" && colorAt(all, 118, 335) === "255,0,0" && colorAt(all, 5, 395) === "0,255,0", `text ${colorAt(all, 145, 350)}, sticker ${colorAt(all, 118, 335)}, strip ${colorAt(all, 5, 395)}`);
+  expect(lettersIn(plain, 310, 600) > 100 && lettersIn(all, 310, 600) === lettersIn(plain, 310, 600), "the other caption changes");
+  const { count } = compare(premultiplied(all), premultiplied(inBands), 24);
+  expect(count < 60, `${count} pixels are otherwise in bands`);
+};
 
 checks["shadows and frames that don't show change nothing"] = async () => {
   for (const make of [pictureOf, freeformPicture]) {
