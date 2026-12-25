@@ -11,11 +11,11 @@ Quilto makes a collage of your photos: a handful, or a thousand at once. Your ph
 
 ![The same window with 1,000 drawings in one collage](docs/1000-photos.jpg)
 
-This is a preview, so expect some rough edges.
+**[Open Quilto in your browser](https://arnabchatterjee20k.github.io/quilto/)**, there is nothing to install. This is a preview, so expect some rough edges.
 
 ## Install it
 
-The apps are on the [releases page](https://github.com/ArnabChatterjee20k/quilto/releases), under “Assets”. They appear there a while after the release itself. If there is none yet, use Quilto in the browser.
+The apps are on the [releases page](https://github.com/ArnabChatterjee20k/quilto/releases), under “Assets”. They appear there a while after the release itself. If there is none yet, use [Quilto in the browser](https://arnabchatterjee20k.github.io/quilto/).
 
 | Your computer | File | Has anyone tried it? |
 |---|---|---|
@@ -34,16 +34,7 @@ The apps aren’t signed. Windows and macOS warn about that, and macOS may refus
 
 ## Use it in the browser
 
-There is no website with Quilto yet, so it runs from your own computer. You need [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 22.18 or newer. Then type in a terminal:
-
-```bash
-git clone https://github.com/ArnabChatterjee20k/quilto.git
-cd quilto
-npm install
-npm run dev -w @quilto/web
-```
-
-Open the address that it shows, and leave the terminal open as long as you use Quilto. The next time, type only the last line again, in the `quilto` folder, and your collages are back.
+Open **[arnabchatterjee20k.github.io/quilto](https://arnabchatterjee20k.github.io/quilto/)**. It always has the newest version, and your photos stay on your device there, too.
 
 The browser has to be Safari 16.4, Firefox 125, Chrome 111, Edge 111, or a newer one.
 
@@ -56,5 +47,14 @@ The browser keeps your collages, so they are there again next time: the photos, 
 A private window forgets the collage when you close it. To be safe, keep your original photos, and save a collage that matters to you as a file: “Export”, then “Save as a file…”.
 
 ## For developers
+
+To run Quilto from your own computer you need [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 22.18 or newer. Then type in a terminal, and open the address that it shows:
+
+```bash
+git clone https://github.com/ArnabChatterjee20k/quilto.git
+cd quilto
+npm install
+npm run dev -w @quilto/web
+```
 
 [AGENTS.md](AGENTS.md) has the layout of the code and the commands. The [desktop app](apps/desktop/README.md) has its own page.
