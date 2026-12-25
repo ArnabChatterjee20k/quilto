@@ -249,6 +249,81 @@ test("a file that is opened while another collage is copied opens, and the copy 
   await expect(page.locator("#kept-collages li")).toHaveCount(3);
 });
 
+test.describe("while the storage doesn't answer", () => {
+  /** Beside a kept collage of 3 photos, gives a file with 1 photo and what the page is told by. */
+  async function openSlowly(page: Page): Promise<{ file: string; tell: (what: "answer" | "break") => Promise<void> }> {
+    test.slow();
+    await addPhotos(page, 1);
+    await kept(page);
+    const file = await saveFile(page);
+    await deleteAll(page);
+    await addPhotos(page, 3, "mine");
+    await kept(page);
+    await page.route(/keeping-worker/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `{
+        const { open } = IDBFactory.prototype;
+        const goes = new Promise((resolve) => (new BroadcastChannel("storage").onmessage = ({ data }) => {
+          if (data === "answer") resolve();
+          else setTimeout(() => { throw new Error("It breaks"); });
+        }));
+        IDBFactory.prototype.open = function (...args) {
+          const request = {};
+          goes.then(() => {
+            const real = open.apply(this, args);
+            for (const type of ["onupgradeneeded", "onsuccess", "onerror"]) real[type] = () => { request.result = real.result; request.error = real.error; request[type](); };
+          });
+          return request;
+        };
+      }\n${await answer.text()}` });
+    });
+    return { file, tell: (what) => page.evaluate((what) => new BroadcastChannel("storage").postMessage(what), what) };
+  }
+  const title = (page: Page) => page.locator("#open-file-title");
+
+  for (const how of ["chosen", "opened with a double click"])
+    test(`a file that is ${how} waits, and opens as soon as it answers`, async ({ page }) => {
+      const { file, tell } = await openSlowly(page);
+      if (how !== "chosen") await page.addInitScript((bytes) => {
+        if (sessionStorage.getItem("wasGiven")) return;
+        sessionStorage.setItem("wasGiven", "yes");
+        Object.assign(window, { givenFile: bytes });
+      }, [...await readFile(file)]);
+      await page.reload();
+      if (how === "chosen") await page.locator("#choose-collage-file").setInputFiles(file);
+      await expect(title(page)).toHaveText("Waiting to open this file…", { timeout: 15_000 });
+      await expect(page.locator("#open-file-text")).toHaveText("It opens as soon as the storage on this device answers.");
+      await tell("answer");
+      await page.unroute(/keeping-worker/);
+      await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 30_000 });
+      await expect(title(page)).toBeHidden();
+      await kept(page);
+      await page.getByRole("button", { name: "New collage" }).click();
+      await expect(page.locator("#kept-collages li")).toContainText(["3 photos", "1 photo"]);
+    });
+
+  test("a file whose waiting is canceled doesn't open, and one says so when the storage breaks", async ({ page }) => {
+    const { file, tell } = await openSlowly(page);
+    await page.reload();
+    await page.locator("#choose-collage-file").setInputFiles(file);
+    await expect(title(page)).toHaveText("Waiting to open this file…", { timeout: 15_000 });
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(title(page)).toBeHidden();
+    await tell("answer");
+    await expect(page.locator("#kept-collages li")).toContainText(["3 photos"]);
+    await page.waitForTimeout(1000);
+    await expect(title(page)).toBeHidden();
+    expect(await storedOriginals(page)).toHaveLength(3);
+
+    await page.reload();
+    await page.locator("#choose-collage-file").setInputFiles(file);
+    await expect(title(page)).toHaveText("Waiting to open this file…", { timeout: 15_000 });
+    await tell("break");
+    await expect(title(page)).toHaveText("This file can’t be opened");
+    await expect(page.locator("#open-file-text")).toContainText("Close Quilto and open it again.");
+  });
+});
+
 test("in WebKit, a collage from a file is kept as bytes like any other", async ({ page }) => {
   test.slow();
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));

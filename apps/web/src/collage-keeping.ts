@@ -71,6 +71,8 @@ export interface CollageKeeping {
   copyOther(id: string): Promise<CopiedCollage>;
   /** The collage as a file, and the names of photos that aren't in it in full. Undefined when there is none. */
   packed(): Promise<{ readonly file: Blob; readonly incomplete: readonly string[] } | undefined>;
+  /** Undefined unless the storage hasn't answered yet. Ends when it does, or can't any more. */
+  readonly untilAnswered: Promise<void> | undefined;
   /** Looks into a collage file, and gives the id of a kept collage that is the same. `read` gives nothing when it can't, or when it is canceled. */
   checkFile(file: ReadableCollageFile): Promise<{ readonly problem: FileProblem } | { readonly keptId: string | undefined }>;
   /** Puts the collage of the file that was checked last among the kept ones. */
@@ -134,6 +136,8 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let canStillAnswer = false;
   /** Pictures from that time. The worker mustn't hear of them before, or they would become part of the collage that it opens. */
   let missed: KeepingRequest[] = [];
+  let onAnswered = () => {};
+  const answered = new Promise<void>((resolve) => (onAnswered = resolve));
   let ownId = "";
 
   function show(news: KeepingState): void {
@@ -228,6 +232,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         worker.terminate();
         missed = [];
         goOnWithout(false);
+        onAnswered();
         show({ kind: "not kept" });
         resolve({ ...nothing, hasFailed: false });
       };
@@ -242,6 +247,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         showLate();
         for (const request of missed) ask(request);
         missed = [];
+        onAnswered();
       };
       let waiting = setTimeout(wait, ANSWER_MS);
       worker.onmessage = ({ data }: MessageEvent<KeepingNews>) => {
@@ -331,6 +337,9 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       write();
       ask({ task: "pack collage" });
       return hasGivenUp ? Promise.resolve(undefined) : new Promise((resolve) => (onPacked = resolve));
+    },
+    get untilAnswered() {
+      return canStillAnswer ? answered : undefined;
     },
     checkFile(file) {
       if (hasGivenUp) return Promise.resolve({ problem: "not kept" });

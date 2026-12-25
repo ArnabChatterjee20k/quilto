@@ -64,6 +64,14 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
     };
     await isReading;
     if (mine !== attempt) return;
+    const untilAnswered = keeping().untilAnswered;
+    if (untilAnswered) {
+      show("Waiting to open this file…", "It opens as soon as the storage on this device answers.", false);
+      progress.hidden = true;
+      await untilAnswered;
+      if (mine !== attempt || document.body.inert) return;
+      dialog.open = false;
+    }
     const checking = keeping().checkFile({ size: file.size, read });
     isReading = checking;
     const checked = await checking;
