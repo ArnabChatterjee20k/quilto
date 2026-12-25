@@ -36,6 +36,8 @@ The apps aren’t signed. Windows and macOS warn about that, and macOS may refus
 
 Open **[arnabchatterjee20k.github.io/quilto](https://arnabchatterjee20k.github.io/quilto/)**. It always has the newest version, and your photos stay on your device there, too.
 
+On a phone you can put it on the home screen, and then it opens like an app. In Safari, tap Share, then “Add to Home Screen”. In Chrome, look in the menu. On an iPhone, the Quilto on the home screen keeps its own collages and doesn’t show those from Safari. To take one along, save it as a file. It still needs the internet to start.
+
 The browser has to be Safari 16.4, Firefox 125, Chrome 111, Edge 111, or a newer one.
 
 ## Where your photos stay
