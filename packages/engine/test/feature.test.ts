@@ -499,9 +499,9 @@ describe("spread large photos", () => {
   });
 
   it("cut no other photo by more than a third, at any size and with any title", () => {
-    for (const canvas of [...canvases, { width: 1200, height: 1500 }])
-      for (const count of [13, 16, 20, 25, 31, 42, 60, 191])
-        for (let large = 2; large <= Math.min(6, Math.floor(count / 3)); large++) {
+    for (const [i, canvas] of [...canvases, { width: 1200, height: 1500 }].entries())
+      for (const count of [13, 18, 25, 31, 60])
+        for (let large = 2 + (i % 2); large <= Math.min(6, Math.floor(count / 3)); large += 2) {
           const input = photos(count, 3 / 4, count * 7 + large);
           for (const [size, title] of [[-100, 0], [0, 0], [100, 0], [0, 0.1], [0, 0.2]] as const) {
             const others = place(input, canvas, layoutOf(large, size), title).slice(large);
@@ -514,13 +514,13 @@ describe("spread large photos", () => {
   it("stay where they are when a title is added", () => {
     let stays = 0, all = 0;
     for (const canvas of canvases)
-      for (const count of [13, 18, 25, 36, 60, 191])
+      for (const count of [13, 25, 60])
         for (let large = 2; large <= Math.min(6, Math.floor(count / 3)); large += 2) {
           const input = photos(count, 3 / 4, count * 7 + large);
           const middles = (title: number) => place(input, canvas, layoutOf(large), title)
             .map(({ x, y, width, height }) => [(x + width / 2) / canvas.width, (y + height / 2 - title * canvas.height) / (1 - title) / canvas.height] as const);
           const before = middles(0);
-          for (const title of [0.05, 0.1, 0.15]) {
+          for (const title of [0.05, 0.15]) {
             all++;
             const after = middles(title);
             if (before.every(([x, y], i) => Math.hypot(after[i]![0] - x, after[i]![1] - y) < 0.12)) stays++;

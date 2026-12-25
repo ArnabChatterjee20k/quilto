@@ -109,8 +109,27 @@ export interface CirclesLayout {
   readonly kind: "circles";
 }
 
+/**
+ * Thousands of small photos that form one of them. Photos repeat, so there are more places than photos: which one goes
+ * where takes `matchPhotomosaic`, and `placePhotomosaic` then places them. Until that is known, `placeLayout` repeats them in their order.
+ */
+export interface PhotomosaicLayout {
+  readonly kind: "photomosaic";
+  /** The photo that the others form. When it is gone, the first one takes its place. */
+  readonly photoId: string;
+  /** From 0 to 1, for `cellTint`. */
+  readonly likeness: number;
+  /** In thousandths of the canvas width. It has its own, because the ones that suit a few large photos would break up the picture. */
+  readonly gap: number;
+  readonly corners: number;
+  /** A whole number. Another seed gives another mosaic of the same photos, whose order doesn't count. */
+  readonly seed: number;
+  /** Where locked photos are, as parts of the area inside the margin. Photos that aren't locked any more can still be in it. */
+  readonly lockedAt: Readonly<Record<string, Point>>;
+}
+
 export type Layout =
-  | GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout | HoneycombLayout | CirclesLayout;
+  | GridLayout | JustifiedLayout | MasonryLayout | MosaicLayout | FeatureLayout | ScatterLayout | HoneycombLayout | CirclesLayout | PhotomosaicLayout;
 
 /**
  * How each tile is cut out of its rectangle. A hexagon stands on a corner and touches all four sides. In a rectangle
@@ -192,6 +211,8 @@ export interface TilePlacements {
   readonly placements: Placements;
   /** Clockwise degrees. */
   readonly angles: Float32Array;
+  /** The colors of a photomosaic: `FLOATS_PER_TINT` numbers for each tile. Unset where photos keep their own. */
+  readonly tints?: Float32Array;
 }
 
 /** What part of the canvas is on screen: screen = canvas point * scale + offset, in CSS pixels. */

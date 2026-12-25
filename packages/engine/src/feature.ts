@@ -407,7 +407,7 @@ const TOUCHING = 1;
 /** An arrangement whose large photos are this near to the wanted size is taken without trying another one. */
 const NEAR_ENOUGH = Math.log(1.06);
 /** What it costs when they are more on one side of the canvas. */
-const LOPSIDED = 10;
+const LOPSIDED = 25;
 /** Which parts of their usual size are tried until there is an arrangement where no photo loses too much. */
 const NEAR_USUAL = [1, 0.93, 1.07, 0.87, 1.14, 0.8, 1.22];
 /** How many times as large as the smallest one another large photo may be. */

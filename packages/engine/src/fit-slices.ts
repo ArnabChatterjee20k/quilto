@@ -9,7 +9,7 @@ export interface Wanted {
   readonly shape: number;
   /** The part of it that each large photo should have. */
   readonly large: number;
-  /** How much it counts that the others are alike in size. */
+  /** From 0 to 1: how much it counts that no large photo gets too large, and that the others are alike in size. */
   readonly alike: number;
 }
 
@@ -88,7 +88,7 @@ export function fitSlices(slice: Slice, photos: readonly Photo[], { count, shape
         byRatio[i] = 2 * cut * weight + 400 * tooCut * Math.sign(cut);
         const area = widths[i]! + heights[i]! - canvas;
         if (photo < count) {
-          const off = area - wantedLarge, weight = off < 0 ? 40 : 6;
+          const off = area - wantedLarge, weight = off < 0 ? 40 : 40 * alike;
           cost += off * off * weight;
           byArea[i] = 2 * off * weight;
         } else {

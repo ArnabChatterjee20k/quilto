@@ -28,6 +28,8 @@ export function scrollOverSliders(sliders: Iterable<HTMLElement>): void {
       if (Math.abs(event.clientY - held.clientY) < DRAG_DISTANCE) passOn();
       else held = undefined; // A swipe with nothing left to scroll.
     }, { capture: true });
+    // Once it moves the slider. Otherwise Chrome lets a flick glide on, and the next tap only stops that.
+    slider.addEventListener("touchmove", (event) => !held && event.cancelable && event.preventDefault(), { passive: false });
     // The browser took the touch over to scroll.
     slider.addEventListener("pointercancel", () => (held = undefined), { capture: true });
   }
