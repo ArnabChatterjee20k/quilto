@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
 // What holds up the page while the previews are drawn: is it what was asked of the graphics after the fence?
-for (const round of [1, 2, 3]) for (const way of ["both", "both, blur never asks"])
+for (const round of [1, 2, 3]) for (const way of ["as it is", "new", "no previews"])
   test(`${way}, ${round}`, async ({ page }) => {
     test.setTimeout(300_000);
     await page.addInitScript((way) => {
       const w = window as any;
-      Object.assign(w, { reads: [], gaps: [], slow: [], oneAtATime: way === "one at a time" || way.startsWith("both") });
-      const isQuiet = way.startsWith("reads") || way.startsWith("both");
+      Object.assign(w, { reads: [], gaps: [], slow: [], way });
+      const isQuiet = false;
       const gl = WebGL2RenderingContext.prototype as any;
       const { getBufferSubData, clientWaitSync, fenceSync, flush } = gl;
       const counts = { draws: 0, uploads: 0 };
@@ -96,6 +96,7 @@ for (const round of [1, 2, 3]) for (const way of ["both", "both, blur never asks
       const reads = w.reads.splice(0) as number[][], gaps = w.gaps.splice(0) as [number, number][], slow = w.slow.splice(0) as [number, string][];
       return `reads ${say(reads.map(([ms]) => ms!))}; STOOD STILL ${say(gaps.map(([, ms]) => ms))}\n${gaps.filter(([, ms]) => ms > 100).map(([at, ms]) => `    ${Math.round(at)}: ${Math.round(ms)} ms: ${slow.filter(([then]) => then >= at - 5 && then < at + ms).map(([, what]) => what).join(", ") || "nothing of the app"}`).join("\n")}`;
     })}`);
+    const many = await generatePhotos(page, Array.from({ length: 100 }, (_, i) => ({ name: `many ${i}.jpg`, width: 1200, height: 900, color: colors[i % 6]!, topColor: "#f0e8d8" })));
     const ready = async (from: number) => {
       await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 90_000 });
       return Date.now() - from;
@@ -113,4 +114,20 @@ for (const round of [1, 2, 3]) for (const way of ["both", "both, blur never asks
       const click = Date.now() - started;
       await report(`shuffle ${turn}, click after ${click} ms`, await ready(from));
     }
+    await page.locator("#new-collage").click({ timeout: 60_000 }).catch(() => {});
+    await page.reload();
+    await page.waitForTimeout(4000);
+    await report("reloaded", 0);
+    await page.evaluate(() => {
+      const w = window as any, { putImageData } = CanvasRenderingContext2D.prototype;
+      w.previews = [];
+      CanvasRenderingContext2D.prototype.putImageData = function (...input: any[]) { w.previews.push(Math.round(performance.now() - w.from)); return (putImageData as any).apply(this, input); };
+      w.from = performance.now();
+    });
+    from = Date.now();
+    await page.locator("#choose-photos").setInputFiles(many);
+    await expect(page.locator("#status")).toContainText("Added", { timeout: 120_000 });
+    const added = Date.now() - from;
+    await report(`100 more, added after ${added}`, await ready(from));
+    console.log(`${way}, 100 more, previews at ${await page.evaluate(() => (window as any).previews.join(" "))}`);
   });
