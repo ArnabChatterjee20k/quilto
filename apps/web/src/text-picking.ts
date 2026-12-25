@@ -49,9 +49,9 @@ const startingText: Omit<CollageText, "id"> = {
 /** On the background instead of photos, so it needs no box. */
 const startingTitle: Omit<CollageText, "id"> = { ...startingText, size: 0.07, backing: { kind: "none" }, titleAt: "top", followsBackground: true, clearOfApps: true };
 
-/** The first text is mostly a title, and later ones say more. */
-const NEXT_SIZE = 0.06;
-/** For three lines beside the photos, such as when, where and what to bring. */
+/** A title in Freeform when there are other texts. */
+const NEXT_TITLE_SIZE = 0.06;
+/** The first text is mostly a title, and later ones say more in several lines, such as when, where and what to bring. On the photos it is a part of the shorter side, so that they cover little of a wide canvas, too. */
 const DETAILS_SIZE = 0.045;
 
 /** The collage as it is on screen. */
@@ -386,7 +386,7 @@ export function createTextPicking(
     else if (details) draft = details;
     else {
       const last = textsOf(editing.choices).at(-1);
-      draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), size: texts.length > 0 ? NEXT_SIZE : startingText.size };
+      draft = { ...startingText, id, ...(last && { font: last.font, color: last.color, backing: last.backing }), size: texts.length === 0 ? startingText.size : kind === "text" ? detailsSize() : NEXT_TITLE_SIZE };
       fitDraft();
       draft = { ...draft, y: kind === "text" ? freePlace(draft) : topPlace(draft) };
       const wide = textFrame(seen({ ...draft, width: WIDEST }), shown.canvas); // Words that are typed can make it as wide as that.
@@ -394,6 +394,11 @@ export function createTextPicking(
     }
     pickedId = id;
     requestFrame();
+  }
+
+  function detailsSize(): number {
+    const { width, height } = shown.canvas;
+    return Math.max(SMALLEST_TEXT, DETAILS_SIZE * Math.min(1, height / width));
   }
 
   /** What the first text after a title starts as, so that an invitation has its title and its details beside the photos. */

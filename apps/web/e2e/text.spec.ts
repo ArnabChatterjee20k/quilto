@@ -1189,6 +1189,29 @@ test("more texts start on the photos, and so does the second one where photos wo
   expect(await photosOf(page)).toEqual(crowded);
 });
 
+test("the details of an invitation cover only a small part of the photos in every shape, and can be read", async ({ page }) => {
+  test.slow();
+  for (const [width, height] of [[4000, 1000], [3000, 1500], [1600, 1600], [1000, 4000]] as const) {
+    await page.keyboard.press("Escape");
+    if (!(await page.getByRole("radio", { name: "Your own", exact: true }).isVisible())) await page.locator("#size-section > summary").click();
+    await page.getByRole("radio", { name: "Your own", exact: true }).click();
+    for (const [name, side] of [["Width", width], ["Height", height]] as const) {
+      await page.getByRole("textbox", { name, exact: true }).fill(`${side}`);
+      await page.getByRole("textbox", { name, exact: true }).press("Enter");
+    }
+    await startTitle(page);
+    await page.keyboard.type("Mira turns 40");
+    if (width / height < 4) await addText(page, "Saturday 14 March"); // Has a strip of its own there.
+    await addText(page, "Saturday 14 March, 7 pm\nGarden house, Lime Road 4\nBring an umbrella");
+    await expect(page.getByRole("radio", { name: "On the photos" })).toBeChecked();
+    const [text, collage] = [await ring(page), await edge(page)];
+    const shape = `${width} x ${height}`;
+    expect((text.width * text.height) / (collage.width * collage.height), shape).toBeLessThan(0.15);
+    expect(text.height / Math.min(collage.width, collage.height), shape).toBeGreaterThan(0.12); // Three lines.
+    while (await page.locator("#undo").getAttribute("title").then((title) => title?.startsWith("Undo: Add text") || title?.startsWith("Undo: Add title"))) await page.locator("#undo").click();
+  }
+});
+
 test("a text that had to be smaller in its strip is as large as before once there is room", async ({ page }) => {
   await startTitle(page);
   await page.keyboard.type("Mira & Jonas");
