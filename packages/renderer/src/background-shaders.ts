@@ -115,6 +115,18 @@ float noise(vec2 at, uint salt, float pixel) {
   return mix(value, 0.5, smoothstep(0.4, 1.0, pixel));
 }
 
+/** Threads 1 thick, side by side along x, each uneven along its way: how strong here, and 1 for every second one, -1 for the others. */
+vec2 threads(vec2 at, uint salt, float pixel) {
+  float first = floor(at.x - pixel * 0.5);
+  float isNext = clamp((at.x + pixel * 0.5 - first - 1.0) / pixel, 0.0, 1.0);
+  float way = at.y * 0.12;
+  float part = smoothstep(0.0, 1.0, fract(way));
+  vec2 strong = mix(
+    vec2(randomIn(vec2(first, way), salt).x, randomIn(vec2(first + 1.0, way), salt).x),
+    vec2(randomIn(vec2(first, way + 1.0), salt).x, randomIn(vec2(first + 1.0, way + 1.0), salt).x), part);
+  return vec2(mix(strong.x, strong.y, isNext), (1.0 - 2.0 * mod(first, 2.0)) * (1.0 - 2.0 * isNext));
+}
+
 /** How far outside a heart that is 1 wide. */
 float outsideHeart(vec2 at) {
   at = vec2(abs(at.x), -at.y * 1.02 + 0.44) * 1.21;
@@ -183,14 +195,11 @@ float laterCoverage(vec2 at, float pixel) {
       return mix(covered, 0.23 * shapeSize * shapeSize, isMerged);
     }
     case ${SHAPE_KINDS.linen}: {
-      // Threads as thick as an eighth of a tile, each a little uneven along its way, over and under each other.
-      vec2 thread = at * 8.0;
-      float over = mod(floor(thread.x) + floor(thread.y), 2.0) * 2.0 - 1.0;
-      float threadPixel = pixel * 8.0;
-      float across = noise(vec2(thread.x * 0.12 + 40.0, floor(thread.y)), 7u, threadPixel);
-      float down = noise(vec2(floor(thread.x), thread.y * 0.12 + 40.0), 8u, threadPixel);
-      float weave = over * 0.1 * (1.0 - smoothstep(0.4, 1.0, threadPixel));
-      return clamp(0.5 + (across + down - 1.0) * 0.75 + weave, 0.0, 1.0) * shapeSize;
+      // Threads as thick as an eighth of a tile, over and under each other.
+      vec2 along = threads(at.yx * 8.0, 7u, pixel * 8.0);
+      vec2 across = threads(at * 8.0 + 40.0, 8u, pixel * 8.0);
+      float contrast = 1.0 - smoothstep(1.0, 2.5, pixel * 8.0);
+      return clamp(0.5 + ((along.x + across.x - 1.0) * 0.75 + along.y * across.y * 0.1) * contrast, 0.0, 1.0) * shapeSize;
     }
     case ${SHAPE_KINDS.paper}: {
       float cloud = noise(at * 1.3, 9u, pixel * 1.3) * 0.35 + noise(at * 5.0, 10u, pixel * 5.0) * 0.3 + noise(at * 13.0, 11u, pixel * 13.0) * 0.35;
