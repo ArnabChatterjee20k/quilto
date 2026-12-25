@@ -1,7 +1,7 @@
 import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withoutPhotos } from "./collage-choices.ts";
-import { KEPT_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
+import { KEPT_FORMAT, NEWEST_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
@@ -10,9 +10,9 @@ export type KeepingRequest =
   /**
    * `wantedId` is the collage this tab had before a reload, or the one the person chose. When it isn't stored, the tab starts with an
    * empty one. A new tab has none: it opens `lastOpenId`, or without that the last changed one, but only when no other tab has a
-   * collage. With `asksForRoom`, only the page can find out how much room there is.
+   * collage. With `asksForRoom`, only the page can find out how much room there is. With `isWebKit`, the choices are kept as bytes.
    */
-  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean }
+  | { readonly task: "open"; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly asksForRoom: boolean; readonly isWebKit: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   | { readonly task: "keep choices" } & Pick<KeptCollage, "choices" | "photoNames" | "places">
@@ -127,8 +127,11 @@ export type KeepingState =
    * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
   | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
-  /** Not even the choices can be written. */
-  | { readonly kind: "not kept" };
+  /**
+   * Not even the choices can be written. `waiting` while the storage can still answer, `wasUsed` when a collage was kept here before,
+   * `quittingHelps` when quitting the browser usually makes the storage answer again.
+   */
+  | { readonly kind: "not kept"; readonly waiting?: { readonly wasUsed: boolean; readonly isLong: boolean; readonly quittingHelps: boolean } };
 
 /** Someone who removes a photo by mistake undoes it soon. Then nothing has to be copied again. */
 const REMOVE_AFTER_MS = 60_000;
@@ -216,13 +219,15 @@ let isAskedWhenSettled = false;
 const watched = new Set<string>();
 let deleteTimer: ReturnType<typeof setTimeout> | undefined;
 let asksForRoom = false;
+let isWebKit = false;
+const pack = (collage: KeptCollage) => packCollage(collage, isWebKit);
 let onRoom = (_bytes: number | undefined) => {};
 let toldRoom: Promise<number | undefined> | undefined;
 
 addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
   switch (data.task) {
     case "open":
-      asksForRoom = data.asksForRoom;
+      ({ asksForRoom, isWebKit } = data);
       return void open(data.wantedId, data.lastOpenId);
     case "tell room": return onRoom(data.bytes);
     case "keep choices": return keepChoices(data);
@@ -299,11 +304,13 @@ async function open(wantedId: string | undefined, lastOpenId: string | undefined
 }
 
 async function sendThumbnails(ids: readonly string[]): Promise<void> {
+  const sentFor = collageId;
   for (let i = 0; i < ids.length; i += THUMBNAILS_PER_MESSAGE) {
     const thumbnails = await Promise.all(ids.slice(i, i + THUMBNAILS_PER_MESSAGE).map(async (id) => {
       const bytes = known.get(id)?.picture.small;
       return { id, bitmap: bytes ? await createImageBitmap(imageOf(bytes)).catch(() => null) : null };
     }));
+    if (collageId !== sentFor) return thumbnails.forEach(({ bitmap }) => bitmap?.close());
     postMessage({ thumbnails } satisfies KeepingNews, { transfer: thumbnails.flatMap(({ bitmap }) => bitmap ?? []) });
   }
 }
@@ -398,7 +405,7 @@ const keptCollages = async () => (await allCollages()).filter(({ isDeleted }) =>
 /** Of a stored collage, without its data. */
 function headOf(packed: Partial<PackedCollage> | undefined): { isNewer: boolean; changedAt: number } {
   const { format, changedAt } = packed ?? {};
-  return { isNewer: typeof format === "number" && format > KEPT_FORMAT, changedAt: Number.isFinite(changedAt) ? changedAt! : 0 };
+  return { isNewer: typeof format === "number" && format > NEWEST_FORMAT, changedAt: Number.isFinite(changedAt) ? changedAt! : 0 };
 }
 
 /** Of the deleted collages that can still be brought back. */
@@ -590,7 +597,7 @@ async function copyTo(copyId: string, id: string): Promise<CopiedCollage> {
     for (const original of originals) await copy("originals", [original]);
     const picture = await stored<Blob | undefined>("pictures", (files) => files.get([COLLAGE_PICTURE, id]));
     // As it is stored, with its places, so it looks the same.
-    const packed = packCollage({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
+    const packed = pack({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
     await keep("collages", [[copyId, packed]], (stores) => picture && stores("pictures").put(picture, [COLLAGE_PICTURE, copyId]));
     return { id: copyId, hasNoRoom: false };
   } catch (error) {
@@ -649,6 +656,7 @@ async function startAnew(): Promise<void> {
   writeAgainAt = undefined;
   for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt]) memory.clear();
   tell({ collageId });
+  toldState = ""; // The page didn't take it for the next collage.
   await hold(collageId, false);
   await lettingGo; // Before that, it would seem open in another tab.
 }
@@ -819,7 +827,7 @@ async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const owner = collageId;
   const leave = (stores: Stores) => deletePictures(stores, owner, leaving);
   let haveLeft = true;
-  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
+  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, pack(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
   else await write(ALL_STORES, (stores) => { // Nothing to come back to.
     stores("collages").delete(owner);
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
@@ -1016,7 +1024,9 @@ async function lookFor(name: StoreName, key: IDBValidKey, value: Blob | PackedCo
 function fileIn(found: unknown, written: Blob | PackedCollage): Blob | undefined {
   if (written instanceof Blob) return found instanceof Blob && found.size === written.size ? found : undefined;
   const { changedAt, data } = (found ?? {}) as Partial<PackedCollage>;
-  return changedAt === written.changedAt && data instanceof Blob && data.size === written.data.size ? data : undefined;
+  if (changedAt !== written.changedAt) return undefined;
+  const file = data instanceof Uint8Array ? new Blob([data]) : data;
+  return file instanceof Blob && file.size === (written.data instanceof Blob ? written.data.size : written.data.length) ? file : undefined;
 }
 
 /** All of it or nothing. */

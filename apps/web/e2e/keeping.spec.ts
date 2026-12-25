@@ -413,6 +413,42 @@ test("a click is kept although the worker ends before it hears that the page goe
   await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
 });
 
+test("in WebKit the choices are bytes, the page ends the worker when it goes, and loads again when Back shows it", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." });
+    const { terminate } = Worker.prototype;
+    Worker.prototype.terminate = function () {
+      Object.assign(window, { hasEnded: true });
+      terminate.call(this);
+    };
+  });
+  await page.reload();
+  await choose(page, await photos(page, 3));
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
+  await kept(page);
+  const areBytes = () => page.evaluate(() => new Promise((resolve) => {
+    const opening = indexedDB.open("quilto");
+    opening.onsuccess = () => {
+      const asked = opening.result.transaction("collages").objectStore("collages").getAll();
+      asked.onsuccess = () => {
+        opening.result.close();
+        resolve(asked.result.map(({ data }: { data: unknown }) => data instanceof Uint8Array));
+      };
+    };
+  }));
+  expect(await areBytes()).toEqual([true]);
+
+  await page.evaluate(() => void dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  expect(await page.evaluate(() => "hasEnded" in window)).toBe(true);
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => void setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))))]);
+  await expectPhotos(page, 3);
+  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
+
+  await page.locator("#new-collage").click();
+  await copyButton(page).click();
+  await expect.poll(() => areBytes().catch(() => "The page is loading")).toEqual([true, true]);
+});
+
 test("leaving asks while the originals are still being copied", async ({ page }) => {
   await choose(page, await photos(page, 3));
   const asked = page.waitForEvent("dialog");
@@ -807,6 +843,12 @@ test("a copy opens at once with everything, and neither it nor the first one cha
   await page.locator("#new-collage").click();
   await copyButton(page).press("Enter");
   await expectPhotos(page, 3);
+  const note = page.locator("#kept-note");
+  await expect(note).toContainText("This is the copy. The first one stays in “Your collages”.");
+  await kept(page);
+  await page.reload(); // By now the person knows.
+  await expectPhotos(page, 3);
+  await expect(note).toBeHidden();
   await kept(page);
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.001);
   expect(await storedIds(page)).toEqual({ collages: 2, pictures: 6, originals: 6 });
@@ -918,6 +960,21 @@ test("while a copy is made, another tab leaves it alone, and new photos keep the
   await page.locator("#new-collage").click();
   await expect(listed).toHaveCount(3);
   expect((await listed.locator(".note").allTextContents()).map((line) => line.split(",")[0]).sort()).toEqual(["1 photo", "3 photos", "3 photos"]);
+});
+
+test("on a phone, the buttons below a collage stay where they are while it is copied", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await beforeKeepingWorker(page, SLOW_DISK);
+  await page.reload();
+  await choose(page, await photos(page, 2));
+  await kept(page, 2000);
+  await page.locator("#new-collage").click();
+  await expect(page.locator("#kept-collages li img")).toBeVisible();
+  const before = await copyButton(page).boundingBox();
+  await fillDisk(page);
+  await copyButton(page).click();
+  await expect(page.locator("#kept-collages li")).toContainText("Copying…");
+  expect(await copyButton(page).boundingBox()).toEqual(before);
 });
 
 test("another collage that is opened while a copy is made waits for it, and a program that closes doesn't", async ({ page, context }) => {
@@ -1417,13 +1474,34 @@ test("nothing of the photos is left on the disk after Delete, also when Quilto i
 test("a database that never answers doesn't hold up the page", async ({ page }) => {
   await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => ({});`);
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("The storage on this device hasn’t answered yet.", { timeout: 9000 });
+  await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer yet.", { timeout: 9000 });
+  await expect(page.locator("#kept-note")).not.toContainText("last collage"); // Nobody made one here.
   await expect(page.locator("#empty")).toBeVisible();
   await choose(page, await photos(page, 2));
-  await expect(page.locator("#keeping")).toHaveText("Not kept");
-  await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
+  await expect(page.locator("#keeping")).toHaveText("Not kept yet");
+  await expect(page.locator("#kept-note")).toContainText("Until then they are only in this window, so save the picture before you close it.");
   await exportPicture(page);
 });
+
+for (const [when, empty] of [
+  ["all photos were removed", async (page: Page) => {
+    await page.locator("#undo").click();
+    await expect.poll(async () => (await storedIds(page)).collages, { timeout: 15_000 }).toBe(0);
+  }],
+  ["New", async (page: Page) => {
+    await page.locator("#new-collage").click();
+    await expect(page.locator("#kept-collages li")).toHaveCount(1);
+  }],
+] as const)
+  test(`after ${when}, a slow storage doesn't speak of a last collage`, async ({ page }) => {
+    await choose(page, await photos(page, 1));
+    await kept(page);
+    await empty(page);
+    await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => ({});`);
+    await page.reload();
+    await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer yet.", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).not.toContainText("last collage");
+  });
 
 test.describe("storage that takes longer to answer than the page waits", () => {
   /** Opens the page beside a kept collage of 3 photos, and returns what lets the storage answer. */
@@ -1444,7 +1522,7 @@ test.describe("storage that takes longer to answer than the page waits", () => {
       };
     }`);
     await page.reload();
-    await expect(page.locator("#kept-note")).toContainText("Your last collage comes back as soon as it does.", { timeout: 15_000 });
+    await expect(page.locator("#kept-note")).toContainText("The storage on this device doesn’t answer, so your last collage can’t be shown yet.", { timeout: 15_000 });
     await expect(page.locator("#empty")).toBeVisible();
     return () => page.evaluate(() => new BroadcastChannel("storage answers").postMessage(""));
   }
@@ -1478,20 +1556,152 @@ test.describe("storage that takes longer to answer than the page waits", () => {
     expect((await storedIds(page)).collages).toBe(2);
   });
 
-  test("photos added meanwhile stay, and leaving them for the last collage asks first", async ({ page }) => {
+  test("photos added meanwhile are kept beside the last collage, which can be opened", async ({ page }) => {
     const answer = await openSlowly(page);
     await choose(page, await photos(page, 2, "other"));
-    await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage.");
+    await expect(page.locator("#kept-note")).toContainText("Photos you add are kept once it answers.");
+    await expect(page.locator("#keeping")).toHaveText("Not kept yet");
     await answer();
-    await expect(openButton(page)).toBeVisible();
+    await expect(page.locator("#kept-note")).toContainText("Your last collage can be opened now.");
+    await expect(page.locator("#kept-note")).toContainText("Your photos are kept. Your last collage can be opened now.");
+    await kept(page, 2000);
     await expectPhotos(page, 2);
-    await expect(page.locator("#keeping")).toHaveText("Not kept");
-    await openButton(page).click();
-    await expect(page.getByRole("dialog")).toContainText("It can’t be kept on this device");
+    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
     await page.unroute(/keeping-worker/);
-    await page.getByRole("button", { name: "Leave anyway" }).click();
+    await openButton(page).click();
+    await expectPhotos(page, 3);
+    await page.locator("#new-collage").click();
+    await page.locator("#kept-collages li").filter({ hasText: "2 photos" }).getByRole("button").first().click();
+    await expectPhotos(page, 2);
+  });
+
+  test("photos that are still being opened as the storage answers don't get the pictures of the last collage", async ({ page }) => {
+    const answer = await openSlowly(page);
+    await page.route(/photo-worker/, async (route) => {
+      const worker = await route.fetch();
+      await route.fulfill({ response: worker, headers: { ...worker.headers(), "cache-control": "no-store" }, body: `{
+        const { createImageBitmap } = self;
+        const goes = new Promise((resolve) => (new BroadcastChannel("photos open").onmessage = resolve));
+        self.createImageBitmap = (...args) => goes.then(() => createImageBitmap(...args));
+      }
+      ${await worker.text()}` });
+    });
+    // Many, so they are shown small, as thumbnails. Each has another color than the photo of the last collage with the same id.
+    await choose(page, (await photos(page, 25, "other")).slice(1));
+    await answer();
+    await expect(page.locator("#kept-collages li")).toContainText(["3 photos"]);
+    await page.waitForTimeout(1000); // The pictures would be here by now.
+    await page.evaluate(() => new BroadcastChannel("photos open").postMessage(""));
+    await kept(page, 2000);
+    await expectPhotos(page, 24);
+    await page.locator("#dismiss-kept-note").click(); // It moves the collage.
+    await nextFrame(page);
+    const shown = await screenshotOf(page);
+    await page.unrouteAll();
+    await page.reload();
+    await expectPhotos(page, 24);
+    await nextFrame(page);
+    expect(await differentPart(page, shown, await screenshotOf(page))).toBeLessThan(0.005);
+  });
+
+  for (const vendor of ["Google Inc.", "Apple Computer, Inc."]) test(`after a minute it is said that the last collage can't be opened now, and a late answer still counts, in a browser of ${vendor}`, async ({ page }) => {
+    await page.addInitScript((vendor) => {
+      Object.defineProperty(navigator, "vendor", { get: () => vendor });
+      const { setTimeout } = window;
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => setTimeout(run, ms === 55_000 ? 1500 : ms, ...args)) as typeof window.setTimeout;
+    }, vendor);
+    const answer = await openSlowly(page);
+    await expect(page.locator("#kept-note")).toContainText("Your last collage can’t be opened right now, but nothing of it was overwritten.");
+    // Measured in WebKit only, whose storage can hang until the browser is quit.
+    await expect(page.locator("#kept-note")).toContainText(vendor.startsWith("Apple") ? /before you close it\. Quit your browser completely and open it again\. That usually helps\./ : /before you close it\.(?! ?Quit)/);
+    await answer();
+    await expectPhotos(page, 3);
+    await expect(page.locator("#kept-note")).toBeHidden();
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  });
+
+  test("a slider that is held while the storage answers changes nothing in the last collage", async ({ page }) => {
+    const answer = await openSlowly(page);
+    await choose(page, await photos(page, 2, "other"));
+    const thumb = (await page.locator("#gap ui-slider-thumb").boundingBox())!;
+    await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(thumb.x + 60, thumb.y + thumb.height / 2, { steps: 4 });
+    await answer();
+    await openButton(page).waitFor();
+    await page.mouse.up();
+    await kept(page, 2000);
+    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
+    await page.unroute(/keeping-worker/);
+    await openButton(page).click();
     await expectPhotos(page, 3);
   });
+
+  test("an open question before leaving becomes true again when the storage answers", async ({ page }) => {
+    const answer = await openSlowly(page);
+    await choose(page, await photos(page, 2, "other"));
+    await page.locator("#new-collage").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("so it would be gone.");
+    await answer();
+    await expect(dialog).toContainText("It is kept on this device now.");
+    await expect(dialog).not.toContainText("gone");
+    await expect(dialog.getByRole("button")).toHaveText(["Leave", "Stay"]);
+    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
+    await page.getByRole("button", { name: "Stay" }).click();
+    await expectPhotos(page, 2);
+    await page.unroute(/keeping-worker/);
+    await page.locator("#new-collage").click(); // Nothing is asked any more.
+    await expect(page.locator("#kept-collages li")).toHaveCount(2);
+  });
+
+  test("leaving photos before the storage answers asks first", async ({ page }) => {
+    await openSlowly(page);
+    await choose(page, await photos(page, 2, "other"));
+    await page.locator("#new-collage").click();
+    await expect(page.getByRole("dialog")).toContainText("The storage on this device doesn’t answer, so it would be gone.");
+    await page.unroute(/keeping-worker/);
+    await page.getByRole("button", { name: "Leave anyway" }).click();
+    await expect(page.locator("#kept-collages li")).toContainText(["3 photos"]);
+    expect(await storedIds(page)).toEqual({ collages: 1, pictures: 3, originals: 3 });
+  });
+
+  test("photos added meanwhile are never written over the last collage, also when the page is busy as the storage answers", async ({ page }) => {
+    await openSlowly(page);
+    await choose(page, await photos(page, 2, "other"));
+    await page.evaluate(() => {
+      new BroadcastChannel("storage answers").postMessage("");
+      const until = Date.now() + 3000; // So the worker goes on alone for a while.
+      while (Date.now() < until);
+    });
+    await openButton(page).waitFor();
+    await kept(page, 2000);
+    await page.unroute(/keeping-worker/);
+    await openButton(page).click();
+    await expectPhotos(page, 3);
+    expect(await storedIds(page)).toEqual({ collages: 2, pictures: 5, originals: 5 });
+  });
+});
+
+test("photos added on a first visit are kept once the storage answers", async ({ page }) => {
+  test.slow();
+  await beforeKeepingWorker(page, `{
+    const { open } = IDBFactory.prototype;
+    IDBFactory.prototype.open = function (...args) { const until = Date.now() + 15_000; while (Date.now() < until); return open.apply(this, args); };
+  }`);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 15_000 });
+  await choose(page, await photos(page, 2));
+  await expect(page.locator("#keeping")).toHaveText("Not kept yet");
+  // A phone's header has no room to say it.
+  await expect(page.locator("#kept-note")).toContainText("Your photos are kept now.", { timeout: 20_000 });
+  await kept(page);
+  await expect(page.locator("#kept-note")).toBeHidden({ timeout: 10_000 });
+  await page.unroute(/keeping-worker/);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#kept-note")).not.toContainText("kept now"); // Nothing was in doubt this time.
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 });
 
 test("the first collage is kept once storage answers that had taken too long", async ({ page }) => {
@@ -1501,11 +1711,23 @@ test("the first collage is kept once storage answers that had taken too long", a
     IDBFactory.prototype.open = function (...args) { const until = Date.now() + 8000; while (Date.now() < until); return open.apply(this, args); };
   }`);
   await page.reload();
-  await expect(page.locator("#kept-note")).toContainText("hasn’t answered yet", { timeout: 15_000 });
+  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 15_000 });
   await expect(page.locator("#kept-note")).toBeHidden();
   await choose(page, await photos(page, 2));
   await kept(page, 2000);
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
+});
+
+test("photos added while the storage didn't answer stay in this window when it fails after all, and that is said", async ({ page }) => {
+  test.slow();
+  await beforeKeepingWorker(page, `IDBFactory.prototype.open = () => { const until = Date.now() + 15_000; while (Date.now() < until); throw new DOMException("", "UnknownError"); };`);
+  await page.reload();
+  await expect(page.locator("#kept-note")).toContainText("doesn’t answer yet", { timeout: 15_000 });
+  await choose(page, await photos(page, 2));
+  await expect(page.locator("#keeping")).toHaveText("Not kept yet");
+  await expect(page.locator("#keeping")).toHaveText("Not kept", { timeout: 30_000 });
+  await expect(page.locator("#kept-note")).toContainText("This window doesn’t keep your collage. Save the picture before you close it.");
+  await expectPhotos(page, 2);
 });
 
 for (const [where, breakIt] of [

@@ -1,24 +1,30 @@
-import { readPicture } from "./kept-collage.ts";
+import { KEPT_AS_BYTES_FORMAT, KEPT_FORMAT, readPicture } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture } from "./kept-collage.ts";
 
 // Everything about a collage goes into the database as files. Values that are removed from a database can stay readable in
 // the browser's own files for a long time. Files are deleted.
+//
+// Only in WebKit, the choices are bytes. When the page is reloaded while a file is written, WebKit can leave the
+// database without an answer until the browser is started anew (#739). The choices are written after every click.
 
-/** What a new version has to understand before it can tell whether it can read the rest. */
+declare const byPackCollage: unique symbol;
+
+/** Only `packCollage` makes one. What a new version has to understand before it can tell whether it can read the rest. */
 export interface PackedCollage {
   readonly format: number;
   readonly changedAt: number;
-  readonly data: Blob;
+  readonly data: (Blob | Uint8Array<ArrayBuffer>) & { readonly [byPackCollage]: true };
 }
 
-export function packCollage({ format, changedAt, ...data }: KeptCollage): PackedCollage {
-  return { format, changedAt, data: new Blob([JSON.stringify(data)]) };
+export function packCollage({ format: _, changedAt, ...data }: KeptCollage, isWebKit: boolean): PackedCollage {
+  const text = JSON.stringify(data);
+  return { format: isWebKit ? KEPT_AS_BYTES_FORMAT : KEPT_FORMAT, changedAt, data: (isWebKit ? new TextEncoder().encode(text) : new Blob([text])) as PackedCollage["data"] };
 }
 
 /** For `readCollage`. What is broken is left out. Throws when the file can't be read now, which can be over next time. */
 export async function unpackCollage(value: unknown): Promise<unknown> {
   const { format, changedAt, data } = (value ?? {}) as Partial<Record<keyof PackedCollage, unknown>>;
-  const text = data instanceof Blob ? await data.text() : "";
+  const text = data instanceof Blob ? await data.text() : data instanceof Uint8Array ? new TextDecoder().decode(data) : "";
   try {
     return { ...(JSON.parse(text) as object), format, changedAt };
   } catch {
