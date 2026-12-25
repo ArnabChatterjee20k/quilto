@@ -183,6 +183,10 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
     for (const at of [cell, best]) costs[at] = distance(cells, at, looks, chosen[at]!);
   }
 
+  /** With a very long series, some still touch. There another one of it may come, or these cells would keep what they had at the start, however wrong its color. */
+  const stillTouches = chosen.map((photo, cell) => (isAlikeNear(photo, cell, cell) ? 1 : 0));
+  const wouldTouch = (photo: number, cell: number, except: number) => !stillTouches[cell] && isAlikeNear(photo, cell, except);
+
   for (let round = 0; round < TRIES; round++) {
     for (let cell = 0; cell < cellCount; cell++) {
       if (isLocked[cell]) continue;
@@ -191,7 +195,7 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
         const other = Math.floor(random() * photoCount);
         if (uses[other]! >= mostUses || other === photo) continue;
         const cost = distance(cells, cell, looks, other);
-        if (cost >= costs[cell]! || isNear(other, cell, cell) || isAlikeNear(other, cell, cell)) continue;
+        if (cost >= costs[cell]! || isNear(other, cell, cell) || wouldTouch(other, cell, cell)) continue;
         uses[photo]!--;
         uses[other]!++;
         chosen[cell] = other;
@@ -204,7 +208,7 @@ export function matchPhotomosaic({ columns, rows, cells: cellParts, photos, lock
       const before = costs[cell]! + costs[other]!;
       if (cost >= before) continue;
       const otherCost = distance(cells, other, looks, photo);
-      if (cost + otherCost >= before || !canSwap(cell, other) || isAlikeNear(photo, other, cell) || isAlikeNear(chosen[other]!, cell, other)) continue;
+      if (cost + otherCost >= before || !canSwap(cell, other) || wouldTouch(photo, other, cell) || wouldTouch(chosen[other]!, cell, other)) continue;
       swap(cell, other);
       costs[cell] = cost;
       costs[other] = otherCost;

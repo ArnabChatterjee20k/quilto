@@ -231,10 +231,12 @@ describe("matchPhotomosaic", () => {
       expect(nearestCopy(chosen, 60)).toBeGreaterThanOrEqual(4);
     });
 
-    it("still gives a whole mosaic when they are too many for that", () => {
-      const chosen = matchPhotomosaic(seriesOf(300));
+    it("comes as close to the picture as without that when all are of one series", () => {
+      const match = { ...matchOf(grid, 300), alike: Array.from({ length: 300 }, (_, photo) => new Set(Array.from({ length: 300 }, (_, other) => other).filter((other) => other !== photo))) };
+      const chosen = matchPhotomosaic(match);
       expect(new Set(chosen).size).toBe(300);
       expect(nearestCopy(chosen, 60)).toBeGreaterThanOrEqual(4);
+      expect(difference(match, chosen)).toBeLessThan(difference(match, matchPhotomosaic({ ...match, alike: [] })) * 1.1);
     });
 
     it("moves nothing in a mosaic from before, and puts a new photo beside one like it only if it must", () => {
