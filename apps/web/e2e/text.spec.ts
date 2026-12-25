@@ -1078,6 +1078,135 @@ test("a title that is dragged out is a text on the photos, which get the room ba
   expect(atBottom.y + atBottom.height / 2).toBeLessThan(collage.y + collage.height);
 });
 
+for (const [on, viewport] of [["a computer", { width: 1280, height: 800 }], ["a phone", { width: 390, height: 844 }]] as const)
+  test(`an invitation has its title and its details beside the photos, on ${on}`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize(viewport);
+    const showPanel = async (name: string) => {
+      const panel = page.locator("#panel-choice");
+      if (await panel.isVisible()) await panel.getByText(name).click();
+    };
+    for (const size of ["Story 9:16", "A4"]) {
+      await showPanel("Settings");
+      if (!(await page.getByRole("radio", { name: size, exact: true }).isVisible())) await page.locator("#size-section > summary").click();
+      await page.getByRole("radio", { name: size, exact: true }).click();
+      await showPanel("Text");
+      const before = await photosOf(page);
+      await startTitle(page);
+      await page.keyboard.type("Mira turns 40");
+      const withTitle = await photosOf(page);
+      const title = await ring(page);
+      await addText(page, "Saturday 14 March, 7 pm");
+      expect((await photosOf(page)).top).toBeCloseTo(withTitle.top, 0);
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Garden house, Lime Road 4");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Bring an umbrella");
+      const [photos, details, collage] = [await photosOf(page), await ring(page), await edge(page)];
+      expect(photos.top).toBeCloseTo(withTitle.top, 0);
+      expect(photos.bottom).toBeLessThan(withTitle.bottom - 20);
+      expect(title.y + title.height / 2).toBeLessThan(photos.top + 1);
+      expect(details.y - details.height / 2).toBeGreaterThan(photos.bottom - 1);
+      expect(details.y + details.height / 2).toBeLessThan(collage.y + collage.height * (size === "Story 9:16" ? 1670 / 1920 : 1) + 1); // Apps put their buttons below.
+      await expect(page.getByRole("radio", { name: "Bottom", exact: true })).toBeChecked();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add text");
+      await page.locator("#undo").click();
+      expect(await photosOf(page)).toEqual(withTitle);
+      await page.locator("#undo").click();
+      expect(await photosOf(page)).toEqual(before);
+    }
+  });
+
+test("texts at the same edge stand below each other, in an order that can be changed", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await addText(page, "12 June 2027");
+  const beside = await photosOf(page);
+  await page.getByRole("radio", { name: "Top", exact: true }).click();
+  await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Move text");
+  const [date, photos] = [await ring(page), await photosOf(page)];
+  expect(date.y + date.height / 2).toBeLessThan(photos.top + 1);
+  expect(photos.top).toBeGreaterThan(beside.top + 10);
+  expect(photos.bottom).toBeGreaterThan(beside.bottom + 10);
+  await page.keyboard.press("Escape");
+  await page.locator("#text-list button").first().click();
+  await nextFrame(page);
+  const title = await ring(page);
+  expect(title.y + title.height / 2).toBeLessThan(date.y - date.height / 2 + 1);
+  await expect(page.getByRole("button", { name: "Move up" })).toBeDisabled();
+  await page.getByRole("button", { name: "Move down" }).click();
+  await nextFrame(page);
+  expect((await ring(page)).y).toBeGreaterThan(title.y + 10);
+  expect(await photosOf(page)).toEqual(photos);
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  expect(await photosOf(page)).toEqual(beside);
+
+  // The first line that is still waiting for its words has its place there, too.
+  await page.locator("#undo").click();
+  await page.locator("#add-text").click();
+  await page.getByRole("radio", { name: "Top", exact: true }).click();
+  await nextFrame(page);
+  const waiting = await photosOf(page);
+  await page.locator("#text-words").pressSequentially("1");
+  expect((await photosOf(page)).top).toBeCloseTo(waiting.top, 0);
+
+  // The next visit has them at the same places, one at each edge too.
+  await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+  const left = await photosOf(page);
+  const place = await ring(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 15_000 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText("6 photos");
+  await expect.poll(() => photosOf(page)).toEqual(left);
+  await page.locator("#text-section > summary").click();
+  await page.locator("#text-list button").nth(1).click();
+  await nextFrame(page);
+  expect(await ring(page)).toEqual(place);
+});
+
+test("more texts start on the photos, and so does the second one where photos would keep too little room", async ({ page }) => {
+  const [top, bottom, onPhotos] = ["Top", "Bottom", "On the photos"].map((name) => page.getByRole("radio", { name, exact: true })) as [Locator, Locator, Locator];
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  await expect(top).toBeChecked();
+  await addText(page, "12 June 2027");
+  await expect(bottom).toBeChecked();
+  const beside = await photosOf(page);
+  await addText(page, "With Lena");
+  await expect(onPhotos).toBeChecked();
+  expect(await photosOf(page)).toEqual(beside);
+  await page.keyboard.press("Escape");
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  await page.locator("#text-list button").first().click();
+  await page.locator("#text-words").fill("All of us by the sea\n".repeat(9));
+  const crowded = await photosOf(page);
+  await addText(page, "12 June 2027");
+  await expect(onPhotos).toBeChecked();
+  expect(await photosOf(page)).toEqual(crowded);
+});
+
+test("a text that had to be smaller in its strip is as large as before once there is room", async ({ page }) => {
+  await startTitle(page);
+  await page.keyboard.type("Mira & Jonas");
+  const { height } = await ring(page);
+  const type = async (words: string) => {
+    await page.locator("#text-words").fill(words);
+    await page.locator("#text-words").blur();
+    await nextFrame(page);
+  };
+  await type("All of us by the sea\n".repeat(9).trim());
+  const crowded = await ring(page);
+  expect(crowded.height).toBeLessThan(height * 8);
+  await type("All of us by the sea\n".repeat(9).trim() + "!");
+  expect((await ring(page)).height).toBeCloseTo(crowded.height, 0);
+  await type("Mira & Jonas");
+  expect((await ring(page)).height).toBeCloseTo(height, 0);
+});
+
 test("in Freeform, no title moves a photo", async ({ page }) => {
   await startTitle(page);
   await page.keyboard.type("Mira & Jonas");
@@ -1418,15 +1547,18 @@ test("a font that arrives while another text is dragged stays when that drag is 
   await expect(page.getByRole("radio", { name: "Caveat" })).toBeChecked();
 });
 
-test("a text after a title gets a box on the photos, in the title's font and color", async ({ page }) => {
+test("a text after a title has the title's font and color, and gets a box on the photos", async ({ page }) => {
   await page.locator("#preset-strip ui-segmented-control-item", { hasText: "Spotlight" }).click();
   await startTitle(page);
   await page.keyboard.type("Lake days");
   await page.getByRole("radio", { name: "Pacifico" }).click();
   await page.keyboard.press("Escape");
   await addText(page, "Mira & Jonas");
-  await expect(page.getByRole("radio", { name: "Box", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Nothing", exact: true })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Pacifico" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "White", exact: true })).toBeChecked();
+  await page.getByRole("radio", { name: "On the photos" }).click();
+  await expect(page.getByRole("radio", { name: "Box", exact: true })).toBeChecked();
   await expect(page.getByRole("radio", { name: "White", exact: true })).toBeChecked();
   // What someone chooses stays, wherever the text goes.
   await page.getByRole("radio", { name: "Nothing", exact: true }).click();
