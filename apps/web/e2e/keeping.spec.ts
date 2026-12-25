@@ -2093,6 +2093,35 @@ test.describe("storage that doesn't answer at all", () => {
     await expect(note(page)).not.toContainText("answers again"); // Nothing is there any more.
   });
 
+  test("new work is also kept when the first one opens but can't be read, as in WebKit", async ({ page }) => {
+    test.slow();
+    await page.addInitScript(() => {
+      const { setTimeout } = window;
+      const short: Record<number, number> = { 20_000: 3000, 55_000: 1500 };
+      window.setTimeout = ((run: TimerHandler, ms = 0, ...args: unknown[]) => setTimeout(run, short[ms] ?? ms, ...args)) as typeof window.setTimeout;
+    });
+    await choose(page, await photos(page, 3));
+    await kept(page, 2000);
+    await beforeKeepingWorker(page, `{
+      const { transaction } = IDBDatabase.prototype;
+      const never = new Proxy({}, { get: () => () => never, set: () => true });
+      IDBDatabase.prototype.transaction = function (...args) {
+        return this.name === "quilto" ? never : transaction.apply(this, args);
+      };
+    }`);
+    await page.reload();
+    await expect(note(page)).toContainText("Quilto goes on waiting", { timeout: 15_000 });
+    await choose(page, await photos(page, 2, "other"));
+    await expect(note(page)).toContainText(SECOND, { timeout: 15_000 });
+    await kept(page, 2000);
+    expect(await inBoth(page)).toEqual(["1,3,3", "1,2,2"]);
+    await page.unroute(/keeping-worker/);
+    await page.reload();
+    await expectPhotos(page, 3);
+    await expect(note(page)).toContainText("The collage you made meanwhile is in “Your collages” now.", { timeout: 15_000 });
+    expect(await inBoth(page)).toEqual(["2,5,5", "0,0,0"]);
+  });
+
   test("one that is only slow is never replaced, even if it takes longer than the page waits", async ({ page }) => {
     await openHanging(page);
     await expect(note(page)).toContainText("still doesn’t answer", { timeout: 15_000 });
