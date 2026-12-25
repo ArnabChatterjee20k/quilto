@@ -258,8 +258,8 @@ const editing = createEditing(startingChoices, (before) => {
 });
 
 function noteChange(): void {
-  const { gesture } = editing.history;
-  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label)); // Typing can take minutes.
+  const { gesture, undoSteps, redoSteps } = editing.history;
+  keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
 }
 
 function showChange(before: CollageChoices): void {

@@ -3282,11 +3282,10 @@ test("no photo is deleted when its collage isn't stored without it, although the
   await page.waitForTimeout(1000); // More than the short minute.
   await page.close();
   const later = await openTab(context);
-  // In WebKit the page noted the change when it went, so this start stores it, and only then deletes the photo.
-  const left = browserName === "webkit" ? 2 : 3;
-  await expectPhotos(later, left);
+  // In WebKit the page noted the change when it went. That alone never deletes the photo.
+  await expectPhotos(later, browserName === "webkit" ? 2 : 3);
   await kept(later, 2000);
-  expect(await storedIds(later)).toEqual({ collages: 1, pictures: left, originals: left });
+  expect(await storedIds(later)).toMatchObject({ collages: 1, originals: 3 });
 });
 
 /** Reads of one value that was just written find nothing: the first `times`, or all until told to stop. */
