@@ -892,6 +892,76 @@ window.drawWithoutGraphics = async (isStyled) => {
   }
 };
 
+const yyCut = (mode: string) => { (globalThis as unknown as { yyCut: string }).yyCut = mode; };
+const yyTimes = (times: number[]) => { const sorted = [...times].sort((a, b) => a - b); return `${sorted[Math.floor(sorted.length / 2)]!.toFixed(1)} (${sorted[0]!.toFixed(1)}-${sorted.at(-1)!.toFixed(1)})`; };
+checks["yy screen"] = async () => {
+  const out: string[] = []; const [W, H] = [2048, 1600], scale = 2;
+  for (const [name, { collage, placements, angles }] of [
+    ["by hand with a shadow", await freeformPicture({ cornerRadius: 40, gap: 13.3, photoStyle: styles["a shadow"]! } as Partial<Collage>)],
+    ["grid with a shadow", await pictureOf({ cornerRadius: 40, gap: 13.3, photoStyle: styles["a shadow"]!, layout: { kind: "grid", columns: 3 } } as Partial<Collage>)],
+  ] as const) {
+    const make = (width: number) => {
+      const canvas = Object.assign(document.createElement("canvas"), { style: "position:fixed;left:0;top:0;width:1024px;height:800px" }); document.body.append(canvas);
+      const renderer = createRenderer(canvas, { onRestored() {} }); const gl = canvas.getContext("webgl2")!;
+      renderer.resize(width, H, 1); renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
+      const read = () => { const data = new Uint8Array(width * H * 4); gl.readPixels(0, 0, width, H, gl.RGBA, gl.UNSIGNED_BYTE, data); return data; };
+      return { renderer, read, end: () => { renderer.dispose(); canvas.remove(); } };
+    };
+    const at = (renderer: ReturnType<typeof make>["renderer"], ox: number) => { renderer.setView({ scale, offsetX: -ox, offsetY: 0 }); renderer.draw(); };
+    yyCut("new"); const whole = make(2400); at(whole.renderer, 0); const right = whole.read(); whole.end();
+    for (const mode of ["old", "new"]) {
+      yyCut(mode); const tile = make(W); const found: string[] = [];
+      for (const steps of [1, 20]) for (const target of [2048, 2000, 1800, 1500, 1000]) {
+        at(tile.renderer, 0);
+        for (let i = 1; i <= steps; i++) { if (steps > 1) await new Promise(requestAnimationFrame); at(tile.renderer, Math.round(target * i / steps)); }
+        const got = tile.read(); let n = 0, outside = 0;
+        for (let y = 1; y < H - 1; y++) for (let x = 1; x < W; x++) { const a = (y * W + x) * 4; if (x + target >= 2400) { if (got[a + 3]) outside++; continue; } const b = (y * 2400 + x + target) * 4; if (Math.max(Math.abs(got[a]! - right[b]!), Math.abs(got[a + 1]! - right[b + 1]!), Math.abs(got[a + 2]! - right[b + 2]!)) > 8) n++; }
+        found.push(`${target} in ${steps}: ${n}${outside ? ` and ${outside} outside` : ""}`);
+      }
+      out.push(`${name}, ${mode}: ${found.join(", ")}`); tile.end();
+    }
+  }
+  yyCut("new"); throw new Error(out.join("\n     "));
+};
+checks["yy time"] = async () => {
+  const out: string[] = []; const [W, H] = [2400, 1400], began = performance.now();
+  for (const [name, style, byHand] of [["plain", undefined, false], ["print", "a print", false], ["shadow", "a shadow", false], ["by hand, half of each outer photo outside, shadow", "a shadow", true]] as const) {
+    const picture = await pictureOf({ cornerRadius: 6, gap: 4, ...(style ? { photoStyle: styles[style]! } : {}), layout: { kind: "grid", columns: 38 } } as Partial<Collage>) as SimplePicture;
+    const all = Array.from({ length: 1000 }, (_, i) => picture.photos[i % picture.photos.length]!);
+    const placements = placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), picture.collage).slice();
+    const { width: cw, height: ch } = picture.collage.canvas;
+    if (byHand) for (let i = 0; i < placements.length; i += 4) { placements[i] = (placements[i]! - cw / 2) * 1.08 + cw / 2 - 5; placements[i + 1] = (placements[i + 1]! - ch / 2) * 1.08 + ch / 2 - 5; placements[i + 2]! *= 1.5; placements[i + 3]! *= 1.5; }
+    const angles = byHand ? new Float32Array(1000).map((_, i) => (i * 7) % 30 - 15) : undefined;
+    const canvas = document.createElement("canvas"); canvas.style.cssText = "position:fixed;left:0;top:0;width:1200px;height:700px"; document.body.append(canvas);
+    const renderer = createRenderer(canvas, { onRestored() {} }); const gl = canvas.getContext("webgl2")!; const pixel = new Uint8Array(4); const ids = all.map((_, i) => `${i}`);
+    renderer.resize(W, H, 1); renderer.setCollage(picture.collage, ids, placements, angles);
+    const ways: [string, (i: number) => void][] = [
+      ["fitted", (i) => renderer.setView({ scale: 1.5 + i / 200, offsetX: 300, offsetY: 60 })],
+      ["moving", (i) => renderer.setView({ scale: 2, offsetX: -i * 40, offsetY: -i * 4 })],
+      ["zoomed in", (i) => renderer.setView({ scale: 6 + i / 20, offsetX: -3000 - i * 5, offsetY: -2000 })],
+      ["dragging", (i) => { renderer.setView({ scale: 1.5, offsetX: 300, offsetY: 60 }); const moved = placements.slice(); moved[0] = moved[0]! + i; renderer.setCollage(picture.collage, ids, moved, angles); }],
+    ];
+    for (const [what, change] of ways) {
+      const times: Record<string, number[]> = { old: [], new: [] };
+      for (let i = -4; i < 40; i++) for (const mode of i % 2 ? ["old", "new"] : ["new", "old"]) { yyCut(mode); change(Math.max(0, i)); const t = performance.now(); renderer.draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); if (i >= 0) times[mode]!.push(performance.now() - t); }
+      out.push(`${name}, ${what}: old ${yyTimes(times.old!)}, new ${yyTimes(times.new!)} ms`);
+    }
+    renderer.dispose(); canvas.remove(); if (performance.now() - began > 480_000) break;
+  }
+  yyCut("new"); throw new Error(`${out.join("\n     ")}\n     took ${Math.round((performance.now() - began) / 1000)} s`);
+};
+checks["yy save"] = async () => {
+  const out: string[] = []; const began = performance.now();
+  for (const [name, changes] of [["mesh", { background: backgrounds.mesh! }], ["mesh with a shadow", { background: backgrounds.mesh!, photoStyle: styles["a shadow"]! }]] as const) {
+    const picture = await pictureOf({ gap: 4, ...changes, layout: { kind: "justified", rows: "auto" } } as Partial<Collage>);
+    const all = Array.from({ length: 100 }, (_, i) => picture.photos[i % picture.photos.length]!);
+    const many = { ...picture, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), picture.collage) };
+    const times: Record<string, number[]> = { scissor: [], none: [], new: [] };
+    for (let i = -1; i < 5; i++) for (const mode of [["scissor", "none", "new"], ["new", "scissor", "none"], ["none", "new", "scissor"]][(i + 3) % 3]!) { yyCut(mode); const t = performance.now(); await drawnWithPageTiles(many, 5); if (i >= 0) times[mode]!.push(performance.now() - t); }
+    out.push(`${name}: ${Object.entries(times).map(([mode, values]) => `${mode} ${yyTimes(values)}`).join(", ")} ms`);
+  }
+  yyCut("new"); throw new Error(`${out.join("\n     ")}\n     took ${Math.round((performance.now() - began) / 1000)} s`);
+};
 window.runChecks = async (only) => {
   const results: CheckResult[] = [];
   for (const [name, check] of Object.entries(checks).filter(([name]) => name.includes(only)))

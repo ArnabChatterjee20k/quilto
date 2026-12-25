@@ -519,7 +519,9 @@ export function createRenderer(
       const left = Math.floor(offsetX);
       const lowest = Math.ceil(bottom);
       const keepToCanvas = () => gl!.scissor(left, heightPx - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
-      gl!.enable(gl!.SCISSOR_TEST);
+      const mode = (globalThis as unknown as { yyCut?: string }).yyCut ?? "new";
+      const isCropped = mode !== "none" || levelToDraw === undefined;
+      if (isCropped) gl!.enable(gl!.SCISSOR_TEST);
       keepToCanvas();
       if (levelToDraw) {
         // The background is on level 0.
@@ -534,7 +536,8 @@ export function createRenderer(
 
       const photoCount = Math.min(photoIds.length, placements.length / 4);
       const used = photoCount > 0 ? preparePhotos(collage, photoCount, { scale, offsetX, offsetY }) : undefined;
-      if (used) {
+      if (used && mode !== "new") drawInstances(used, 0, tileInstanceCount);
+      if (used && mode === "new") {
         // Firefox on a Mac leaves out some shadows and frames with a scissor. So what hangs over is cleared afterwards.
         gl!.disable(gl!.SCISSOR_TEST);
         drawInstances(used, 0, tileInstanceCount);
@@ -547,12 +550,12 @@ export function createRenderer(
       }
 
       // Fading the finished picture once, not each photo, keeps what is covered from showing through.
-      for (const { at, covered } of partlyCovered(offsetX, right)) {
+      for (const { at, covered } of isCropped ? partlyCovered(offsetX, right) : []) {
         gl!.scissor(at, 0, 1, heightPx);
         backgroundDrawing.fade(covered);
         drawCalls++;
       }
-      for (const { at, covered } of partlyCovered(offsetY, bottom)) {
+      for (const { at, covered } of isCropped ? partlyCovered(offsetY, bottom) : []) {
         gl!.scissor(0, heightPx - at - 1, widthPx, 1);
         backgroundDrawing.fade(covered);
         drawCalls++;
