@@ -1441,6 +1441,126 @@ test("smaller photos show more at once, the one in the middle stays, and the siz
   await expect(page.getByRole("button", { name: "Larger photos" })).toBeVisible();
 });
 
+/** Each photo is a name in the title of the list, for a mouse. */
+async function nameInMiddle(page: Page): Promise<string> {
+  const { x, y, width, height } = (await list(page).boundingBox())!;
+  for (const [dx, dy] of [[0, 0], [20, 0], [20, 25], [0, 25], [20, -25]] as const) {
+    await page.mouse.move(x + width / 2 + dx, y + height / 2 + dy);
+    const name = await list(page).evaluate((element: HTMLElement) => element.title);
+    if (name) return name;
+  }
+  throw new Error("No photo is in the middle");
+}
+const photoNumber = (name: string) => Number(/\d+/.exec(name)![0]);
+
+test("another size goes by what is in sight now, and stays at the start and at the end", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await addPhotos(page, 180);
+  await page.getByRole("button", { name: "All photos" }).click();
+  const change = () => page.locator("#photo-size").click();
+  for (let i = 0; i < 4; i++) {
+    await change();
+    expect(await scrolled(page)).toBe(0);
+  }
+  await page.getByRole("radio", { name: "By date" }).click();
+  for (let i = 0; i < 2; i++) {
+    await expect.poll(() => scrolled(page)).toBe(0);
+    await change();
+  }
+  expect(await scrolled(page)).toBe(0);
+  const fromEnd = () => list(page).evaluate(({ scrollHeight, scrollTop, clientHeight }) => scrollHeight - scrollTop - clientHeight);
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  for (let i = 0; i < 2; i++) {
+    await change();
+    expect(await fromEnd()).toBeLessThan(2);
+  }
+
+  // Close to the start, there and back is the same place.
+  await list(page).evaluate((element) => element.scrollTo(0, 100));
+  await expect.poll(() => scrolled(page)).toBe(100);
+  await change();
+  await change();
+  expect(await scrolled(page)).toBeCloseTo(100, -1);
+
+  // The keys move on without scrolling: then theirs is the one that stays.
+  await list(page).evaluate((element) => element.scrollTo(0, 5000));
+  await change();
+  await page.keyboard.press("ArrowDown");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowDown");
+  const at = await status(page).textContent();
+  await change();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect(status(page)).toHaveText(at!);
+  const { y, height } = (await page.locator("#look-closer").boundingBox())!;
+  const all = (await list(page).boundingBox())!;
+  expect(y).toBeGreaterThan(all.y);
+  expect(y + height).toBeLessThan(all.y + all.height);
+});
+
+test("turning the phone or another window keeps the photo in the middle", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await addPhotos(page, 180);
+  await page.getByRole("button", { name: "All photos" }).click();
+  for (const size of ["large", "small"]) {
+    await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+    await page.waitForTimeout(300);
+    const before = photoNumber(await nameInMiddle(page));
+    for (const [width, height] of [[844, 390], [390, 844], [320, 568]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(500);
+      expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), `${size}, ${width} px`).toBeLessThan(7); // The same row.
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    if (size === "large") await page.locator("#photo-size").click();
+  }
+
+  // Also while the collage is shown.
+  const before = photoNumber(await nameInMiddle(page));
+  await page.locator("#all-photos-done").click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByRole("button", { name: "All photos" }).click();
+  await page.waitForTimeout(500);
+  expect(Math.abs(photoNumber(await nameInMiddle(page)) - before)).toBeLessThan(7);
+});
+
+for (const width of [390, 320]) test.describe(`with ${width} pixels`, () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width, height: 780 } });
+
+  test("a tap in the middle of a photo picks it, and one on its tick ticks it, in every shape and size", async ({ page }) => {
+    const sizes = [[200, 300], [300, 200], [250, 250], [60, 480], [480, 60]] as const;
+    await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, sizes.map(([width, height], i) => ({ name: `photo-${i}.jpg`, width, height, color: colors[i]! }))));
+    await expect(status(page)).toHaveText(/^Added 5 photos/, { timeout: 15_000 });
+    const open = page.getByRole("button", { name: "All photos", exact: true });
+    for (const isSmall of [false, true]) {
+      await open.tap();
+      if (isSmall) await page.locator("#photo-size").tap();
+      const { x, y } = (await list(page).boundingBox())!;
+      const [side, gap, smallest] = isSmall ? [7, 4, 72] : [12, 10, 96];
+      const columns = Math.floor((width - side * 2 + gap) / (smallest + gap));
+      const cell = (width - side * 2 - gap * (columns - 1)) / columns;
+      const high = Math.max(72, Math.round(cell * 0.85));
+      const row = high + (isSmall ? 0 : 24) + gap;
+      for (const [i, [w, h]] of sizes.entries()) {
+        const middle = { x: x + side + (i % columns) * (cell + gap) + cell / 2, y: y + 8 + Math.floor(i / columns) * row + high / 2 };
+        const scale = Math.min(cell / w, high / h);
+        const tick = { x: middle.x - w * scale / 2 + 18, y: middle.y - h * scale / 2 + 18 };
+        await page.waitForTimeout(450);
+        await page.touchscreen.tap(tick.x, tick.y);
+        await expect(status(page), `${w} x ${h}`).toHaveText(`Ticked: photo-${i}.jpg. 1 photo ticked`);
+        await page.locator("#untick-photos").tap();
+        await page.waitForTimeout(450);
+        await page.touchscreen.tap(middle.x, middle.y);
+        await expect(list(page), `${w} x ${h}${isSmall ? ", small" : ""}`).toBeHidden();
+        await expect(status(page)).toHaveText(new RegExp(`^Photo ${i + 1} of 5`));
+        await page.getByRole("button", { name: "Back to all photos" }).tap();
+      }
+      await page.locator("#all-photos-done").tap();
+    }
+  });
+});
+
 test.describe("small photos on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
 
@@ -1454,7 +1574,7 @@ test.describe("small photos on a phone", () => {
     const step = 76; // Five photos of 72 pixels beside each other, 7 from the edge.
     const tap = (column: number, row: number, dx: number, dy: number) => page.touchscreen.tap(x + 7 + column * step + dx, y + 8 + row * step + dy);
     await page.waitForTimeout(500);
-    await tap(4, 1, 12 + 30, 30); // Its upright picture is 48 wide.
+    await tap(4, 1, 12 + 21, 30); // Its upright picture is 48 wide, and begins 12 from the left.
     await expect(status(page)).toHaveText("Ticked: photo-9.jpg. 1 photo ticked");
     for (const width of [320, 360, 390]) {
       await page.setViewportSize({ width, height: 780 });
@@ -1467,9 +1587,37 @@ test.describe("small photos on a phone", () => {
       for (const button of await page.locator("#photo-order, #photo-size, #all-photos-done").all()) await expect(button).toBeInViewport({ ratio: 1 });
     }
     await page.waitForTimeout(500);
-    await tap(4, 1, 36, 60);
+    await tap(4, 1, 36, 36);
     await expect(list(page)).toBeHidden();
     await expect(status(page)).toHaveText(/^Photo 10 of 60: photo-9\.jpg/);
+  });
+
+  test("two fingers make the photos in the list smaller and larger, not the page", async ({ page }) => {
+    await addPhotos(page, 200);
+    await page.getByRole("button", { name: "All photos" }).tap();
+    await list(page).evaluate((element) => element.scrollTo(0, 3000));
+    const session = await page.context().newCDPSession(page);
+    const fingers = (type: "touchStart" | "touchMove" | "touchEnd", ...points: [number, number][]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const pinch = async (from: number, to: number) => {
+      await fingers("touchStart", [195, 400 - from]);
+      await fingers("touchStart", [195, 400 - from], [195, 400 + from]);
+      for (let i = 1; i <= 8; i++) await fingers("touchMove", [195, 400 - from - (to - from) * i / 8], [195, 400 + from + (to - from) * i / 8]);
+      await fingers("touchEnd");
+      await page.waitForTimeout(500);
+    };
+    const button = (name: string) => page.getByRole("button", { name });
+    await pinch(150, 40);
+    await expect(button("Larger photos")).toBeVisible();
+    await pinch(150, 40); // There is nothing smaller.
+    await expect(button("Larger photos")).toBeVisible();
+    await pinch(40, 150);
+    await expect(button("Smaller photos")).toBeVisible();
+    await pinch(40, 150);
+    await expect(button("Smaller photos")).toBeVisible();
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+    await expect(page.locator("#ticked-photos")).toBeHidden();
+    await expect(list(page)).toBeVisible();
+    expect(Math.abs(await scrolled(page) - 3000)).toBeLessThan(150); // The photo between the fingers stayed.
   });
 });
 

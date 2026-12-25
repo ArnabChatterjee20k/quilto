@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, placeList, scrollToSame, shortNameOf, shownBetween } from "../src/photo-list.ts";
+import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, placeList, scrollToShow, shortNameOf, shownBetween } from "../src/photo-list.ts";
 
 test("every place finds its photo again, and there is none between them", () => {
   for (const width of [320, 390, 600, 1120, 2400]) {
@@ -36,17 +36,34 @@ test("about three times as many small photos are in sight, and a finger still hi
   expect(placeList(1000, 1120, 8, 80, 2, true)).toEqual(placeList(1000, 1120, 8, 80, 1, true)); // No name and no date below them.
 });
 
-test("a photo stays at its height when the size of all changes, and back", () => {
+test("a photo keeps its height in the window in another list, as far as the list goes", () => {
   for (const [width, height] of [[390, 720], [1120, 595]] as const) {
     const [large, small] = [false, true].map((isSmall) => placeList(1000, width, 8, 80, 1, isSmall)) as [ReturnType<typeof placeList>, ReturnType<typeof placeList>];
-    const middleOf = (list: typeof large, index: number, scroll: number) => cellAt(list, index).y + list.photoHeight / 2 - scroll;
-    const scroll = cellAt(large, 500).y - 200;
-    const smaller = scrollToSame(large, small, 500, scroll, height);
-    expect(middleOf(small, 500, smaller)).toBeCloseTo(middleOf(large, 500, scroll), 3);
-    expect(scrollToSame(small, large, 500, smaller, height)).toBeCloseTo(scroll, 3);
-    expect(scrollToSame(large, small, 1, 0, height)).toBe(0);
-    expect(scrollToSame(large, small, 999, large.height - height, height)).toBeLessThanOrEqual(small.height - height);
+    for (const list of [large, small]) {
+      expect(heightInWindow(list, 500, scrollToShow(list, 500, 200, height))).toBeCloseTo(200, 3);
+      expect(scrollToShow(list, 1, 300, height)).toBe(0);
+      expect(scrollToShow(list, 999, 10, height)).toBe(list.height - height);
+    }
   }
+});
+
+test("the middle of every photo picks it, and the tick's own middle ticks it", () => {
+  for (const isSmall of [false, true]) for (const width of [320, 360, 390, 844, 1120]) {
+    const list = placeList(8, width, 8, 80, 1, isSmall);
+    const shapes = [[2, 3], [3, 2], [1, 1], [1, 6], [6, 1], [1, 20], [20, 1], [4, 5]].map(([width, height], i) => ({ id: `${i}`, width: width! * 100, height: height! * 100 }));
+    const { placements } = listAsCollage(list, shapes, width, [0, 0, 0, 1]);
+    shapes.forEach((shape, i) => {
+      const placement = placements.subarray(i * 4, i * 4 + 4);
+      const [x, y, photoWidth, photoHeight] = placement as unknown as [number, number, number, number];
+      const about = `${shape.width}:${shape.height} at ${width}${isSmall ? ", small" : ""}`;
+      expect(isOnTick(placement, x + photoWidth / 2, y + photoHeight / 2, isSmall), about).toBe(false);
+      expect(isOnTick(placement, x + 18, y + 18, isSmall), about).toBe(true);
+      expect(isOnTick(placement, x + 7, y + 7, isSmall), about).toBe(true);
+      expect(isOnTick(placement, x + 28, y + 18, isSmall), about).toBe(photoWidth > 60 || !isSmall);
+    });
+  }
+  // As before with large ones.
+  expect([39, 41].map((x) => isOnTick([0, 0, 65, 98], x, 10, false))).toEqual([true, false]);
 });
 
 test("only the rows in sight count as shown", () => {
@@ -85,6 +102,6 @@ test("the button that shows a photo large has room for a finger, and leaves the 
   expect(isOnLook(usual, 157, 90)).toBe(false);
   // On a very small photo they would lie over each other.
   const small = [100, 50, 40, 40];
-  expect([isOnTick(small, 118, 68), isOnLook(small, 118, 68)]).toEqual([true, false]);
+  expect([isOnTick(small, 118, 68, false), isOnLook(small, 118, 68)]).toEqual([true, false]);
   expect(isOnLook(small, 142, 92)).toBe(true);
 });

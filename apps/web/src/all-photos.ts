@@ -4,7 +4,7 @@ import type { Renderer } from "@quilto/renderer";
 import { drawPadlock, PADLOCK } from "./lock-marks.ts";
 import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
-import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, photoCountText, placeList, scrollToSame, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
+import { cellAt, heightInWindow, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, photoCountText, placeList, scrollToShow, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
 import { ignoreSecondTap } from "./second-tap.ts";
 
@@ -63,6 +63,8 @@ const ARROWS = "M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5";
 const SMALL_PHOTOS = "small-photos-in-list";
 /** Four squares, and nine. */
 const SIZE_ICONS = { large: "M3.5 3.5h5.5v5.5H3.5zM11 3.5h5.5v5.5H11zM3.5 11h5.5v5.5H3.5zM11 11h5.5v5.5H11z", small: "M3 3h3.4v3.4H3zM8.3 3h3.4v3.4H8.3zM13.6 3h3.4v3.4h-3.4zM3 8.3h3.4v3.4H3zM8.3 8.3h3.4v3.4H8.3zM13.6 8.3h3.4v3.4h-3.4zM3 13.6h3.4v3.4H3zM8.3 13.6h3.4v3.4H8.3zM13.6 13.6h3.4v3.4h-3.4z" };
+/** How much farther from each other or closer two fingers have to be for the other size. */
+const PINCHED = 1.3;
 const hasTouch = navigator.maxTouchPoints > 0;
 export function createAllPhotos(
   renderer: Renderer, listed: ListedPhotos, onOpened: () => void, onClosed: (picked: string | undefined) => void, announce: (text: string) => void, requestFrame: () => void,
@@ -114,6 +116,8 @@ export function createAllPhotos(
   let hold: { readonly timer: ReturnType<typeof setTimeout>; readonly x: number; readonly y: number } | undefined;
   /** A finger that ticks photos, from this one on. */
   let ticking: { readonly from: string; readonly pointerId: number; readonly startY: number; clientX: number; clientY: number; scrolledAt: number } | undefined;
+  /** Two fingers, and how far they were from each other. */
+  let pinch: { readonly distance: number } | undefined;
   /** Letting go after that is no tap. */
   let wasHeld = false;
   /** Were removed while they were shown large, so Undo shows them again. */
@@ -133,8 +137,10 @@ export function createAllPhotos(
   /** Where Shift and a click begin. */
   let lastTicked: string | undefined;
   let isSmall = wantsSmall();
-  /** Stays at its height when the size changes, also back and forth until the list is scrolled. */
-  let steady: { readonly id: string; readonly scrollTop: number } | undefined;
+  /** Stays at its height when the size changes or the phone is turned, also back and forth until the list is scrolled. */
+  let steady: { readonly id: string; readonly height: number; readonly scrollTop: number } | undefined;
+  /** Of the window, when photos were placed. */
+  let placedIn = 0;
   let list: PhotoList = placeList(0, 0, 0, 0, 1);
   /** Names that don't change until the places do. */
   let shortNames = new Map<string, string>();
@@ -149,9 +155,10 @@ export function createAllPhotos(
     requestFrame();
   }
 
-  /** Returns false if the current photo is gone. The nearest one is the current one then, and was read out. */
-  function placePhotos(): boolean {
+  /** Returns false if the current photo is gone. The nearest one is the current one then, and was read out. If the places are others now, `keptId` stays in sight. */
+  function placePhotos(keptId = usesKeys ? currentId : undefined): boolean {
     isDue = false;
+    const kept = photos.length > 0 ? steadyPhoto(keptId) : undefined;
     const photosBefore = allInOrder;
     const goneFrom = photosBefore.findIndex(({ id }) => id === currentId);
     if (isByDate()) dates.find(listed.photos.map(({ id }) => id));
@@ -178,7 +185,16 @@ export function createAllPhotos(
     }
     currentId ??= photos[0]?.id;
     const width = scroller.clientWidth;
+    const before = list;
     list = placed(photos.length);
+    const areOtherPlaces = before.columns !== list.columns || before.rowHeight !== list.rowHeight;
+    if (areOtherPlaces && kept && scrollTo === undefined) scrollTo = scrollToKeep(kept, keptId, before);
+    else steady = undefined;
+    if (areOtherPlaces && onlyIds) {
+      const [first] = shownBetween({ ...before, count: allInOrder.length - 1 }, scrollOfAll + placedIn / 2, 0);
+      scrollOfAll = scrollToShow(placed(allInOrder.length), first, heightInWindow(before, first, scrollOfAll), scroller.clientHeight);
+    }
+    placedIn = scroller.clientHeight;
     shortNames = new Map();
     inScroller.style.height = `${list.height}px`;
     const asCollage = listAsCollage(list, photos, width, listed.pageColor);
@@ -190,20 +206,21 @@ export function createAllPhotos(
     showTicked();
     if (scrollTo !== undefined) scroller.scrollTop = scrollTo;
     scrollTo = undefined;
+    if (steady) steady = { ...steady, scrollTop: scroller.scrollTop };
     showLarge();
     scroller.ariaLabel = `${onlyIds ? `Only ${photoCountText(photos.length)}` : `All ${numbers.format(photos.length)} photos`}. Arrow keys go through them, Enter picks one in the collage, Tab leads to a button that shows it large, Space ticks it, Shift and arrow keys tick several, and Delete removes what is ticked, or else the one you are at.`;
-    const before = saidRemoved ?? "That photo is gone";
+    const removed = saidRemoved ?? "That photo is gone";
     saidRemoved = undefined;
     if (hasLookedAtAll && photos.length > 0) {
       marked = saidWithoutDate = undefined;
       usesKeys = false; // The next key first says which photo it is at.
       scroller.focus({ preventScroll: true });
-      announce(`${before}. All ${photoCountText(photos.length)}`);
+      announce(`${removed}. All ${photoCountText(photos.length)}`);
       return false;
     }
     if (!isGone || !(usesKeys || look.isOpen) || currentId === undefined) return true;
     bringIntoSight(indexOf(currentId));
-    say(currentId, `${before}. `);
+    say(currentId, `${removed}. `);
     return false;
   }
 
@@ -361,33 +378,36 @@ export function createAllPhotos(
   }
   showSize();
 
-  /** The one that the keys are at if it is in sight, or else one in the middle. */
-  function steadyPhoto(): number {
-    const { scrollTop, clientHeight } = scroller;
-    if (steady?.scrollTop === scrollTop && indexOf(steady.id) >= 0) return indexOf(steady.id);
-    const at = usesKeys ? indexOf(currentId) : -1;
-    const middle = at < 0 ? -1 : cellAt(list, at).y + list.photoHeight / 2 - scrollTop;
-    if (middle > 0 && middle < clientHeight) return at;
-    return Math.min(photos.length - 1, shownBetween(list, scrollTop + clientHeight / 2, 0)[0] + (list.columns >> 1));
+  /** The one that is asked for if it is in sight, or else one in the middle. */
+  function steadyPhoto(keptId: string | undefined): NonNullable<typeof steady> {
+    const { scrollTop } = scroller;
+    if (steady?.scrollTop === scrollTop && indexOf(steady.id) >= 0) return steady;
+    const kept = indexOf(keptId);
+    const index = isInWindow(list, kept, scrollTop, placedIn) ? kept : Math.min(photos.length - 1, shownBetween(list, scrollTop + placedIn / 2, 0)[0] + (list.columns >> 1));
+    return { id: photos[index]!.id, height: heightInWindow(list, index, scrollTop), scrollTop };
   }
 
-  function changeSize(): void {
+  /** At the start and at the end the list stays there, unless `keptId` would be out of sight. */
+  function scrollToKeep(kept: NonNullable<typeof steady>, keptId: string | undefined, before: PhotoList): number | undefined {
+    const [index, windowHeight] = [indexOf(kept.id), scroller.clientHeight];
+    if (index < 0) return undefined;
+    const isAtEnd = kept.scrollTop >= before.height - placedIn - 1;
+    const edge = kept.scrollTop < 1 ? 0 : isAtEnd ? Math.max(0, list.height - windowHeight) : undefined;
+    if (edge !== undefined && kept !== steady && (kept.id !== keptId || isInWindow(list, index, edge, windowHeight))) {
+      steady = undefined;
+      return edge;
+    }
+    steady = { ...kept, height: kept.height * windowHeight / placedIn };
+    return scrollToShow(list, index, steady.height, windowHeight);
+  }
+
+  function changeSize(keptId?: string): void {
     if (isDue) placePhotos();
     if (photos.length === 0) return;
-    const [index, { scrollTop, clientHeight }] = [steadyPhoto(), scroller];
-    const { id } = photos[index]!;
-    const [before, allBefore] = [list, placed(allInOrder.length)];
     isSmall = !isSmall;
     rememberSmall(isSmall);
     showSize();
-    if (onlyIds) {
-      const allAfter = placed(allInOrder.length);
-      const first = shownBetween(allBefore, scrollOfAll + clientHeight / 2, 0)[0];
-      scrollOfAll = scrollToSame(allBefore, allAfter, Math.min(allInOrder.length - 1, first), scrollOfAll, clientHeight);
-    }
-    scrollTo = scrollToSame(before, placed(photos.length), index, scrollTop, clientHeight);
-    placePhotos();
-    steady = { id, scrollTop: scroller.scrollTop };
+    placePhotos(keptId);
     hoveredId = undefined;
     hasScrolled = true;
     saidWithoutDate = undefined;
@@ -547,7 +567,7 @@ export function createAllPhotos(
     const index = indexAt(list, x, y);
     if (index === undefined) return undefined;
     const placement = placements.subarray(index * 4, index * 4 + 4);
-    return { index, id: photos[index]!.id, isOnTick: isOnTick(placement, x, y), isOnLook: isOnLook(placement, x, y) };
+    return { index, id: photos[index]!.id, isOnTick: isOnTick(placement, x, y, isSmall), isOnLook: isOnLook(placement, x, y) };
   };
 
   scroller.addEventListener("scroll", () => {
@@ -601,6 +621,15 @@ export function createAllPhotos(
     requestFrame();
   }
 
+  /** Apart for larger photos, together for smaller ones. */
+  function changeSizeWithFingers(touches: TouchList): void {
+    const distance = distanceOf(touches);
+    if (isSmall ? distance < pinch!.distance * PINCHED : distance * PINCHED > pinch!.distance) return;
+    pinch = { distance };
+    const [one, other] = touches as unknown as [Touch, Touch];
+    changeSize(photoAt({ clientX: (one.clientX + other.clientX) / 2, clientY: (one.clientY + other.clientY) / 2 })?.id);
+  }
+
   scroller.addEventListener("pointerdown", (event) => {
     stopHolding();
     usesKeys = false;
@@ -621,8 +650,15 @@ export function createAllPhotos(
   });
   // Else the list would scroll under a finger that ticks.
   scroller.addEventListener("touchmove", (event) => {
-    if (ticking && event.cancelable) event.preventDefault();
+    if ((ticking || pinch) && event.cancelable) event.preventDefault();
+    if (pinch && event.touches.length === 2) changeSizeWithFingers(event.touches);
   }, { passive: false });
+  scroller.addEventListener("touchstart", ({ touches }) => {
+    pinch = touches.length === 2 ? { distance: distanceOf(touches) } : undefined;
+  }, { passive: true });
+  for (const type of ["touchend", "touchcancel"] as const) scroller.addEventListener(type, () => {
+    pinch = undefined;
+  });
   scroller.addEventListener("contextmenu", (event) => {
     if (hold || wasHeld) event.preventDefault(); // A resting finger opens it on some phones.
   });
@@ -686,6 +722,7 @@ export function createAllPhotos(
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -list.columns, ArrowDown: list.columns }[key];
     const to = key === "Home" ? 0 : key === "End" ? photos.length - 1 : step !== undefined ? current + step : undefined;
     if (to !== undefined) {
+      steady = undefined;
       const isAtHome = usesKeys || key === "Home" || key === "End" || (currentId !== undefined && ticked.has(currentId));
       if (!isAtHome || (!usesKeys && !photos[to])) startKeys();
       else if (event.shiftKey && photos[to]) {
@@ -708,7 +745,7 @@ export function createAllPhotos(
   });
   order.addEventListener("valuechange", () => {
     if (!isOpen) return;
-    scroller.scrollTop = 0;
+    scroller.scrollTop = scrollTo = 0;
     currentId = saidWithoutDate = undefined;
     usesKeys = false;
     dates.stop();
@@ -723,7 +760,7 @@ export function createAllPhotos(
     close();
   });
   // These stay under the finger, so a second press means something.
-  for (const [id, act] of [["show-ticked", showAllOrTicked], ["photo-size", changeSize]] as const) {
+  for (const [id, act] of [["show-ticked", showAllOrTicked], ["photo-size", () => changeSize()]] as const) {
     element(id).addEventListener("click", () => {
       act();
       scroller.focus({ preventScroll: true });
@@ -750,8 +787,8 @@ export function createAllPhotos(
     section.hidden = names.hidden = false;
     document.body.dataset.allPhotos = "";
     onOpened();
+    scroller.scrollTop = keptScroll; // The window can have another size now.
     placePhotos();
-    scroller.scrollTop = keptScroll;
     if (photoId !== undefined && photoId === currentId) bringIntoSight(indexOf(photoId));
     scroller.focus({ preventScroll: true });
     hasScrolled = true;
@@ -843,6 +880,13 @@ export function createAllPhotos(
     },
   };
 }
+
+function isInWindow(list: PhotoList, index: number, scroll: number, windowHeight: number): boolean {
+  const height = index < 0 ? -1 : heightInWindow(list, index, scroll);
+  return height > 0 && height < windowHeight;
+}
+
+const distanceOf = ([one, other]: ArrayLike<Touch> & Iterable<Touch>) => Math.hypot(one!.clientX - other!.clientX, one!.clientY - other!.clientY);
 
 function wantsSmall(): boolean {
   try {
