@@ -1,6 +1,6 @@
 import "./own-start.ts";
 import "@ui-sdk/web/progress";
-import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
+import { areaForPhotos, cornerRadiusOf, coverCrop, fitView, isSame, keepCanvasInView, largeSizesFor, noAdjustments, outlineOf, panView, photoArea, photoIndexAt, photoInTile, placeTiles, stripUnder, tileCornerRadiusOf, tileAt, wholePhotoPlacement, zoomViewAt } from "@quilto/engine";
 import type { CanvasSize, CaptionStrips, Outline, Photo, PhotoCrop, PhotomosaicLayout, Placements, Point, TitleRoom, View } from "@quilto/engine";
 import { createRenderer } from "@quilto/renderer";
 import type { Renderer } from "@quilto/renderer";
@@ -1647,7 +1647,7 @@ function showPicked(): void {
   if (picking.pickedId !== cameFromAllPhotos) cameFromAllPhotos = undefined;
   keepFocus(() => {
     element("back-to-all-photos").hidden = cameFromAllPhotos === undefined;
-    picking.showMarks(cornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
+    picking.showMarks(tileCornerRadiusOf(collageNow()) * view.scale, drawn.outline, view);
     freeformSettings.show(picking.pickedId);
     photoColorsPanel.show(picking.pickedId);
     captionLayer.show(shownCaptions(), view, draggedPhoto());

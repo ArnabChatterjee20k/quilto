@@ -1,6 +1,6 @@
 import "@ui-sdk/web/checkbox";
 import "@ui-sdk/web/segmented-control";
-import { collagePresets, cornerRadiusOf, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos } from "@quilto/engine";
+import { collagePresets, isSame, lookOf, outlineOf, photoShadow, photosKeptApart, placeLayout, placeTiles, shuffledLook, shuffledPhotos, tileCornerRadiusOf } from "@quilto/engine";
 import type { Collage, CollageLook, Photo, PhotoColor, PhotoCrop, PhotosToSuit, Thumbnail, TilePlacements } from "@quilto/engine";
 import type { Renderer } from "@quilto/renderer";
 import type { AlikePhotos } from "./alike-photos.ts";
@@ -419,7 +419,7 @@ function drawBehind(picture: HTMLCanvasElement, background: ImageBitmap, { place
   context.drawImage(background, 0, 0);
   const photos = new Path2D();
   const scale = width / collage.canvas.width;
-  const [outline, cornerRadius] = [outlineOf(collage), cornerRadiusOf(collage)];
+  const [outline, cornerRadius] = [outlineOf(collage), tileCornerRadiusOf(collage)];
   for (let i = 0; i < placements.length; i += 4) {
     const [x, y, photoWidth, photoHeight] = placements.subarray(i, i + 4) as unknown as [number, number, number, number];
     const photo = outlinePath(outline, photoWidth, photoHeight, cornerRadius);
