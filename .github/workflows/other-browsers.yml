@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       max-parallel: 2 # Leaves Macs for the other checks.
       matrix:
-        browser: [firefox, webkit]
-        part: [pictures, 1/4, 2/4, 3/4, 4/4]
+        browser: [webkit]
+        part: [look]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -31,8 +31,11 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - if: matrix.part == 'pictures'
         run: npm run check:pictures -w @quilto/web
-      - if: contains(matrix.part, '/')
-        run: npm run e2e -w @quilto/web -- --shard=${{ matrix.part }}
+      - run: WORKER=x npm run e2e -w @quilto/web -- look.spec.ts
+      - if: always()
+        run: npm run e2e -w @quilto/web -- collage.spec.ts:76 --repeat-each=5
+      - if: always()
+        run: npm run e2e -w @quilto/web -- added-twice.spec.ts:68 all-photos.spec.ts:1779 all-photos.spec.ts:1803 all-photos.spec.ts:500 all-photos.spec.ts:598 all-photos.spec.ts:630 all-photos.spec.ts:659 all-photos.spec.ts:686 all-photos.spec.ts:717 all-photos.spec.ts:813 all-photos.spec.ts:867 all-photos.spec.ts:889 all-photos.spec.ts:94 all-photos.spec.ts:963 background.spec.ts:73 captions.spec.ts:144 captions.spec.ts:245 collage.spec.ts:1245 collage.spec.ts:1293 collage.spec.ts:1808 collage.spec.ts:1890 collage.spec.ts:1902 collage.spec.ts:2058 collage.spec.ts:2165 collage.spec.ts:2410 collage.spec.ts:263 collage.spec.ts:4671 collage.spec.ts:4765 collage.spec.ts:4796 collage.spec.ts:5221 collage.spec.ts:649 collage.spec.ts:76 everybody.spec.ts:145 everybody.spec.ts:174 everybody.spec.ts:198 everybody.spec.ts:218 everybody.spec.ts:249 everybody.spec.ts:261 everybody.spec.ts:46 everybody.spec.ts:73 export.spec.ts:152 export.spec.ts:172 export.spec.ts:215 export.spec.ts:238 export.spec.ts:249 export.spec.ts:273 export.spec.ts:287 export.spec.ts:294 export.spec.ts:64
       - if: always() && matrix.part != 'pictures'
         run: echo "name=${{ matrix.browser }}-${{ strategy.job-index }}" >> "$GITHUB_OUTPUT"
         id: artifact

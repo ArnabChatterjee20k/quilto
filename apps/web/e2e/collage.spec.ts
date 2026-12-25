@@ -73,7 +73,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
 for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 844 }]) {
   test.describe(`in a window of ${viewport.width} x ${viewport.height}`, () => {
     test.use({ viewport });
-    test("the collage has its right shape and place from its first frame, also when it comes back", async ({ page }) => {
+    test("the collage has its right shape and place from its first frame, also when it comes back", async ({ page }) => { page.on("console", (m) => !m.text().includes("GL Driver") && console.log("LOOK", m.type(), m.text().slice(0, 400)));
       await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
         const [canvas, edge] = [document.querySelector<HTMLCanvasElement>("#collage")!, document.querySelector<HTMLElement>("#collage-edge")!];
         const frames: string[] = [];
