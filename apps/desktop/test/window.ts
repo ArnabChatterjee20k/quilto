@@ -207,6 +207,7 @@ try {
   const rulesOf = (path: string) => inPage(async (at) => (await fetch(at)).headers.get("content-security-policy") ?? "", path);
   const scripts = await inPage(() => performance.getEntriesByType("resource").map(({ name }) => name).filter((name) => name.endsWith(".js")));
   for (const path of ["/", ...scripts]) expect((await rulesOf(path)).includes("connect-src 'self'"), `${path} comes without the rules`);
+  expect(await inPage(() => document.querySelector<HTMLInputElement>("#choose-photos")!.accept.endsWith(".quilto")), "the page's own script was refused, so no photos can be chosen");
   for (const command of ["plugin:dialog|open", "plugin:dialog|save", "plugin:event|listen", "plugin:window|close"]) {
     const answer = await inPage((name) => (window as any).__TAURI_INTERNALS__.invoke(name, {}).then(() => "allowed", String), command);
     expect(answer.includes("not allowed"), `${command} is not refused: ${answer}`);
