@@ -5,6 +5,7 @@ import type { FaceRequest, FacesOfPhoto } from "./face-worker.ts";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import { isStandIn, likenessOf, pairedBySecond, standInFor, undated } from "./missing-originals.ts";
 import type { FileTraits } from "./missing-originals.ts";
+import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
@@ -203,7 +204,7 @@ export function createPhotoLibrary(
     const [photoId, picture] = next;
     unsearched.delete(photoId);
     if (!faceWorker) {
-      faceWorker = new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" });
+      faceWorker = noteFailures(new Worker(new URL("./face-worker.ts", import.meta.url), { type: "module" }));
       faceWorker.onmessage = ({ data }: MessageEvent<FacesOfPhoto>) => {
         isFindingFaces = false;
         noteFaces(data);
@@ -238,7 +239,7 @@ export function createPhotoLibrary(
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
   const shapeless: ShapeRequest[] = [];
   let filesUnderway = 0;
-  const shapeWorker = new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" });
+  const shapeWorker = noteFailures(new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" }));
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
     listed = undefined;
     for (const { photoId, width, height } of data) {
