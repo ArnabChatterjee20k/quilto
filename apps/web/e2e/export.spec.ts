@@ -1361,6 +1361,37 @@ test.describe("on a phone that can share files", () => {
     await expectSharedAsNow(page);
   });
 
+  test("one font file that arrives is enough for a picture from before to be outdated", async ({ page }) => {
+    await typeText(page, "Mia МОРЕ");
+    await page.waitForTimeout(1200); // A change is written half a second later.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    // The frame of a kept text stays as wide as it is, so only the letters change.
+    await page.route(/montserrat.*woff2/, (route) => route.abort());
+    await page.reload();
+    await expect(page.locator("#collage")).toBeVisible();
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("Ready to share, as you see it here: the font of a text couldn’t be loaded.");
+    await page.unroute(/montserrat.*woff2/);
+    await page.route(/montserrat-cyrillic/, (route) => route.abort());
+    await page.getByRole("button", { name: "Export" }).tap(); // Tries again.
+    await expect(page.locator(result)).toContainText(outdated);
+  });
+
+  test("a font file without letters of the text leaves the picture ready", async ({ page }) => {
+    await typeText(page, "МОРЕ");
+    await page.waitForTimeout(1200); // A change is written half a second later.
+    await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+    await page.reload();
+    await expect(page.locator("#collage")).toBeVisible();
+    await prepare(page, "PNG");
+    await expect(page.locator(result)).toContainText("ready to share");
+    const latin = page.waitForResponse(/montserrat-latin-(?!ext)/);
+    await page.locator("#panel-choice [value=text]").tap(); // Its buttons show each font.
+    await latin;
+    await page.waitForTimeout(500);
+    await expect(page.locator(result)).toContainText("ready to share");
+  });
+
   test("picking a photo, locking it and moving the view leave the picture ready", async ({ page }) => {
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
