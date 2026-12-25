@@ -424,9 +424,9 @@ test("in WebKit the choices are bytes, the page ends the worker when it goes, an
   });
   await page.reload();
   await choose(page, await photos(page, 3));
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await kept(page);
-  expect(await page.evaluate(() => new Promise((resolve) => {
+  const areBytes = () => page.evaluate(() => new Promise((resolve) => {
     const opening = indexedDB.open("quilto");
     opening.onsuccess = () => {
       const asked = opening.result.transaction("collages").objectStore("collages").getAll();
@@ -435,13 +435,18 @@ test("in WebKit the choices are bytes, the page ends the worker when it goes, an
         resolve(asked.result.map(({ data }: { data: unknown }) => data instanceof Uint8Array));
       };
     };
-  }))).toEqual([true]);
+  }));
+  expect(await areBytes()).toEqual([true]);
 
   await page.evaluate(() => void dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
   expect(await page.evaluate(() => "hasEnded" in window)).toBe(true);
   await Promise.all([page.waitForEvent("load"), page.evaluate(() => void setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))))]);
   await expectPhotos(page, 3);
-  await expect(page.getByRole("radio", { name: "Mosaic" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
+
+  await page.locator("#new-collage").click();
+  await copyButton(page).click();
+  await expect.poll(() => areBytes().catch(() => "The page is loading")).toEqual([true, true]);
 });
 
 test("leaving asks while the originals are still being copied", async ({ page }) => {
