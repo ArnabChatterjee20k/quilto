@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import type { FaceBox } from "@quilto/engine";
 import { captionInk as ink } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
+import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 
 const colors = ["#d02020", "#20a040", "#2050d0", "#d0a020", "#8020c0", "#20b0b0"];
 let pageErrors: Error[];
@@ -325,6 +326,31 @@ test("on a phone a caption is written beside the fonts, because those on the col
   await expect(sample).toHaveText(/^Two weeks/); // The picked photo's own.
   expect((await sample.boundingBox())!.height).toBe(44);
   expect(await page.locator("aside").evaluate((aside) => aside.scrollWidth - aside.clientWidth)).toBe(0);
+});
+
+test.describe("above a phone's keyboard", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("captions are written one after the other, and the keyboard stays open", async ({ page }) => {
+    const [field, next] = [page.locator("#caption-words"), page.locator("#next-caption")];
+    await pickFirst(page);
+    await page.locator("#photo-toolbar").getByRole("button", { name: "Caption", exact: true }).tap();
+    await openKeyboard(page, 300);
+    for (const [i, name] of ["Mia", "Tom", "Ann", "Ben", "Zoe"].entries()) {
+      await page.keyboard.type(name);
+      await pressWithFinger(page, next);
+      await expect(page.locator("#status")).toContainText(`Photo ${i + 2} of 6`);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue("");
+      await expect(page.locator("body")).toHaveAttribute("data-keyboard");
+    }
+    await page.keyboard.type("Leo");
+    await expect(next).toHaveText("Done");
+    await pressWithFinger(page, next);
+    await expect(page.locator("#collage")).toBeFocused();
+    await expect(page.locator("body")).not.toHaveAttribute("data-keyboard");
+    await expect(field).toHaveValue("Leo");
+  });
 });
 
 test("the photo gives way to the first letter of a caption under it, and takes the room back without one", async ({ page }) => {

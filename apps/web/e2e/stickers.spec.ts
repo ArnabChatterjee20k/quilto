@@ -5,6 +5,7 @@ import { captionInk } from "./caption-ink.ts";
 import { generatePhotos } from "./generated-photos.ts";
 import { drag, edge, nextFrame, ring, swipe } from "./picked-frame.ts";
 import { removeAllPhotos } from "./removing-photos.ts";
+import { openKeyboard, pressWithFinger } from "./phone-keyboard.ts";
 
 const RED = [238, 90, 99];
 let pageErrors: Error[];
@@ -475,14 +476,11 @@ test.describe("on a phone", () => {
     const start = await ring(page);
     await page.touchscreen.tap(start.x, start.y);
     await expect(page.locator("#sticker-words")).toBeFocused();
-    await page.evaluate(() => {
-      Object.defineProperty(visualViewport!, "height", { value: innerHeight - 300, configurable: true });
-      visualViewport!.dispatchEvent(new Event("resize"));
-    });
+    await openKeyboard(page, 300);
     await expect(page.locator("#stop-writing")).toBeInViewport({ ratio: 1 });
     await expect(page.locator("#sticker-drawings")).toBeHidden();
     await page.keyboard.type("Best day");
-    await page.locator("#stop-writing").tap();
+    await pressWithFinger(page, page.locator("#stop-writing"));
     await expect(page.locator("#stop-writing")).toBeHidden();
     await expect(page.locator("#sticker-words")).toHaveValue("Best day");
     await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Add words");
