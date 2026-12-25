@@ -414,8 +414,7 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
   });
 
   it("shows the first step soon, also before any size was found", () => {
-    // Among 1,000 photos with several large ones, it takes several times as long.
-    for (const [count, layout] of [[24, layoutOf(3, 20)], [60, layoutOf(3, 20)], [1000, { kind: "feature", at: "center", size: 20 }]] as const) {
+    for (const [count, layout] of [[24, layoutOf(3, 20)], [60, layoutOf(3, 20)], [1000, layoutOf(3, 20)], [1000, { kind: "feature", at: "center", size: 20 }]] as const) {
       const inputs = Array.from({ length: 9 }, (_, i) => photos(count, 3 / 4, i + 101));
       expect(partOfAllowedTime(50, 9, (run) => place(inputs[run]!, canvases[1]!, layout)), `${count} photos`).toBeLessThan(1);
     }
@@ -467,6 +466,23 @@ describe("spread large photos", () => {
         for (const canvas of [canvases[i % 4]!, canvases[(i + 2) % 4]!])
           for (const size of [-100, 0, 100])
             expect(touchingPairs(place(photos(count, 3 / 4, count + large), canvas, layoutOf(large, size)), large), `${large} of ${count}, size ${size}, ${canvas.width}x${canvas.height}`).toBe(0);
+  });
+
+  it("hardly ever touch with three others for each, and mostly don't with two", () => {
+    // Sometimes every arrangement that keeps them apart cuts a photo by more than a third, or leaves a large one hardly larger than another.
+    for (const [others, most] of [[3, 0.05], [2, 0.36]] as const) {
+      let touching = 0, all = 0;
+      for (const canvas of [...canvases, { width: 2000, height: 3000 }])
+        for (const large of [2, 3, 4, 5])
+          for (const seed of [1, 2]) {
+            all++;
+            if (touchingPairs(place(photos(large * (others + 1), 4 / 3, seed * 7919 + large), canvas, layoutOf(large)), large) > 0) touching++;
+          }
+      expect(touching / all, `${others} others for each`).toBeLessThan(most);
+    }
+    // Only the corners of the large ones meet here.
+    const alike = Array.from({ length: 12 }, (_, i) => ({ id: String(i), width: 4000, height: 3000 }));
+    expect(touchingPairs(place(alike, { width: 2000, height: 3000 }, layoutOf(4)), 4)).toBe(0);
   });
 
   it("are all over the canvas", () => {

@@ -1,4 +1,5 @@
 import type { Photo } from "./collage.ts";
+import { MOST_NUDGED } from "./nudge-apart.ts";
 import { cellRatio, cut } from "./slices.ts";
 import type { Slice } from "./slices.ts";
 import { waysToCut } from "./uncropped-ways.ts";
@@ -19,12 +20,24 @@ const TOUCHING = 4;
 const SQUEEZING = 0.05;
 const CROPPING = 12;
 /** How many ways are kept to go on with. */
-const MOST_FIELDS = 14;
-const MOST_ROWS = 25;
-const MOST_WHOLES = 30;
-/** How many arrangements are given back, and how many of them with the same number of fields in each row. */
-const MOST_ARRANGEMENTS = 16;
-const MOST_ALIKE = 3;
+interface Kept {
+  readonly fields: number;
+  readonly rows: number;
+  readonly wholes: number;
+  /** How many arrangements are given back, and how many of them with the same number of fields in each row. */
+  readonly arrangements: number;
+  readonly alike: number;
+}
+
+/** Nearly always enough with four or more others for each large photo. */
+const QUICK: Kept = { fields: 14, rows: 25, wholes: 30, arrangements: 16, alike: 3 };
+const THOROUGH: Kept = { fields: 24, rows: 60, wholes: 80, arrangements: 40, alike: 9 };
+
+export interface FewSearch {
+  /** Otherwise nothing is given where large photos touch by more than what can be nudged away. */
+  readonly mayTouch: boolean;
+  readonly isThorough: boolean;
+}
 
 /** From where to where a large photo is at an edge. */
 type Span = readonly [from: number, to: number];
@@ -73,7 +86,7 @@ const NOTHING = { large: Infinity, largest: 0, small: 0, cost: 0, length: 0, atB
  * over its height. In the arrangements for some `times`, a large photo should have that many times the area of another one. The
  * best ones come first.
  */
-export function spreadAmongFew(photos: readonly Photo[], count: number): (times: number, shape: number) => Slice[] {
+export function spreadAmongFew(photos: readonly Photo[], count: number): (times: number, shape: number, search: FewSearch) => Slice[] {
   const ratios = photos.map((photo) => cellRatio(photo, 0.5, 2.5));
   let next = count;
   const waysAround = ratios.slice(0, count).map((_, large) => {
@@ -81,21 +94,22 @@ export function spreadAmongFew(photos: readonly Photo[], count: number): (times:
     next += Math.floor((photos.length - count + large) / count);
     return fieldsOf(ratios, large, start, next);
   });
-  return (times, shape) => {
-    const rowsFor = (inRows: boolean) => rowsOf(waysAround.map((all) => fittestFields(inRows ? all.inRows : all.inColumns, times)), inRows);
-    return bestOf(rowsFor(true), rowsFor(false), count, shape);
+  return (times, shape, { mayTouch, isThorough }) => {
+    const kept = isThorough ? THOROUGH : QUICK;
+    const rowsFor = (inRows: boolean) => rowsOf(waysAround.map((all) => fittestFields(inRows ? all.inRows : all.inColumns, times, kept.fields)), inRows, mayTouch, kept);
+    return bestOf(rowsFor(true), rowsFor(false), count, shape, mayTouch, kept);
   };
 }
 
 /** The ways to put this many fields into a row, from the first one on. */
 type RowsOf = (first: number, size: number) => readonly Row[];
 
-function rowsOf(fields: readonly (readonly Field[])[], inRows: boolean): RowsOf {
+function rowsOf(fields: readonly (readonly Field[])[], inRows: boolean, mayTouch: boolean, kept: Kept): RowsOf {
   const found = new Map<string, readonly Row[]>();
   return (first, size) => {
     let rows = found.get(`${first} ${size}`);
     if (!rows) {
-      rows = fields.slice(first, first + size).reduce<Row[]>((rows, ways) => fittest(rows.flatMap((row) => ways.map((way) => beside(row, way))), MOST_ROWS), [{ ...NOTHING, atRight: undefined, atTop: [] }])
+      rows = fields.slice(first, first + size).reduce<Row[]>((rows, ways) => fittest(rows.flatMap((row) => ways.flatMap((way) => beside(row, way, mayTouch) ?? [])), kept.rows), [{ ...NOTHING, atRight: undefined, atTop: [] }])
         .map((row) => asWideAsAll(row, inRows));
       found.set(`${first} ${size}`, rows);
     }
@@ -103,7 +117,7 @@ function rowsOf(fields: readonly (readonly Field[])[], inRows: boolean): RowsOf 
   };
 }
 
-function bestOf(inRows: RowsOf, inColumns: RowsOf, count: number, shape: number): Slice[] {
+function bestOf(inRows: RowsOf, inColumns: RowsOf, count: number, shape: number, mayTouch: boolean, kept: Kept): Slice[] {
   const best: { readonly whole: Whole; readonly cost: number; readonly inRows: boolean }[] = [];
   for (const rowsFrom of [inRows, inColumns]) {
     const wanted = rowsFrom === inRows ? 1 / shape : shape;
@@ -116,13 +130,13 @@ function bestOf(inRows: RowsOf, inColumns: RowsOf, count: number, shape: number)
       for (const size of sizes) {
         const rows = rowsFrom(first, size);
         first += size;
-        wholes = fittest(wholes.flatMap((whole) => rows.map((row) => below(whole, row))), MOST_WHOLES);
+        wholes = fittest(wholes.flatMap((whole) => rows.flatMap((row) => below(whole, row, mayTouch) ?? [])), kept.wholes);
       }
       best.push(...wholes.map((whole) => ({ whole, cost: costOf(whole) + Math.log(whole.length / wanted) ** 2 * CROPPING, inRows: rowsFrom === inRows }))
-        .sort((one, other) => one.cost - other.cost).slice(0, MOST_ALIKE));
+        .sort((one, other) => one.cost - other.cost).slice(0, kept.alike));
     }
   }
-  return best.sort((one, other) => one.cost - other.cost).slice(0, MOST_ARRANGEMENTS).map(({ whole, inRows }) => joined(whole.slices(), !inRows));
+  return best.sort((one, other) => one.cost - other.cost).slice(0, kept.arrangements).map(({ whole, inRows }) => joined(whole.slices(), !inRows));
 }
 
 /** With what it costs that a large photo doesn't stand out, or that the large ones are not alike. */
@@ -146,16 +160,19 @@ function fittest<Kind extends Row | Whole>(all: readonly Kind[], most: number): 
   return chosen;
 }
 
-const overlaps = (one: Span | undefined, other: Span | undefined): boolean => one !== undefined && other !== undefined && Math.min(one[1], other[1]) - Math.max(one[0], other[0]) > 1e-6;
+/** Less than that is moved out of the way later. */
+const touch = (one: Span | undefined, other: Span | undefined): boolean => one !== undefined && other !== undefined && Math.min(one[1], other[1]) - Math.max(one[0], other[0]) > MOST_NUDGED * Math.min(one[1] - one[0], other[1] - other[0]);
 
 const moved = ([from, to]: Span, by: number): Span => [from + by, to + by];
 
-function beside(row: Row, field: Field): Row {
+function beside(row: Row, field: Field, mayTouch: boolean): Row | undefined {
   const { length } = row;
   const { atTop, atBottom, atRight } = field;
+  const isTouching = touch(row.atRight, field.atLeft);
+  if (isTouching && !mayTouch) return undefined;
   return {
     large: Math.min(row.large, field.large), largest: Math.max(row.largest, field.largest), small: Math.max(row.small, field.small),
-    cost: row.cost + field.cost + (overlaps(row.atRight, field.atLeft) ? TOUCHING : 0),
+    cost: row.cost + field.cost + (isTouching ? TOUCHING : 0),
     length: length + field.width, atRight,
     atTop: atTop ? [...row.atTop, moved(atTop, length)] : row.atTop,
     atBottom: atBottom ? [...row.atBottom, moved(atBottom, length)] : row.atBottom,
@@ -174,9 +191,10 @@ function asWideAsAll(row: Row, inRows: boolean): Row {
   };
 }
 
-function below(whole: Whole, row: Row): Whole {
+function below(whole: Whole, row: Row, mayTouch: boolean): Whole | undefined {
   let touching = 0;
-  for (const above of whole.atBottom) for (const span of row.atTop) if (overlaps(above, span)) touching++;
+  for (const above of whole.atBottom) for (const span of row.atTop) if (touch(above, span)) touching++;
+  if (touching > 0 && !mayTouch) return undefined;
   return {
     large: Math.min(whole.large, row.large), largest: Math.max(whole.largest, row.largest), small: Math.max(whole.small, row.small),
     cost: whole.cost + row.cost + touching * TOUCHING, length: whole.length + row.length, atBottom: row.atBottom,
@@ -231,12 +249,12 @@ function fieldsOf(ratios: readonly number[], large: number, start: number, end: 
 }
 
 /** Those that cost least, and one of every width and with every kind of edge. */
-function fittestFields(all: readonly AnyField[], times: number): Field[] {
+function fittestFields(all: readonly AnyField[], times: number, most: number): Field[] {
   const seen = new Set<string>();
   return all.map((field): Field => ({ ...field, cost: Math.log(field.times / times) ** 2 * 0.5 + field.cost })).sort((one, other) => costOf(one) - costOf(other)).filter(({ width, atLeft, atRight, atTop, atBottom }) => {
     const kind = [Math.round(Math.log(width) * 5), !atLeft, !atRight, !atTop, !atBottom].join();
     return !seen.has(kind) && seen.add(kind);
-  }).slice(0, MOST_FIELDS);
+  }).slice(0, most);
 }
 
 /** With the photos' own numbers. */
