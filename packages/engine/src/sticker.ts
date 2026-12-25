@@ -73,14 +73,6 @@ export function changeSticker(stickers: readonly CollageSticker[], stickerId: st
   return isSame(sticker, changed) ? stickers : stickers.with(index, changed);
 }
 
-/** Puts a sticker over or under all others. Gives the same list when it is there already. */
-export function moveSticker(stickers: readonly CollageSticker[], stickerId: string, to: "front" | "back"): readonly CollageSticker[] {
-  const sticker = stickers.find(({ id }) => id === stickerId);
-  if (!sticker || stickers.at(to === "front" ? -1 : 0) === sticker) return stickers;
-  const others = stickers.filter((other) => other !== sticker);
-  return to === "front" ? [...others, sticker] : [sticker, ...others];
-}
-
 /** Undefined when nothing can be read, or when the drawing has no room for words. */
 export function usableStickerWords(drawing: StickerDrawingId, words: StickerWords | undefined): StickerWords | undefined {
   const text = stickerDrawings[drawing].room && words ? usableCaption(words.text) : "";

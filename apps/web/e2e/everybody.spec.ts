@@ -171,10 +171,11 @@ test("a note says who is missing, leads there, and one undo step shows everybody
   await expect(note(page)).toContainText("3 photos don’t show everybody.");
 });
 
-test("where no place is better, the note says so, and Export leads to the photos too", async ({ page }) => {
+test("where no place is better, the note names a layout that shows everybody, and Export leads to the photos too", async ({ page }) => {
   await start(page, "Beehive");
-  await note(page).getByRole("button", { name: "Show everybody" }).click(FACE_WAIT);
-  await expect(note(page)).toContainText("3 photos don’t show everybody. Another layout or size can have a better place.");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT); // Every face is found.
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(note(page)).toContainText("3 photos don’t show everybody. The Rows layout shows everybody.");
   await expect(note(page).getByRole("button", { name: "Show everybody" })).toBeHidden();
   await expect(undo(page)).toHaveAttribute("title", "Undo: Preset");
 
@@ -192,6 +193,26 @@ test("where no place is better, the note says so, and Export leads to the photos
   await expect(page.getByRole("button", { name: "Save image" })).toBeVisible();
   await expect(page.locator("#faces-note")).toHaveText("");
   await expect(page.getByRole("button", { name: "See who is missing" })).toBeHidden();
+});
+
+test("one press takes the layout that shows everybody, and locked photos are named when they are in the way", async ({ page }) => {
+  await start(page, "Beehive");
+  await expect(note(page)).toContainText("3 photos", FACE_WAIT); // Every face is found.
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight"); // The first group.
+  await expect(page.locator("#status")).toContainText("Photo 2 of 12");
+  await page.locator("#photo-toolbar").getByRole("button", { name: "Lock" }).click();
+  await page.keyboard.press("Escape");
+  await note(page).getByRole("button", { name: "Show everybody" }).click();
+  await expect(note(page)).toContainText("3 photos don’t show everybody. 1 of them is locked. The Rows layout shows everybody.");
+  await note(page).getByRole("button", { name: "Use Rows" }).click();
+  await expect(undo(page)).toHaveAttribute("title", "Undo: Rows layout");
+  await expect(note(page)).toBeHidden();
+  await page.waitForTimeout(600); // The next look at the photos.
+  await expect(note(page)).toBeHidden();
+  await undo(page).click();
+  await expect(note(page)).toContainText("The Rows layout shows everybody.");
 });
 
 test("nothing moves when faces are found or a kept collage opens", async ({ page }) => {
@@ -220,7 +241,7 @@ test("Shuffle leaves nobody out who could be shown", async ({ page }) => {
     await page.waitForTimeout(900);
     if (await note(page).isHidden()) continue;
     await note(page).getByRole("button", { name: "Show everybody" }).click();
-    await expect(note(page)).toContainText("Another layout or size"); // Shuffle did already what is possible.
+    await expect(note(page)).toContainText(/shows everybody\.|Another layout or size/); // Shuffle did already what is possible.
     await expect(undo(page)).toHaveAttribute("title", "Undo: Shuffle");
   }
 });

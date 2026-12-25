@@ -2,7 +2,7 @@ import type { FaceBox } from "@quilto/engine";
 import { MOST_ORIGINAL_BYTES, packCollageFile, readCollageFile, UnusableFile } from "./collage-file.ts";
 import type { CollageInFile, FileProblem } from "./collage-file.ts";
 import type { CollageChoices } from "./collage-choices.ts";
-import { withoutPhotos } from "./collage-choices.ts";
+import { textsForName, withoutPhotos } from "./collage-choices.ts";
 import { isDate, KEPT_FORMAT, NEWEST_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
@@ -102,7 +102,7 @@ export interface OtherCollage {
   /** Zero when it isn't known. */
   readonly changedAt: number;
   readonly photoCount: number;
-  /** The words of its title, or else of its first text. */
+  /** The words of its title, or else of its largest text. */
   readonly words: string | undefined;
   /** Until its words change. */
   readonly isCopy: boolean;
@@ -594,7 +594,7 @@ async function contentsOf(id: string, listedPhotos: number): Promise<ListedConte
   };
 }
 
-const wordsOf = (texts: CollageChoices["texts"]) => (texts.find(({ titleAt }) => titleAt) ?? texts[0])?.words;
+const wordsOf = (texts: CollageChoices["texts"]) => textsForName(texts)[0]?.words;
 
 /** Leaves out what can't be read. */
 async function smallCopiesOf(id: string, photoIds: readonly string[]): Promise<Blob[]> {

@@ -125,7 +125,7 @@ function explainOnce(): void {
   element("kept-collages-hint").hidden = false;
 }
 
-/** It has no name of its own: its title or first text, or else the day it was last changed. */
+/** It has no name of its own: its title or largest text, or else the day it was last changed. */
 export function describe({ words, isCopy, photoCount, changedAt }: Pick<OtherCollage, "words" | "isCopy" | "photoCount" | "changedAt">, now: Date): { name: string; line: string } {
   const ownWords = words?.trim().replace(/\s+/g, " ");
   const photos = photoCount === 1 ? "1 photo" : `${numbers.format(photoCount)} photos`;
