@@ -728,7 +728,7 @@ button.kept-collage:hover {
 #stage {
   position: relative;
   container-type: size;
-  overflow: hidden;
+  overflow: clip; /* With "hidden" it could still be scrolled, by the pixel that #status adds. */
 }
 
 #collage {
