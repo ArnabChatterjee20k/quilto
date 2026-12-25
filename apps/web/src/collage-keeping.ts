@@ -4,7 +4,7 @@ import { withHiddenTiles } from "./kept-collage.ts";
 import type { KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import type { KeepingNews, KeepingRequest, KeepingState, OpenedCollage, OpenedPicture, OtherCollage } from "./keeping-worker.ts";
 
-/** How long nothing must change before the choices are written. */
+/** How long nothing must change before the choices are written, except for the first change after such a time. */
 const SETTLED_MS = 500;
 /** How long the browser's database may take to answer, and after that every step of reading. Then the page starts without it. */
 const ANSWER_MS = 6000;
@@ -79,6 +79,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   let written: CollageChoices | undefined;
   let opened: CollageChoices | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastChangeAt = -Infinity;
   let hasAskedToStay = false;
   let onStartedAnew: ((otherCount: number) => void) | undefined;
   let onKept = () => {};
@@ -88,7 +89,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
 
   function show(news: KeepingState): void {
     state = news;
-    if (state.kind === "kept") noteOpen();
+    if (state.kind === "kept" && document.visibilityState === "visible") noteOpen(); // Not while it only finishes in the background.
     onState(news);
   }
 
@@ -101,11 +102,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
   }
 
   // The first can still be a tab in the background, the second is the last sign of life.
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && write());
-  addEventListener("pagehide", () => {
+  document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? write() : noteOpen()));
+  // A tab that is closed doesn't always get `pagehide`, so the last one is known before.
+  addEventListener("focus", () => noteOpen());
+  addEventListener("pagehide", ({ persisted }) => {
     write();
     noteOpen();
-    ask({ task: "finish" });
+    ask({ task: "finish", mayComeBack: persisted });
   });
 
   async function waitUntilKept(isMoreComing: () => boolean): Promise<void> {
@@ -189,10 +192,13 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
         if (!unwritten || isDragging) return;
       } else unwritten = choices;
       clearTimeout(timer);
+      const wasQuiet = performance.now() - lastChangeAt > SETTLED_MS;
+      lastChangeAt = isDragging ? -Infinity : performance.now(); // Where it was dropped is written at once.
       if (isDragging) return;
       // Photos come and go in one step.
       if (choices.photoIds !== written?.photoIds) write();
-      else timer = setTimeout(write, SETTLED_MS);
+      // Firefox and WebKit can end the worker on a reload before it gets what is sent to it then.
+      else timer = setTimeout(write, wasQuiet ? 0 : SETTLED_MS);
     },
     noteImported() {
       // What was opened was kept with its shapes, and what is still unwritten comes soon.
