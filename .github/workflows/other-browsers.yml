@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [webkit]
-        part: [1/2, 2/2]
+        part: [1/4, 2/4, 3/4, 4/4]
     # Firefox has no WebGL 2 on GitHub's Linux machines, and Playwright's WebKit is closest to Safari on a Mac.
     runs-on: macos-latest
     timeout-minutes: 45

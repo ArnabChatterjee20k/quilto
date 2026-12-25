@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-for (let round = 0; round < 80; round++)
+for (let round = 0; round < 40; round++)
   test(`a change and a reload at once ${round}`, async ({ page }) => {
-    test.setTimeout(150_000);
+    test.setTimeout(240_000);
     page.on("console", (message) => message.type() !== "log" && console.log(`CONSOLE ${round}: ${message.text()}`));
     page.on("requestfailed", (request) => console.log(`FAILED ${round}: ${request.url()} ${request.failure()?.errorText}`));
     await page.addInitScript(() => {
@@ -52,9 +52,15 @@ for (let round = 0; round < 80; round++)
     await page.goto("/");
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 700, color }))));
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-    if (round % 2) await page.getByRole("radio", { name: "Mosaic" }).click(); // The others without a change.
-    await page.reload();
-    if (await photosBack(5000)) return void console.log(`FINE ${round}: ${await page.evaluate(() => (window as any).heard.slice(0, 7).join(" | "))}`);
+    let reloads = 0;
+    for (; reloads < 40; reloads++) {
+      const next = ["Mosaic", "Grid", "Rows"][reloads % 3]!;
+      await page.getByRole("radio", { name: next, exact: true }).click();
+      await page.reload();
+      if (!(await photosBack(5000))) break;
+    }
+    console.log(`RELOADS ${round}: ${reloads} in order`);
+    if (reloads === 40) return;
     await look("after 5 s");
     say(`the page itself opens the storage: ${await page.evaluate(() => (window as any).openHere())}`);
     say(`back after up to 15 s more: ${await photosBack(15_000)}`);
