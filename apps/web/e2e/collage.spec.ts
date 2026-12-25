@@ -1228,8 +1228,8 @@ test("originals decoded for sharper copies are closed, and so are the copies", a
   await choose(page, await solidPhotos(page, [[1200, 1200]]));
   await importFinished(page, "1 photo");
   await expect.poll(() => sharperCopyCount(page)).toBe(1);
-  // Opened: the original twice and the thumbnail. The copy comes from a canvas and is only counted when it closes.
-  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 3, closed: 4, openBackgrounds: 0 });
+  // The original twice, the thumbnail and the copy.
+  await expect.poll(() => pictures(page)).toMatchObject({ decoding: 0, opened: 4, closed: 4, openBackgrounds: 0 });
 });
 
 test("photos added during an import go after the earlier ones", async ({ page }) => {
