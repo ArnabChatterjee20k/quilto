@@ -918,9 +918,31 @@ async function lookCases(): Promise<[string, SimplePicture, number, boolean][]> 
   cases.push(["glass in a print with shadow", { ...turnedGlass, collage: { ...turnedGlass.collage, photoStyle: { shadow: SHADOW, frame: { kind: "print", width: 9 } } } }, 2, true]);
   cases.push(["freeform turned looks", { ...(await freeformPicture({ background: backgrounds.mesh!, adjustments: photoLooks[2]!.adjustments })), adjustments: ownAdjustments }, 1.37, true]);
   cases.push(["mixed rows", await pictureOf(), 1.37, true]);
-  return cases;
+  const wanted = ["borders-60 at 0.5", "borders-60 at 1", "borders-400 at 1", "freeform a print at 2", "rows a print at 2", "rows a shadow at 2", "freeform a shadow and paper at 1", "wires gap 0 corners 0 at 1", "glass corners 0 at 1", "glass in a print with shadow at 2", "glass quarter turned at 1", "freeform turned looks at 1.37", "mixed rows at 1.37"];
+  return cases.filter(([name, , scale]) => wanted.includes(`${name} at ${scale}`)).map(([name, picture, scale]) => [name, picture, scale, true]);
+}
+/** The largest difference of the average of blocks of 8 by 8 pixels, and how many are more than 10 apart. */
+function blocks(a: Uint8ClampedArray, b: Uint8ClampedArray, width: number): string {
+  const side = 8, across = Math.floor(width / side), down = Math.floor(a.length / 4 / width / side); let [most, at, over, over20] = [0, "", 0, 0];
+  for (let row = 0; row < down; row++) for (let column = 0; column < across; column++) {
+    const sums = [0, 0, 0, 0];
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) for (let c = 0; c < 4; c++) { const i = ((row * side + y) * width + column * side + x) * 4 + c; sums[c]! += a[i]! - b[i]!; }
+    const off = Math.max(...sums.map((sum) => Math.abs(sum / side / side)));
+    if (off > 10) over++; if (off > 20) over20++;
+    if (off > most) [most, at] = [off, `${column * side},${row * side}`];
+  }
+  return `blocks: ${over} of ${across * down} over 10, ${over20} over 20, most ${most.toFixed(1)} at ${at}`;
 }
 const once = globalThis as { drawOnce?: boolean; atop?: boolean };
+const small = async (pixels: Uint8ClampedArray, width: number, from?: readonly [number, number]) => {
+  const height = pixels.length / 4 / width; const whole = new OffscreenCanvas(width, height);
+  whole.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width), 0, 0);
+  const canvas = from ? new OffscreenCanvas(64, 64) : new OffscreenCanvas(800, Math.round((800 * height) / width)); const c = canvas.getContext("2d")!; c.fillStyle = "#fff"; c.fillRect(0, 0, canvas.width, canvas.height);
+  if (from) c.drawImage(whole, -Math.max(0, Math.min(width - 64, from[0] - 32)), -Math.max(0, Math.min(height - 64, from[1] - 32)));
+  else { c.imageSmoothingQuality = "medium"; c.drawImage(await createImageBitmap(whole), 0, 0, canvas.width, canvas.height); }
+  let text = ""; for (const byte of new Uint8Array(await (await canvas.convertToBlob(from ? {} : { type: "image/jpeg", quality: 0.8 })).arrayBuffer())) text += String.fromCharCode(byte);
+  return btoa(text);
+};
 const toPng = async (pixels: Uint8ClampedArray, width: number) => {
   const canvas = new OffscreenCanvas(width, pixels.length / 4 / width);
   canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width), 0, 0);
@@ -939,8 +961,11 @@ Object.assign(window, {
     once.drawOnce = true; const single = await drawn(picture, scale); once.drawOnce = false;
     once.atop = true; const atop = await drawn(picture, scale); once.atop = false;
     const shown = await preview(picture, scale);
-    const pictures: Record<string, string> = isKept ? { main: await toPng(main, width), now: await toPng(now, width), atop: await toPng(atop, width), screen: await toPng(shown, width) } : {};
-    return { name: `${name} at ${scale}`, lines: [`bytes the same as on main: ${main.every((value, i) => value === now[i])}`, say("main and now", main, now), say("now twice", now, again), say("atop and now", atop, now), say("atop and main", atop, main), say("atop and screen", atop, shown), say("drawn once and twice", single, now), say("main and screen", main, shown), say("now and screen", now, shown)], pictures };
+const pictures: Record<string, string> = {}; void isKept; void toPng;
+    const place = (at: number): [number, number] => [at % width, Math.floor(at / width)];
+    const [worst, changed] = [place(compare(premultiplied(now), premultiplied(shown), 0).at), place(compare(premultiplied(main), premultiplied(now), 0).at)];
+    for (const [kind, pixels] of Object.entries({ screen: shown, main, now, atop })) { if (kind !== "atop") pictures[kind] = await small(pixels, width); pictures[`${kind}-worst`] = await small(pixels, width, worst); if (changed[0] >= 0) pictures[`${kind}-changed`] = await small(pixels, width, changed); }
+    return { name: `${name} at ${scale}`, lines: [`bytes the same as on main: ${main.every((value, i) => value === now[i])}`, say("main and now", main, now), say("now twice", now, again), say("atop and now", atop, now), say("atop and main", atop, main), say("atop and screen", atop, shown), say("drawn once and twice", single, now), say("main and screen", main, shown), say("now and screen", now, shown), `now ${blocks(premultiplied(now), premultiplied(shown), width)}`, `main ${blocks(premultiplied(main), premultiplied(shown), width)}`], pictures };
   },
   times: async () => {
     const all = Array.from({ length: 100 }, (_, i) => i); const some = await photos; const lines: string[] = [];

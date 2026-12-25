@@ -26,13 +26,13 @@ try {
   await page.waitForFunction(() => "compareSaved" in window);
   const { mkdirSync, writeFileSync } = await import("node:fs");
   const folder = `${import.meta.dirname}/../../test-results/look`; mkdirSync(folder, { recursive: true });
+  if (process.argv[2] !== "no times") for (const line of await page.evaluate(() => (window as never as { times(): Promise<string[]> }).times())) console.log(`time ${line}`);
   const count = await page.evaluate(() => (window as never as { lookCount(): Promise<number> }).lookCount());
   for (let i = 0; i < count; i++) {
     const { name, lines, pictures } = await page.evaluate((index) => (window as never as { look(index: number): Promise<{ name: string; lines: string[]; pictures: Record<string, string> }> }).look(index), i);
     console.log(`== ${name}`); for (const line of lines) console.log(`   ${line}`);
-    for (const [kind, base64] of Object.entries(pictures)) writeFileSync(`${folder}/${name.replaceAll(" ", "-")}--${kind}.png`, Buffer.from(base64, "base64"));
+    for (const [kind, base64] of Object.entries(pictures)) { writeFileSync(`${folder}/${name.replaceAll(" ", "-")}--${kind}.png`, Buffer.from(base64, "base64")); if (process.env.CI) base64.match(/.{1,8000}/g)!.forEach((part, n) => console.log(`IMG ${name.replaceAll(" ", "-")}--${kind} ${n} ${part}`)); }
   }
-  if (process.argv[2] !== "no times") for (const line of await page.evaluate(() => (window as never as { times(): Promise<string[]> }).times())) console.log(`time ${line}`);
   console.log("page errors", errors.join("; "));
 } finally {
   await ownWindow?.close();
