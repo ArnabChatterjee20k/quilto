@@ -74,6 +74,8 @@ export interface CollageKeeping {
   addFaces(id: string, faces: readonly FaceBox[]): void;
   /** The person added a photo again whose original was missing. */
   addOriginal(id: string, file: File): void;
+  /** All photos of the collage whose files don't answer. They count as kept meanwhile. */
+  noteSilent(ids: readonly string[]): void;
   /** Asks for thumbnails from the small copies. Returns false when that can't be answered. */
   askForThumbnails(ids: readonly string[]): boolean;
   /** Asks for the other kept collages. The answer goes to `onOthers`. */
@@ -470,6 +472,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
     },
     addFaces: (id, faces) => ask({ task: "keep faces", id, faces }),
     addOriginal: (id, file) => ask({ task: "keep original", id, file }),
+    noteSilent: (ids) => ask({ task: "note silent", ids }),
     askForThumbnails(ids) {
       ask({ task: "send thumbnails", ids });
       return !hasGivenUp;

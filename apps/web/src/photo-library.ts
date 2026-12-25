@@ -7,9 +7,10 @@ import { isStandIn, likenessOf, pairedBySecond, standInFor, undated } from "./mi
 import type { FileTraits } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
+import { createFileChecks } from "./silent-files.ts";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import type { PhotoDecoder } from "./photo-decoder.ts";
-import type { DecodedPhoto } from "./photo-worker.ts";
+import type { DecodedPhoto, PhotoRequest } from "./photo-worker.ts";
 import type { ShapeRequest, ShapeResult } from "./shape-worker.ts";
 
 /** Main-thread time spent copying new thumbnails to the GPU in one frame, so input stays quick. */
@@ -24,6 +25,8 @@ const MOST_SPARE_THUMBNAILS = 1000;
 const HANDOVER_BUDGET_MS = 8;
 /** Waiting for each answer would cost a round trip through the busy page for every file. */
 const FILES_UNDERWAY = 64;
+/** Once no shape came for so long, the layout uses the ones that are known. Some files may never answer. */
+const SHAPES_QUIET_MS = 1000;
 
 export interface FinishedImport {
   /** Without those of an earlier visit, which can have opened with them. */
@@ -32,6 +35,8 @@ export interface FinishedImport {
   readonly unreadableIds: readonly string[];
   /** Those of an earlier visit. They were fine then, so they stay in the collage, and the next visit tries again. */
   readonly keptIds: readonly string[];
+  /** Photos whose files don't answer. They stay in the collage, are hidden like unreadable ones, and are added once they do. */
+  readonly silentIds: readonly string[];
 }
 
 /** Every photo the person added, also while removed from the collage, until undo can no longer reach it. */
@@ -59,6 +64,8 @@ export interface PhotoLibrary {
    */
   complete(files: readonly File[], photoIds: readonly string[]): { readonly completedIds: readonly string[]; readonly others: readonly File[] };
   has(photoId: string): boolean;
+  /** Photos in the collage, or on their way to it, whose files don't answer. In collage order. */
+  readonly silentIds: readonly string[];
   /** Empty when the original of a photo from an earlier visit is gone. */
   fileOf(photoId: string): File;
   /** A very small copy and the original's size, once the photo is decoded. Undefined for a dropped photo too. */
@@ -112,11 +119,13 @@ interface LibraryPhoto {
 
 /**
  * `onShapes` runs when photos on their way turn out to have another shape than the guess, `onFaces` after looking for faces, also when there are none, and `onSearched` when no photo is left to look at. While the page `isInUse`, no new photo is looked at.
+ * `onAnswered` runs when silent files can be read or not after all. Then `show` loads their photos.
  * `askForThumbnails` has them made from the small copies that are kept, and answers with `takeThumbnail`. False when there are none.
  */
 export function createPhotoLibrary(
   renderer: Renderer, decoder: PhotoDecoder, onArrival: () => void, onShapes: () => void, onFaces: (photoId: string, faces: readonly FaceBox[]) => void,
   onSearched: () => void, isInUse: () => boolean, askForThumbnails: (photoIds: readonly string[]) => boolean = () => false,
+  onAnswered: () => void = () => {},
 ): PhotoLibrary {
   const library = new Map<string, LibraryPhoto>();
   const withThumbnail = new Set<string>();
@@ -138,6 +147,11 @@ export function createPhotoLibrary(
   /** The last answer of `photosOf`. */
   let listed: { photoIds: readonly string[]; photos: readonly Photo[] } | undefined;
   let everAdded = 0;
+  /** Of photos, not only of those in the collage. */
+  const silent = new Set<string>();
+  /** A silent file would hold up its worker, and one of the browser's few places for reading, for good. So only those that answered are read. */
+  const checks = createFileChecks(noteAnswers);
+  let isNotingAnswers = false;
 
   function receive(decoded: DecodedPhoto): void {
     toDecodeAgain.delete(decoded.photoId);
@@ -149,7 +163,37 @@ export function createPhotoLibrary(
   function decode(imported: Iterable<string>): void {
     const arrived = new Set(arrivals.map(({ photoId }) => photoId));
     const next = [...imported].filter((id) => !arrived.has(id) && !broughtBack.has(id));
-    decoder.makeThumbnails([...next, ...toDecodeAgain].map((photoId) => ({ photoId, file: library.get(photoId)!.file })), receive);
+    const answered: PhotoRequest[] = [];
+    for (const photoId of [...next, ...toDecodeAgain]) {
+      const { file } = library.get(photoId)!;
+      const answer = checks.check(file);
+      if (answer === "silent") noteSilent(photoId);
+      else if (answer !== undefined) answered.push({ photoId, file });
+    }
+    decoder.makeThumbnails(answered, receive);
+  }
+
+  function noteSilent(photoId: string): void {
+    if (loading.has(photoId)) silent.add(photoId);
+    receive({ photoId, bitmap: null });
+  }
+
+  /** Several can come at once. */
+  function noteAnswers(): void {
+    if (isNotingAnswers) return;
+    isNotingAnswers = true;
+    setTimeout(() => {
+      isNotingAnswers = false;
+      const back = [...silent].filter((id) => typeof checks.check(library.get(id)!.file) === "boolean");
+      for (const id of back) {
+        silent.delete(id);
+        library.get(id)!.unreadable = false;
+      }
+      if (back.length > 0) listed = undefined;
+      askForShapes();
+      decode(loading);
+      if (back.length > 0) onAnswered();
+    });
   }
 
   function bringBack(photoIds: readonly string[]): void {
@@ -238,7 +282,10 @@ export function createPhotoLibrary(
 
   /** Photos whose shape is still to be read. The layout changes once, when all are. */
   const shapeless: ShapeRequest[] = [];
+  /** Those of them whose files haven't answered yet, by photo id. */
+  const unanswered = new Map<string, File>();
   let filesUnderway = 0;
+  let shapesTimer: ReturnType<typeof setTimeout> | undefined;
   const shapeWorker = noteFailures(new Worker(new URL("./shape-worker.ts", import.meta.url), { type: "module" }));
   shapeWorker.onmessage = ({ data }: MessageEvent<readonly ShapeResult[]>) => {
     listed = undefined;
@@ -247,9 +294,21 @@ export function createPhotoLibrary(
       if (entry && !entry.isDecoded) entry.photo = { id: photoId, width, height };
     }
     filesUnderway--;
+    clearTimeout(shapesTimer);
     if (shapeless.length > 0) readNextShapes();
-    else if (filesUnderway === 0) onShapes();
+    else if (filesUnderway + unanswered.size === 0) return onShapes();
+    shapesTimer = setTimeout(onShapes, SHAPES_QUIET_MS);
   };
+
+  function askForShapes(): void {
+    for (const [photoId, file] of unanswered) {
+      const answer = checks.check(file);
+      if (answer === undefined) continue;
+      unanswered.delete(photoId);
+      if (answer !== "silent") shapeless.push({ photoId, file }); // Decoding tells it later.
+    }
+    readNextShapes();
+  }
 
   function readNextShapes(): void {
     const start = performance.now();
@@ -277,8 +336,8 @@ export function createPhotoLibrary(
       const added = files.map((file): ShapeRequest => ({ photoId: `photo-${everAdded++}`, file }));
       for (const { photoId: id, file } of added)
         library.set(id, { file, traits: undefined, photo: { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }, unreadable: false, isKept: false, isNamed: false, isDecoded: false, sample: undefined, faces: undefined });
-      shapeless.push(...added);
-      readNextShapes();
+      for (const { photoId, file } of added) unanswered.set(photoId, file);
+      askForShapes();
       return added.map(({ photoId }) => photoId);
     },
     countFrom: (number) => void (everAdded = Math.max(everAdded, number)),
@@ -289,9 +348,9 @@ export function createPhotoLibrary(
         if (small) broughtBack.add(id);
         library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
-        if (!isKnown && !isUnreadable) shapeless.push({ photoId: id, file });
+        if (!isKnown && !isUnreadable) unanswered.set(id, file);
       }
-      readNextShapes();
+      askForShapes();
     },
     complete(files, photoIds) {
       const isIncomplete = ({ file, unreadable }: LibraryPhoto) => isStandIn(file) || unreadable;
@@ -324,6 +383,7 @@ export function createPhotoLibrary(
           entry.file = file;
           entry.traits = undefined;
           entry.unreadable = entry.isNamed = false;
+          silent.delete(id);
           listed = undefined;
           if (!entry.faces) unsearched.set(id, file);
           completedIds.push(id);
@@ -351,7 +411,7 @@ export function createPhotoLibrary(
       const isNew = missing.filter((id) => !loading.has(id));
       // These failed in an import that was undone before it could name them, so this one does.
       const inImport = new Set(importIds);
-      importIds.push(...photoIds.filter((id) => library.get(id)!.unreadable && !library.get(id)!.isNamed && !inImport.has(id)));
+      importIds.push(...photoIds.filter((id) => library.get(id)!.unreadable && !library.get(id)!.isNamed && !silent.has(id) && !inImport.has(id)));
       if (inImport.size === 0 && isNew.length > 0) performance.mark("import-started");
       for (const id of isNew) {
         loading.add(id);
@@ -375,6 +435,8 @@ export function createPhotoLibrary(
         freeThumbnail(id);
         for (const waiting of [bringingBack, toDecodeAgain, withoutRoom]) waiting.delete(id);
         library.delete(id);
+        silent.delete(id);
+        unanswered.delete(id);
         unsearched.delete(id);
       }
       useFreedRoom(freed);
@@ -385,6 +447,9 @@ export function createPhotoLibrary(
       return listed.photos;
     },
     has: (photoId) => library.has(photoId),
+    get silentIds() {
+      return silent.size === 0 ? [] : [...shown].filter((id) => silent.has(id));
+    },
     fileOf: (photoId) => library.get(photoId)!.file,
     pictureOf(photoId) {
       const entry = library.get(photoId);
@@ -479,6 +544,7 @@ export function createPhotoLibrary(
         }
         if (result.bitmap === null) {
           entry.unreadable = true;
+          if (silent.has(result.photoId)) unsearched.delete(result.photoId); // Its original would hold up the others.
           continue;
         }
         if (withThumbnail.size === 0) performance.mark("first-thumbnail");
@@ -494,12 +560,13 @@ export function createPhotoLibrary(
       // Taking the last loading photos out of the collage completes an import too.
       if (importIds.length === 0 || loading.size > 0) return undefined;
       performance.mark("import-finished");
-      const failedIds = importIds.filter((id) => library.get(id)!.unreadable);
+      const failedIds = importIds.filter((id) => library.get(id)!.unreadable && !silent.has(id));
+      const silentIds = importIds.filter((id) => silent.has(id));
       const openedIds = importIds.filter((id) => !library.get(id)!.unreadable && !library.get(id)!.isKept);
       importIds = [];
       const keptIds = failedIds.filter((id) => library.get(id)!.isKept);
       for (const id of keptIds) library.get(id)!.isNamed = true;
-      return { openedIds, unreadableIds: failedIds.filter((id) => !library.get(id)!.isKept), keptIds };
+      return { openedIds, unreadableIds: failedIds.filter((id) => !library.get(id)!.isKept), keptIds, silentIds };
     },
   };
 }

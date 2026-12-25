@@ -33,6 +33,8 @@ export type KeepingRequest =
   /** The person added a photo again whose original was missing. */
   | { readonly task: "keep original"; readonly id: string; readonly file: File }
   /** Answered with their `thumbnails`. */
+  /** Photos whose files don't answer, so nothing of them can be kept yet. */
+  | { readonly task: "note silent"; readonly ids: readonly string[] }
   | { readonly task: "send thumbnails"; readonly ids: readonly string[] }
   /** What the collage with the last choices looks like, small. The next choices remove it, so it never shows a photo that is gone. */
   | { readonly task: "keep collage picture"; readonly picture: Blob }
@@ -232,6 +234,8 @@ let writeFacesAt = 0;
 const onlyStored = new Set<string>();
 /** Originals that can't be read any more. */
 const lost = new Set<string>();
+/** The page waits for their files. */
+let silent: ReadonlySet<string> = new Set();
 /** For the originals that aren't stored yet. */
 const checks = createFileChecks(() => void work());
 /** Originals that could not be read back. They come last, so one of them doesn't hold up the others. */
@@ -319,6 +323,9 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       writeAgainAt = undefined;
       return void work();
     }
+    case "note silent":
+      silent = new Set(data.ids);
+      return void work();
     case "send thumbnails": return void sendThumbnails(data.ids);
     case "keep collage picture":
       waitingPicture = data.picture;
@@ -810,7 +817,7 @@ async function startAnew(): Promise<void> {
   collageId = crypto.randomUUID();
   copiedWords = inFileAt = undefined;
   numbersUsed = 0;
-  needed = new Set();
+  needed = silent = new Set();
   waitingChoices = latest = waitingPicture = undefined;
   isFailing = !database;
   writeAgainAt = undefined;
@@ -1137,7 +1144,7 @@ function deletePictures(stores: Stores, owner: string, ids: readonly string[]): 
   }
 }
 
-const hasNewPictures = () => [...needed].some((id) => !storedPictures.has(id) || (isExpected(id) && !storedOriginals.has(id) && !hasNoRoom));
+const hasNewPictures = () => [...needed].some((id) => (!storedPictures.has(id) && !silent.has(id)) || (isExpected(id) && !storedOriginals.has(id) && !hasNoRoom));
 const isWaitingToWrite = () => waitingChoices !== undefined || hasNewPictures();
 
 function tellState(): void {
