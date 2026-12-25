@@ -3,6 +3,7 @@ import type { Renderer } from "@quilto/renderer";
 import type { OpenedPicture } from "./keeping-worker.ts";
 import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart } from "./background-worker.ts";
 import { standInFor } from "./missing-originals.ts";
+import { noteFailures } from "./new-version.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
 import type { Swatch, SwatchDrawing, SwatchPicture } from "./swatch-drawing.ts";
@@ -76,7 +77,7 @@ export function createBackgroundPictures(
   /** Null when it can't be done. */
   function ask<Task extends BackgroundRequest["task"]>(request: Extract<BackgroundRequest, { task: Task }>): Promise<BackgroundAnswers[Task] | null> {
     if (!worker) {
-      worker = new Worker(new URL("./background-worker.ts", import.meta.url), { type: "module" });
+      worker = noteFailures(new Worker(new URL("./background-worker.ts", import.meta.url), { type: "module" }));
       worker.onmessage = ({ data: { id, answer } }: MessageEvent<{ id: number; answer: unknown }>) => {
         unanswered.get(id)?.(answer);
         unanswered.delete(id);
