@@ -73,6 +73,8 @@ export interface PhotoLibrary {
   /** Call it when the renderer lost all thumbnails. They come again beside everything else, those of the shown photos first. */
   bringBackThumbnails(): void;
   readonly isBringingBack: boolean;
+  /** Asks again for the thumbnails that `askForThumbnails` still owes, because who should send them began anew. */
+  askAgain(): void;
   /** Shown photos that stay grey because the graphics memory is full. */
   readonly withoutRoomCount: number;
   /** Looks for faces in this copy of the photo, or later when an import is going on. Not when that was done already. */
@@ -440,6 +442,10 @@ export function createPhotoLibrary(
     bringBackThumbnails() {
       const lost = new Set([...withThumbnail, ...withoutRoom, ...bringingBack]);
       bringBack([...[...shown].filter((id) => lost.has(id)), ...[...lost].filter((id) => !shown.has(id))]);
+    },
+    askAgain() {
+      const owed = [...broughtBack, ...[...bringingBack].filter((id) => !toDecodeAgain.has(id))];
+      if (owed.length > 0) askForThumbnails(owed);
     },
     get isBringingBack() {
       return bringingBack.size > 0;

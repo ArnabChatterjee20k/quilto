@@ -555,10 +555,13 @@ test("leaving asks from the moment photos are chosen until they are kept, also w
     const { get, set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
     let keeper: Worker | undefined;
     let held: (() => void)[] | undefined;
-    let [isSent, isDone] = [false, false];
+    let isDone = false;
     const letGo = () => {
       isDone = true;
-      setTimeout(held!.shift()!);
+      setTimeout(() => {
+        held!.shift()!();
+        look(); // At this very moment, because what the page sends next can make it ask again (#1026).
+      });
       setTimeout(() => {
         for (const tell of held!) tell();
         held = undefined;
@@ -566,37 +569,36 @@ test("leaving asks from the moment photos are chosen until they are kept, also w
     };
     Object.defineProperty(Worker.prototype, "onmessage", { get, set(this: Worker, take: (event: MessageEvent) => void) {
       set!.call(this, (event: MessageEvent) => {
-        if (this === keeper && event.data.state?.kind === "empty" && !held && !isDone) {
+        if (this === keeper && event.data.state?.kind === "empty" && !isDone && !held) {
           held = [() => take.call(this, event)];
-          if (isSent) letGo();
+          Object.assign(window, { isHeld: true });
         } else if (this === keeper && held) held.push(() => take.call(this, event));
         else take.call(this, event);
       });
     } });
     Worker.prototype.postMessage = function (this: Worker, message: { task?: string; choices?: { photoIds: readonly string[] } }, ...rest: never[]) {
       if (message.task === "open") keeper = this;
-      if (message.task === "keep choices" && message.choices!.photoIds.length > 0 && !isSent) {
-        isSent = true;
-        if (held) letGo();
-      }
+      if (message.task === "keep choices" && message.choices!.photoIds.length > 0 && held && !isDone) letGo();
       postMessage.call(this, message, ...rest);
     };
     const wasAsked: string[] = [];
     Object.assign(window, { wasAsked });
+    const look = () => {
+      const keeping = document.getElementById("keeping")!.textContent;
+      if (keeping === "Kept on this device") return false;
+      const asks = !dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      const seen = `${document.getElementById("photo-count")!.textContent!.trim()}, ${keeping || "nothing said"}: ${asks ? "asks" : "doesn't ask"}`;
+      if (wasAsked.at(-1) !== seen) wasAsked.push(seen);
+      return true;
+    };
     addEventListener("change", ({ target }) => {
       if ((target as Element).id !== "choose-photos") return;
-      const keeping = document.getElementById("keeping")!;
-      const look = () => {
-        if (keeping.textContent === "Kept on this device") return;
-        const asks = !dispatchEvent(new Event("beforeunload", { cancelable: true }));
-        const seen = `${document.getElementById("photo-count")!.textContent!.trim()}, ${keeping.textContent || "nothing said"}: ${asks ? "asks" : "doesn't ask"}`;
-        if (wasAsked.at(-1) !== seen) wasAsked.push(seen);
-        setTimeout(look);
-      };
-      setTimeout(look);
+      const lookAgain = () => void (look() && setTimeout(lookAgain));
+      setTimeout(lookAgain);
     });
   });
   await page.reload();
+  await page.waitForFunction(() => "isHeld" in window); // Or the photos can be there first, and then it never says so.
   await choose(page, await photos(page, 3));
   await kept(page);
   const wasAsked = await page.evaluate(() => (window as unknown as { wasAsked: string[] }).wasAsked);

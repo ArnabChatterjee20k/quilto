@@ -18,9 +18,10 @@ export type KeepingRequest =
    * empty one. A new tab has none: it opens `lastOpenId`, or without that the last changed one, but only when no other tab has a
    * collage. With `asksForRoom`, only the page can find out how much room there is. With `isWebKit`, the choices are kept as bytes. What is
    * `left` is stored before anything is opened, and answered with `leftAreDone`. With `inSecond`, all of it is about the second
-   * storage. With `hasSecond`, the first one takes in what is there, and answers with `takenIn`.
+   * storage. With `hasSecond`, the first one takes in what is there, and answers with `takenIn`. With `isBack`,
+   * Back brought the page with this collage again: Undo still needs the files of removed photos, and the page has all photos and thumbnails.
    */
-  | { readonly task: "open"; readonly inSecond: boolean; readonly hasSecond: boolean; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly left: readonly LeftChoices[]; readonly asksForRoom: boolean; readonly isWebKit: boolean }
+  | { readonly task: "open"; readonly inSecond: boolean; readonly hasSecond: boolean; readonly wantedId: string | undefined; readonly lastOpenId: string | undefined; readonly left: readonly LeftChoices[]; readonly asksForRoom: boolean; readonly isWebKit: boolean; readonly isBack: boolean }
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   /** Answered with `storedChoices` and the same number, unless newer ones come before that. */
@@ -140,6 +141,8 @@ export interface OpenedCollage {
   readonly collageId: string;
   /** Undefined when there is nothing to bring back. */
   readonly choices?: CollageChoices;
+  /** Also without choices, when nothing is left of its photos. Undefined when it isn't stored. */
+  readonly changedAt?: number;
   readonly places?: KeptPlaces | undefined;
   /** New photos and images count from here. */
   readonly numbersUsed?: number;
@@ -375,14 +378,14 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
 
 const noteProblem = (error: unknown) => console.warn("The kept collages can’t be changed:", error);
 
-async function open({ wantedId, lastOpenId, left, inSecond, hasSecond }: Extract<KeepingRequest, { task: "open" }>): Promise<void> {
+async function open({ wantedId, lastOpenId, left, inSecond, hasSecond, isBack }: Extract<KeepingRequest, { task: "open" }>): Promise<void> {
   let opened: OpenedCollage = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: false };
   try {
     database = await openDatabase(inSecond ? SECOND_STORAGE : FIRST_STORAGE);
     tell({ isReading: true });
     for (const each of left) await storeLeft(each, each.collageId === wantedId, inSecond || hasSecond).catch(noteProblem); // The next start tries again.
     try {
-      opened = await openCollage(wantedId, lastOpenId);
+      opened = await openCollage(wantedId, lastOpenId, isBack);
     } catch (error) {
       console.warn("The last collage can’t be opened:", error);
       await startAnew();
@@ -394,7 +397,7 @@ async function open({ wantedId, lastOpenId, left, inSecond, hasSecond }: Extract
     isFailing = true;
   }
   tell({ opened });
-  await sendThumbnails([...needed].filter((id) => known.get(id)?.picture.small)); // In the order of the collage.
+  if (!isBack) await sendThumbnails([...needed].filter((id) => known.get(id)?.picture.small)); // In the order of the collage.
   void removeDeleted().catch(noteProblem);
   void removeUnneededOfOthers().catch(noteProblem);
   void work();
@@ -546,7 +549,7 @@ async function notedCollages(): Promise<ReadonlyMap<string, "some" | "all">> {
   return taken;
 }
 
-async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined): Promise<OpenedCollage> {
+async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined, isBack: boolean): Promise<OpenedCollage> {
   if (wantedId === undefined) await untilClosedTabsAreGone(openIds, WAIT_FOR_LAST_MS);
   const openElsewhere = await openIds();
   // Undo went with the page. Before collages are read, or the browser would leave their files on the disk for longer.
@@ -607,9 +610,9 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   needed = pictureIdsOf(choices);
   const unneeded = [...storedPictures, ...storedOriginals].filter((id) => !needed.has(id));
   if ((await notedCollages()).has(collageId)) for (const id of unneeded) heldBack.add(id);
-  else await remove(unneeded, isNoted).catch(noteProblem); // The steps that could bring them back are gone.
+  else if (!isBack) await remove(unneeded, isNoted).catch(noteProblem); // The steps that could bring them back are gone.
 
-  const openedPictures = [...needed].filter((id) => usable.has(id)).map((id): OpenedPicture => {
+  const openedPictures = [...(isBack ? usable : needed)].filter((id) => usable.has(id)).map((id): OpenedPicture => {
     const picture = pictureOf.get(id);
     const stored = fileOf.get(id);
     const seen = picture ?? unreadable.get(id);
@@ -626,10 +629,10 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   });
   for (let i = 0; i < openedPictures.length; i += PICTURES_PER_MESSAGE) tell({ pictures: openedPictures.slice(i, i + PICTURES_PER_MESSAGE) });
   // So it is said only once.
-  if (missing.length > 0 || read.isRepaired) waitingChoices = latest;
+  if (!isBack && (missing.length > 0 || read.isRepaired)) waitingChoices = latest;
   const missingNames = missing.map((id) => nameOf.get(id) ?? "");
-  if (choices.photoIds.length === 0) return { ...found, numbersUsed, missing: missingNames, isRepaired: false };
-  return { ...found, numbersUsed, choices, places, missing: missingNames, isRepaired: read.isRepaired, inFile: inFileAt === undefined ? "nothing" : inFileAt === read.changedAt && waitingChoices === undefined ? "this" : "earlier" };
+  if (choices.photoIds.length === 0) return { ...found, numbersUsed, changedAt: read.changedAt, missing: missingNames, isRepaired: false };
+  return { ...found, numbersUsed, choices, changedAt: read.changedAt, places, missing: missingNames, isRepaired: read.isRepaired, inFile: inFileAt === undefined ? "nothing" : inFileAt === read.changedAt && waitingChoices === undefined ? "this" : "earlier" };
 }
 
 /** The last changed first. Without reading what is in them, because there can be many. */

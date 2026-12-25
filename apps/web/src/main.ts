@@ -180,6 +180,8 @@ let edgeFoundFor = "";
 /** Files that were chosen, but are not in the collage yet. Reading a large folder takes a while. */
 let choicesBeingRead = 0;
 let isLeaving = false;
+/** Leaving now would lose something, so the browser asks. */
+let wouldLose = false;
 /** Photos that are on their way, and the ones they will replace. Those stay until then, so a file that can't be read costs nothing. */
 const replacements = new Map<string, string>();
 /** Those that did. They count as replaced, not as added. */
@@ -281,6 +283,7 @@ const editing = createEditing(startingChoices, (before) => {
 function noteChange(): void {
   const { gesture, undoSteps, redoSteps } = editing.history;
   keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
+  askBeforeLosing();
 }
 
 function showChange(before: CollageChoices): void {
@@ -386,7 +389,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-})), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
+}, askBeforeLosing)), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
   get isImporting() {
     return library.isImporting || library.isBringingBack;
   },
@@ -893,7 +896,20 @@ async function bringBack(): Promise<void> {
       announce("Opening your collage…");
       hasSaidSo = true;
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
-  }, openLate);
+  }, openLate, {
+    get wouldLose() {
+      return wouldLose;
+    },
+    askAgain: library.askAgain,
+    picturesNow() {
+      const photos = [...reachablePhotoIds(editing.history), ...replacements.keys()].flatMap((id) => {
+        const picture = library.has(id) ? library.pictureOf(id) : undefined; // One that is still being opened comes by itself.
+        const faces = library.facesOf(id);
+        return picture && !isStandIn(library.fileOf(id)) ? [{ id, file: library.fileOf(id), ...picture, ...(faces && { faces }) }] : [];
+      });
+      return [...photos, ...backgroundPictures.imagesNow()];
+    },
+  });
   clearTimeout(timer);
   element("opening").hidden = true;
   if (!opened.choices) collageList.expect(opened.otherCount);
@@ -1878,7 +1894,7 @@ function askBeforeLosing(): void {
   noteWhatIsLost();
   const isAdding = choicesBeingRead > 0 || replacements.size > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && (keeping.isUnkept || backgroundPanel.isOpening)));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }
