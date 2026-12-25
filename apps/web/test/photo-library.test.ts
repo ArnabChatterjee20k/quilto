@@ -263,6 +263,22 @@ test("silent files hold up nothing, and their photos come once they answer", () 
   expect(onGpu.size).toBe(4);
 });
 
+test.each(["answers", "is added again"])("a photo is not lost when its silent file %s before the next frame", (how) => {
+  let isBack = false;
+  const same = new File([], "0.jpg", { lastModified: 1 });
+  answerOf = (file) => isBack || file === same || "silent";
+  const { library, decode } = withRenderer();
+  const ids = library.add([new File([], "0.jpg", { lastModified: 1 })]);
+  library.show(ids);
+  expect(library.silentIds).toEqual(ids);
+  if (how === "answers") {
+    isBack = true;
+    tellNews();
+  } else library.complete([same], ids);
+  library.show(ids);
+  expect(decode()).toEqual({ openedIds: ids, unreadableIds: [], keptIds: [], silentIds: [] });
+});
+
 test("a replacement whose file answers last is decoded first", () => {
   const answered = new Set<Blob>();
   answerOf = (file) => answered.has(file) || undefined;

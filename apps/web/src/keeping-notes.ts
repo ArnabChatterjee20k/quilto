@@ -102,20 +102,22 @@ export function createKeepingNotes(keepFocus: (change: () => void) => void): Kee
 
   function showOpened({ choices, missing, pictures, isRepaired, hasNewer, otherCount, hasFailed, isReload, isNewCopy, isStillOpening }: Parameters<KeepingNotes["showOpened"]>[0], cause: string): string {
     if (isStillOpening) return problem; // `showState` shows it.
-    const partly = pictures.filter(({ id, file, isUnreadable }) => !file && !isUnreadable && !id.startsWith("image-")).map(({ name }) => name);
+    const partly = pictures.filter(({ id, file, isUnreadable, isAbsent }) => !file && !isUnreadable && !isAbsent && !id.startsWith("image-")).map(({ name }) => name);
     const image = pictures.find(({ id, file }) => !file && id.startsWith("image-"));
     const sentences = choices && !isReload ? [`Your last collage is back. It stays on this device.${otherCount > 0 ? " “New” leads to the others." : ""}`] : [];
     if (choices && isNewCopy) sentences.push("This is the copy. The first one stays in “Your collages”.");
     const allIsWell = sentences.length;
     if (hasFailed) sentences.push(otherCount > 0 ? `${cause} It is still kept on this device.` : "The storage on this device doesn’t answer. So your last collage can’t be shown, and a new one won’t be here next time. Close Quilto and open it again to try once more.");
     if (missing.length > 0) sentences.push(`${photos(missing.length)} couldn’t be brought back.`);
+    const absent = pictures.filter(({ isAbsent }) => isAbsent).map(({ name }) => name);
+    if (absent.length > 0) sentences.push(`${photos(absent.length)} ${absent.length === 1 ? "is" : "are"} not here, because ${absent.length === 1 ? "it" : "they"} hadn’t arrived when the collage was saved. Add the same ${absent.length === 1 ? "file" : "files"} again, and ${absent.length === 1 ? "it takes its place" : "they take their places"}.`);
     if (partly.length > 0) sentences.push(partly.length === 1 ? "Of 1 photo only a small copy is here. Add the photo again to have it whole." : `Of ${photos(partly.length)} only small copies are here. Add the photos again to have them whole.`);
     if (image) sentences.push("The background image was not kept in full. Choose it again before you export.");
     if (isRepaired) sentences.push("Some settings couldn’t be read and are back to normal.");
     if (hasNewer) sentences.push("There is also a collage from a newer Quilto. Reload the page to update.");
     if (sentences.length === 0) return "";
     isAboutOpening = !hasFailed || otherCount > 0; // Otherwise it is also about the next collage.
-    say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...partly]);
+    say(sentences.join(" "), [...missing.filter((name) => name !== ""), ...absent, ...partly]);
     if (sentences.length === allIsWell) {
       isOnlyBack = true;
       goAfter(BACK_MESSAGE_S);

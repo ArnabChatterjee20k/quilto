@@ -126,6 +126,8 @@ let skippedNames: readonly string[] = [];
 let skippedIsAboutSilent = false;
 /** Ids of photos whose files don't answer, as they were told last. */
 let silentNoted = "";
+/** Silent ones when the message about them was dismissed. */
+let dismissedSilent: ReadonlySet<string> = new Set();
 const withoutRoom = element("without-room");
 /** From when the graphics came back until the thumbnails are. */
 let isBringingBack = false;
@@ -796,6 +798,7 @@ element("load-again").addEventListener("click", () => void leave(() => {
 element("dismiss-new-version").addEventListener("click", () => keepFocus(() => (element("new-version").hidden = true)));
 element("dismiss-skipped").addEventListener("click", () => keepFocus(() => {
   skipped.hidden = true;
+  dismissedSilent = new Set(library.silentIds);
 }));
 // A key that is held removes one thing, presses a button once and goes back one step. The focus can have moved on to something else by the next repeat.
 addEventListener("keydown", (event) => {
@@ -1713,14 +1716,15 @@ function takeBroughtBack(): void {
 }
 
 /** Real sizes and unreadable files change the layout once, here, instead of once per photo. */
-function finishImport({ openedIds, unreadableIds, keptIds, silentIds }: FinishedImport): void {
+function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): void {
   layoutChanged = true;
   // Real sizes and photos that leave can move its frame. Kept photos have their sizes already.
   if (!isComingBack || unreadableIds.length + keptIds.length > 0) picking.stopCropping();
   const openedCount = openedIds.filter((id) => editing.choices.photoIds.includes(id) && !replaced.has(id)).length;
   const news = isComingBack ? [] : openedCount > 0 ? [`Added ${photoCountText(openedCount)}`] : [];
   if (isComingBack && hasAnnouncedComingBack && keptIds.length === 0) news.push("All photos are open");
-  if (unreadableIds.length + silentIds.length > 0) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
+  // Adding others took the message away, and those before are still waited for.
+  if (unreadableIds.length > 0 || library.silentIds.some((id) => !dismissedSilent.has(id))) news.push(showSkipped(unreadableIds.map((id) => library.fileOf(id).name)));
   noteSilent();
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of unreadableIds) replacements.delete(id);
@@ -1933,7 +1937,7 @@ function noteSilent(): void {
   const ids = library.silentIds;
   if (ids.join() === silentNoted) return;
   silentNoted = ids.join();
-  keeping.noteSilent(ids);
+  keeping.noteSilent(new Map(ids.map((id) => [id, library.fileOf(id)])));
   if (skipped.hidden || !skippedIsAboutSilent) return;
   if (library.silentIds.length > 0 || skippedNames.length > 0) showSkipped(skippedNames);
   else keepFocus(() => (skipped.hidden = true));

@@ -181,6 +181,13 @@ export function createPhotoLibrary(
     receive({ photoId, bitmap: null });
   }
 
+  /** While no frames are drawn, nobody has taken yet that it was silent. */
+  function noLongerSilent(photoId: string): void {
+    silent.delete(photoId);
+    const told = arrivals.findIndex((arrival) => arrival.photoId === photoId && arrival.bitmap === null);
+    if (told >= 0) arrivals.splice(told, 1);
+  }
+
   /** Several can come at once. */
   function noteAnswers(): void {
     if (isNotingAnswers) return;
@@ -189,7 +196,7 @@ export function createPhotoLibrary(
       isNotingAnswers = false;
       const back = inAskingOrder(silent).filter((id) => typeof checks.check(library.get(id)!.file) === "boolean");
       for (const id of back) {
-        silent.delete(id);
+        noLongerSilent(id);
         library.get(id)!.unreadable = false;
       }
       if (back.length > 0) listed = undefined;
@@ -346,19 +353,19 @@ export function createPhotoLibrary(
     },
     countFrom: (number) => void (everAdded = Math.max(everAdded, number)),
     restore(photos) {
-      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, faces, isUnreadable = false } of photos) {
+      for (const { id, name, file = standInFor(name), fileSize: size = -1, fileDate: lastModified = 0, small, width, height, sample, faces, isUnreadable = false, isAbsent = false } of photos) {
         const isKnown = width !== undefined && height !== undefined;
         const photo = isKnown ? { id, width, height } : { id, width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE };
         if (small) broughtBack.add(id);
-        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable, isKept: true, isNamed: false, isDecoded: isKnown, sample, faces });
+        library.set(id, { file, traits: isStandIn(file) || (!isKnown && size >= 0) ? { name, size, lastModified } : undefined, photo, unreadable: isUnreadable || isAbsent, isKept: true, isNamed: isAbsent, isDecoded: isKnown, sample, faces });
         if (!faces && !isStandIn(file) && !isUnreadable) unsearched.set(id, file);
-        if (!isKnown && !isUnreadable) unanswered.set(id, file);
+        if (!isKnown && !isUnreadable && !isAbsent) unanswered.set(id, file);
       }
       askForShapes();
     },
     complete(files, photoIds) {
-      const isIncomplete = ({ file, unreadable }: LibraryPhoto) => isStandIn(file) || unreadable;
-      if (!photoIds.some((id) => isIncomplete(library.get(id)!))) return { completedIds: [], others: files };
+      const isIncomplete = (id: string) => isStandIn(library.get(id)!.file) || library.get(id)!.unreadable || silent.has(id);
+      if (!photoIds.some(isIncomplete)) return { completedIds: [], others: files };
       const waiting = new Map<string, string[]>();
       const names = new Set(photoIds.map((id) => library.get(id)!.file.name));
       for (const id of photoIds) {
@@ -383,11 +390,11 @@ export function createPhotoLibrary(
         const id = idOf.get(file);
         if (id === undefined) return true;
         const entry = library.get(id)!;
-        if (isIncomplete(entry)) {
+        if (isIncomplete(id)) {
           entry.file = file;
           entry.traits = undefined;
           entry.unreadable = entry.isNamed = false;
-          silent.delete(id);
+          if (silent.has(id)) noLongerSilent(id);
           listed = undefined;
           if (!entry.faces) unsearched.set(id, file);
           completedIds.push(id);

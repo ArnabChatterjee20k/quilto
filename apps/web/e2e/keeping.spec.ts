@@ -2184,7 +2184,7 @@ test("while the files of several photos don't answer, the others and new changes
   const download = page.waitForEvent("download", { timeout: 15_000 }); // The person waited for them already.
   await page.getByRole("button", { name: "Save as a file…" }).click();
   await download;
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because not all files have arrived yet, for example from a cloud.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 3 photos it has only a small copy, because not all files have arrived yet.");
   await page.locator("#saving-result summary").click();
   await expect(page.locator("#saving-result li")).toHaveCount(3);
 });
@@ -2214,9 +2214,44 @@ test("photos that can be read are kept in full behind more silent files than can
   const download = page.waitForEvent("download", { timeout: 40_000 });
   await page.getByRole("button", { name: "Save as a file…" }).click();
   await download;
-  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 110 photos it has only a small copy, because not all files have arrived yet, for example from a cloud.");
+  await expect(page.locator("#saving-result-text")).toHaveText("Your collage file is now in Downloads. Of 110 photos it has only a small copy, because not all files have arrived yet.");
   await page.locator("#saving-result summary").click();
   await expect(page.locator("#saving-result li", { hasText: "disk" })).toHaveCount(0);
+});
+
+test("photos that were silent only for a while are not lost while the tab is in the background", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => {
+    const { slice } = Blob.prototype;
+    const { requestAnimationFrame } = window;
+    const page = Object.assign(window, { isDriveBack: false, isHidden: false });
+    window.requestAnimationFrame = (draw) => requestAnimationFrame(function later(at) {
+      if (page.isHidden) requestAnimationFrame(later);
+      else draw(at);
+    });
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      if (!(this instanceof File) || !/^photo-[01]/.test(this.name) || page.isDriveBack) return part;
+      return Object.assign(part, { arrayBuffer: async () => {
+        while (!page.isDriveBack) await new Promise((resolve) => setTimeout(resolve, 50));
+        return slice.call(this, start, end).arrayBuffer();
+      } });
+    };
+  });
+  await page.route(/assets\/index-.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replaceAll(/\b3e4\b|\b30000\b/g, "8000") });
+  });
+  await page.reload();
+  await choose(page, await photos(page, 5));
+  await page.waitForFunction(() => document.querySelector("#import-count")!.textContent === "3 of 5" && Object.assign(window, { isHidden: true }), null, { polling: 50 });
+  await page.waitForTimeout(10_000); // Both are silent by now, and nothing was drawn since.
+  await page.evaluate(() => Object.assign(window, { isDriveBack: true }));
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => Object.assign(window, { isHidden: false }));
+  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 5 photos");
+  await expect(page.locator("#skipped")).toBeHidden();
 });
 
 test("photos whose files are silent from the start hold up nothing, are named, and come once the files answer", async ({ page }) => {
@@ -2246,14 +2281,24 @@ test("photos whose files are silent from the start hold up nothing, are named, a
   await expect(page.locator("#keeping")).toHaveText("Kept on this device");
   expect(await storedIds(page)).toEqual({ collages: 1, pictures: 2, originals: 2 });
 
+  await choose(page, await photos(page, 2, "later"));
+  await expect(page.locator("#status")).toContainText("Added 2 photos. 4 photos haven’t arrived yet");
+  await expectPhotos(page, 4);
+  await expect(page.locator("#skipped li")).toHaveCount(4);
+  await page.locator("#dismiss-skipped").click();
+  await choose(page, await photos(page, 1, "last"));
+  await expectPhotos(page, 5);
+  await expect(page.locator("#status")).toHaveText("Added 1 photo");
+  await expect(page.locator("#skipped")).toBeHidden();
+
   await page.getByRole("button", { name: "New collage" }).click();
   await expect(page.locator("#leave-text")).toHaveText("4 photos haven’t arrived yet, so they would be missing.");
   await page.getByRole("button", { name: "Stay" }).click();
   await page.evaluate(() => Object.assign(window, { isDriveBack: true }));
-  await expectPhotos(page, 6);
+  await expectPhotos(page, 9);
   await expect(page.locator("#skipped")).toBeHidden();
   await kept(page);
-  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 6, originals: 6 });
+  expect(await storedIds(page)).toEqual({ collages: 1, pictures: 9, originals: 9 });
 });
 
 test("a list with ids of another kind opens with the photos that are there", async ({ page }) => {

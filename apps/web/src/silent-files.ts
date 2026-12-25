@@ -10,18 +10,64 @@ const AT_ONCE = 6;
 const SLOW_MS = 1000;
 /**
  * The browser never gets back what an unanswered read occupies. All its tabs together have about 250 of these, and once they are
- * gone, storage doesn't answer either. So of the files behind so many silent ones, only single ones are asked.
+ * gone, storage doesn't answer either. So of the files behind so many silent ones, only single ones are asked. The page, which
+ * adds photos, and its worker, which keeps them, count together, but each has its own single ones: neither can use up all places.
  */
-const MANY_UNANSWERED = 100;
-const MOST_UNANSWERED = 120;
+const MANY_UNANSWERED = 80;
+const MOST_SINGLES = 20;
+const TELL_AFTER_MS = 100;
 
 /** All that are awaited here, whoever asked. A file is never asked again before it answers. */
 const unanswered = new Map<Blob, Promise<boolean>>();
 
+/** Those of them that were asked although many are silent. */
+const singles = new Set<Blob>();
+/** In the worker, those of the page, and the other way round. */
+let unansweredElsewhere = 0;
+let tellElsewhere: ((count: number) => void) | undefined;
+let toldCount = 0;
+let tellTimer: ReturnType<typeof setTimeout> | undefined;
+/** Told when there may be room again for the files that they hold up. */
+const holdingUp = new Set<() => void>();
+
+const areMany = () => unanswered.size + unansweredElsewhere >= MANY_UNANSWERED;
+
 function ask(file: Blob): Promise<boolean> {
-  const answer = unanswered.get(file) ?? canRead(file).finally(() => unanswered.delete(file));
+  const answer = unanswered.get(file) ?? canRead(file).finally(() => {
+    unanswered.delete(file);
+    singles.delete(file);
+    noteCount();
+    noteRoom();
+  });
   unanswered.set(file, answer);
+  noteCount();
   return answer;
+}
+
+/** Most files answer before anybody has to be told. */
+function noteCount(): void {
+  tellTimer ??= setTimeout(() => {
+    tellTimer = undefined;
+    if (unanswered.size === toldCount) return;
+    toldCount = unanswered.size;
+    tellElsewhere?.(toldCount);
+  }, TELL_AFTER_MS);
+}
+
+function noteRoom(): void {
+  const waiting = [...holdingUp];
+  holdingUp.clear();
+  for (const goOn of waiting) goOn();
+}
+
+/** Has the page and its worker count together. `tell` gives the other side this count, and what this returns takes that of the other side. */
+export function countTogether(tell: (count: number) => void): (count: number) => void {
+  tellElsewhere = tell;
+  return (count) => {
+    const hasRoom = count < unansweredElsewhere;
+    unansweredElsewhere = count;
+    if (hasRoom) noteRoom();
+  };
 }
 
 /** Finds out whether files can be read. One on a drive that isn't there any more may never answer. */
@@ -47,13 +93,11 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
   let isWorthAsking = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const longest = () => (silentCount >= FEW || areMany() ? SHORT_MS : LONGEST_MS);
-  const areMany = () => !areStored && unanswered.size >= MANY_UNANSWERED && [...asked.keys()].every((file) => singles.has(file));
-  /** Those that were asked although many are silent. */
-  const singles = new WeakSet<Blob>();
+  const longest = () => (silentCount >= FEW || isOnlySingles() ? SHORT_MS : LONGEST_MS);
+  const isOnlySingles = () => !areStored && areMany() && [...asked.keys()].every((file) => singles.has(file));
 
   function start(file: Blob): void {
-    if (areMany()) {
+    if (isOnlySingles() && !unanswered.has(file)) {
       singles.add(file);
       isWorthAsking = false;
     }
@@ -89,7 +133,7 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
 
   function canAsk(file: Blob): boolean {
     if (unanswered.has(file)) return true;
-    if (!areStored && unanswered.size >= MANY_UNANSWERED) return asked.size === 0 && isWorthAsking && unanswered.size < MOST_UNANSWERED;
+    if (!areStored && areMany()) return asked.size === 0 && isWorthAsking && singles.size < MOST_SINGLES;
     const now = Date.now();
     return [...asked.values()].filter((since) => now - since < SLOW_MS).length < AT_ONCE;
   }
@@ -98,7 +142,7 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
     isSilent: (file) => answers.get(file) === "silent",
     isHeldUp: (file) => seen.has(file) && !answers.has(file) && asked.size === 0 && !canAsk(file),
     get areManySilent() {
-      return areMany();
+      return isOnlySingles();
     },
     check(file) {
       if (answers.has(file) || asked.has(file)) return answers.get(file);
@@ -107,6 +151,7 @@ export function createFileChecks(onNews: () => void, { hurries = false, areStore
         isWorthAsking = true;
       }
       if (canAsk(file)) start(file);
+      else if (areMany()) holdingUp.add(onNews);
       return undefined;
     },
   };
