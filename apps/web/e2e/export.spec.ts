@@ -940,7 +940,7 @@ test.describe("on a touch screen", () => {
   test("once Redo has brought the collage back, a failed save has its usual message", async ({ page }) => {
     await withClock(page);
     test.slow();
-    const finish = await holdSaving(page, true);
+    const finish = await holdSaving(page, "unreadable");
     await choose(page, await generatePhotos(page, photos));
     await startExport(page, "PNG", "Quick share");
     const [saving, message] = [page.locator("#saving"), page.locator("#saving-result")];
@@ -970,7 +970,7 @@ test.describe("on a touch screen", () => {
   test("a failed save's message about an earlier collage goes by itself", async ({ page }) => {
     await withClock(page);
     test.slow();
-    const finish = await holdSaving(page, true);
+    const finish = await holdSaving(page, "unreadable");
     await choose(page, await generatePhotos(page, photos));
     await startExport(page, "PNG", "Quick share");
     await page.locator("#undo").click();
@@ -980,10 +980,15 @@ test.describe("on a touch screen", () => {
     await expect(page.locator("#saving-result")).toBeHidden();
   });
 
-  for (const [name, outcome] of [["ends", "The picture of the earlier collage is now in Downloads"], ["fails", "The earlier collage was not saved. To try again, bring it back with Undo or Redo."]] as const)
+  // The person still wants it, so a second try goes on like the first one, and only the last one has a message.
+  for (const [name, outcome, fails] of [
+    ["ends", "The picture of the earlier collage is now in Downloads", undefined],
+    ["fails", "The earlier collage was not saved. To try again, bring it back with Undo or Redo.", "unreadable"],
+    ["fails twice", "The earlier collage was not saved. To try again, bring it back with Undo or Redo.", "not decoded"],
+  ] as const)
     test(`after the photos are gone, a save that ${name} doesn't cover the start screen or stay with the next collage`, async ({ page }) => {
       test.slow();
-      const finish = await holdSaving(page, name === "fails");
+      const finish = await holdSaving(page, fails);
       await choose(page, await generatePhotos(page, photos));
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toBeVisible();
@@ -1005,6 +1010,13 @@ test.describe("on a touch screen", () => {
       await expectFreeButtons();
       finish();
       const message = page.locator("#saving-result");
+      if (fails === "not decoded") {
+        await expect(page.locator("#saving")).toContainText("Retrying the earlier collage.");
+        expect(await page.locator("#saving-text").evaluate((text) => text.scrollWidth <= text.clientWidth && text.getBoundingClientRect().bottom <= text.parentElement!.getBoundingClientRect().bottom)).toBe(true); // Not cut off.
+        await expectFreeButtons();
+        await expect(message).toBeHidden();
+        finish();
+      }
       await expect(message).toContainText(outcome);
       await expectFreeButtons();
       await page.getByRole("button", { name: "Dismiss" }).focus();
@@ -1015,7 +1027,7 @@ test.describe("on a touch screen", () => {
       await startExport(page, "PNG", "Quick share");
       await expect(page.locator("#saving")).toContainText("Saving your collage.");
       finish();
-      await expect(message).toContainText(name === "fails" ? "Nothing was saved." : "Your picture is now in Downloads");
+      await expect(message).toContainText(fails ? "Nothing was saved." : "Your picture is now in Downloads");
     });
 });
 
@@ -2028,8 +2040,12 @@ async function beforePictureWorker(page: Page, script: string): Promise<void> {
   });
 }
 
-/** Keeps each save from decoding photos until the returned function is called once for it, also when that is before its worker has started. */
-async function holdSaving(page: Page, fails = false): Promise<() => void> {
+/**
+ * Keeps each save from decoding photos until the returned function is called once for it, also when that is before its worker has started.
+ * With "unreadable", the photos' files are gone by then. With "not decoded" they are there, but the browser has no memory for them. Then there is a
+ * second try, which is held as well.
+ */
+async function holdSaving(page: Page, fails?: "unreadable" | "not decoded"): Promise<() => void> {
   const holds: { readonly untilGone: Promise<void>; readonly letGo: () => void }[] = [];
   const holdOf = (save: number) => (holds[save] ??= createHold());
   const createHold = () => {
@@ -2045,7 +2061,8 @@ async function holdSaving(page: Page, fails = false): Promise<() => void> {
   await beforePictureWorker(page, `{
     const go = fetch("/hold-this-save");
     const create = createImageBitmap;
-    globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new Error())" : "create(...args)"});
+    globalThis.createImageBitmap = async (...args) => (await go, ${fails ? "Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'))" : "create(...args)"});
+    ${fails === "unreadable" ? "Blob.prototype.arrayBuffer = async () => { await go; throw new DOMException('gone', 'NotReadableError'); };" : ""}
   }`);
   return () => holdOf(goes++).letGo();
 }
