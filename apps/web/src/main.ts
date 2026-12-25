@@ -280,6 +280,7 @@ const editing = createEditing(startingChoices, (before) => {
 function noteChange(): void {
   const { gesture, undoSteps, redoSteps } = editing.history;
   keeping.noteChange(editing.choices, gesture !== null && !isTyping(gesture.label), undoSteps.length + redoSteps.length > 0); // Typing can take minutes.
+  askBeforeLosing();
 }
 
 function showChange(before: CollageChoices): void {
@@ -385,7 +386,7 @@ const settings = createSettings(editing, freeform, otherCanvas, (joinDrags) => (
   },
   pictureOf: library.pictureOf,
   nameOf: (id) => library.fileOf(id).name,
-})), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
+}, askBeforeLosing)), (changesInDrags) => (photomosaicPanel = createPhotomosaicPanel(editing, renderer, {
   get isImporting() {
     return library.isImporting || library.isBringingBack;
   },
@@ -1864,7 +1865,7 @@ function askBeforeLosing(): void {
   noteWhatIsLost();
   const isAdding = choicesBeingRead > 0 || replacements.size > 0;
   // Without photos there is nothing to lose: the person wanted them gone.
-  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && keeping.isUnkept));
+  const wouldLose = !isLeaving && (exporting.isSaving || isAdding || (editing.choices.photoIds.length > 0 && (keeping.isUnkept || backgroundPanel.isOpening)));
   if (wouldLose) addEventListener("beforeunload", askBeforeLeaving);
   else removeEventListener("beforeunload", askBeforeLeaving);
 }

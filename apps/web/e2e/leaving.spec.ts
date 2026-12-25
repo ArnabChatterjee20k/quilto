@@ -274,6 +274,65 @@ test("leaving asks while a photo is still being replaced", async ({ page }) => {
   await expect.poll(() => asks(page)).toBe(false);
 });
 
+test("leaving asks while an image of one's own is opened for the background, until it is kept", async ({ page }) => {
+  await page.route(/background-worker/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: `{
+      const { createImageBitmap } = self;
+      const goes = new BroadcastChannel("open images");
+      let isHeld = false, goOn = () => {};
+      goes.onmessage = ({ data }) => { isHeld = data === "hold"; if (!isHeld) goOn(); };
+      self.createImageBitmap = async (...input) => { if (isHeld) await new Promise((resolve) => (goOn = resolve)); return createImageBitmap(...input); };
+    }\n${await answer.text()}` });
+  });
+  const images = (what: "hold" | "go on") => page.evaluate((what) => new BroadcastChannel("open images").postMessage(what), what);
+  await page.reload();
+  await choose(page, 2);
+  await kept(page, 2);
+  await expect.poll(() => asks(page)).toBe(false);
+
+  await images("hold");
+  await putImageBehind(page, "#204060");
+  await expect(page.locator("#background-problem")).toContainText("Opening");
+  expect(await asks(page)).toBe(true);
+  await page.evaluate(() => { // From then on, each time that something could be let go of.
+    const wasAsked: string[] = [];
+    Object.assign(window, { wasAsked });
+    const look = () => {
+      const isKept = document.getElementById("keeping")!.textContent === "Kept on this device";
+      const isOpened = document.getElementById("background-problem")!.textContent === "";
+      const seen = `${isOpened ? "opened" : "opening"}, ${isKept ? "kept" : "not kept"}: ${dispatchEvent(new Event("beforeunload", { cancelable: true })) ? "doesn't ask" : "asks"}`;
+      if (wasAsked.at(-1) !== seen) wasAsked.push(seen);
+      setTimeout(look);
+    };
+    look();
+  });
+  await images("go on");
+  await kept(page, 3);
+  await expect.poll(() => asks(page)).toBe(false);
+  const wasAsked = await page.evaluate(() => (window as unknown as { wasAsked: string[] }).wasAsked);
+  expect(wasAsked).toContain("opened, not kept: asks");
+  expect(wasAsked.filter((seen) => seen.endsWith("doesn't ask"))).toEqual(["opened, kept: doesn't ask"]);
+  await page.reload();
+  await expectPhotos(page, 2);
+  await expect(page.locator("#background-summary")).toHaveText("Your image");
+
+  await images("hold");
+  await page.locator("#background-file").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no picture") });
+  await expect.poll(() => asks(page)).toBe(true);
+  await images("go on");
+  await expect(page.locator("#background-problem")).toContainText("couldn’t be opened");
+  expect(await asks(page)).toBe(false);
+
+  await images("hold");
+  await putImageBehind(page, "#806040");
+  await expect.poll(() => asks(page)).toBe(true);
+  await layout(page, "Grid").click();
+  expect(await asks(page)).toBe(true);
+  await page.locator("#undo").click(); // The person went on with something else.
+  await expect.poll(() => asks(page)).toBe(false);
+});
+
 test("a file that can't be opened while the storage doesn't answer never costs the last collage", async ({ page }) => {
   await choose(page, 3);
   await kept(page, 3);
