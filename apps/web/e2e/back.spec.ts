@@ -64,8 +64,11 @@ for (const isDeleted of [false, true])
     const second = await context.newPage();
     await second.goto("/");
     await second.waitForTimeout(4000);
+    // Where the first page is gone for good, a new tab opens its collage at once.
+    const isOpenThere = !(await second.locator("#collage").isHidden());
+    if (isOpenThere && isDeleted) await second.locator("#new-collage").click();
     if (!isDeleted) {
-      await second.locator("#kept-collages li button").first().click();
+      if (!isOpenThere) await second.locator("#kept-collages li button").first().click();
       await expect(second.locator("#photo-count")).toHaveText("2 photos");
       await second.getByRole("radio", { name: "Mosaic", exact: true }).click();
       await second.waitForTimeout(1500);
