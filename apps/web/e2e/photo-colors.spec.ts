@@ -397,6 +397,36 @@ test("the tiles are as sharp as the screen", async ({ page }) => {
   await expect.poll(() => look(page, "Bright").locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThanOrEqual(200);
 });
 
+test("the tiles read a large photo no larger than they need, and one photo at a time", async ({ page }) => {
+  test.slow();
+  const reads = await page.evaluateHandle(() => {
+    const seen = { sizes: [] as number[], atOnce: 0, most: 0 };
+    const decode = ImageDecoder.prototype.decode, create = window.createImageBitmap;
+    window.createImageBitmap = (async (source: ImageBitmapSource, ...rest: []) => {
+      seen.most = Math.max(seen.most, ++seen.atOnce);
+      const bitmap = await create(source, ...rest).finally(() => seen.atOnce--);
+      if (source instanceof File) seen.sizes.push(bitmap.width);
+      return bitmap;
+    }) as typeof createImageBitmap;
+    ImageDecoder.prototype.decode = async function (...args) {
+      seen.most = Math.max(seen.most, ++seen.atOnce);
+      const result = await decode.apply(this, args).finally(() => seen.atOnce--);
+      seen.sizes.push(result.image.displayWidth);
+      return result;
+    };
+    return seen;
+  });
+  await pickFirst(page);
+  await page.getByRole("button", { name: "Colors", exact: true }).click();
+  await page.locator("#collage").focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#status")).toHaveText(/^Photo 3 of 3/);
+  await expect.poll(() => reads.evaluate((seen) => seen.sizes.length)).toBeGreaterThan(0);
+  await expect.poll(() => reads.evaluate((seen) => seen.atOnce)).toBe(0);
+  expect(await reads.evaluate((seen) => Math.max(...seen.sizes))).toBe(300); // Of 1200.
+  expect(await reads.evaluate((seen) => seen.most)).toBe(1);
+});
+
 test("holding a button shows the photos as they were, for as long as it is held", async ({ page }) => {
   test.slow();
   const button = page.getByRole("button", { name: "Hold to see the original" });

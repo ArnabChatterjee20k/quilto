@@ -1,5 +1,7 @@
 import type { Thumbnail } from "@quilto/engine";
+import { readPhotoShape } from "./photo-shape.ts";
 import { SHRINKING } from "./picture-shrinking.ts";
+import { decodeSmaller, smallerBy } from "./smaller-decoding.ts";
 
 /** Longest side of a sample. Enough for a photo's colors and a blurred swatch, and 1,000 take at most 9 MB. */
 const SAMPLE_SIZE = 48;
@@ -15,9 +17,11 @@ export function sampleOf(picture: ImageBitmap, size = SAMPLE_SIZE): Thumbnail {
   return { width, height, pixels: context.getImageData(0, 0, width, height).data };
 }
 
-/** For the page itself: one small enough that reading its pixels takes no time that shows. */
+/** For the page itself: one small enough that reading its pixels takes no time that shows. Where the browser can, the photo is never there in full. */
 export async function smallCopyOf(file: File, size: number): Promise<Thumbnail> {
-  const picture = await createImageBitmap(file);
+  const shape = await readPhotoShape(file);
+  const by = shape ? smallerBy({ file, ...shape }, Math.max(shape.width, shape.height) / size) : 1;
+  const picture = (shape && by > 1 ? await decodeSmaller({ file, ...shape }, by) : undefined) ?? (await createImageBitmap(file));
   try {
     return sampleOf(picture, size);
   } finally {
