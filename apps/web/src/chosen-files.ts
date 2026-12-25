@@ -44,8 +44,9 @@ export function listenForFiles(targets: DropTargets, onFiles: (files: Promise<Fi
   const filesOf = ({ dataTransfer }: DragEvent) => [...dataTransfer!.items].filter(({ kind }) => kind === "file");
   const isOneFile = (event: DragEvent) => filesOf(event).length === 1;
   const draggedIn = (event: DragEvent): Dragged => {
-    const [{ type } = { type: "" }, ...others] = filesOf(event);
-    if (others.length > 0) return "more";
+    const [file, ...others] = filesOf(event);
+    if (!file || others.length > 0) return "more"; // Some browsers tell of no file before it is dropped.
+    const { type } = file;
     return type === "" ? "unknown" : type === COLLAGE_TYPE ? "collage" : "one photo";
   };
   addEventListener("dragover", (event) => {
