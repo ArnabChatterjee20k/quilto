@@ -44,6 +44,7 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
   const text = element("everybody-note-text");
   const lookButton = element("look-at-cut");
   const showButton = element("show-everybody");
+  const presets = element("presets");
   let photoIds: readonly string[] = [];
   /** They are fine as they are. One is asked about again after it has shown everybody. */
   let dismissedIds: ReadonlySet<string> = new Set();
@@ -70,6 +71,8 @@ export function createEverybodyNote(photos: CutPhotos, onFound: () => void, keep
     keepFocus(() => {
       showButton.hidden = isAsGoodAsItGets();
       note.hidden = !isShown;
+      // On low windows it takes the place of the presets, but not from somebody who goes through them with the arrow keys.
+      note.toggleAttribute("data-beside-presets", presets.querySelector(":focus-visible") !== null);
     });
   }
 

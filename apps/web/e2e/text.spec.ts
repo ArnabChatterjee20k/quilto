@@ -313,11 +313,13 @@ for (const [what, comeBack] of [
   }],
   ["another text is added", (page: Page) => addText(page, "")],
 ] as const)
-  test(`a font that failed is asked for once more when ${what}`, async ({ page }) => {
-    let [asked, isBroken] = [0, true];
-    await page.route(/pacifico-cyrillic-(?!ext)/, (route) => {
-      asked++;
-      return isBroken ? route.abort() : route.continue();
+  for (const [which, failsAfterwards] of [["that failed", false], ["that is still failing", true]] as const) test(`a font ${which} is asked for once more when ${what}`, async ({ page }) => {
+    let asked = 0;
+    let fail = () => {};
+    await page.route(/pacifico-cyrillic-(?!ext)/, async (route) => {
+      if (++asked > 1) return route.continue();
+      if (failsAfterwards) await new Promise<void>((resolve) => (fail = resolve));
+      return route.abort();
     });
     await addText(page, "ЛЕТО");
     await page.getByRole("radio", { name: "Pacifico" }).click();
@@ -327,11 +329,11 @@ for (const [what, comeBack] of [
       await page.locator("#collage").focus();
       await page.keyboard.press("Escape");
     }
-    const isThere = () => page.evaluate(() => [...document.fonts].some(({ family, status, unicodeRange }) => family.includes("pacifico") && status === "loaded" && /U\+0?4[0-9A-F]{2}/i.test(unicodeRange)));
-    expect(await isThere()).toBe(false);
-    isBroken = false;
+    const status = () => page.evaluate(() => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && /U\+0?400/i.test(unicodeRange))?.status);
+    await expect.poll(status).toBe(failsAfterwards ? "loading" : "error");
     await comeBack(page);
-    await expect.poll(isThere).toBe(true);
+    fail();
+    await expect.poll(status).toBe("loaded");
     expect(asked).toBe(2);
   });
 
@@ -720,6 +722,57 @@ test("presets, Shuffle and sizes keep the title in its strip, in a color that ca
     await nextFrame(page);
     expect((await ink(page))!.colors).toContain("#d2402f");
     expect((await ink(page))!.colors).not.toContain("#ffffff");
+  }
+});
+
+test("a text that undo just took away can't be removed, moved or typed in", async ({ page }) => {
+  for (const [act, selector] of [["Delete", ""], ["ArrowLeft", ""], ["Shift+ArrowUp", ""], ["Enter", ""], ["Remove", "[data-text=remove]"], ["Edit", "[data-text=edit]"]] as const) {
+    await addText(page, "Mira");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#text-ring")).toBeVisible();
+    await page.evaluate(([act, selector]) => {
+      document.querySelector("#status")!.textContent = "";
+      document.querySelector<HTMLElement>("#undo")!.click(); // Before the next frame, which lets go of the text.
+      if (selector) document.querySelector<HTMLElement>(`#text-toolbar ${selector}`)!.click();
+      else document.querySelector("#collage")!.dispatchEvent(new KeyboardEvent("keydown", { key: act.split("+").at(-1)!, shiftKey: act.startsWith("Shift"), bubbles: true, cancelable: true }));
+    }, [act, selector] as const);
+    await expect(page.locator("#text-ring"), act).toBeHidden();
+    await expect(page.locator("#text-words"), act).not.toBeFocused();
+    await expect(page.locator("#status"), act).not.toContainText(/Text|Moved/);
+    await expect(page.locator("#text-summary"), act).toHaveText("None");
+    await expect(page.locator("#redo"), act).toBeEnabled();
+    await page.locator("#collage").focus();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("while a title is dragged in a story, the shaded parts say what they are", async ({ page }) => {
+  for (const [width, height] of [[1280, 720], [390, 780]] as const) {
+    await page.setViewportSize({ width, height });
+    if (width === 1280) {
+      await page.locator("summary", { hasText: "Size" }).click();
+      await page.getByRole("radio", { name: "Story 9:16" }).click();
+      await addText(page, "Mira & Jonas");
+      await page.keyboard.press("Escape");
+    }
+    await nextFrame(page);
+    const words = page.locator("#covered-by-apps span");
+    const [text, collage] = [await ring(page), await edge(page)];
+    await page.mouse.move(text.x, text.y);
+    await page.mouse.down();
+    await page.mouse.move(text.x + 5, text.y + 30, { steps: 5 });
+    await expect(page.locator("#covered-by-apps")).toHaveCSS("opacity", "1");
+    await expect(words).toHaveText(["Apps cover this", "Apps cover this"]);
+    const covered = (collage.height * 250) / 1920;
+    for (const [i, top] of [collage.y, collage.y + collage.height - covered].entries()) {
+      const box = (await words.nth(i).boundingBox())!;
+      expect(box.y, `${width}, ${i}`).toBeGreaterThanOrEqual(top - 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(top + covered + 1);
+      expect(box.x).toBeGreaterThanOrEqual(collage.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(collage.x + collage.width);
+    }
+    await page.mouse.up();
+    await expect(page.locator("#covered-by-apps")).toHaveCSS("opacity", "0");
   }
 });
 

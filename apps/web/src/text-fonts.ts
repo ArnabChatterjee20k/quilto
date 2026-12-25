@@ -83,15 +83,29 @@ const familyOf = (font: TextFont) => `quilto-${font}`;
 /**
  * Reads the font files that these texts need. Before that, they are drawn with the device's fonts.
  * It fails when a file can't be read. That file is asked for again only with `retries`, for something the person does
- * about it or a connection that is back.
+ * about it or a connection that is back, or when `noteComeBack` was called since.
  */
 export async function loadTextFonts(texts: readonly Pick<CollageText, "font" | "words">[], retries = false): Promise<void> {
   const words = new Map<TextFont, string>();
   for (const text of texts) words.set(text.font, (words.get(text.font) ?? "") + text.words);
   await Promise.all(Array.from(words, async ([font, words]) => {
     addFaces(font, retries);
-    await known.load(cssFont(font), words);
+    for (let isThere = false; !isThere; ) {
+      const before = comeBacks;
+      isThere = await known.load(cssFont(font), words).then(() => true, (error: unknown) => {
+        if (comeBacks === before) throw error;
+        return false;
+      });
+      if (!isThere) addFaces(font, true);
+    }
   }));
+}
+
+let comeBacks = 0;
+
+/** The person is back at the texts, or the connection is back. A file that is still on its way and fails after this is asked for once more. */
+export function noteComeBack(): void {
+  comeBacks++;
 }
 
 function addFaces(font: TextFont, retries: boolean): void {
