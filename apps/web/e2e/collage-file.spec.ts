@@ -1,5 +1,6 @@
 import { createHash, randomFillSync } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
