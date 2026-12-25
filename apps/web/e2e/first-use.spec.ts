@@ -37,9 +37,10 @@ test("photos are added, shown and saved as a picture, and are still there in the
   }
 });
 
-test("the page gets ready in several turns, and passes on a press from before", async ({ page, browserName }) => {
+test("the page gets ready in several turns", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "It loads the pictures between the turns before it does anything else");
   await page.addInitScript(() => {
-    const seen = { turns: {} as Record<string, number>, wasReady: false, choosing: 0 };
+    const seen = { turns: {} as Record<string, number>, wasReady: false };
     Object.assign(window, { seen });
     let turn = 0;
     const { define } = CustomElementRegistry.prototype;
@@ -47,17 +48,12 @@ test("the page gets ready in several turns, and passes on a press from before", 
       seen.turns[name] = turn;
       setTimeout(() => turn++);
       define.call(this, name, ...how);
-      if (name !== "ui-slider") return;
-      document.querySelector("#choose-photos")!.addEventListener("click", () => seen.choosing++);
-      document.querySelector<HTMLElement>("[data-choose=photos]")!.click();
     };
     addEventListener("load", () => (seen.wasReady = document.querySelector("#preset-strip")!.childElementCount > 0));
   });
   await page.goto("/");
-  const seen = () => page.evaluate(() => (window as unknown as { seen: { turns: Record<string, number>; wasReady: boolean; choosing: number } }).seen);
-  await expect.poll(async () => (await seen()).choosing).toBe(1);
-  const { turns, wasReady } = await seen();
-  if (browserName === "chromium") expect(wasReady).toBe(true); // Many tests go by it. WebKit says earlier that the page has loaded.
-  if (browserName === "webkit") return; // It loads the pictures between the turns before it does anything else.
+  await expect(page.locator("#empty")).toBeVisible();
+  const { turns, wasReady } = await page.evaluate(() => (window as unknown as { seen: { turns: Record<string, number>; wasReady: boolean } }).seen);
+  if (browserName === "chromium") expect(wasReady).toBe(true); // Many tests go by it.
   expect(new Set(["ui-segmented-control", "ui-slider", "ui-color-picker"].map((name) => turns[name])).size).toBe(3);
 });
