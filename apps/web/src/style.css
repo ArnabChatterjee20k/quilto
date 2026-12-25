@@ -1874,8 +1874,9 @@ details.names ul {
 
 #preset-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 4px 16px;
   padding: 0 16px;
 }
 
@@ -1890,6 +1891,54 @@ details.names ul {
   color: var(--quiet);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* On the line that is there anyway, so the collage keeps its size. On one of their own where that leaves hardly any of them in sight. */
+#preset-groups {
+  flex: 1 1 250px;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  & ui-segmented-control-item {
+    flex: none;
+    padding: 6px 10px;
+    border-radius: 16px;
+    color: var(--quiet);
+    font-size: 14px;
+    line-height: 20px;
+    cursor: pointer;
+  }
+
+  & [data-checked] {
+    background: var(--tile);
+    color: var(--text);
+  }
+
+  & ui-segmented-control-item:focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* Wider than the space between two words, so it always reaches one. */
+#preset-groups[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+/* The strip marks it too, and the groups need the room. */
+@media (width < 1240px) {
+  #preset-name {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  #preset-groups ui-segmented-control-item {
+    padding: 12px;
+    border-radius: 22px;
+  }
 }
 
 #preset-controls label {
@@ -1935,6 +1984,10 @@ ui-checkbox svg {
   scrollbar-color: #59595c transparent;
   /* The last ones fade out, so it shows that there are more. */
   mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+#preset-strip [hidden] {
+  display: none !important;
 }
 
 #preset-strip ui-segmented-control-item {
@@ -3034,13 +3087,24 @@ body[data-keyboard] {
   }
 
   #preset-controls {
+    display: grid;
+    grid-template-columns: auto auto auto;
     justify-content: space-between;
-    gap: 8px;
+    gap: 0 8px;
     padding: 0 12px;
     font-size: 14px;
   }
 
-  #preset-controls :is(h2, #preset-name, .spacer) {
+  /* A line of its own, from edge to edge. */
+  #preset-groups {
+    grid-column: 1 / -1;
+    width: 0; /* So its words don't take room from those above. */
+    min-width: calc(100% + 24px);
+    margin: 0 -12px;
+    padding: 0 4px;
+  }
+
+  #preset-controls h2 {
     display: none;
   }
 
@@ -3237,21 +3301,45 @@ body[data-keyboard] {
   }
 }
 
+/* The groups take a line there, so the rest is closer together. */
+@media (width < 680px) and (height > 520px) {
+  #presets {
+    gap: 0;
+    padding: 2px 0 0;
+  }
+}
+
 /* On a phone held sideways, everything about presets is on one line that scrolls. */
 @media (height <= 520px) {
   #presets {
     display: flex;
-    padding: 2px 0;
+    align-items: center;
+    gap: 12px;
+    padding: 2px 16px;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
   #preset-controls {
+    display: flex;
+    flex: none;
+    flex-wrap: nowrap;
     gap: 12px;
-    padding-right: 4px;
+    padding: 0;
   }
 
-  #preset-controls :is(h2, #preset-name, .spacer),
+  /* `preset-strip.ts` puts them after the presets, so that some of those are in sight. */
+  #preset-groups {
+    flex: none;
+    width: auto;
+    min-width: 0;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    mask-image: none;
+  }
+
+  #preset-controls :is(h2, #preset-name),
   #preset-strip span {
     display: none;
   }
@@ -3260,6 +3348,7 @@ body[data-keyboard] {
     --preview-height: 40px;
     flex: none;
     align-items: center;
+    padding: 6px 8px;
     overflow: visible;
     mask-image: none;
   }

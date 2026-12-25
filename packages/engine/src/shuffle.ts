@@ -10,6 +10,8 @@ export interface KeptParts {
   /** The layout with its gap and margin. */
   readonly layout: boolean;
   readonly background: boolean;
+  /** Photos that the person chose stay large: only layouts with large photos, and none smaller than usual. With `layout` that is so anyway. */
+  readonly large?: boolean;
 }
 
 /** Numbers from 0 up to 1, like Math.random. */
@@ -31,12 +33,12 @@ export function shuffledPhotos(photoIds: readonly string[], lockedPhotoIds: read
 }
 
 /** Arrangements that only Shuffle and the layout buttons have. Their gaps are for up to 24 photos, like a preset's. */
-const ownArrangements: readonly Omit<CollagePreset, "name">[] = [
+const ownArrangements: readonly Omit<CollagePreset, "name" | "group">[] = [
   { id: "circles", layout: { kind: "circles" }, gap: 10, margin: 40, corners: 0, photoStyle: {}, background: { kind: "transparent" }, suits: ["Vivid", "Warm", "Soft", "Cool"] },
 ];
 
 /** The one that a look has its spaces from. */
-export function arrangementOf(id: string | null): Omit<CollagePreset, "name"> | undefined {
+export function arrangementOf(id: string | null): Omit<CollagePreset, "name" | "group"> | undefined {
   return [...collagePresets, ...ownArrangements].find((arrangement) => arrangement.id === id);
 }
 
@@ -52,17 +54,21 @@ export function shuffledLook(current: CollageLook, photos: PhotosToSuit, keep: K
   const staysSquare = keep.layout && photoCount > 1 && (current.gap === 0 || ["scatter", "honeycomb", "circles"].includes(current.layout.kind));
   // One large photo spreads into the middle, so those two are enough to choose from.
   const largeAt = random() < 0.5 ? "corner" : "center";
-  const arrangements = [...collagePresets, ...ownArrangements].map((preset) => {
+  const keepsLarge = keep.large && !keep.layout;
+  const all = [...collagePresets, ...ownArrangements].filter(({ layout }) => !keepsLarge || layout.kind === "feature").map((preset) => {
     const look = lookOf(preset, photos);
-    const layout: Layout = look.layout.kind === "feature" ? { kind: "feature", at: largeAt } : look.layout;
+    const layout: Layout = look.layout.kind === "feature" ? { ...look.layout, at: largeAt, ...(keepsLarge && { size: Math.max(0, look.layout.size ?? 0) }) } : look.layout;
     return { suits: preset.suits, look: { ...look, layout, ...(staysSquare ? { corners: 0, cornersFrom: null } : {}) } };
-  }).filter(({ suits, look }) => {
+  });
+  const isNew = ({ suits, look }: (typeof all)[number], needsSuiting: boolean) => {
     const hasSameStyle = look.corners === current.corners && JSON.stringify(look.photoStyle) === JSON.stringify(current.photoStyle);
     if (keep.layout) return suits.length > 0 && !hasSameStyle;
     // With so few photos, other layouts put them in the same places.
     const looksAlike = look.margin === current.margin && hasSameStyle && (photoCount < 4 || isSameArrangement(look.layout, current.layout));
-    return !looksAlike && (!keep.background || (suits.length > 0 && (currentBackdrop === undefined || suits.includes(currentBackdrop))));
-  });
+    return !looksAlike && (!keep.background || !needsSuiting || (suits.length > 0 && (currentBackdrop === undefined || suits.includes(currentBackdrop))));
+  };
+  let arrangements = all.filter((one) => isNew(one, true));
+  if (arrangements.length === 0) arrangements = all.filter((one) => isNew(one, false)); // Few have large photos, and none of those may suit the background.
   const { suits, look } = pick(arrangements);
 
   const layout = look.layout.kind === "mosaic" ? { ...look.layout, seed: Math.floor(random() * 1_000_000) } : look.layout;

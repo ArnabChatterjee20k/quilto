@@ -379,10 +379,10 @@
       <div id="preset-controls">
         <h2 id="presets-title">Presets</h2>
         <span id="preset-name"></span>
-        <span class="spacer"></span>
         <label><ui-checkbox id="keep-layout"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep layout</label>
         <label><ui-checkbox id="keep-background"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>Keep background</label>
         <button type="button" id="shuffle">Shuffle</button>
+        <ui-segmented-control id="preset-groups" aria-label="Kind of presets" default-value="All"></ui-segmented-control>
       </div>
       <ui-segmented-control id="preset-strip" aria-label="Presets"></ui-segmented-control>
     </section>
