@@ -11,4 +11,6 @@ test("a kept collage is called by its words, or by the day it was last changed",
   expect(line(undefined, at(2025, 5, 3, 0, 0), 1000)).toEqual(["3 June 2025", "1,000 photos, 00:00"]);
   expect(line(" Our\nyear ", at(2025, 5, 3, 0, 0))).toEqual(["Our year", "200 photos, 3 June 2025, 00:00"]);
   expect(line(" \n", at(2026, 0, 1, 9, 3))[0]).toBe("1 January");
+  expect(line(undefined, 0)).toEqual(["Date unknown", "200 photos"]);
+  expect(line("Our year", 0)).toEqual(["Our year", "200 photos, date unknown"]);
 });

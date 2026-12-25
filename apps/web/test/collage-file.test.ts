@@ -64,3 +64,36 @@ test("a type that is no image's and a wrong date are not taken over", async () =
   const { pictures } = await readBlob(fileWith({ collage, pictures: [{ ...picture, type: "text/html", lastModified: "today" }] }, "12345"));
   expect(pictures[0]).toMatchObject({ type: "", lastModified: 0 });
 });
+
+test("a collage whose date is none or still to come was changed now", async () => {
+  const dateFrom = async (changedAt: unknown) => (await readBlob(fileWith(JSON.stringify({ collage: { ...collage, changedAt: "DATE" }, pictures: [picture] }).replace('"DATE"', String(changedAt)), "12345"))).changedAt;
+  const before = Date.now();
+  expect(await dateFrom(before - 1)).toBe(before - 1);
+  for (const date of [before + 60_000, 1e300, "1e999", 0, -5, 1.5, "null", '"today"', "{}"]) {
+    const changedAt = await dateFrom(date);
+    expect(changedAt >= before && changedAt <= Date.now(), `${date}`).toBe(true);
+  }
+});
+
+test("only what Quilto can use is taken over", async () => {
+  const strange = { ...collage, photoNames: ["x".repeat(5000), 7], note: "x", places: { shapes: [1e300] }, choices: { ...collage.choices, note: "x", margin: 1e300, lockedPhotoIds: ["photo-7", "photo-5"], captions: { "photo-0": { words: "Lake", side: "left" }, "photo-7": 3 } } };
+  const { collage: found, pictures } = await readBlob(fileWith({ collage: strange, pictures: [{ ...picture, lastModified: 1e16 }] }, "12345"));
+  expect(found).toEqual({ choices: { ...collage.choices, background: expect.anything(), lockedPhotoIds: ["photo-7"], captions: { "photo-0": { words: "Lake" } }, presetId: null, spacesFrom: null }, photoNames: ["x".repeat(1000), ""], places: undefined });
+  expect(pictures[0]!.lastModified).toBe(0);
+});
+
+test("pictures of a size that Quilto never makes are refused before they are read", async () => {
+  const problemWith = async (...sizes: Partial<typeof picture>[]) => {
+    const pictures = sizes.map((each, i) => ({ ...picture, id: `photo-${i}`, ...each }));
+    const start = new Uint8Array(await fileWith({ collage: { ...collage, choices: { ...startingChoices, photoIds: pictures.map(({ id }) => id) } }, pictures }).arrayBuffer());
+    const size = pictures.reduce((sum, { pictureBytes, originalBytes }) => sum + pictureBytes + originalBytes, start.length);
+    return readCollageFile(size, async (from, to) => {
+      if (to > start.length) throw new Error("It reads a picture");
+      return start.slice(from, to).buffer;
+    }).then(() => "none", (error: unknown) => (error instanceof UnusableFile ? error.problem : error));
+  };
+  expect(await problemWith({ pictureBytes: 290_000, originalBytes: 900_000_000 }, { originalBytes: 900_000_000 })).toBe("none");
+  expect(await problemWith({}, { pictureBytes: 310_000 })).toBe("damaged");
+  expect(await problemWith({}, { originalBytes: 1_100_000_000 })).toBe("damaged");
+  expect(await problemWith(...Array.from({ length: 4000 }, () => ({ pictureBytes: 290_000 })))).toBe("damaged");
+});

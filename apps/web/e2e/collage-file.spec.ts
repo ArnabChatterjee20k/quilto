@@ -148,6 +148,77 @@ test("nothing of a collage is left when opening it is canceled", async ({ page }
   await expect(page.getByRole("button", { name: "Choose photos" })).toBeVisible();
 });
 
+test("nothing of a collage is left when Cancel is pressed while its last photo is read", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 3);
+  await kept(page);
+  const file = await saveFile(page);
+  await deleteAll(page);
+  await page.evaluate(() => {
+    const slice = Blob.prototype.slice;
+    Blob.prototype.slice = function (start, end) {
+      const part = slice.call(this, start, end);
+      if (this instanceof File && end === this.size) part.arrayBuffer = () => {
+        document.querySelector<HTMLElement>("#stop-opening-file")!.click();
+        Object.assign(window, { wasCanceled: true });
+        return slice.call(this, start, end).arrayBuffer();
+      };
+      return part;
+    };
+  });
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await page.waitForFunction(() => "wasCanceled" in window);
+  await expect.poll(() => storedKeys(page)).toEqual([]);
+  await expect(page.locator("#open-file-title")).toBeHidden();
+  await expect(page.locator("#kept-collages")).toBeHidden();
+});
+
+test("a collage of which no photo can be shown isn't opened, and one with a single good photo is", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 2);
+  await kept(page);
+  const good = await readFile(await saveFile(page));
+  const picturesStart = 12 + good.readUInt32LE(8);
+  const { pictures } = JSON.parse(good.subarray(12, picturesStart).toString()) as { pictures: { pictureBytes: number; originalBytes: number }[] };
+  await deleteAll(page);
+  await addPhotos(page, 1, "mine");
+  await kept(page);
+  const before = await storedKeys(page);
+  const open = (buffer: Buffer) => page.locator("#choose-collage-file").setInputFiles({ name: "Lake.quilto", mimeType: "", buffer });
+  await open(Buffer.from(good).fill(0, picturesStart));
+  await expect(page.locator("#open-file-text")).toHaveText("It is damaged, or a part of it is missing.");
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("1 photo");
+  expect(await storedKeys(page)).toEqual(before);
+
+  // Only the original of the last photo is good.
+  await open(Buffer.from(good).fill(0, picturesStart, good.length - pictures[1]!.originalBytes));
+  await expect(page.locator("#photo-count")).toHaveText("2 photos", { timeout: 20_000 });
+});
+
+test("the open collage is kept whole before a file opens, also right after a change", async ({ page }) => {
+  test.slow();
+  await addPhotos(page, 1);
+  await kept(page);
+  const file = await saveFile(page);
+  await page.addInitScript(() => {
+    window.roomToKeep = () => new Promise((resolve) => setTimeout(resolve, 2000, 1e9)); // So the photos are kept one after another, slowly.
+  });
+  await deleteAll(page);
+  await addPhotos(page, 3, "mine");
+  const margin = () => page.locator("#margin").evaluate((slider) => (slider as HTMLElement & { value: number }).value);
+  await page.getByRole("slider", { name: "Space around the edge" }).press("End");
+  expect(await margin()).toBe(140);
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 20_000 });
+  await page.getByRole("button", { name: "New collage" }).click();
+  await page.locator("#kept-collages button", { hasText: "3 photos" }).click();
+  await expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout: 20_000 });
+  await expect.poll(margin).toBe(140);
+  expect(await storedOriginals(page)).toHaveLength(4);
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+});
+
 test("photos whose files were moved are named, and come back as small copies", async ({ page }, testInfo) => {
   test.slow();
   await page.addInitScript(() => {

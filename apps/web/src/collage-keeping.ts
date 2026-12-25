@@ -56,6 +56,8 @@ export interface CollageKeeping {
   checkFile(file: ReadableCollageFile): Promise<{ readonly problem: FileProblem } | { readonly keptId: string | undefined }>;
   /** Puts the collage of the file that was checked last among the kept ones. */
   keepFile(): Promise<{ readonly problem: FileProblem } | { readonly keptId: string }>;
+  /** Removes again what `keepFile` kept. */
+  removeKeptFile(id: string): void;
   /** What was opened can't be shown. It stays stored, and the next collage is another one. Returns how many are kept. */
   startAnew(): Promise<number>;
   /** Ends when everything is kept that can be, also what `isMoreComing` tells of. */
@@ -258,6 +260,7 @@ export function createCollageKeeping(nameOf: (photoId: string) => string, places
       ask({ task: "keep file" });
       return hasGivenUp ? Promise.resolve({ problem: "not kept" }) : new Promise((resolve) => (onKeptFile = resolve));
     },
+    removeKeptFile: (id) => ask({ task: "remove kept file", id }),
     startAnew() {
       write();
       written = opened = undefined;

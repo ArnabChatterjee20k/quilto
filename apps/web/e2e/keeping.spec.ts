@@ -715,6 +715,34 @@ test("a deleted collage can be brought back for 10 seconds", async ({ page, cont
   expect(await storedIds(page)).toEqual({ collages: 0, pictures: 0, originals: 0 });
 });
 
+test("a kept collage that is broken stays in the list, where it can be opened and deleted, and the others with it", async ({ page }) => {
+  test.slow();
+  await choose(page, await photos(page, 2));
+  await kept(page);
+  await change(page, `
+    const data = new Blob(["{}"]);
+    const broken = { empty: {}, text: "x", late: { format: 1, changedAt: 1e300, data }, wrong: { format: 1, changedAt: "today", data: 7 } };
+    for (const [id, collage] of Object.entries(broken)) stores("collages").put(collage, id);
+    stores("pictures").put("no picture", ["collage picture", "wrong"]);`);
+  await page.locator("#new-collage").click();
+  const listed = page.locator("#kept-collages li");
+  await expect(listed).toHaveCount(5);
+  await expect(listed.filter({ hasText: "Date unknown" })).toHaveCount(4);
+  await expect(listed.first()).toContainText("2 photos");
+  await page.locator("#kept-collages li[data-id=late] .kept-collage").click();
+  await expect(page.locator("#kept-collages li[data-id=late]")).toHaveCount(0);
+  await expect(page.locator("#empty")).toBeVisible();
+  await expect(listed).toHaveCount(4);
+  for (const id of ["empty", "text", "wrong"]) {
+    const item = page.locator(`#kept-collages li[data-id=${id}]`);
+    await item.getByRole("button", { name: /^Delete/ }).click();
+    await expect(item).toContainText("Deleted");
+  }
+  await expect(listed).toHaveCount(1, { timeout: 15_000 });
+  await listed.locator(".kept-collage").click();
+  await expectPhotos(page, 2);
+});
+
 test("before a program closes, a collage that was just deleted goes at once, and the others stay", async ({ page }) => {
   for (const count of [2, 1]) {
     await choose(page, await photos(page, count));
@@ -1834,6 +1862,7 @@ function mirrorKeptPlaces(page: Page, titleHeight?: number): Promise<unknown> {
 }
 
 test("photos that can't be decoded in one visit stay kept, and are back in the next", async ({ page }) => {
+  test.slow();
   const files = await photos(page, 4);
   const folder = test.info().outputPath("photos");
   await writeFiles(files, folder);

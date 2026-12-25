@@ -22,8 +22,18 @@ struct Given {
     /// Goes up with each file, so nothing that is asked about an earlier one is answered with this one.
     number: u32,
     /// Until the page took it.
-    waiting: Option<io::Result<File>>,
-    taken: Option<File>,
+    waiting: Option<io::Result<PathBuf>>,
+    /// Only its path, because a disk with an open file can't be ejected.
+    taken: Option<PathBuf>,
+}
+
+fn open(path: &Path) -> io::Result<File> {
+    // Asked first, because opening something else, such as a pipe, can wait forever.
+    if fs::metadata(path)?.is_file() {
+        File::open(path)
+    } else {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -38,14 +48,7 @@ impl GivenFile {
     }
 
     fn give(&self, path: &Path) {
-        // Asked first, because opening something else, such as a pipe, can wait forever.
-        let file = fs::metadata(path).and_then(|about| {
-            if about.is_file() {
-                File::open(path)
-            } else {
-                Err(io::ErrorKind::InvalidInput.into())
-            }
-        });
+        let file = open(path).map(|_| path.to_path_buf());
         let mut given = self.lock();
         given.number += 1;
         given.waiting = Some(file);
@@ -55,11 +58,11 @@ impl GivenFile {
     /// Only once, because the page starts again with the collage.
     fn take(&self) -> io::Result<Option<TakenFile>> {
         let mut given = self.lock();
-        let Some(file) = given.waiting.take().transpose()? else {
+        let Some(path) = given.waiting.take().transpose()? else {
             return Ok(None);
         };
-        let size = file.metadata()?.len();
-        given.taken = Some(file);
+        let size = fs::metadata(&path)?.len();
+        given.taken = Some(path);
         Ok(Some(TakenFile {
             file: given.number,
             size,
@@ -67,13 +70,14 @@ impl GivenFile {
     }
 
     fn read(&self, number: u32, start: u64, end: u64) -> io::Result<Vec<u8>> {
-        let mut given = self.lock();
+        let given = self.lock();
         let is_right = number == given.number && start <= end && end - start <= MOST_BYTES_AT_ONCE;
-        let file = given
+        let path = given
             .taken
-            .as_mut()
+            .as_ref()
             .filter(|_| is_right)
             .ok_or(io::ErrorKind::InvalidInput)?;
+        let mut file = open(path)?;
         file.seek(SeekFrom::Start(start))?;
         let mut bytes = Vec::new();
         file.take(end - start).read_to_end(&mut bytes)?;
@@ -153,6 +157,8 @@ mod tests {
         assert_eq!(given.take().unwrap(), Some(TakenFile { file: 2, size: 3 }));
         assert!(given.read(1, 0, 1).is_err(), "the earlier one");
         assert_eq!(given.read(2, 0, 3).unwrap(), b"abc");
+        fs::remove_file(&second.0).unwrap();
+        assert!(given.read(2, 0, 3).is_err(), "it was kept open");
     }
 
     #[test]

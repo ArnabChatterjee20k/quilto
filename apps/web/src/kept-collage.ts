@@ -62,6 +62,10 @@ const MOST_PHOTOS = 100_000;
 const MOST_FACES = 2000;
 const LONGEST_NAME = 1000;
 const LARGEST_NUMBER = 1e7;
+/** In milliseconds from 1970. A later one is none for the browser. */
+const LAST_DATE = 8.64e15;
+/** Pixels. Quilto makes them smaller. */
+const LARGEST_SAMPLE = 128;
 
 class Unreadable extends Error {}
 
@@ -235,7 +239,7 @@ export function readPicture(value: unknown): KeptPicture | undefined {
     const boxes = faceBoxes(faces);
     return {
       name: name.slice(0, LONGEST_NAME), width: wholeNumber(width, 1, LARGEST_NUMBER), height: wholeNumber(height, 1, LARGEST_NUMBER),
-      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+      fileSize: number(fileSize, 0, Number.MAX_SAFE_INTEGER), fileDate: number(fileDate, -LAST_DATE, LAST_DATE),
       sample: thumbnail(sample), ...(small && { small: small as Uint8Array<ArrayBuffer> }), ...(boxes && { faces: boxes }),
     };
   } catch {
@@ -278,6 +282,8 @@ export function pictureIdsOf({ photoIds, background }: CollageChoices): Set<stri
   const behind = pictureIdOf(background);
   return new Set(behind === undefined ? photoIds : [...photoIds, behind]);
 }
+
+export const isDate = (value: unknown): value is number => Number.isInteger(value) && Math.abs(value as number) <= LAST_DATE;
 
 function fieldsOf(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -422,7 +428,7 @@ function tile(value: unknown): Tile {
 
 function thumbnail(value: unknown): Thumbnail {
   const { width: across, height: down, pixels } = fieldsOf(value) ?? {};
-  const width = wholeNumber(across, 1, 4096), height = wholeNumber(down, 1, 4096);
+  const width = wholeNumber(across, 1, LARGEST_SAMPLE), height = wholeNumber(down, 1, LARGEST_SAMPLE);
   if (!(pixels instanceof Uint8ClampedArray) || pixels.length !== width * height * 4) throw new Unreadable();
   return { width, height, pixels };
 }

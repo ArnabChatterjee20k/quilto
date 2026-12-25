@@ -79,7 +79,7 @@ export function createCollageOpening(keeping: () => CollageKeeping, isReady: Pro
       const keepingFile = keeping().keepFile();
       isReading = keepingFile;
       const kept = await keepingFile;
-      if (mine !== attempt) return;
+      if (mine !== attempt) return "keptId" in kept ? keeping().removeKeptFile(kept.keptId) : undefined; // Canceled after the last photo was read.
       if ("problem" in kept) showProblem(kept.problem, file.size);
       else goTo(kept.keptId);
     })());
