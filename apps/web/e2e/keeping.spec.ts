@@ -3006,6 +3006,14 @@ for (const areGone of [false, true]) test(`files that are added while their phot
   await expectPhotos(page, 4);
   await kept(page);
   const before = await screenshotOf(page);
+  const strip = async (label: string, picture: Buffer) => console.log(label, await page.evaluate(async (file) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${file}`)).blob(), 580, 495, 299, 59);
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [299, 59];
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    return canvas.toDataURL("image/jpeg", 0.8);
+  }, picture.toString("base64")));
+  await strip("NOTE-BEFORE", before);
   if (!areGone) await change(page, `for (const key of (await ask(stores("originals").getAllKeys())).slice(0, 2)) stores("originals").delete(key);`);
   await beforeKeepingWorker(page, areGone ? OLD_FILES_GONE : OLD_FILES_UNREADABLE);
   await page.reload();
@@ -3036,9 +3044,11 @@ for (const areGone of [false, true]) test(`files that are added while their phot
     console.log(label, JSON.stringify(box));
   };
   await page.waitForTimeout(3000);
+  console.log("NOTE-AT", JSON.stringify(await page.evaluate(() => [600, 640, 680, 720, 760].map((x) => document.elementsFromPoint(x, 576).slice(0, 4).map(({ tagName, id, className }) => `${tagName}#${id}.${String(className)}`)))));
   await where("WITH-NOTE");
   await page.locator("#kept-note").evaluate((note) => (note.style.visibility = "hidden"));
   await where("WITHOUT-NOTE");
+  await strip("NOTE-AFTER", await screenshotOf(page));
   await page.locator("#kept-note").evaluate((note) => (note.style.visibility = ""));
   await expect.poll(async () => differentPart(page, before, await screenshotOf(page)), { timeout: 10_000 }).toBeLessThan(0.005);
   await page.unroute(/keeping-worker/);
