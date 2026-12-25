@@ -38,13 +38,17 @@ export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): P
       context.fillRect(0, 0, width, height / 2);
       for (const face of faces) {
         const [x, y, size] = [face[0] * width, face[1] * height, face[2] * width];
+        // Safari can't blur what it draws. There the face is drawn often, each time a bit further away.
+        const canBlur = Boolean(context.filter);
+        const layer = canBlur ? canvas : new OffscreenCanvas(width, height);
+        const drawing = layer.getContext("2d")!;
         const oval = (dx: number, dy: number, across: number, down: number, fill: string) => {
-          context.fillStyle = fill;
-          context.beginPath();
-          context.ellipse(x + dx * size, y + dy * size, across * size, down * size, 0, 0, 7);
-          context.fill();
+          drawing.fillStyle = fill;
+          drawing.beginPath();
+          drawing.ellipse(x + dx * size, y + dy * size, across * size, down * size, 0, 0, 7);
+          drawing.fill();
         };
-        context.filter = `blur(${size * 0.03}px)`;
+        if (canBlur) context.filter = `blur(${size * 0.03}px)`;
         const [skin, hair] = ["#8a5a3c", "#2a1c14"];
         oval(0, 1.2, 0.4, 0.7, skin);
         oval(0, -0.25, 1.02, 1.3, hair);
@@ -56,7 +60,19 @@ export async function generatePhotos(page: Page, specs: readonly PhotoSpec[]): P
         }
         oval(0, 0.25, 0.16, 0.1, "#0003");
         oval(0, 0.58, 0.32, 0.09, "#9a4038");
-        context.filter = "none";
+        if (canBlur) context.filter = "none";
+        else {
+          const COPIES = 40;
+          const picture = new OffscreenCanvas(width, height);
+          const blurred = picture.getContext("2d")!;
+          blurred.globalCompositeOperation = "lighter"; // Adds up, also where the face is see-through.
+          blurred.globalAlpha = 1 / COPIES;
+          for (let i = 0; i < COPIES; i++) {
+            const away = 0.06 * size * Math.sqrt((i + 0.5) / COPIES);
+            blurred.drawImage(layer, away * Math.cos(i * 2.4), away * Math.sin(i * 2.4));
+          }
+          context.drawImage(picture, 0, 0);
+        }
       }
       if (scene) {
         let seed = scene.place * 7919;

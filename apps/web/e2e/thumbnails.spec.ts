@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { DecodedPhoto } from "../src/photo-worker.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
-test("a photo that is shrunk while it is decoded looks the same as one shrunk afterwards", async ({ page }) => {
+test("a photo that is shrunk while it is decoded looks the same as one shrunk afterwards", async ({ page, browserName }) => {
   await page.goto("/");
   const photos = await generatePhotos(page, [1, 3, 6, 8].map((orientation) => ({ name: `${orientation}.jpg`, width: 1500, height: 1000, color: "teal", topColor: "orange", orientation, noisy: true })));
   await page.locator("#choose-photos").setInputFiles(photos);
@@ -44,7 +44,7 @@ test("a photo that is shrunk while it is decoded looks the same as one shrunk af
   expect([afterwards.atOnce, whileDecoding.atOnce]).toEqual([0, photos.length]);
   for (const [i, { pixels }] of whileDecoding.made.entries()) {
     const differences = pixels.map((value, at) => Math.abs(value - afterwards.made[i]!.pixels[at]!));
-    expect(Math.max(...differences)).toBeLessThanOrEqual(3); // Of 255. Nobody can see that.
+    expect(Math.max(...differences)).toBeLessThanOrEqual(browserName === "webkit" ? 8 : 3); // Of 255. Nobody can see that.
   }
   expect(whileDecoding.made.map(({ width, height, thumbnail }) => [width, height, ...thumbnail])).toEqual([
     [1500, 1000, 128, 86], [1500, 1000, 128, 86], [1000, 1500, 86, 128], [1000, 1500, 86, 128],

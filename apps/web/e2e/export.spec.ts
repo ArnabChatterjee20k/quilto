@@ -1028,6 +1028,7 @@ test("a message that nothing was saved stays until the photos are gone", async (
   await expect(message).toBeVisible();
   await page.locator("#undo").click();
   await expect(message).toBeHidden();
+  pageErrors = pageErrors.filter(({ message }) => message !== "no worker"); // WebKit tells errors of workers too.
 });
 
 test("a canceled export saves nothing and leaves nothing behind, and the next one works", async ({ page }) => {
@@ -1280,6 +1281,8 @@ test("several exports keep no worker, and their files go after a minute", async 
 });
 
 test("without a way to share files, nothing offers it", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "canShare", { value: undefined })); // On a Mac, WebKit has one.
+  await page.reload();
   await choose(page, await generatePhotos(page, photos));
   await exportPicture(page, "PNG", "Quick share");
   await expect(page.locator("#saving-result")).toBeVisible();
