@@ -1377,6 +1377,102 @@ async function colorAt(page: Page, index: number): Promise<string | undefined> {
 
 const collageShown = async (page: Page) => (await page.locator("#stage").screenshot()).toString("base64");
 
+test("smaller photos show more at once, the one in the middle stays, and the size is remembered", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    const names = new Set<string>();
+    Object.assign(window, { names });
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...at) {
+      if (this.canvas.id === "photo-names") names.add(text);
+      draw.call(this, text, ...at);
+    };
+  });
+  await addPhotos(page, 191);
+  await page.getByRole("button", { name: "All photos" }).click();
+  await list(page).evaluate((element) => element.scrollTo(0, 3000));
+  const { x, y, width, height } = (await list(page).boundingBox())!;
+  const nameAt = async (atX: number, atY: number) => {
+    await page.mouse.move(atX, atY);
+    return list(page).evaluate((element: HTMLElement) => element.title);
+  };
+  const middle = await nameAt(x + width / 2, y + height / 2);
+  expect(middle).toMatch(/^photo-/);
+  const drawnNames = () => page.evaluate(() => {
+    const { names } = window as unknown as { names: Set<string> };
+    const count = names.size;
+    names.clear();
+    return count;
+  });
+  await expect.poll(drawnNames).toBeGreaterThan(9);
+
+  await page.getByRole("button", { name: "Smaller photos" }).click();
+  await expect(list(page)).toBeFocused();
+  await expect(status(page)).toHaveText("The photos are smaller");
+  const inRow = async () => {
+    const names = new Set<string>();
+    for (let across = 40; across < width - 40; across += 40) names.add(await nameAt(x + across, y + height / 2));
+    names.delete("");
+    return names;
+  };
+  await drawnNames();
+  const row = await inRow();
+  expect(row.size).toBeGreaterThan(7);
+  expect([...row]).toContain(middle);
+  expect(await drawnNames()).toBe(0);
+  await page.getByRole("button", { name: "Larger photos" }).click();
+  expect(await scrolled(page)).toBeCloseTo(3000, -1);
+  expect(await nameAt(x + width / 2, y + height / 2)).toBe(middle);
+
+  // The one that the keys are at stays, too, and so does the place of the list when only the ticked ones are shown.
+  await page.keyboard.press("End");
+  await page.keyboard.press("Space");
+  const only = page.getByRole("button", { name: "Show only the ticked photos" });
+  await only.click();
+  await page.getByRole("button", { name: "Smaller photos" }).click();
+  await only.click();
+  expect(await scrolled(page)).toBeGreaterThan(1000);
+  await page.keyboard.press("ArrowLeft");
+  await expect(status(page)).toHaveText(/^Photo 19[01] of 191/);
+
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device");
+  await page.reload();
+  await page.getByRole("button", { name: "All photos" }).click();
+  await expect(page.getByRole("button", { name: "Larger photos" })).toBeVisible();
+});
+
+test.describe("small photos on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
+
+  test("a finger ticks a small photo at its corner and picks it anywhere else, and all buttons have room", async ({ page }) => {
+    const [upright] = await generatePhotos(page, [{ name: "upright.jpg", width: 200, height: 300, color: colors[0]! }]);
+    await page.locator("#choose-photos").setInputFiles(Array.from({ length: 60 }, (_, i) => ({ ...upright!, name: `photo-${i}.jpg` })));
+    await expect(status(page)).toHaveText(/^Added 60 photos/, { timeout: 15_000 });
+    await page.getByRole("button", { name: "All photos" }).tap();
+    await page.getByRole("button", { name: "Smaller photos" }).tap();
+    const { x, y } = (await list(page).boundingBox())!;
+    const step = 76; // Five photos of 72 pixels beside each other, 7 from the edge.
+    const tap = (column: number, row: number, dx: number, dy: number) => page.touchscreen.tap(x + 7 + column * step + dx, y + 8 + row * step + dy);
+    await page.waitForTimeout(500);
+    await tap(4, 1, 12 + 30, 30); // Its upright picture is 48 wide.
+    await expect(status(page)).toHaveText("Ticked: photo-9.jpg. 1 photo ticked");
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 780 });
+      for (const button of await page.locator("#untick-photos, #show-ticked, #tick-all, #photo-size, #all-photos-done").all()) await expect(button).toBeInViewport({ ratio: 1 });
+      await expect(page.locator("#photo-size")).toHaveJSProperty("offsetWidth", 44);
+    }
+    await page.getByRole("button", { name: "Tick none" }).tap();
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 780 });
+      for (const button of await page.locator("#photo-order, #photo-size, #all-photos-done").all()) await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    await page.waitForTimeout(500);
+    await tap(4, 1, 36, 60);
+    await expect(list(page)).toBeHidden();
+    await expect(status(page)).toHaveText(/^Photo 10 of 60: photo-9\.jpg/);
+  });
+});
+
 test.describe("on a phone without a mouse", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
   test("the first few times, a line says that fingers can zoom, until the first touch", async ({ page }) => {

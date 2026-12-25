@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, placeList, shortNameOf, shownBetween } from "../src/photo-list.ts";
+import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, placeList, scrollToSame, shortNameOf, shownBetween } from "../src/photo-list.ts";
 
 test("every place finds its photo again, and there is none between them", () => {
   for (const width of [320, 390, 600, 1120, 2400]) {
@@ -17,6 +17,36 @@ test("every place finds its photo again, and there is none between them", () => 
     expect(indexAt(list, 100, list.height + 500)).toBeUndefined();
   }
   expect(placeList(9, 390, 8, 80, 1).columns).toBe(3);
+});
+
+test("about three times as many small photos are in sight, and a finger still hits each", () => {
+  const inSight = (width: number, height: number, isSmall: boolean) => {
+    const { columns, rowHeight } = placeList(1000, width, 8, 80, 1, isSmall);
+    return (columns * height) / rowHeight;
+  };
+  for (const [width, height] of [[320, 508], [360, 580], [390, 720], [430, 870], [768, 960], [1120, 595], [1600, 900]] as const) {
+    const times = inSight(width, height, true) / inSight(width, height, false);
+    expect(times, `${width} px`).toBeGreaterThan(2.1);
+    expect(times, `${width} px`).toBeLessThan(5);
+    const { cellWidth, photoHeight } = placeList(1000, width, 8, 80, 1, true);
+    expect(Math.min(cellWidth, photoHeight), `${width} px`).toBeGreaterThanOrEqual(72);
+  }
+  expect(placeList(1000, 390, 8, 80, 1, true).columns).toBe(5);
+  expect(inSight(1120, 595, true)).toBeGreaterThan(50);
+  expect(placeList(1000, 1120, 8, 80, 2, true)).toEqual(placeList(1000, 1120, 8, 80, 1, true)); // No name and no date below them.
+});
+
+test("a photo stays at its height when the size of all changes, and back", () => {
+  for (const [width, height] of [[390, 720], [1120, 595]] as const) {
+    const [large, small] = [false, true].map((isSmall) => placeList(1000, width, 8, 80, 1, isSmall)) as [ReturnType<typeof placeList>, ReturnType<typeof placeList>];
+    const middleOf = (list: typeof large, index: number, scroll: number) => cellAt(list, index).y + list.photoHeight / 2 - scroll;
+    const scroll = cellAt(large, 500).y - 200;
+    const smaller = scrollToSame(large, small, 500, scroll, height);
+    expect(middleOf(small, 500, smaller)).toBeCloseTo(middleOf(large, 500, scroll), 3);
+    expect(scrollToSame(small, large, 500, smaller, height)).toBeCloseTo(scroll, 3);
+    expect(scrollToSame(large, small, 1, 0, height)).toBe(0);
+    expect(scrollToSame(large, small, 999, large.height - height, height)).toBeLessThanOrEqual(small.height - height);
+  }
 });
 
 test("only the rows in sight count as shown", () => {
