@@ -1,22 +1,67 @@
 import { expect, test } from "@playwright/test";
 import { generatePhotos } from "./generated-photos.ts";
 
-for (let round = 0; round < 25; round++)
+for (let round = 0; round < 80; round++)
   test(`a change and a reload at once ${round}`, async ({ page }) => {
-    test.slow();
+    test.setTimeout(150_000);
+    page.on("console", (message) => message.type() !== "log" && console.log(`CONSOLE ${round}: ${message.text()}`));
+    page.on("requestfailed", (request) => console.log(`FAILED ${round}: ${request.url()} ${request.failure()?.errorText}`));
+    await page.addInitScript(() => {
+      const heard: string[] = [];
+      const say = (text: string) => heard.push(`${Math.round(performance.now())} ${text}`);
+      const Old = Worker;
+      let address: string | URL = "";
+      const listen = (worker: Worker, name: string) => {
+        worker.addEventListener("message", (event) => {
+          if ("probe" in event.data) event.stopImmediatePropagation();
+          say(`${name}: ${event.data.probe ?? `got ${Object.keys(event.data).join()}`}`);
+        });
+        worker.addEventListener("error", (event) => say(`${name}: error ${event.message}`));
+      };
+      window.Worker = class extends Old {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          if (!String(url).includes("keeping")) return;
+          address = url;
+          say("made");
+          listen(this, "first");
+        }
+      };
+      Object.assign(window, { heard,
+        openHere: () => new Promise((resolve) => {
+          const began = performance.now();
+          const opening = indexedDB.open("quilto");
+          opening.onsuccess = () => {
+            const count = opening.result.transaction("originals").objectStore("originals").count();
+            count.onsuccess = () => { opening.result.close(); resolve(`${count.result} originals after ${Math.round(performance.now() - began)} ms`); };
+          };
+          opening.onblocked = () => resolve("blocked");
+          opening.onerror = () => resolve(`error ${opening.error}`);
+          setTimeout(() => resolve("no answer in 5 s"), 5000);
+        }),
+        openInAnother: () => {
+          const second = new Old(address, { type: "module" });
+          listen(second, "second");
+          second.postMessage({ task: "open", wantedId: sessionStorage.getItem("collage"), asksForRoom: false });
+          setTimeout(() => second.terminate(), 4000);
+        } });
+    });
+    const photosBack = (timeout: number) => expect(page.locator("#photo-count")).toHaveText("3 photos", { timeout }).then(() => true, () => false);
+    const say = (text: string) => console.log(`STUCK ${round} ${text}`);
+    const look = async (when: string) => say(`${when}: ${await page.evaluate(async () => JSON.stringify({ heard: (window as any).heard, ids: [sessionStorage.getItem("collage"), localStorage.getItem("last-open-collage")], count: document.querySelector("#photo-count")!.textContent, said: document.body.innerText.replace(/\s+/g, " ").slice(0, 450), locks: await navigator.locks.query() }))}`);
     await page.goto("/");
     await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, ["#c03030", "#30a050", "#3060d0"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 700, color }))));
     await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
-    await page.getByRole("radio", { name: "Mosaic" }).click();
+    if (round % 2) await page.getByRole("radio", { name: "Mosaic" }).click(); // The others without a change.
     await page.reload();
-    const began = Date.now();
-    const seen: string[] = [];
-    let last = "";
-    while (Date.now() - began < 12_000) {
-      const state = await page.evaluate(async () => JSON.stringify({ count: document.querySelector("#photo-count")!.textContent, empty: document.querySelector("#empty")!.getClientRects().length > 0, mosaic: document.querySelector('[role=radio][value=mosaic]')?.getAttribute("aria-checked"), list: document.querySelector("#kept-collages")!.textContent!.replace(/\s+/g, " ").slice(-40), locks: await navigator.locks.query().then(({ held, pending }) => [held!.length, pending!.length]) }));
-      if (state !== last) seen.push(`${Date.now() - began} ms ${last = state}`);
-      if (state.includes('"count":"3 photos"') && Date.now() - began > 2000) break;
-      await page.waitForTimeout(100);
-    }
-    console.log(`RELOAD ${round}: ${seen.join(" | ")}`);
+    if (await photosBack(5000)) return void console.log(`FINE ${round}: ${await page.evaluate(() => (window as any).heard.slice(0, 7).join(" | "))}`);
+    await look("after 5 s");
+    say(`the page itself opens the storage: ${await page.evaluate(() => (window as any).openHere())}`);
+    say(`back after up to 15 s more: ${await photosBack(15_000)}`);
+    await page.evaluate(() => (window as any).openInAnother());
+    await page.waitForTimeout(5000);
+    await look("then, with a second worker");
+    await page.reload();
+    say(`back after another reload: ${await photosBack(15_000)}`);
+    await look("at the end");
   });

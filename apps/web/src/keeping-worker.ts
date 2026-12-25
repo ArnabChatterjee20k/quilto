@@ -118,6 +118,7 @@ export type KeepingState =
   | { readonly kind: "not kept" };
 
 /** Someone who removes a photo by mistake undoes it soon. Then nothing has to be copied again. */
+postMessage({ probe: "script runs" });
 const REMOVE_AFTER_MS = 60_000;
 /** Originals wait until no small copy has come for this long, so they don't slow down an import. */
 const QUIET_MS = 1000;
@@ -254,8 +255,10 @@ const noteProblem = (error: unknown) => console.warn("The kept collages can’t 
 
 async function open(wantedId: string | undefined, lastOpenId: string | undefined): Promise<void> {
   let opened: OpenedCollage = { collageId: "", missing: [], isReload: false, isRepaired: false, hasNewer: false, otherCount: 0, hasFailed: false };
+  postMessage({ probe: "asked to open" });
   try {
     database = await openDatabase();
+    postMessage({ probe: "database open" });
     tell({ isReading: true });
     try {
       opened = await openCollage(wantedId, lastOpenId);
@@ -287,9 +290,11 @@ async function sendThumbnails(ids: readonly string[]): Promise<void> {
 
 async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined): Promise<OpenedCollage> {
   const openElsewhere = await openIds();
+  postMessage({ probe: "locks known" });
   // Undo went with the page. Before collages are read, or the browser would leave their files on the disk for longer.
   if (openElsewhere.size === 0) await removeDeleted(0).catch(noteProblem);
   const collages = await keptCollages();
+  postMessage({ probe: "collages read" });
   // A new tab beside another one is for a new collage, or one of the list.
   const opensLast = wantedId === undefined && !collages.some(({ id }) => openElsewhere.has(id));
   const candidates = opensLast && lastOpenId === undefined ? collages : collages.filter(({ id }) => id === (opensLast ? lastOpenId : wantedId));
@@ -297,6 +302,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   for (const { id, isNewer } of candidates) {
     if (isNewer) continue;
     if (!(await hold(id, id === wantedId))) break;
+    postMessage({ probe: "lock held" });
     mine = await lookAt(id); // Another tab can have changed it before this one had it.
     if (mine && !mine.isNewer && !mine.isDeleted) break;
     mine = undefined;
@@ -845,6 +851,7 @@ function tellState(): void {
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("quilto", 1);
+    request.onblocked = () => postMessage({ probe: "blocked" });
     request.onupgradeneeded = () => {
       for (const name of ["collages", "pictures", "originals"]) request.result.createObjectStore(name);
     };
