@@ -1,6 +1,10 @@
+import { createHash, randomFillSync } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { packCollageFile, readCollageFile } from "../src/collage-file.ts";
+import { KEPT_FORMAT } from "../src/kept-collage.ts";
+import { packPicture, unpackPicture } from "../src/kept-files.ts";
 import { generatePhotos } from "./generated-photos.ts";
 
 const colors = ["#c02020", "#20a040", "#2050d0"];
@@ -92,6 +96,58 @@ test("a collage file opens when it is dropped, and when the program was started 
     window.openCollageFile!();
   });
   await expect(page.locator("#open-file-text")).toHaveText("It can’t be read now. It may have been moved, deleted or changed.");
+});
+
+test("every photo of a file that is read in several parts is kept whole, also at the edges of a part", async ({ page }) => {
+  test.slow();
+  const PART_BYTES = 4 * 1024 * 1024; // As in `keeping-worker.ts`.
+  /** With what is known about each photo. The first pair fills a part exactly, and the second is a byte too large for one. */
+  const sizes = [PART_BYTES, PART_BYTES + 1, 1e6, PART_BYTES - 1e6, 1e6, PART_BYTES - 1e6 + 1, 9e6, 3e5, 4e5, 5e5, 2 * PART_BYTES, 1e5];
+  const files = await generatePhotos(page, sizes.map((_, i) => ({ name: `photo-${i}.jpg`, width: 300, height: 200, color: `hsl(${i * 30} 60% 50%)` })));
+  await page.locator("#choose-photos").setInputFiles(files);
+  await expect(page.locator("#photo-count")).toHaveText("12 photos");
+  await kept(page);
+  const saved = await readFile(await saveFile(page));
+  const read = async (start: number, end: number) => new Uint8Array(saved.subarray(start, end)).buffer;
+  const { collage, pictures } = await readCollageFile(saved.length, read);
+  const enlarged = await Promise.all(pictures.map(async ({ id, start, pictureBytes, originalBytes }, i) => {
+    const known = (await unpackPicture(new Blob([await read(start, start + pictureBytes)])))!;
+    const pack = (fileSize: number) => packPicture({ ...known, fileSize });
+    let size = sizes[i]! - pack(sizes[i]!).size;
+    while (pack(size).size + size !== sizes[i]) size += Math.sign(sizes[i]! - pack(size).size - size);
+    const bytes = randomFillSync(new Uint8Array(size)); // What comes after the end of a JPEG doesn't matter.
+    bytes.set(saved.subarray(start + pictureBytes, start + pictureBytes + originalBytes));
+    return { id, picture: pack(size), original: new File([bytes], "", { type: "image/jpeg", lastModified: 1000 + i }), hash: createHash("sha256").update(bytes).digest("hex") };
+  }));
+  const file = test.info().outputPath("parts.quilto");
+  await writeFile(file, new Uint8Array(await packCollageFile({ ...collage, format: KEPT_FORMAT, changedAt: 5 }, enlarged).arrayBuffer()));
+
+  await deleteAll(page);
+  await page.locator("#choose-collage-file").setInputFiles(file);
+  await expect(page.locator("#photo-count")).toHaveText("12 photos", { timeout: 30_000 });
+  await expect(page.locator("#kept-note")).toBeHidden();
+  for (const isReloaded of [false, true]) {
+    if (isReloaded) await page.reload();
+    const found = await page.evaluate(async () => {
+      const database = await new Promise<IDBDatabase>((resolve) => {
+        const opening = indexedDB.open("quilto");
+        opening.onsuccess = () => resolve(opening.result);
+      });
+      const all = <T,>(name: "getAll" | "getAllKeys") => new Promise<T[]>((resolve) => {
+        const asking = database.transaction("originals").objectStore("originals")[name as "getAll"]();
+        asking.onsuccess = () => resolve(asking.result);
+      });
+      const [keys, originals] = [await all<string[]>("getAllKeys"), await all<File>("getAll")];
+      database.close();
+      const hashes: Record<string, string> = {};
+      for (const [i, original] of originals.entries()) {
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await original.arrayBuffer()));
+        hashes[keys[i]![1]!] = [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      }
+      return hashes;
+    });
+    expect(found).toEqual(Object.fromEntries(enlarged.map(({ id, hash }) => [id, hash])));
+  }
 });
 
 test("a damaged, foreign or too large file gets one sentence, and the open collage stays", async ({ page }) => {
