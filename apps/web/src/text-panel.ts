@@ -5,6 +5,7 @@ import { colorOf, contrast, hexOf, READABLE_CONTRAST } from "./background-choice
 import type { CollageChoices } from "./collage-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
+import { createPileButtons } from "./pile-buttons.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { textFit } from "./text-drawing.ts";
@@ -56,6 +57,7 @@ export function createTextPanel(
   const colorPart = element<SegmentedControl>("text-color-part");
   const [font, backing, align] = ["text-font", "text-backing", "text-align"].map((id) => element<SegmentedControl>(id)) as [SegmentedControl, SegmentedControl, SegmentedControl];
   const [size, angle] = [slider("text-size"), slider("text-angle")];
+  const showPile = createPileButtons(element("text-pile"), () => ({ pile: editing.choices.texts, picked: texts.picked }), (pile, to) => editing.change(`Text to the ${to}`, { texts: pile }));
   let shownText: CollageText | undefined;
   let shownChoices: CollageChoices | undefined;
   /** The text as it was before typing or a drag of a slider, and what it became. */
@@ -319,6 +321,7 @@ export function createTextPanel(
     const degrees = Math.round(text.angle);
     // Both ends are the same angle, so the slider stays at the one that it was dragged to.
     showWithin(angle, Math.abs(degrees) < 180 ? degrees : Number(angle.value) === -180 ? -180 : 180, 180);
+    showPile();
     showColors();
   }
 
@@ -353,11 +356,17 @@ export function showFontsIn(control: SegmentedControl, fonts: readonly TextFont[
     item.value = name;
     item.textContent = "Aa";
     item.ariaLabel = item.title = fontShapes[name].name;
-    item.style.fontFamily = `quilto-${name}, ${fontShapes[name].fallback}`;
-    item.style.fontWeight = `${fontShapes[name].weight}`;
-    item.style.fontSize = `${fontShapes[name].size * 22}px`;
+    showInFont(item, name);
     control.append(item);
   }
+}
+
+/** In all fonts letters look about as large. */
+export function showInFont({ style }: HTMLElement, font: TextFont): void {
+  const { fallback, weight, size } = fontShapes[font];
+  style.fontFamily = `quilto-${font}, ${fallback}`;
+  style.fontWeight = `${weight}`;
+  style.fontSize = `${size * 22}px`;
 }
 
 /** Until then, and if it fails, the buttons show the device's fonts. */

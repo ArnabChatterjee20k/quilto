@@ -191,6 +191,7 @@ header > strong {
 }
 
 #keeping {
+  flex-shrink: 20; /* It can take two lines, so that the chosen size stays readable. */
   margin-right: 8px;
   color: var(--quiet);
   font-size: 14px;
@@ -369,7 +370,7 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   font-size: 12px;
 }
 
-#collage-file:not([hidden]) {
+#collage-file {
   display: grid;
   justify-items: start;
   gap: 10px;
@@ -382,6 +383,10 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 #open-file-text {
   margin: 0;
   color: #b9b7b3;
+}
+
+#open-file-title {
+  overflow-wrap: anywhere; /* A file name can be one long word. */
 }
 
 /* Always in sight. What scrolls below them fades out. */
@@ -647,7 +652,7 @@ button.kept-collage:hover {
   }
 }
 
-@media (height < 420px) {
+@media (height < 500px) {
   #stage:has(.message:not([hidden]), #empty > .small-copies:not([hidden])) #empty :is(h1, p) {
     display: none;
   }
@@ -669,6 +674,19 @@ button.kept-collage:hover {
 
 .choices .primary {
   padding: 0 26px;
+}
+
+/* All three stay in sight above a message. */
+@media (height < 500px) {
+  #stage:has(.message:not([hidden])) .choices {
+    gap: 8px;
+
+    & button {
+      min-height: 44px;
+      padding: 0 16px;
+      font-size: 15px;
+    }
+  }
 }
 
 #sample-photos {
@@ -1692,17 +1710,29 @@ details.names ul {
   opacity: 1;
 }
 
-#drop-hint .on-photos {
+#drop-hint > span {
+  display: none;
+  padding: 20px;
+  text-align: center;
+}
+
+[data-dragging-files="more"] #drop-hint .add,
+[data-dragging-files="one photo"] #drop-hint .add,
+[data-dragging-files="collage"] #drop-hint .collage,
+[data-dragging-files="unknown"] #drop-hint .unknown {
+  display: block;
+}
+
+[data-empty] #drop-hint .unknown span {
   display: none;
 }
 
 /* One file can replace a photo, so the photos stay in sight. */
-[data-dragging-files="one"]:not([data-empty]) #drop-hint {
+:is([data-dragging-files="one photo"], [data-dragging-files="unknown"]):not([data-empty]) #drop-hint {
   align-content: start;
   background: none;
 
-  & .on-photos {
-    display: block;
+  & > span {
     margin: 12px;
     padding: 10px 16px;
     border-radius: 10px;
@@ -1710,9 +1740,13 @@ details.names ul {
     font-size: 16px;
   }
 
-  & :not(.on-photos) {
+  & .add {
     display: none;
   }
+}
+
+[data-dragging-files="one photo"]:not([data-empty]) #drop-hint .on-photos {
+  display: block;
 }
 
 /* Presets */
@@ -2119,6 +2153,7 @@ ui-checkbox svg {
 
 #size-hint {
   margin: 0;
+  scroll-margin-bottom: 16px;
   color: var(--quiet);
 }
 
@@ -2170,6 +2205,7 @@ ui-checkbox svg {
   height: 48px;
   border-radius: 6px;
   object-fit: cover;
+  object-position: var(--part);
 }
 
 /* A small photo on a light sheet, because a shadow and white paper need one to show. */
@@ -2619,8 +2655,27 @@ ui-color-picker-input input {
   gap: 8px;
 }
 
+#caption-look {
+  min-width: 0; /* A long caption is cut off instead of making the panel wider. */
+}
+
 #caption-look > ui-segmented-control {
   margin-bottom: 12px;
+}
+
+/* As on the paper under a photo. One line, so that the fonts below don't move when another one is chosen. */
+#caption-sample {
+  height: 44px;
+  margin: 0 0 12px;
+  padding: 0 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #fff;
+  color: #1b1b1c;
+  line-height: 44px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #text-typing,

@@ -1,5 +1,5 @@
 use std::ffi::{CStr, c_char, c_int};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 
@@ -9,6 +9,8 @@ use gtk::prelude::*;
 use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType, Window};
 use tauri::{DragDropEvent, WebviewWindow, WindowEvent};
 use webkit2gtk::{FileChooserRequest, FileChooserRequestExt, Settings, WebView, WebViewExt};
+
+use crate::collage_file;
 
 /// The private storage of the page, which is still off by default in WebKitGTK. WebGL in workers is off too and has to
 /// stay so: in 2.52 it can empty the page's own canvas.
@@ -23,8 +25,13 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
     let dropped = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
     window.on_window_event({
         let (window, dropped) = (window.clone(), dropped.clone());
+        let dragged = Mutex::new("more"); // Only told at the start.
         move |event| {
             let WindowEvent::DragDrop(event) = event else { return };
+            if let DragDropEvent::Enter { paths, .. } = event {
+                let is_collage = matches!(paths.as_slice(), [path] if collage_file::is_collage(path));
+                *dragged.lock().unwrap() = if is_collage { "collage" } else { "more" };
+            }
             let is_over = matches!(event, DragDropEvent::Enter { .. } | DragDropEvent::Over { .. });
             let mut script = "";
             if let DragDropEvent::Drop { paths, .. } = event {
@@ -36,9 +43,12 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
                 }
             }
             // Also on every move, because the page hides its hint whenever WebKitGTK says that a part was left.
-            let _ = window.eval(format!(
-                "document.body.toggleAttribute('data-dragging-files', {is_over}); {script}"
-            ));
+            let hint = if is_over {
+                format!("document.body.dataset.draggingFiles = '{}'", dragged.lock().unwrap())
+            } else {
+                "delete document.body.dataset.draggingFiles".to_owned()
+            };
+            let _ = window.eval(format!("{hint}; {script}"));
         }
     });
     window.with_webview(move |webview| {
@@ -75,8 +85,13 @@ fn choose(webview: &WebView, request: &FileChooserRequest, title: &str, action: 
         // By its ending, because the system may not know the type.
         let filter = FileFilter::new();
         filter.set_name(Some("Quilto collages"));
-        filter.add_pattern("*.quilto");
+        filter.add_pattern("*.[qQ][uU][iI][lL][tT][oO]");
         dialog.add_filter(filter);
+        // One that lost its ending opens all the same.
+        let all = FileFilter::new();
+        all.set_name(Some("All files"));
+        all.add_pattern("*");
+        dialog.add_filter(all);
     }
     dialog.set_modal(true);
     let request = request.clone();
@@ -90,9 +105,10 @@ fn choose(webview: &WebView, request: &FileChooserRequest, title: &str, action: 
 }
 
 /// The dialog plugin's own has no parent here, so the app's window could cover it.
-pub fn ask_for_file(window: &WebviewWindow, name: &str, ending: &str) -> Option<PathBuf> {
+pub fn ask_for_file(window: &WebviewWindow, folder: Option<&Path>, name: &str, ending: &str) -> Option<PathBuf> {
     let (tell, told) = channel();
     let (parent, name, ending) = (window.clone(), name.to_owned(), ending.to_owned());
+    let folder = folder.map(Path::to_owned);
     // It has to open on the main thread.
     let _ = window.run_on_main_thread(move || {
         let parent = parent.gtk_window().ok();
@@ -100,6 +116,9 @@ pub fn ask_for_file(window: &WebviewWindow, name: &str, ending: &str) -> Option<
         dialog.set_modal(true);
         dialog.set_do_overwrite_confirmation(true);
         dialog.set_current_name(&name);
+        if let Some(folder) = folder {
+            dialog.set_current_folder(folder);
+        }
         let filter = FileFilter::new();
         filter.set_name(Some(&ending.to_uppercase()));
         filter.add_pattern(&format!("*.{ending}"));

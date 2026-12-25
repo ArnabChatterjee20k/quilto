@@ -1,9 +1,10 @@
 import "@ui-sdk/web/segmented-control";
-import { captionLimits, moveSticker, stickerDrawings, stickerGroups, stickerLimits, stickerTones, usableCaption } from "@quilto/engine";
+import { captionLimits, stickerDrawings, stickerGroups, stickerLimits, stickerTones, usableCaption } from "@quilto/engine";
 import type { CollageSticker, Color, PhotoColor, StickerDrawingId, TextFont } from "@quilto/engine";
 import { colorOf, hexOf } from "./background-choices.ts";
 import { createColorSwatches } from "./color-swatches.ts";
 import type { Editing } from "./editing.ts";
+import { createPileButtons } from "./pile-buttons.ts";
 import { showWithin, slider, summarize } from "./settings.ts";
 import type { JoinDrags } from "./settings.ts";
 import { EDGE } from "./sticker-drawing.ts";
@@ -32,7 +33,8 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   const group = element<HTMLElementTagNameMap["ui-segmented-control"]>("sticker-group");
   const [drawings, controls, list, isFull] = ["sticker-drawings", "sticker-controls", "sticker-list", "stickers-full"].map((id) => element(id)) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
   const [size, angle] = [slider("sticker-size"), slider("sticker-angle")];
-  const [mirror, toFront, toBack] = ["mirror-sticker", "sticker-to-front", "sticker-to-back"].map((id) => element<HTMLButtonElement>(id)) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+  const mirror = element<HTMLButtonElement>("mirror-sticker");
+  const showPile = createPileButtons(element("sticker-pile"), () => ({ pile: editing.choices.stickers, picked: picking.pickedSticker }), (stickers, to) => editing.change(`Sticker to the ${to}`, { stickers }));
   const field = element<HTMLInputElement>("sticker-words");
   const font = element<HTMLElementTagNameMap["ui-segmented-control"]>("sticker-font");
   const edge = element<HTMLElementTagNameMap["ui-checkbox"]>("sticker-edge");
@@ -57,12 +59,6 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
   angle.addEventListener("valuechange", ({ detail }) => picking.changeSticker("Turn sticker", { angle: Number(detail.value) }));
   mirror.addEventListener("click", () => picking.changeSticker("Mirror sticker", { isMirrored: picking.pickedSticker?.isMirrored ? undefined : true }));
   edge.addEventListener("checkedchange", ({ detail }) => picking.changeSticker("White edge", { hasEdge: detail.value === true || undefined }));
-
-  for (const [button, to] of [[toFront, "front"], [toBack, "back"]] as const)
-    button.addEventListener("click", () => {
-      const id = picking.pickedSticker?.id;
-      if (id !== undefined) editing.change(`Sticker to the ${to}`, { stickers: moveSticker(editing.choices.stickers, id, to) });
-    });
 
   field.maxLength = captionLimits.length;
   field.addEventListener("input", () => {
@@ -159,9 +155,7 @@ export function createStickerPanel(editing: Editing, picking: TextPicking, joinD
     const degrees = Math.round(sticker.angle);
     // Both ends are the same angle, so the slider stays at the one that it was dragged to.
     showWithin(angle, Math.abs(degrees) < 180 ? degrees : Number(angle.value) === -180 ? -180 : 180, 180);
-    toFront.disabled = stickers.at(-1) === sticker;
-    toBack.disabled = stickers[0] === sticker;
-    toFront.parentElement!.hidden = stickers.length < 2;
+    showPile();
     mirror.ariaPressed = `${sticker.isMirrored === true}`;
     if (edge.checked !== (sticker.hasEdge === true)) edge.checked = sticker.hasEdge === true;
   }

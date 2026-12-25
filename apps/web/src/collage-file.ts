@@ -7,16 +7,22 @@ import type { KeptCollage } from "./kept-collage.ts";
 /** The digit goes up when an older Quilto would misread the file. */
 const MARK = "QUILTO1\n";
 export const COLLAGE_ENDING = ".quilto";
+/** Only some systems know it. */
+export const COLLAGE_TYPE = "application/x-quilto";
 /** For the text of 100,000 photos, which is more than anyone has, about 30 MB are enough. */
 const MOST_TEXT_BYTES = 32_000_000;
 /** How many objects and lists may be in each other. Quilto writes less than 10. */
 const DEEPEST_TEXT = 20;
 /** Of one small copy with what is known about its photo. The most that Quilto itself makes is a little less. */
 const MOST_PICTURE_BYTES = 300_000;
-/** Of all of them together, because they are in memory while the collage is open. A usual one takes about 15 KB. */
+export const USUAL_PICTURE_BYTES = 15_000;
+/** Of all of them together, because they are in memory while the collage is open. */
 const MOST_BYTES_OF_PICTURES = 1_000_000_000;
 /** No browser shows a photo that is larger than this. */
 export const MOST_ORIGINAL_BYTES = 1_000_000_000;
+const numbers = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+/** Such as "12 MB" or "1.5 GB". */
+export const sizeText = (bytes: number) => (bytes < 1e9 ? `${numbers.format(Math.ceil(bytes / 1e6))} MB` : `${numbers.format(bytes / 1e9)} GB`);
 const START_BYTES = MARK.length + 4;
 
 export interface PictureInFile {

@@ -11,7 +11,7 @@ use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{State, WebviewWindow};
 
-use crate::closing::Questions;
+use crate::closing::{Questions, ask};
 #[cfg(target_os = "linux")]
 use crate::linux::ask_for_file;
 
@@ -138,6 +138,43 @@ fn ending_of(name: &str) -> Option<&str> {
     path.extension()?.to_str()
 }
 
+/// Without its ending, the system wouldn't know what the file is. Not every system adds one that was typed over.
+fn with_ending(chosen: PathBuf, ending: &str) -> PathBuf {
+    let has_it = chosen
+        .extension()
+        .is_some_and(|own| own.eq_ignore_ascii_case(ending) || (ending == "jpg" && own.eq_ignore_ascii_case("jpeg")));
+    if has_it {
+        return chosen;
+    }
+    let mut name = chosen.into_os_string();
+    name.push(format!(".{ending}"));
+    name.into()
+}
+
+/// The system's dialog only asks about the name that was typed. So `replaces` asks about a file that has the final one, and
+/// after a no the dialog comes again, with that name in the same folder.
+fn choose_place(
+    ending: &str,
+    ask_for_file: impl Fn(Option<&Path>) -> Option<PathBuf>,
+    replaces: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let mut before = None;
+    loop {
+        let chosen = ask_for_file(before.as_deref())?;
+        let place = with_ending(chosen.clone(), ending);
+        if place == chosen || !place.exists() || replaces(&place) {
+            return Some(place);
+        }
+        before = Some(place);
+    }
+}
+
+fn wants_to_replace(window: &WebviewWindow, file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let text = format!("“{name}” is already in that folder. Replacing it removes what it has now.");
+    ask(window, "Replace the file?", &text, "Replace", "Pick another name")
+}
+
 /// Gives nothing when the person closed the dialog, or the app.
 #[tauri::command(async)]
 pub fn choose_picture_file(
@@ -147,7 +184,17 @@ pub fn choose_picture_file(
     name: &str,
 ) -> Result<Option<ChosenPlace>, Problem> {
     let ending = ending_of(name).ok_or(io::Error::from(io::ErrorKind::InvalidFilename))?;
-    let Some(chosen) = questions.ask_for_file(|| ask_for_file(&window, name, ending))? else {
+    let Some(chosen) = questions.ask_for_file(|| {
+        choose_place(
+            ending,
+            |before| {
+                let name = before.and_then(|place| place.file_name()?.to_str()).unwrap_or(name);
+                ask_for_file(&window, before.and_then(Path::parent), name, ending)
+            },
+            |file| wants_to_replace(&window, file),
+        )
+    })?
+    else {
         return Ok(None);
     };
     let folder = chosen
@@ -161,10 +208,13 @@ pub fn choose_picture_file(
 }
 
 #[cfg(not(target_os = "linux"))]
-fn ask_for_file(window: &WebviewWindow, name: &str, ending: &str) -> Option<PathBuf> {
+fn ask_for_file(window: &WebviewWindow, folder: Option<&Path>, name: &str, ending: &str) -> Option<PathBuf> {
     use tauri_plugin_dialog::DialogExt;
 
-    let dialog = window.dialog().file().set_parent(window).set_file_name(name);
+    let mut dialog = window.dialog().file().set_parent(window).set_file_name(name);
+    if let Some(folder) = folder {
+        dialog = dialog.set_directory(folder);
+    }
     let chosen = dialog
         .add_filter(ending.to_uppercase(), &[ending])
         .blocking_save_file()?;
@@ -290,6 +340,49 @@ mod tests {
         let first = UnfinishedPicture::create(chosen.clone()).unwrap();
         assert!(UnfinishedPicture::create(chosen).is_err());
         assert!(first.unfinished.exists());
+    }
+
+    #[test]
+    fn adds_the_ending_that_is_missing() {
+        let named = |name: &str, ending| with_ending(Path::new("/photos").join(name), ending);
+        let found = |name: &str| Path::new("/photos").join(name);
+        assert_eq!(named("Lake for Anna", "quilto"), found("Lake for Anna.quilto"));
+        assert_eq!(named("Lake v1.2", "quilto"), found("Lake v1.2.quilto"));
+        assert_eq!(named("Lake.QUILTO", "quilto"), found("Lake.QUILTO"));
+        assert_eq!(named("Lake.jpeg", "jpg"), found("Lake.jpeg"));
+        assert_eq!(named("Lake.jpg", "png"), found("Lake.jpg.png"));
+    }
+
+    #[test]
+    fn asks_before_a_file_with_the_final_name_is_replaced() {
+        let folder = Folder::new("final-name");
+        fs::write(folder.0.join("Lake.quilto"), "earlier").unwrap();
+        let place = |names: &[&str], replaces: bool| {
+            let names = std::cell::RefCell::new(names.iter());
+            let asked = std::cell::Cell::new(0);
+            let chosen = choose_place(
+                "quilto",
+                |before| {
+                    // Starts with the name that was not to be replaced.
+                    assert_eq!(
+                        before.map(Path::to_owned),
+                        (asked.get() > 0).then(|| folder.0.join("Lake.quilto"))
+                    );
+                    names.borrow_mut().next().map(|name| folder.0.join(name))
+                },
+                |file| {
+                    assert_eq!(file, folder.0.join("Lake.quilto"));
+                    asked.set(asked.get() + 1);
+                    replaces
+                },
+            );
+            (chosen, asked.get())
+        };
+        assert_eq!(place(&["Lake"], true), (Some(folder.0.join("Lake.quilto")), 1));
+        assert_eq!(place(&["Lake", "Sea"], false), (Some(folder.0.join("Sea.quilto")), 1));
+        assert_eq!(place(&["Lake"], false), (None, 1));
+        // The dialog itself has asked already.
+        assert_eq!(place(&["Lake.quilto"], false), (Some(folder.0.join("Lake.quilto")), 0));
     }
 
     #[test]

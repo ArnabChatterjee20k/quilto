@@ -52,6 +52,15 @@ export function hidesShadows(background: Background): boolean {
   return lightnessOf(background) < 0.12;
 }
 
+/** A frame without a shadow is only seen by its color. On a pattern, a gradient or several colors it always shows somewhere, unless all of them are like it. */
+export function isLostOn(background: Background, { shadow, frame }: PhotoStyle): boolean {
+  if (shadow || !frame) return false;
+  const color = frame.kind === "border" ? frame.color : WHITE;
+  const isAlike = (other: Color) => Math.hypot(...color.map((part, i) => part - other[i]!)) < 0.15;
+  const colors = colorsOf(background);
+  return colors.length > 0 && colors.every(isAlike);
+}
+
 /** From 0 (black) to 1 (white), as the eye sees it at a glance. */
 function lightness([red, green, blue]: Color): number {
   return Math.sqrt(0.2126 * red ** 2 + 0.7152 * green ** 2 + 0.0722 * blue ** 2);
@@ -59,25 +68,30 @@ function lightness([red, green, blue]: Color): number {
 
 /** 0.5 for pictures, which can be anything. */
 function lightnessOf(background: Background): number {
-  const mean = (colors: readonly Color[]) => colors.reduce((sum, color) => sum + lightness(color), 0) / colors.length;
+  const colors = colorsOf(background);
+  return colors.length === 0 ? 0.5 : colors.reduce((sum, color) => sum + lightness(color), 0) / colors.length;
+}
+
+/** None for pictures. */
+function colorsOf(background: Background): readonly Color[] {
   switch (background.kind) {
-    case "solid": return lightness(background.color);
-    case "pattern": return mean([background.color, background.shapeColor]);
+    case "solid": return [background.color];
+    case "pattern": return [background.color, background.shapeColor];
     case "linear-gradient":
-    case "radial-gradient": return mean(background.stops.map(({ color }) => color));
-    case "mesh": return mean(background.points.map(({ color }) => color));
-    case "transparent": return 1; // Most often it ends up on a white page.
-    default: return 0.5;
+    case "radial-gradient": return background.stops.map(({ color }) => color);
+    case "mesh": return background.points.map(({ color }) => color);
+    case "transparent": return [WHITE]; // Most often it ends up on a white page.
+    default: return [];
   }
 }
 
 /** For next to the section's title, where there is room for one short line. Photos in a shape have its name in place of corners. */
 export function styleInWords(corners: number | string, photoStyle: PhotoStyle): string {
   const [shadow, frame] = [shadowChoiceOf(photoStyle), photoStyle.frame?.kind];
+  const others = [...(shadow === "none" ? [] : [frame ? "shadow" : `${shadow} shadow`]), ...(frame ? [frame] : [])];
   const words = [
-    ...(corners !== 0 || (shadow === "none" && !frame) ? [typeof corners === "number" ? `corners ${corners}` : corners] : []),
-    ...(shadow === "none" ? [] : [frame ? "shadow" : `${shadow} shadow`]),
-    ...(frame ? [frame] : []),
+    ...(corners !== 0 || others.length === 0 ? [typeof corners === "string" ? corners : `${others.length === 0 ? "round corners" : "round"} ${corners}`] : []),
+    ...others,
   ].join(" · ");
   return words[0]!.toUpperCase() + words.slice(1);
 }

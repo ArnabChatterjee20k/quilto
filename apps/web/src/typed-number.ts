@@ -7,6 +7,7 @@ export type NumberField = HTMLElementTagNameMap["ui-number-input"];
 /**
  * A number that can be typed. `apply` runs on Enter, on leaving the field and at each step of an arrow key, and has to
  * put the number in the field. Text that is no number, and Escape, bring the old one back. `data-typed` is on the field while the text isn't applied.
+ * So does Ctrl+Z, because the browser's own undo goes on in other fields, and with numbers that are gone long ago.
  * The field keeps all that is typed, and `writtenNumber` says what counts as a number.
  * A press on one of the fields `with` it leaves it like the Tab key does. `goOn` can take the focus somewhere else after Enter, and says so.
  */
@@ -59,10 +60,7 @@ export function createTypedNumber(
     input.value = input.value.replaceAll(",", ".");
     input.setSelectionRange(selectionStart, selectionStart);
   }, { capture: true });
-  field.addEventListener("keydown", (event) => {
-    if (event.key === "Home" || event.key === "End") event.stopPropagation(); // For the text, not the smallest and largest number.
-    if (event.key !== "Escape") return; // Also without typing, so a second press doesn't let go of the photo.
-    if (isStepping) return;
+  const putBack = (event: KeyboardEvent) => {
     const { value } = field;
     field.value = null; // The same number alone would leave the text.
     field.value = value;
@@ -70,6 +68,12 @@ export function createTypedNumber(
     input.select();
     event.preventDefault();
     event.stopPropagation();
+  };
+  field.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key) && field.hasAttribute("data-typed")) return putBack(event);
+    if (event.key === "Home" || event.key === "End") event.stopPropagation(); // For the text, not the smallest and largest number.
+    if (event.key !== "Escape") return; // Also without typing, so a second press doesn't let go of the photo.
+    if (!isStepping) putBack(event);
   }, { capture: true });
   field.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;

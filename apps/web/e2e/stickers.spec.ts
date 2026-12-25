@@ -218,17 +218,37 @@ test("typing words and taking them back leaves no step, and a drawing without ro
 
 test("a sticker goes to the front and to the back", async ({ page }) => {
   await add(page, "Heart");
-  await expect(page.locator("#sticker-to-front")).toBeHidden();
+  await expect(page.locator("#sticker-pile [data-to=front]")).toBeHidden();
   const heart = await ring(page);
   await add(page, "Star");
   await drag(page, await ring(page), heart);
   const covered = await count(page, RED);
-  await expect(page.locator("#sticker-to-front")).toBeDisabled();
+  await expect(page.locator("#sticker-pile [data-to=front]")).toBeDisabled();
   await page.getByRole("button", { name: "To back" }).click();
   await expect(page.locator("#undo")).toHaveAttribute("title", "Undo: Sticker to the back");
   await expect.poll(() => count(page, RED)).toBeGreaterThan(covered + 100);
   await page.getByRole("button", { name: "To front" }).click();
   await expect.poll(() => count(page, RED)).toBe(covered);
+});
+
+test("the keys bring a sticker to the front and back, and stay on the button that has nothing left to do", async ({ page }) => {
+  await add(page, "Heart");
+  await add(page, "Star");
+  const [front, back] = [page.locator("#sticker-pile [data-to=front]"), page.locator("#sticker-pile [data-to=back]")];
+  await expect(back).toBeVisible(); // With the next frame. A hidden button takes no focus.
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(back).toBeDisabled();
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter"); // No step.
+  await page.keyboard.press("Shift+Tab");
+  await expect(front).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(front).toBeDisabled();
+  for (const label of ["Undo: Sticker to the front", "Undo: Sticker to the back", "Undo: Add sticker"]) {
+    await expect(page.locator("#undo")).toHaveAttribute("title", label);
+    await page.locator("#undo").click();
+  }
 });
 
 for (const layout of ["in rows", "in a photomosaic"]) {
@@ -362,6 +382,33 @@ test("a sticker covers a caption under its photo or stands beside it, and both c
   await drag(page, await ring(page), caption);
   const collage = await edge(page); // Before a note about the saved picture takes some of its room.
   expect(await colorInPicture(page, await savePicture(page), { x: (caption.x - collage.x) / collage.width, y: (caption.y - collage.y) / collage.height })).toEqual(RED);
+});
+
+test("a new sticker keeps off all captions, on the photos and under them", async ({ page }) => {
+  await page.locator("#collage").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#text-section > summary").click();
+  await page.locator("#caption-words").click();
+  for (let i = 1; i <= 6; i++) {
+    await page.keyboard.type(`Photo number ${i}`);
+    await page.keyboard.press("Enter");
+  }
+  await page.getByText("Look of all captions").click();
+  for (const place of ["On the photo", "Under the photo"]) {
+    await page.locator("#text-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+    await page.getByRole("radio", { name: place, exact: true }).click();
+    await add(page, "Heart");
+    const { x, y, width, height } = await ring(page);
+    const covered = await page.locator("#captions").evaluate((canvas: HTMLCanvasElement, sticker) => {
+      const { left, top, width } = canvas.getBoundingClientRect();
+      const scale = canvas.width / width;
+      const pixels = (from: number, to: number, [across, down]: [number, number]) => canvas.getContext("2d")!.getImageData((from - left) * scale, (to - top) * scale, across * scale, down * scale).data.filter((_, i) => i % 4 === 3).filter((alpha) => alpha > 0).length;
+      return { bySticker: pixels(sticker.x - sticker.width / 2, sticker.y - sticker.height / 2, [sticker.width, sticker.height]), all: pixels(left, top, [width, canvas.height / scale]) };
+    }, { x, y, width, height });
+    expect(covered.all, place).toBeGreaterThan(100);
+    expect(covered.bySticker, place).toBe(0);
+    await page.locator("#undo").click();
+  }
 });
 
 test("of the panels for texts and stickers one is open, and each keeps its own choices", async ({ page }) => {

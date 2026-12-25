@@ -164,7 +164,7 @@ test("the empty page prepares nothing while photos are dragged over it and read,
   });
   await page.reload();
   const html = page.locator("html");
-  await expect(page.locator("body")).toHaveAttribute("data-dragging-files", "one");
+  await expect(page.locator("body")).toHaveAttribute("data-dragging-files", "unknown");
   await page.waitForTimeout(1500);
   await expect(html).not.toHaveAttribute("data-styles");
   await page.evaluate(() => dispatchEvent(new Event("drop-folder")));
@@ -991,7 +991,7 @@ test.describe("on a phone", () => {
     await expect.poll(() => page.locator("#preset-strip").evaluate((element) => element.scrollLeft)).toBeGreaterThan(150);
     await expect(preset(page, "Gallery")).toBeChecked();
     await preset(page, "Darkroom").tap();
-    await expect(page.locator("#layout-summary")).toHaveText("Columns, gap 5");
+    await expect(page.locator("#layout-summary")).toHaveText("Columns, space 5");
     await expect(preset(page, "Darkroom")).toBeChecked();
   });
 
@@ -1149,12 +1149,12 @@ test("with many photos, the corners slider stays where it is put and shows what 
   await choose(page, await solidPhotos(page, Array(60).fill([60, 60])));
   await importFinished(page, "60 photos");
   await page.locator("aside > details > summary", { hasText: "Photo style" }).click();
-  const slider = page.getByRole("slider", { name: "Rounded corners" });
+  const slider = page.getByRole("slider", { name: "Round corners" });
   await slider.focus();
   for (let i = 1; i <= 5; i++) {
     await page.keyboard.press("ArrowRight");
     await expect(page.locator("#corners ui-slider-value")).toHaveText(`${i}`);
-    await expect(page.locator("#photo-style-summary")).toHaveText(`Corners ${i}`);
+    await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${i}`);
   }
 });
 
@@ -1417,8 +1417,8 @@ test("settings change the picture without decoding again", async ({ page }) => {
   await page.keyboard.press("Control+z");
 
   await openSection(page, "Photo style");
-  await page.getByRole("slider", { name: "Rounded corners" }).press("End");
-  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 80");
+  await page.getByRole("slider", { name: "Round corners" }).press("End");
+  await expect(page.locator("#photo-style-summary")).toHaveText("Round corners 80");
   const middle = (await photoMiddles(page, 4, wide))[0]!;
   const placements = placePhotos(Array.from({ length: 4 }, (_, i) => ({ id: `${i}`, width: 1, height: 1 })), collageFrom({ ...startingChoices, ...wide }, 4));
   await expectColors(page, [[{ x: corner.x + placements[0]! * corner.scale + 4, y: corner.y + placements[1]! * corner.scale + 4 }, "#b9472f"], [middle, colors[0]!]]);
@@ -2030,7 +2030,7 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
   await page.getByRole("radio", { name: "Square" }).click();
   await expect(page.locator("#preset-name")).toHaveText("Gallery");
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
   await expect(page.locator("#size-summary")).toHaveText("Square");
   await expect(page.locator("#preset-name")).toHaveText("Sunshine");
   const { layout, gap, margin, corners, background } = lookOf(collagePresets.find(({ id }) => id === "sunshine")!, { ids: ["", "", "", ""], colors: [] });
@@ -2042,7 +2042,7 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
 
   await page.keyboard.press("Control+z");
   await expect(preset(page, "Gallery")).toBeChecked();
-  await expect(page.locator("#layout-summary")).toHaveText("Rows, gap 14");
+  await expect(page.locator("#layout-summary")).toHaveText("Rows, space 14");
   expect(await undoTitle(page)).toBe("Undo: Size");
   await page.keyboard.press("Control+Shift+z");
   await expect(preset(page, "Sunshine")).toBeChecked();
@@ -2052,7 +2052,7 @@ test("a preset sets everything at once, keeps the size, and is one undo step", a
   await page.getByRole("slider", { name: "Space between photos" }).press("ArrowRight");
   await expect(page.locator("#preset-strip [data-checked]")).toHaveCount(0);
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
 });
 
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
@@ -2224,11 +2224,11 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   await choose(page, Array(12).fill(photo));
   await importFinished(page, "12 photos");
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
   await choose(page, Array(84).fill(photo));
   await importFinished(page, "96 photos");
   await expect(preset(page, "Sunshine")).toBeChecked();
-  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 7");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 7");
   await previewsDrawn(page);
   const { x, y, width, height } = await wholeCanvas(page);
   const screenshot = await page.screenshot({ clip: { x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width) - 1, height: Math.floor(height) - 1 } });
@@ -2246,14 +2246,14 @@ test("spacing gets smaller with many photos for presets and Shuffle, and preview
   expect(inCollage).toBeLessThan(0.27);
   expect(Math.abs(inPreview - inCollage)).toBeLessThan(0.06);
   await preset(page, "Pebbles").click();
-  await expect(page.locator("#photo-style-summary")).toHaveText(`Corners ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
+  await expect(page.locator("#photo-style-summary")).toHaveText(`Round ${Math.round(spacesOf(collagePresets.find(({ id }) => id === "pebbles")!, 96).corners / 2)} · soft shadow`);
   await preset(page, "Gallery").click();
   await page.evaluate(() => (Math.random = () => 0.5));
   await page.getByRole("button", { name: "Shuffle" }).click();
   const photos = { ids: Array<string>(96).fill(""), colors: [] };
   const expected = shuffledLook(lookOf(collagePresets[0]!, photos), photos, { layout: false, background: false }, () => 0.5);
-  await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`gap ${expected.gap}$`));
-  await expect(page.locator("#photo-style-summary")).toHaveText(`Corners ${Math.round(expected.corners / 2)}`);
+  await expect(page.locator("#layout-summary")).toHaveText(new RegExp(`space ${expected.gap}$`));
+  await expect(page.locator("#photo-style-summary")).toHaveText(`Round corners ${Math.round(expected.corners / 2)}`);
 });
 
 test("choosing the marked preset again gives what its preview shows now, once", async ({ page }) => {
@@ -2382,17 +2382,17 @@ test("Keep layout and Keep background hold for presets, their previews and Shuff
   await drawn();
   expect(await previewColor(page, "Sunshine", 0.01, 0.01)).toBe("#ffffff");
   await preset(page, "Sunshine").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
   await expect(page.locator("#background-summary")).toHaveText("White");
 
   await page.getByRole("checkbox", { name: "Keep background" }).click();
   await page.getByRole("checkbox", { name: "Keep layout" }).click();
   await preset(page, "Blush").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
-  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
+  await expect(page.locator("#photo-style-summary")).toHaveText("Round corners 26");
   await expect(page.locator("#background-summary")).not.toHaveText("White");
   for (let i = 0; i < 5; i++) await page.getByRole("button", { name: "Shuffle" }).click();
-  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, gap 26");
+  await expect(page.locator("#layout-summary")).toHaveText("Patchwork, space 26");
 
   // The previews show the kept layout, so they follow it, but not at every step of a drag.
   const before = await drawn();
@@ -3496,7 +3496,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     await choose(page, await solidPhotos(page, Array(7).fill([200, 200])));
     await importFinished(page, "7 photos");
     await page.getByRole("radio", { name }).click();
-    await expect(page.locator("#layout-summary")).toHaveText(`${name}, gap 14`);
+    await expect(page.locator("#layout-summary")).toHaveText(`${name}, space 14`);
     const seen = colors.slice(0, 7);
     await expectPhotoColors(page, seen, choices);
     const middles = await photoMiddles(page, 7, choices);
@@ -3621,7 +3621,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
     await importFinished(page, "4 photos");
     await openSection(page, "Photo style");
-    const slider = page.getByRole("slider", { name: "Rounded corners" });
+    const slider = page.getByRole("slider", { name: "Round corners" });
     await slider.press("End");
     await openSection(page, "Layout");
     await page.getByRole("radio", { name }).click();
@@ -3634,7 +3634,7 @@ for (const [name, kind, shape] of [["Honeycomb", "honeycomb", "Hexagons"], ["Cir
     // The corners the person chose are back with the next layout.
     await openSection(page, "Layout");
     await page.getByRole("radio", { name: "Rows" }).click();
-    await expect(page.locator("#photo-style-summary")).toHaveText("Corners 80");
+    await expect(page.locator("#photo-style-summary")).toHaveText("Round corners 80");
     await openSection(page, "Photo style");
     await expect(slider).toBeVisible();
   });
@@ -4025,14 +4025,14 @@ test("in Freeform with Keep layout on, Shuffle leaves the order alone and rounds
   await importFinished(page, "6 photos");
   await page.getByRole("slider", { name: "Space between photos" }).press("Home");
   await page.getByRole("radio", { name: "Freeform" }).click();
-  await expect(page.locator("#photo-style-summary")).toHaveText("Corners 0");
+  await expect(page.locator("#photo-style-summary")).toHaveText("Round corners 0");
   // Some looks have square corners and another frame or shadow, so this picks one with round corners.
   const photos = { ids: Array<string>(6).fill(""), colors: [] };
   const luck = Array.from({ length: 100 }, (_, i) => i / 100)
     .find((random) => shuffledLook({ ...startingChoices, gap: 1 }, photos, { layout: true, background: false }, () => random).corners > 0)!;
   await page.evaluate((random) => (Math.random = () => random), luck);
   await page.getByRole("button", { name: "Shuffle" }).click();
-  await expect(page.locator("#photo-style-summary")).toHaveText(/^Corners [1-9]/);
+  await expect(page.locator("#photo-style-summary")).toHaveText(/^Round (corners )?[1-9]/);
   await page.getByRole("radio", { name: "Rows" }).click();
   await expectPhotoColors(page, colors.slice(0, 6), { gap: 0 });
 });
@@ -4068,7 +4068,7 @@ test("in Freeform, presets and Shuffle leave the photos where they are until Kee
   await previewsDrawn(page);
   expect(await photoColorIn(page, "Gallery", 8 / width, 12 / width)).toBeUndefined();
   await preset(page, "Gallery").click();
-  await expect(page.locator("#layout-summary")).toHaveText("Rows, gap 14");
+  await expect(page.locator("#layout-summary")).toHaveText("Rows, space 14");
   await expectColors(page, [[inCorner, "#ffffff"]]);
   await page.keyboard.press("Control+z");
   await expectColors(page, [[inCorner, colors[0]!]]);
@@ -4492,6 +4492,20 @@ test("undo lets go of a photo that it takes out of the collage, and redo doesn't
   await page.keyboard.press("Control+y");
   await expect(page.locator("#photo-count")).toHaveText("5 photos");
   await expect(page.locator("#picked-ring")).toBeHidden();
+});
+
+test("the angle slider stays at the end where it is", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  await page.mouse.click(first.x, first.y);
+  const angle = page.getByRole("slider", { name: "Angle" });
+  for (const [key, end] of [["Home", "-180"], ["End", "180"], ["Home", "-180"]] as const) {
+    await angle.press(key);
+    await nextFrame(page);
+    await expect(angle).toHaveValue(end);
+    await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue(`${end}°`);
+  }
+  await angle.press("ArrowRight");
+  await expect(angle).toHaveValue("-179.9");
 });
 
 test("a photo's exact width, height and angle can be typed, each as one undo step", async ({ page }) => {
@@ -5991,6 +6005,11 @@ function countInWorker(): void {
       if (isFile) count("decoding", -1);
     }
   }) as typeof createImageBitmap;
+  const transfer = OffscreenCanvas.prototype.transferToImageBitmap;
+  OffscreenCanvas.prototype.transferToImageBitmap = function () {
+    count("opened", 1);
+    return transfer.call(this);
+  };
   const close = ImageBitmap.prototype.close;
   ImageBitmap.prototype.close = function () {
     if (this.width > 0) count("closed", 1);
