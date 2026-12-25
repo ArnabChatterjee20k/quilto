@@ -292,11 +292,10 @@ test("the keys bring a sticker to the front and back, and stay on the button tha
   }
 });
 
-// In a photomosaic, which is made again for each size, two tests share the sizes.
+// In a photomosaic, which is made again for each size, each size has a test of its own.
 for (const [layout, ...sizes] of [
   ["in rows", "Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"],
-  ["in a photomosaic", "Banner 2:1", "50 × 70 cm"],
-  ["in a photomosaic", "Story 9:16", "Square"],
+  ...(["Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"] as const).map((size) => ["in a photomosaic", size] as const),
 ] as const) {
   test(`in other sizes a sticker beside the title stays beside it, and the first size gives back the first places, ${layout}, ${sizes.join(", ")}`, async ({ page }) => {
     const size = async (name: string) => {
