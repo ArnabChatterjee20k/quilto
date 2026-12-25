@@ -19,6 +19,24 @@ async function holdMain(page: Page): Promise<() => void> {
   return letGo;
 }
 
+/** The page stops between two turns of getting ready until the returned function is called. */
+async function holdBetweenTurns(page: Page): Promise<() => Promise<void>> {
+  await page.addInitScript(() => {
+    const { get, set } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
+    const held: (() => void)[] = [];
+    let isHeld = true;
+    Object.assign(window, { goOn: () => {
+      isHeld = false;
+      for (const show of held) show();
+    } });
+    Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get, set(source: string) {
+      if (isHeld && source.startsWith("data:image/gif")) held.push(() => set!.call(this, source));
+      else set!.call(this, source);
+    } });
+  });
+  return () => page.evaluate(() => (window as unknown as { goOn(): void }).goOn());
+}
+
 /** The names of the photos in the only collage that is kept, in its order. */
 function keptPhotoNames(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
@@ -57,12 +75,14 @@ test("photos can be chosen before the scripts are there, and are added right aft
   expect(count).toBe(1);
 });
 
-test("everything chosen, dropped and pasted before the scripts are there is added, each once and in order", async ({ page, browserName }) => {
-  const letGo = await holdMain(page);
+for (const moment of ["before the scripts are there", "between two turns of getting ready"]) test(`everything chosen, dropped and pasted ${moment} is added, each once and in order`, async ({ page, browserName }) => {
+  const isBetween = moment.startsWith("between");
+  const letGo = await (isBetween ? holdBetweenTurns(page) : holdMain(page));
   const all = await generatePhotos(page, ["#c03030", "#30a050", "#3060d0", "#e0b030", "#a040a0", "#40a0a0", "#777777", "#222266"].map((color, i) => ({ name: `${i}.jpg`, width: 600, height: 400, color })));
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
     await page.goto("/", { waitUntil: "commit" });
+    if (isBetween) await page.waitForFunction(() => customElements.get("ui-segmented-control"));
     const choose = async (button: string, files: Parameters<FileChooser["setFiles"]>[0]) => {
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: button }).click()]);
       await chooser.setFiles(files);
@@ -90,7 +110,7 @@ test("everything chosen, dropped and pasted before the scripts are there is adde
       count = 8;
     }
     await expect(page.locator("#before-start")).toHaveText("Quilto is still loading. It opens what you chose right after that.");
-    letGo();
+    await letGo();
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
     await page.waitForTimeout(500);
     await expect(page.locator("#photo-count")).toHaveText(`${count} photos`);
