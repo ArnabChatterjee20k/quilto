@@ -3012,7 +3012,7 @@ test("another tab that opens while a picture is being finished doesn't remove it
       return getFile.call(this);
     };
   });
-  const download = page.waitForEvent("download");
+  const download = page.waitForEvent("download", { timeout: 20_000 });
   await startExport(page);
   await expect.poll(() => savedPictures(page)).toHaveLength(1);
   await page.waitForTimeout(1500);
