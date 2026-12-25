@@ -110,8 +110,9 @@ export type KeepingState =
   /**
    * Nothing is waiting. Of `partlyKept` photos in this tab, the original could not be stored. Of `smallPhotoCount`
    * photos, and of the background image if `hasSmallImage`, only small copies are left from an earlier visit.
+   * `hasRoomLater` when files of removed photos are only deleted once the page closes.
    */
-  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
+  | { readonly kind: "kept"; readonly partlyKept: number; readonly hasNoRoom: boolean; readonly hasRoomLater: boolean; readonly smallPhotoCount: number; readonly hasSmallImage: boolean }
   /** Not even the choices can be written. */
   | { readonly kind: "not kept" };
 
@@ -160,6 +161,11 @@ const storedOriginals = new Set<string>();
 /** Stored pictures without the faces that were found since. Nobody has to wait for them: they can be found again. */
 const withoutFaces = new Set<string>();
 let writeFacesAt = 0;
+/**
+ * Their only file is the stored one. In WebKit that can't be read any more once it is deleted, and Undo would bring back a
+ * photo without its original. So these wait until the page closes, or the next start.
+ */
+const onlyStored = new Set<string>();
 /** Originals that can't be read any more. */
 const lost = new Set<string>();
 /** Originals that could not be read back. They come last, so one of them doesn't hold up the others. */
@@ -223,6 +229,7 @@ addEventListener("message", ({ data }: MessageEvent<KeepingRequest>) => {
       lost.delete(data.id);
       hasNoRoom = false;
       known.set(data.id, { picture, file: data.file });
+      onlyStored.delete(data.id);
       writeAgainAt = undefined;
       return void work();
     }
@@ -296,7 +303,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   }
   collageId = mine?.id ?? crypto.randomUUID();
   if (!mine) await hold(collageId, false);
-  await removeOrphans();
+  await removeOrphans().catch(noteProblem); // The next visit tries again.
   const found = { collageId, isReload: collageId === wantedId, hasNewer: collages.some(({ isNewer }) => isNewer), otherCount: collages.filter(({ id, isNewer }) => id !== collageId && !isNewer).length, hasFailed: false };
   if (!mine) return { ...found, missing: [], isRepaired: false };
   tell({ isComing: true });
@@ -331,7 +338,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const places = missing.length > 0 ? undefined : read.places; // The others close up.
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
-  await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id)));
+  await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id))).catch(noteProblem);
 
   const openedPictures = [...needed].filter((id) => usable.has(id)).map((id): OpenedPicture => {
     const picture = pictureOf.get(id);
@@ -341,6 +348,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
     const lastModified = original instanceof File ? original.lastModified : (picture?.fileDate ?? 0);
     const file = original instanceof Blob ? new File([original], name, { type: original.type, lastModified }) : undefined;
     if (picture) known.set(id, { picture, file });
+    if (file) onlyStored.add(id);
     const { small, ...rest } = picture ?? {};
     return { ...rest, id, small: small !== undefined, name, ...(file ? { file } : unreadable.has(id) && { isUnreadable: true }) };
   });
@@ -553,7 +561,7 @@ async function startAnew(): Promise<void> {
   waitingChoices = waitingPicture = undefined;
   isFailing = !database;
   writeAgainAt = undefined;
-  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, lost, notReadBack, removeAt]) memory.clear();
+  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt]) memory.clear();
   tell({ collageId });
   await hold(collageId, false);
   await lettingGo; // Before that, it would seem open in another tab.
@@ -580,8 +588,7 @@ function keepChoices({ choices, photoNames, places }: Extract<KeepingRequest, { 
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
   writeAgainAt = undefined; // What the person does is tried at once.
   for (const id of needed) removeAt.delete(id);
-  const at = Date.now() + REMOVE_AFTER_MS;
-  for (const id of [...storedPictures, ...storedOriginals]) if (!needed.has(id) && !removeAt.has(id)) removeAt.set(id, at);
+  removeLaterIfUnneeded([...storedPictures, ...storedOriginals].filter((id) => !removeAt.has(id)));
   void work();
 }
 
@@ -785,7 +792,7 @@ async function hasRoomFor(file: File): Promise<boolean> {
 
 /** It can have left the collage while it was written. */
 function removeLaterIfUnneeded(ids: readonly string[]): void {
-  for (const id of ids) if (!needed.has(id)) removeAt.set(id, isClosing ? 0 : Date.now() + REMOVE_AFTER_MS);
+  for (const id of ids) if (!needed.has(id)) removeAt.set(id, isClosing ? 0 : onlyStored.has(id) ? Infinity : Date.now() + REMOVE_AFTER_MS);
 }
 
 async function removeUnneeded(until: number): Promise<boolean> {
@@ -822,7 +829,7 @@ function tellState(): void {
   const leftSmall = smallOnes.filter((id) => !known.get(id)!.file);
   const smallPhotoCount = leftSmall.filter((id) => id.startsWith("photo-")).length;
   const small = { partlyKept: smallOnes.length - leftSmall.length, smallPhotoCount, hasSmallImage: leftSmall.length > smallPhotoCount };
-  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures() } : { kind: "kept", hasNoRoom, ...small };
+  const state: KeepingState = isFailing ? { kind: "not kept" } : needed.size === 0 && !waitingChoices ? { kind: "empty" } : isWaitingToWrite() ? { kind: "keeping", hasNewPictures: hasNewPictures() } : { kind: "kept", hasNoRoom, hasRoomLater: hasNoRoom && [...removeAt.values()].includes(Infinity), ...small };
   if (JSON.stringify(state) !== toldState) {
     toldState = JSON.stringify(state);
     tell({ state });
