@@ -2154,6 +2154,37 @@ test("presets are found by group, by mouse and by keys, and the collage stays as
   await expect(preset(page, "Year in review")).toBeChecked();
 });
 
+test("on a phone held sideways, presets are found by group without going past all of them", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  const group = page.getByRole("combobox", { name: "Kind of presets" });
+  const shown = page.locator("#preset-strip").getByRole("radio");
+  for (const [width, height] of [[480, 320], [667, 375], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(group).toBeInViewport({ ratio: 1 });
+    await group.selectOption("Occasions");
+    await expect(shown).toHaveCount(collagePresets.filter((preset) => preset.group === "Occasions").length);
+    await expect(preset(page, "Birthday")).toBeInViewport({ ratio: 1 });
+    await group.selectOption("All");
+    await expect(shown).toHaveCount(collagePresets.length);
+  }
+  // Far to the side it is still there, and keys don't bring a preset under it.
+  await preset(page, collagePresets.at(-1)!.name).scrollIntoViewIfNeeded();
+  await expect(group).toBeInViewport({ ratio: 1 });
+  await preset(page, collagePresets.at(-1)!.name).click();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+  const chosen = page.locator("#preset-strip [data-checked]");
+  await expect(chosen).toHaveText(collagePresets.at(-13)!.name);
+  await expect.poll(async () => (await chosen.boundingBox())!.x - (await group.boundingBox())!.x - (await group.boundingBox())!.width).toBeGreaterThan(0);
+  await group.selectOption("Occasions");
+  await preset(page, "Birthday").click();
+  await expect(preset(page, "Birthday")).toBeChecked();
+  await group.selectOption("Dark");
+  await page.setViewportSize({ width: 390, height: 844 }); // Held upright again, it is the same group.
+  await expect(group).toBeHidden();
+  await expect(page.getByRole("radiogroup", { name: "Kind of presets" }).getByRole("radio", { name: "Dark" })).toBeChecked();
+});
+
 test("previews show the person's own photos, and only change when choosing one would do something else", async ({ page }) => {
   await watchPictures(page);
   await page.evaluate(() => window.letFilesDecode());
@@ -2886,7 +2917,7 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
 test("on small phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
-  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390]] as const) {
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390], [960, 430]] as const) {
     await page.setViewportSize({ width, height });
     const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
       const { left, right, top, bottom } = choice.getBoundingClientRect();
