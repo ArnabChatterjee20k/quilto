@@ -229,9 +229,15 @@ header > strong {
   color: inherit;
 }
 
-/* The start screen would only flash before the last collage is there. */
-[data-opening] #empty {
+/* The start screen would only flash before the last collage is there. Without one, nobody has to wait for the scripts to see it. */
+[data-opening]:not([data-first-visit]) #empty {
   visibility: hidden;
+}
+
+/* In the same place, so the buttons hardly move, and it is in sight next to them on a small phone. */
+#before-start:empty,
+p:has(+ #before-start:not(:empty)) {
+  display: none;
 }
 
 #opening:not([hidden]) {

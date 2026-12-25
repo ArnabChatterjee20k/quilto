@@ -14,20 +14,20 @@ export interface DropTargets {
 type Dragged = "one photo" | "more" | "collage" | "unknown";
 
 /**
- * Calls `onFiles` with files the person picks, drops anywhere on the page or pastes, in the order they gave them.
+ * Calls `onFiles` with files the person picks (the page itself opens the choice, which works before the scripts are there), drops anywhere on the page or pastes, in the order they gave them.
  * One file that is dropped on a photo comes with that photo's id.
  */
 export function listenForFiles(targets: DropTargets, onFiles: (files: Promise<File[]>, droppedOn?: string) => void): void {
   for (const source of ["photos", "folder"]) {
     const input = document.querySelector<HTMLInputElement>(`#choose-${source}`)!;
-    for (const button of document.querySelectorAll(`[data-choose=${source}]`))
-      button.addEventListener("click", () => input.click());
-    input.addEventListener("change", () => {
+    const takeFiles = () => {
       const files = [...(input.files ?? [])].filter((file) => !pathInPickedFolder(file).some(isHidden));
       if (source === "folder") files.sort((a, b) => byName(a.webkitRelativePath, b.webkitRelativePath));
       input.value = ""; // So choosing the same files again counts as a change.
       onFiles(Promise.resolve(files));
-    });
+    };
+    input.addEventListener("change", takeFiles);
+    if (input.files?.length) queueMicrotask(takeFiles); // Chosen before this was loaded.
   }
 
   addEventListener("paste", (event) => {

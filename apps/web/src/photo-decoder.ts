@@ -11,6 +11,8 @@ export interface CopyRequest extends PhotoRequest {
 
 /** Decodes photos off the main thread, for thumbnails and for sharper copies. Results come in any order. */
 export interface PhotoDecoder {
+  /** Loads what opens photos, so that the first one doesn't wait for the connection. */
+  prepare(): void;
   /** Makes these thumbnails next, instead of the ones that were still waiting. Photos already being decoded are finished. */
   makeThumbnails(requests: readonly PhotoRequest[], onDecoded: (decoded: DecodedPhoto) => void): void;
   /** The same for sharper copies. They wait until no thumbnail does. */
@@ -37,6 +39,8 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   const copiesUnderway = new Set<number>();
   const idleWorkers: Worker[] = [];
 
+  const startWorker = () => new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" });
+
   function decodeWaiting(): void {
     while (thumbnailsUnderway.size + copiesUnderway.size < workerCount) {
       const thumbnail = waitingThumbnails.shift();
@@ -60,7 +64,7 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   }
 
   function decodeNow(request: PhotoRequest, onDecoded: (decoded: DecodedPhoto) => void): void {
-    const worker = idleWorkers.pop() ?? new Worker(new URL("./photo-worker.ts", import.meta.url), { type: "module" });
+    const worker = idleWorkers.pop() ?? startWorker();
     const finish = (decoded: DecodedPhoto) => {
       onDecoded(decoded);
       decodeWaiting();
@@ -80,6 +84,9 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
   }
 
   return {
+    prepare() {
+      if (idleWorkers.length + thumbnailsUnderway.size + copiesUnderway.size === 0) idleWorkers.push(startWorker());
+    },
     makeThumbnails(requests, onDecoded) {
       waitingThumbnails = requests.filter(({ photoId }) => !thumbnailsUnderway.has(photoId)).map((request) => ({ request, onDecoded }));
       decodeWaiting();
