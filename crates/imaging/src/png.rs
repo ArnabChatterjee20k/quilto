@@ -3,11 +3,11 @@ use std::mem;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use png::{
-    BitDepth, ColorType, DeflateCompression, Encoder, EncodingError, Filter, PixelDimensions,
-    SrgbRenderingIntent, StreamWriter, Unit,
+    BitDepth, ColorType, DeflateCompression, Encoder, EncodingError, Filter, Info, PixelDimensions,
+    StreamWriter, Unit,
 };
 
-use crate::ImagingError;
+use crate::{ImagingError, SRGB_PROFILE};
 
 const INCHES_PER_METRE: f64 = 1.0 / 0.0254;
 /// The default level 6 made files 12% smaller but took 15 times as long.
@@ -22,12 +22,13 @@ pub struct PngEncoder {
 impl PngEncoder {
     pub fn new(width: u32, height: u32, dpi: u32) -> Result<Self, ImagingError> {
         let ready = ReadyBytes::default();
-        let mut encoder = Encoder::new(ready.clone(), width, height);
+        let mut info = Info::with_size(width, height);
+        info.icc_profile = Some(SRGB_PROFILE.into());
+        let mut encoder = Encoder::with_info(ready.clone(), info)?;
         encoder.set_color(ColorType::Rgba);
         encoder.set_depth(BitDepth::Eight);
         encoder.set_deflate_compression(DeflateCompression::Level(COMPRESSION_LEVEL));
         encoder.set_filter(Filter::Adaptive);
-        encoder.set_source_srgb(SrgbRenderingIntent::Perceptual);
         let per_metre = (f64::from(dpi) * INCHES_PER_METRE).round() as u32;
         encoder.set_pixel_dims(Some(PixelDimensions {
             xppu: per_metre,
