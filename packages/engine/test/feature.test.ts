@@ -456,6 +456,39 @@ describe.each(["corner", "center", "spread"] as const)("size of the large photos
   });
 });
 
+describe("the slider for the size of the large photos", () => {
+  /** The longest way on it that changes nothing, and how much the large photos grow at most in one step. */
+  const slide = (input: readonly Photo[], canvas: CanvasSize, layout: Layout & { readonly kind: "feature" }, large: number) => {
+    const { min, max } = largeSizes(input, collageOf(canvas, layout));
+    let same = 0, longest = 0, growth = 1, before = 0;
+    for (let size = min; size <= max; size++) {
+      const part = areaOf(place(input, canvas, { ...layout, size }), large);
+      if (size > min) {
+        expect(part, `size ${size}`).toBeGreaterThanOrEqual(before * (1 - 1e-6));
+        same = part > before * (1 + 1e-6) ? 0 : same + 1;
+        longest = Math.max(longest, same);
+        growth = Math.max(growth, part / before);
+      }
+      before = part;
+    }
+    return { longest, growth };
+  };
+
+  it("has no long way on which nothing changes where a row of small photos would be tiny", () => {
+    const { longest } = slide(photos(121, 3 / 4, 7919 + 121), { width: 1000, height: 4000 }, { kind: "feature", at: "spread", large: 6 }, 6);
+    expect(longest).toBeLessThan(25);
+  });
+
+  it("has none either after another photo took the place of the large one", () => {
+    for (const [at, count, seed, canvas] of [["corner", 14, 2, 1], ["corner", 7, 2, 2], ["center", 14, 1, 1], ["center", 7, 1, 2], ["center", 14, 2, 2], ["center", 7, 2, 3]] as const) {
+      const input = photos(count, 3 / 4, seed * 7919 + count);
+      const [first, last] = [input[0]!, input[count - 1]!];
+      [input[0], input[count - 1]] = [{ ...last, placeShape: first.width / first.height }, { ...first, placeShape: last.width / last.height }];
+      expect(slide(input, canvases[canvas]!, { kind: "feature", at }, 1).longest, `${at}, ${count} photos, seed ${seed}`).toBeLessThan(30);
+    }
+  });
+});
+
 it.each([["corner", 2.4], ["center", 2.4], ["spread", 2.1]] as const)("four large photos of 300 at the %s leave the others large enough on a poster of 50 x 70 cm", (at, least) => {
   for (let seed = 1; seed <= 6; seed++) {
     const placements = placePhotos(photos(300, 3 / 4, seed * 77), { canvas: { width: 5000, height: 7000 }, layout: { kind: "feature", at, large: 4, size: largeSizeLimits.min }, gap: 10, margin: 160, cornerRadius: 0, background: [1, 1, 1, 1] });
