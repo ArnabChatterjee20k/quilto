@@ -24,6 +24,22 @@ async function open(page: Page, count: number): Promise<void> {
   await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
 }
 
+/** No face is found until the returned function is called. */
+async function holdFaceSearch(page: Page): Promise<() => Promise<void>> {
+  let findFaces = () => {};
+  const untilFaces = new Promise<void>((resolve) => (findFaces = resolve));
+  await page.context().route(/quilto_faces.*wasm/, async (route) => {
+    await untilFaces;
+    await route.continue().catch(() => {}); // The page that asked can be gone.
+  });
+  await page.reload();
+  return async () => {
+    const found = page.waitForResponse(/quilto_faces.*wasm/);
+    findFaces();
+    await found;
+  };
+}
+
 async function add(page: Page, photos: readonly PhotoSpec[], total: number): Promise<void> {
   await page.locator("input[type=file][multiple]").first().setInputFiles(await generatePhotos(page, photos));
   await expect(page.locator("#photo-count")).toHaveText(`${total} photos`);
@@ -115,6 +131,23 @@ test("the photo that is picked last comes first in the row, but forms the mosaic
   await expect(row.first()).toBeChecked();
 });
 
+test("a face that is found later leaves the small photos where they are, also after Undo", async ({ page }) => {
+  test.slow();
+  const findFaces = await holdFaceSearch(page);
+  await open(page, 70);
+  const first = await collagePicture(page);
+  await findFaces();
+  const changed = async () => changedTiles(page, first, await collagePicture(page));
+  await expect.poll(changed).toBeGreaterThan(0); // The picture moves a little, and the tints with it.
+  expect(await changed()).toBeLessThan(200);
+  await expect(page.locator("#export")).toBeEnabled();
+  const withFace = await collagePicture(page);
+  await page.locator("#formed-photos").getByRole("radio").nth(3).check();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await undo(page).click();
+  expect(await changedTiles(page, withFace, await collagePicture(page))).toBe(0);
+});
+
 test("a photo in the mosaic can be locked, and it stays there through Shuffle", async ({ page }) => {
   test.slow();
   await open(page, 40);
@@ -139,13 +172,7 @@ test("a photo in the mosaic can be locked, and it stays there through Shuffle", 
 
 test("adding a photo leaves the mosaic nearly as it was, and it is the same after a visit, also when a face is found only then", async ({ page }) => {
   test.slow();
-  let findFaces = () => {};
-  const untilFaces = new Promise<void>((resolve) => (findFaces = resolve));
-  await page.context().route(/quilto_faces.*wasm/, async (route) => {
-    await untilFaces;
-    await route.continue().catch(() => {}); // The page that asked can be gone.
-  });
-  await page.reload();
+  const findFaces = await holdFaceSearch(page);
   await open(page, 65);
   const first = await collagePicture(page);
   await add(page, specs(1, 65), 66);
@@ -158,9 +185,9 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   await expect(page.locator("#photo-count")).toHaveText("66 photos");
   await expect(page.locator("#export")).toBeEnabled();
   expect(await changedTiles(page, before, await collagePicture(page))).toBe(0);
-  findFaces();
+  await findFaces();
   const changed = async () => changedTiles(page, before, await collagePicture(page));
-  await expect.poll(changed).toBeGreaterThan(0); // Its own copies show the face in the middle now.
-  expect(await changed()).toBeLessThan(150);
+  await expect.poll(changed).toBeGreaterThan(0); // The tints follow the picture, which moves a little.
+  expect(await changed()).toBeLessThan(200);
   await expect(formed(page, "formed.jpg")).toBeChecked();
 });

@@ -328,7 +328,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const { nameOf } = read;
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
-  const places = placesWithout(read.places, read.choices, new Set(missing));
+  const places = placesWithout(read.places, read.choices, choices);
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
   await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id)));

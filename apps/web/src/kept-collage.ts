@@ -414,12 +414,12 @@ function keptCells(value: unknown): KeptCells {
   return { columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)) }; // -1 for a photo that is gone.
 }
 
-/** What stays of the places when photos can't be brought back. Other layouts close up, but a photomosaic only has cells to fill, unless the photo that it shows is gone. */
-export function placesWithout(places: KeptPlaces | undefined, { photoIds, layout }: CollageChoices, missing: ReadonlySet<string>): KeptPlaces | undefined {
-  if (missing.size === 0) return places;
-  if (!places?.mosaic || layout.kind !== "photomosaic" || missing.has(layout.photoId)) return undefined;
-  const left = new Map(photoIds.filter((id) => !missing.has(id)).map((id, i) => [id, i]));
-  return { ...places, mosaic: { ...places.mosaic, cells: places.mosaic.cells.map((photo) => left.get(photoIds[photo]!) ?? -1) } };
+/** What stays of the places when photos can't be brought back, and `left` are the choices without them. Other layouts close up, but a photomosaic only has cells to fill, unless the photo that it shows is gone. */
+export function placesWithout(places: KeptPlaces | undefined, { photoIds, layout }: CollageChoices, left: CollageChoices): KeptPlaces | undefined {
+  if (photoIds.length === left.photoIds.length) return places;
+  const now = new Map(left.photoIds.map((id, i) => [id, i])); // A locked photo stays at its place in the order, so others can move in front of it.
+  if (!places?.mosaic || layout.kind !== "photomosaic" || !now.has(layout.photoId)) return undefined;
+  return { ...places, mosaic: { ...places.mosaic, cells: places.mosaic.cells.map((photo) => now.get(photoIds[photo]!) ?? -1) } };
 }
 
 /** In the choices themselves, the large photos are a list. */
