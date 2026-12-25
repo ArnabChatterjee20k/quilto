@@ -1,4 +1,5 @@
 import type { DateAnswer, DateRequest, PhotoDate } from "./date-worker.ts";
+import { readable } from "./kept-originals.ts";
 import { isStandIn } from "./missing-originals.ts";
 import { noteFailures } from "./new-version.ts";
 
@@ -51,7 +52,8 @@ export function createPhotoDates(fileOf: (photoId: string) => File, onDates: () 
       worker.onerror = giveUp;
     }
     underway++;
-    worker.postMessage(next);
+    const asked = worker;
+    void readable(next.file).then((file) => asked.postMessage({ ...next, file } satisfies DateRequest));
     setTimeout(readNext);
   }
 

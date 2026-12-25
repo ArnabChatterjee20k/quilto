@@ -32,6 +32,7 @@ import { createFramePace } from "./frame-pace.ts";
 import { createFreeformSettings } from "./freeform-settings.ts";
 import { createFreeform } from "./freeform.ts";
 import { createKeepingNotes, lossIn } from "./keeping-notes.ts";
+import { readFromKept } from "./kept-originals.ts";
 import { createLayoutPlaces } from "./layout-places.ts";
 import { createLeaving } from "./leaving.ts";
 import { isStandIn } from "./missing-originals.ts";
@@ -870,6 +871,7 @@ const keeping = createCollageKeeping((id) => library.fileOf(id).name, placesToKe
   showKeptWithoutGraphics();
   askBeforeLosing();
 });
+readFromKept(keeping.originalsOf);
 const comeBack = bringBack();
 void comeBack.then(() => setTimeout(preparation.goOn, PREPARE_AFTER_MS));
 window.prepareToClose = prepareToClose;

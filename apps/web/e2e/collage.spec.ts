@@ -732,7 +732,7 @@ test.describe("on a phone", () => {
     await showSettings(page);
     await page.getByRole("radio", { name: "Freeform" }).click();
     await page.evaluate(() => {
-      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed. Put it back or remove the photo, then export again.`;
+      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg can’t be read now. It may have been moved, deleted or changed. Put it back or remove the photo, then export again.`;
       document.getElementById("saving-result")!.hidden = false;
     });
     await page.locator("#collage").focus();
@@ -754,7 +754,7 @@ test.describe("on a phone", () => {
     await page.keyboard.press("Enter");
     const { frame } = await startCropping(page);
     const show = (isShown: boolean) => page.evaluate(async (isShown) => {
-      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg was moved, deleted or changed.`;
+      document.getElementById("saving-result-text")!.textContent = `Nothing was saved. The file ${"long-name".repeat(28)}.jpg can’t be read now. It may have been moved, deleted or changed.`;
       document.getElementById("saving-result")!.hidden = !isShown;
       for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
     }, isShown);

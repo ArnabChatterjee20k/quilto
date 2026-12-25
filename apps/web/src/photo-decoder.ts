@@ -1,5 +1,6 @@
 import type { SharperCopy } from "@quilto/renderer";
 import { isReadingRefused, untilFilesCanBeRead } from "./file-reading.ts";
+import { readable } from "./kept-originals.ts";
 import { noteFailures } from "./new-version.ts";
 import type { KeptCopy } from "./small-copies.ts";
 import type { DecodedPhoto, PhotoRequest, SmallCopy } from "./photo-worker.ts";
@@ -143,7 +144,8 @@ export function createPhotoDecoder(onSmallCopy: (small: SmallCopy) => void = () 
       worker.terminate();
       void finish({ photoId: request.photoId, bitmap: null });
     };
-    if (request.copy || !readKept) worker.postMessage(request);
+    if (request.copy) void readable(request.file).then((file) => worker.postMessage({ ...request, file } satisfies PhotoRequest));
+    else if (!readKept) worker.postMessage(request);
     else void readKept(request.file).catch(() => undefined).then((kept) => worker.postMessage({ ...request, kept } satisfies PhotoRequest));
   }
 
