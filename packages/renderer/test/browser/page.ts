@@ -1304,6 +1304,27 @@ const checks: Record<string, () => Promise<void>> = {
     if ([255, 128, 0, 128].some((value, channel) => Math.abs(seeThrough[channel]! - value) > 2)) throw new Error(`half see-through orange is ${seeThrough}`);
   },
 
+  async "drawApart reads only once the graphics have done what they were asked for meanwhile"() {
+    const stage = openStage(40, 30);
+    await stage.set("a", photo(4, 4, () => RED));
+    stage.renderer.setCollage(collageOf(40, 30), ["a"], new Float32Array([4, 4, 20, 20]));
+    const gl = stage.gl as unknown as Record<string, (...input: unknown[]) => unknown>;
+    let asked: string[] = [];
+    for (const name of ["drawArraysInstanced", "texSubImage3D", "fenceSync", "getBufferSubData"]) {
+      const call = gl[name]!;
+      gl[name] = (...input) => (asked.push(name), call.apply(gl, input));
+    }
+    for (const more of [() => stage.renderer.draw(), () => stage.set("b", photo(4, 4, () => BLUE))]) {
+      asked = [];
+      const reading = stage.renderer.drawApart(40, 30, collageOf(40, 30), ["a"], new Float32Array([0, 0, 40, 30]));
+      const before = asked.length;
+      await more();
+      if (asked.length === before) throw new Error("nothing was asked for meanwhile");
+      await reading;
+      expectEqual(asked.slice(-2).join(), "fenceSync,getBufferSubData", "at the end");
+    }
+  },
+
   async "drawApart gives nothing for a lost context, and frees what it made"() {
     const stage = openStage(40, 30);
     const kinds = ["Buffer", "Framebuffer", "Renderbuffer"];
