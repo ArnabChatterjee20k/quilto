@@ -36,6 +36,27 @@ test("a caption stays on its photo through a reload, Shuffle, other layouts and 
   await expectOnPhoto(page, colors[2]!);
 });
 
+test("a photomosaic shows none, says so, and leaves them to the other layouts", async ({ page }) => {
+  test.slow();
+  await openWithCaption(page, 2, "Grandma");
+  const { x, y } = (await ink(page))!;
+  await page.mouse.click(x, y - 30);
+  await expect(page.locator("#caption-words")).toHaveValue("Grandma");
+  await page.locator("aside > details").evaluateAll((all) => { for (const details of all as HTMLDetailsElement[]) { details.removeAttribute("name"); details.open = true; } });
+  await expect(page.locator("#caption-side")).toBeVisible();
+  await page.getByRole("radio", { name: "Photomosaic", exact: true }).click();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await expect(page.locator("#captions")).toBeHidden();
+  await expect(page.locator("#caption-words")).toHaveValue("Grandma");
+  await expect(page.locator("#caption-hidden")).toBeVisible();
+  await expect(page.locator("#caption-hidden")).toContainText("A photomosaic shows no captions");
+  await expect(page.locator("#caption-side")).toBeHidden();
+  await page.getByRole("radio", { name: "Grid", exact: true }).click();
+  await expectOnPhoto(page, colors[2]!);
+  await expect(page.locator("#caption-hidden")).toBeHidden();
+  await expect(page.locator("#caption-side")).toBeVisible();
+});
+
 test("it moves with the collage, and is sharp again when that stands still", async ({ page }) => {
   await openWithCaption(page, 2, "Grandma");
   await expectOnPhoto(page, colors[2]!);

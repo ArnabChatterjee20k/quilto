@@ -1,8 +1,9 @@
 import { isSame, placeLayout } from "@quilto/engine";
 import type { Photo, TilePlacements, TitleRoom } from "@quilto/engine";
-import { canvasOf, collageFrom, drawnLayout, gapFor, titleIn } from "./collage-choices.ts";
+import { canvasOf, collageFrom, drawnLayout, gapFor, noteOpened, photomosaicIn, titleIn } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { KeptPlaces } from "./kept-collage.ts";
+import type { Photomosaics } from "./photomosaics.ts";
 
 /** Canvas pixels or degrees that nobody sees. Browsers can calculate a little differently. */
 const UNSEEN = 0.5;
@@ -17,7 +18,8 @@ export interface LayoutPlaces {
   toKeep(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined;
 }
 
-export function createLayoutPlaces(): LayoutPlaces {
+/** Without `mosaics`, a photomosaic only has its photos in their order. */
+export function createLayoutPlaces(mosaics?: Pick<Photomosaics, "place" | "open" | "toKeep">): LayoutPlaces {
   let opened: { readonly choices: CollageChoices; readonly photoIds: ReadonlySet<string>; readonly places: KeptPlaces; isOlder: boolean } | undefined;
 
   function openedPlacesOf(photos: readonly Photo[], choices: CollageChoices): KeptPlaces | undefined {
@@ -33,6 +35,8 @@ export function createLayoutPlaces(): LayoutPlaces {
 
   return {
     place(photos, choices) {
+      const mosaic = photomosaicIn(choices) && photos.length > 0 ? mosaics?.place(photos, choices) : undefined;
+      if (mosaic) return mosaic;
       const kept = openedPlacesOf(photos, choices);
       if (!kept) return placeLayout(photos, collageFrom(choices, photos.length));
       return {
@@ -41,18 +45,26 @@ export function createLayoutPlaces(): LayoutPlaces {
       };
     },
     open(choices, places) {
-      opened = places && { choices, photoIds: new Set(choices.photoIds), places, isOlder: false };
+      noteOpened(choices, places?.titleRoom);
+      if (places?.mosaic) mosaics?.open(choices, places.mosaic);
+      opened = places && !places.mosaic ? { choices, photoIds: new Set(choices.photoIds), places, isOlder: false } : undefined;
     },
     toKeep(photos, choices) {
       if (photos.length === 0 || (choices.isFreeform && choices.arrangement)) return undefined;
+      const common = () => {
+        const titleRoom = titleIn(choices)?.room;
+        return { canvas: canvasOf(choices.size), layout: drawnLayout(choices), gap: choices.gap, margin: choices.margin, ...(titleRoom && { titleRoom }) };
+      };
+      if (photomosaicIn(choices)) {
+        const mosaic = photos.length < choices.photoIds.length ? undefined : mosaics?.toKeep(photos, choices);
+        return mosaic && { ...common(), shapes: [], placements: [], mosaic };
+      }
       if (photos.length < choices.photoIds.length) return opened && isSame(goneBy(choices), goneBy(opened.choices)) ? opened.places : undefined;
       const kept = openedPlacesOf(photos, choices);
       if (kept) return kept;
       const { placements, angles } = placeLayout(photos, collageFrom(choices, photos.length));
-      const { gap, margin } = choices;
-      const titleRoom = titleIn(choices)?.room;
       return {
-        canvas: canvasOf(choices.size), layout: drawnLayout(choices), gap, margin, ...(titleRoom && { titleRoom }), shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
+        ...common(), shapes: photos.map(shapeOf), placements: Array.from(placements, shortest),
         ...(angles.some((angle) => angle !== 0) && { angles: Array.from(angles, shortest) }),
       };
     },
