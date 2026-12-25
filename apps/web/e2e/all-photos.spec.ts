@@ -1931,10 +1931,11 @@ for (const [name, viewport, hasTouch] of [["upright on a phone", { width: 390, h
       await addPhotos(page, 60);
       const session = await page.context().newCDPSession(page);
       const twice = async (x: number, y: number) => {
+        const start = Date.now() / 1000; // Fingers have their own times, because a busy machine can take longer than two quick taps may.
         for (let i = 0; i < 2; i++) {
           if (hasTouch) {
-            await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-            await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }], timestamp: start + i * 0.1 });
+            await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: start + i * 0.1 + 0.03 });
           } else await page.mouse.click(x, y, { clickCount: i + 1 });
           await page.waitForTimeout(60);
         }
