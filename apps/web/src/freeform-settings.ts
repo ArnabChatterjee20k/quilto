@@ -1,9 +1,10 @@
 import "@ui-sdk/web/checkbox";
+import type { CanvasSize } from "@quilto/engine";
 import { canvasOf, drawnLayout, sheetOf } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform, TileShape } from "./freeform.ts";
-import { unitsFor } from "./own-size.ts";
+import { CM_PER_INCH, unitsFor } from "./own-size.ts";
 import { layoutNames } from "./settings.ts";
 import type { JoinDrags, Slider, SliderChanges } from "./settings.ts";
 import { createTypedNumber } from "./typed-number.ts";
@@ -13,6 +14,12 @@ import type { Units } from "./written-number.ts";
 const percent = { style: "unit", unit: "percent", useGrouping: false } as const;
 /** How many times the collage's side a photo's can be. Only a drag makes it larger. */
 const LARGEST = 1.2;
+/** What a tap on the unit goes through. */
+const UNITS = ["cm", "in", "%"] as const;
+type PhotoUnit = (typeof UNITS)[number];
+/** Typed numbers keep this much. Only what is shown is rounded. */
+const TYPED_STEP = 1e-6;
+const unitNames = { cm: "cm", in: "inches", "%": "percent" } as const;
 
 export interface FreeformSettings {
   /** Shows the picked photo's size and angle, or how to pick one. */
@@ -31,10 +38,18 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   let shownPicked: string | undefined;
   let shownChoices: unknown;
 
-  let whole = wholeOf(undefined);
+  /** Chosen with a tap. Without one, it is the collage's own. */
+  let chosenUnit: PhotoUnit | undefined;
+  let whole = wholeOf(undefined, undefined);
   joinNumber(width, percent, () => unitsOf("width"), "Resize photo", (value) => ({ width: value / whole.width }));
   joinNumber(height, percent, () => unitsOf("height"), "Resize photo", (value) => ({ height: value / whole.height }));
   joinNumber(angle, { style: "unit", unit: "degree", unitDisplay: "narrow" }, () => ({ "°": 1, deg: 1, degrees: 1 }), "Turn photo", (value) => ({ angle: value }));
+  const unitButtons = pickedSliders.querySelectorAll<HTMLButtonElement>(".unit");
+  for (const button of unitButtons) button.addEventListener("click", () => {
+    chosenUnit = UNITS[(UNITS.indexOf(whole.unit) + 1) % UNITS.length]!;
+    showUnit();
+    showShape();
+  });
   shapeLock.addEventListener("click", () => shapeLock.setAttribute("aria-pressed", String(!keepsShape())));
   snapping.addEventListener("checkedchange", (event) => (freeform.snaps = event.detail.value === true));
   again.addEventListener("click", () => freeform.startAgain());
@@ -55,7 +70,9 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
     // At the smallest size nothing changes, so no frame would bring the slider back. It takes its new number after this event.
     slider.addEventListener("valuechange", () => queueMicrotask(showShape));
     joinDrags(field, label);
-    createTypedNumber(field, format, units, (value) => {
+    for (const [type, isPressed] of [["keydown", true], ["keyup", false], ["focusout", false]] as const)
+      field.addEventListener(type, ({ key }: Partial<KeyboardEvent>) => (field.step = isPressed && /^(Arrow|Page)/.test(key ?? "") ? slider.step : TYPED_STEP), { capture: true });
+    createTypedNumber(field, { ...format, maximumFractionDigits: 6 }, units, (value) => {
       const arrangement = reshaped(value);
       const [before, after] = [freeform.arrangement, arrangement].map(({ tiles }) => tiles.find(({ photoId }) => photoId === shownPicked));
       const isSame = before?.width === after?.width && before?.height === after?.height && before?.angle === after?.angle;
@@ -67,24 +84,31 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   /** What can be typed for a side. */
   function unitsOf(side: "width" | "height"): Units {
     const percent = whole[side] / 100;
-    return { ...(whole.unit && unitsFor(whole.unit)), "%": percent, percent, px: whole[side] / canvasOf(editing.choices.size)[side] };
+    const { sheet } = whole;
+    const lengths = whole.unit !== "%" ? unitsFor(whole.unit) : sheet && Object.fromEntries(Object.entries(unitsFor("cm")).map(([name, cm]) => [name, (cm / sheet[side]) * 100]));
+    return { ...lengths, "%": percent, percent, px: whole[side] / canvasOf(editing.choices.size)[side] };
   }
 
-  /** The sides count in cm or inches when the collage's size does. */
+  /** The sides count in cm or inches when the collage's size does, until another unit is chosen. */
   function showUnit(): void {
-    const next = wholeOf(editing.choices.size);
-    if (next.unit === whole.unit && next.width === whole.width && next.height === whole.height) return;
+    const next = wholeOf(editing.choices.size, chosenUnit);
+    if (next.unit === whole.unit && next.width === whole.width && next.height === whole.height && !next.sheet === !whole.sheet) return;
     whole = next;
-    const { unit, steps } = whole;
-    const format = unit ? ({ style: "unit", unit: unit === "cm" ? "centimeter" : "inch", maximumFractionDigits: 2, useGrouping: false } as const) : percent;
+    const { unit, steps, sheet } = whole;
+    for (const button of unitButtons) {
+      button.hidden = !sheet;
+      button.textContent = unit;
+      button.ariaLabel = `Unit: ${unitNames[unit]}. Change it`;
+    }
+    const format = unit === "%" ? percent : ({ style: "unit", unit: unit === "cm" ? "centimeter" : "inch", maximumFractionDigits: 2, useGrouping: false } as const);
     for (const [slider, side] of [[width, "width"], [height, "height"]] as const) {
       const rounded = (value: number) => Math.max(1, Math.round(value * steps)) / steps;
       const [min, max, step] = [rounded(whole[side] / 100), rounded(whole[side] * LARGEST), 1 / steps];
       slider.dataset.max = `${max}`;
       const field = fieldOf(slider);
       Object.assign(slider, { format, min, max, step });
-      Object.assign(field, { format, min, max, step, smallStep: step });
-      field.querySelector("input")!.ariaLabel = `Photo ${side} in ${unit === "in" ? "inches" : unit ?? "percent"}`;
+      Object.assign(field, { format: { ...(sheet ? { useGrouping: false } : format), maximumFractionDigits: 6 }, min, max, step: TYPED_STEP, smallStep: step });
+      field.querySelector("input")!.ariaLabel = `Photo ${side} in ${unitNames[unit]}`;
     }
   }
 
@@ -117,11 +141,23 @@ export function createFreeformSettings(editing: Editing, freeform: Freeform, cha
   };
 }
 
-/** The collage's sides in the unit that a photo's are shown in: cm, inches, or percent without one. `steps` is how many there are to one. */
-function wholeOf(size: ChosenSize | undefined): { readonly width: number; readonly height: number; readonly steps: number; readonly unit?: "cm" | "in" } {
-  if (typeof size === "object" && size.unit === "in") return { width: size.width, height: size.height, steps: 100, unit: "in" };
-  const sheet = size && sheetOf(size);
-  return sheet ? { width: sheet.width, height: sheet.height, steps: 10, unit: "cm" } : { width: 100, height: 100, steps: 10 };
+interface Whole {
+  readonly width: number;
+  readonly height: number;
+  /** How many steps there are to one. */
+  readonly steps: number;
+  readonly unit: PhotoUnit;
+  /** In cm, when the collage has a real size. */
+  readonly sheet: CanvasSize | undefined;
+}
+
+/** The collage's sides in the unit that a photo's are shown in. Without a real size that is percent. */
+function wholeOf(size: ChosenSize | undefined, chosen: PhotoUnit | undefined): Whole {
+  const sheet = size === undefined ? undefined : sheetOf(size);
+  const unit = !sheet ? "%" : chosen ?? (typeof size === "object" && size.unit === "in" ? "in" : "cm");
+  if (!sheet || unit === "%") return { width: 100, height: 100, steps: 10, unit, sheet };
+  const cm = unit === "cm" ? 1 : CM_PER_INCH;
+  return { width: sheet.width / cm, height: sheet.height / cm, steps: unit === "cm" ? 10 : 100, unit, sheet };
 }
 
 function fieldOf(slider: Slider): NumberField {

@@ -84,10 +84,11 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     const formedId = formedPhotoId(photoIds, layout)!;
     const crop = cropOf(formedId);
     const { width, height } = photos.find(({ id }) => id === formedId)!;
-    const shown = coverCrop(width, height, grid.columns, grid.rows, crop, "rectangle").map(Math.round); // A face that is found later often changes nothing about it.
-    const forms = JSON.stringify([formedId, shown, layout.seed, grid]);
+    const shown = coverCrop(width, height, grid.columns, grid.rows, crop, "rectangle").map(Math.round);
+    // A face that is found later moves the picture. Then only the tints follow: thousands of photos that jump by themselves would be odd, also after Undo.
+    const forms = JSON.stringify([formedId, choices.crops[formedId], layout.seed, grid]);
     const lockedCells = lockedCellsIn(photoIds, choices, layout, grid);
-    return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, madeFor: JSON.stringify([forms, photoIds, shaped]), locks: JSON.stringify([...lockedCells]) };
+    return { layout, collage, area, shaped, grid, formedId, crop, photoIds, lockedCells, forms, madeFor: JSON.stringify([forms, shown, photoIds, shaped]), locks: JSON.stringify([...lockedCells]) };
   }
   type Plan = ReturnType<typeof makePlan>;
 
@@ -119,11 +120,10 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
     return mosaicOf(opened.choices.photoIds, { columns, rows, cells });
   }
 
-  /** Where the photos of now were in the last one, if it was of the same picture and most of them are in it. */
+  /** Where the photos of now were in the last one of the same picture, if most of them are in it. */
   function cellsBefore(plan: Plan, choices: CollageChoices): Int32Array | undefined {
-    const last = made.at(-1);
-    // The kept one also counts when it was made anew at first, for a title without its font. Or its picture moved because a face was found.
-    const former = last?.colors && last.forms === plan.forms ? last : openedFor(plan, choices);
+    // Not only the last one: Undo leads to an earlier one, and a face can have been found since. And at first, a title without its font can need another grid than the kept one.
+    const former = made.findLast(({ colors, forms }) => colors && forms === plan.forms) ?? openedFor(plan, choices);
     if (!former) return undefined;
     const places = new Map(plan.photoIds.map((id, i) => [id, i]));
     const staying = former.photoIds.filter((id) => places.has(id)).length;
@@ -218,7 +218,7 @@ export function createPhotomosaics(photosOf: MosaicPhotos, cropOf: (photoId: str
       const mosaic = find(plan) ?? openedFor(plan, choices);
       if (!mosaic || !isSame(mosaic.photoIds, plan.photoIds)) return undefined;
       const places = new Map(choices.photoIds.map((id, i) => [id, i]));
-      return { ...plan.grid, cells: Array.from(mosaic.cells, (photo) => places.get(mosaic.photoIds[photo]!)!) };
+      return { ...plan.grid, cells: Array.from(mosaic.cells, (photo) => places.get(mosaic.photoIds[photo]!) ?? -1) };
     },
     get madeCount() {
       return madeCount;
