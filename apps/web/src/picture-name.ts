@@ -1,5 +1,5 @@
 import type { CollageText } from "@quilto/engine";
-import { sheetOf, sizeName } from "./collage-choices.ts";
+import { sheetOf, sizeName, textsForName } from "./collage-choices.ts";
 import type { ChosenSize } from "./collage-choices.ts";
 import type { pictureScales } from "./picture.ts";
 import { paperOf } from "./print-note.ts";
@@ -20,7 +20,7 @@ const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const bytes = new TextEncoder();
 
 /**
- * The name of a saved picture, without the ending: the title or else the first text, and the size, or the size and the day,
+ * The name of a saved picture, without the ending: the title or else the largest text, and the size, or the size and the day,
  * such as "Quilto story 2026-12-24". Each choice in the export dialog has its own, so nobody sends the small one to a print shop.
  */
 export function pictureName(size: ChosenSize, choice: keyof typeof pictureScales, scale: number, texts: readonly CollageText[], now: Date): string {
@@ -35,8 +35,7 @@ export function collageFileName(texts: readonly CollageText[], now: Date): strin
 }
 
 function titleIn(texts: readonly CollageText[]): string | undefined {
-  const titleFirst = [...texts.filter(({ titleAt }) => titleAt), ...texts.filter(({ titleAt }) => !titleAt)];
-  return titleFirst.map(({ words }) => titleFrom(words)).find((title) => title !== "");
+  return textsForName(texts).map(({ words }) => titleFrom(words)).find((title) => title !== "");
 }
 
 function dayOf(now: Date): string {

@@ -2,7 +2,7 @@ name: Desktop
 # The installers are only built for a release, or when someone asks for them on the Actions page.
 on:
   pull_request:
-    paths: ["apps/desktop/**", ".github/workflows/desktop.yml"]
+    paths: ["apps/desktop/**", "apps/web/**", "packages/**", "crates/**", ".github/workflows/desktop.yml"] # The app shows the web app, and only this check sees it in WebKitGTK (#837).
   workflow_dispatch:
   release:
     types: [published]
@@ -14,7 +14,7 @@ concurrency:
 env:
   LINUX_PACKAGES: libwebkit2gtk-4.1-dev librsvg2-dev
 jobs:
-  check:
+  desktop:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

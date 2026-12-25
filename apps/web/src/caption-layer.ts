@@ -3,6 +3,8 @@ import type { PlacedTile, View } from "@quilto/engine";
 import { captionInDrag, captionsAsText, cornersOf, drawCaptionAlone, drawCaptions, placeCaptions, SMALLEST_LETTERS } from "./captions.ts";
 import type { CaptionsOfPhotos, PlacedCaption } from "./captions.ts";
 import { loadedFileCount, loadTextFonts } from "./text-fonts.ts";
+import { areaOf } from "./text-place.ts";
+import type { Area } from "./text-place.ts";
 
 /** While the collage moves, captions move along as a picture. They are drawn again this long after it stopped. */
 const STILL_MS = 200;
@@ -36,6 +38,8 @@ export interface CaptionLayer {
   show(shown: ShownCaptions | undefined, view: View, dragged?: DraggedPhoto): void;
   /** Whether the photo has a caption, but no place where all of it can be seen. */
   isHidden(index: number): boolean;
+  /** Where captions are now, in canvas pixels. */
+  readonly areas: readonly Area[];
   /** The window has another size or pixel ratio. */
   noteResized(): void;
   /** Tries again to load the font. */
@@ -119,7 +123,7 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
     } else if (canvas.style.clipPath) canvas.style.clipPath = "";
     if (!caption || draggedCanvas.hidden) return;
     const [width, height] = [caption.width, caption.height].map((side) => Math.ceil(side * view.scale) + 2) as [number, number];
-    const look = JSON.stringify([caption.line.words, caption.size, caption.width, caption.isOnPaper, shown!.captionFont, view.scale, devicePixelRatio, loadedFileCount()]);
+    const look = JSON.stringify([caption.lines.map(({ words }) => words), caption.size, caption.width, caption.height, caption.isOnPaper, caption.ink, shown!.captionFont, view.scale, devicePixelRatio, loadedFileCount()]);
     if (look !== draggedLook) {
       draggedLook = look;
       draggedCanvas.width = Math.round(width * devicePixelRatio);
@@ -171,6 +175,9 @@ export function createCaptionLayer({ canvas, draggedCanvas, upperCanvas }: Capti
       if (isOther || isOtherDragged || !room) draw(view);
       else moveAlong(view);
       showDragged(dragged, view);
+    },
+    get areas() {
+      return shown ? placed.map(({ x, y, width, height, angle }) => areaOf(x, y, width, height, angle)) : [];
     },
     isHidden: (index) => Boolean(shown?.captions[index]) && !placed.some((caption) => caption.index === index),
     noteResized() {

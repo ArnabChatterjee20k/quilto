@@ -256,6 +256,115 @@ test("in Freeform a caption goes along with its photo, up when another covers it
   await expect(page.getByText("This caption is hidden")).toBeVisible();
 });
 
+test("all captions go under their photos at once, in one font, and presets leave what was chosen alone", async ({ page }) => {
+  test.slow();
+  await openWithCaption(page, 2, "Grandma");
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Look of all captions").click();
+  const [on, under, handwritten] = [page.getByRole("radio", { name: "On the photo", exact: true }), page.getByRole("radio", { name: "Under the photo" }), page.locator("#caption-font").getByRole("radio", { name: "Caveat" })];
+  const preset = (name: string) => page.locator("#preset-strip").getByRole("radio", { name, exact: true }).click();
+  await expect(on).toBeChecked();
+  await under.click();
+  await expectUnder(page, colors[2]!, "#ffffff");
+  const { width } = (await ink(page))!;
+  await handwritten.click();
+  await expect.poll(async () => (await ink(page))!.width).not.toBeCloseTo(width, 0);
+  await expectUnder(page, colors[2]!, "#ffffff");
+  await page.locator("#undo").click();
+  await page.locator("#undo").click();
+  await expectOnPhoto(page, colors[2]!);
+  // In Snapshots they start on the white paper.
+  await preset("Snapshots");
+  await expect(under).toBeChecked();
+  await expectUnder(page, colors[2]!, "#fbf9f2");
+  await on.click();
+  await expectAround(page, ({ x, y, width, height }) => [[x - width / 2 - 3, y], [x + width / 2 + 3, y], [x, y - height / 2 - 3]], Array(3).fill(colors[2]!)); // Below it can be the shadow of another photo.
+  await preset("Classic");
+  await under.click();
+  await handwritten.click();
+  await preset("Darkroom");
+  await expect(under).toBeChecked();
+  await expectUnder(page, colors[2]!, "#1b1b1c");
+  await page.waitForTimeout(600); // A change is written half a second later.
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 10_000 });
+  await page.reload();
+  await expectUnder(page, colors[2]!, "#1b1b1c");
+  await page.locator("aside details").evaluateAll((all) => { for (const details of all as HTMLDetailsElement[]) { details.removeAttribute("name"); details.open = true; } });
+  await expect(handwritten).toBeChecked();
+  // Round photos have no room for it.
+  await page.getByRole("radio", { name: "Circles", exact: true }).click();
+  await expectOnPhoto(page, colors[2]!);
+  await expect(page.locator("#caption-place")).toHaveAttribute("hidden");
+  await expect(page.locator("#caption-font")).not.toHaveAttribute("hidden");
+});
+
+test("on a phone a caption is written beside the fonts, because those on the collage are too small to read", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openWithCaption(page, 2, "Grandma");
+  await page.locator("#panel-choice").getByText("Text").click();
+  await page.getByText("Look of all captions").click();
+  const [sample, fonts] = [page.locator("#caption-sample"), page.locator("#caption-font")];
+  await expect(sample).toHaveText("Grandma");
+  const width = () => sample.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect().width;
+  });
+  await fonts.getByRole("radio", { name: "Caveat" }).click();
+  await expect(sample).toHaveCSS("font-family", /^quilto-caveat/);
+  await expect(sample).toBeInViewport({ ratio: 1 });
+  await expect(fonts.getByRole("radio", { name: "Caveat" })).toBeInViewport({ ratio: 1 });
+  const fontsBelow = async () => (await fonts.boundingBox())!.y - (await page.getByText("Look of all captions").boundingBox())!.y; // The panel can be scrolled.
+  const place = await fontsBelow();
+  const inCaveat = await width();
+  await fonts.getByRole("radio", { name: "Pacifico" }).click();
+  await expect.poll(width).not.toBeCloseTo(inCaveat, 0);
+  expect(await fontsBelow()).toBe(place); // The next font is still under the finger.
+  await pickFirst(page);
+  await page.locator("#caption-words").fill("Two weeks by the sea with everyone we love, and the dog");
+  await expect(sample).toHaveText(/^Two weeks/); // The picked photo's own.
+  expect((await sample.boundingBox())!.height).toBe(44);
+  expect(await page.locator("aside").evaluate((aside) => aside.scrollWidth - aside.clientWidth)).toBe(0);
+});
+
+test("the photo gives way to the first letter of a caption under it, and takes the room back without one", async ({ page }) => {
+  await openWithCaption(page, 2, "Grandma");
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Look of all captions").click();
+  await page.getByRole("radio", { name: "Under the photo" }).click();
+  await pickFirst(page);
+  const height = async () => (await middleOf(page, colors[0]!)).height;
+  const whole = await height();
+  await page.locator("#caption-words").fill("M");
+  await expect.poll(height).toBeLessThan(whole * 0.93);
+  await expect(page.locator("#caption-side")).toBeHidden(); // It has one place there.
+  await page.locator("#caption-words").fill("");
+  await expect.poll(height).toBeCloseTo(whole, 0);
+  await expect(page.locator("#caption-look")).toBeVisible();
+});
+
+test("in Freeform a caption under a photo goes along when that is moved", async ({ page }) => {
+  await openWithCaption(page, 2, "Grandma");
+  await page.getByRole("radio", { name: "Freeform", exact: true }).click();
+  await page.locator("#text-section > summary").click();
+  await page.getByText("Look of all captions").click();
+  await page.getByRole("radio", { name: "Under the photo" }).click();
+  await expectUnder(page, colors[2]!, "#ffffff");
+  const { x, y } = (await ink(page))!;
+  await page.mouse.click(x, y - 40);
+  await page.mouse.move(x, y - 40);
+  await page.mouse.down();
+  await page.mouse.move(x - 20, y - 70, { steps: 5 });
+  const dragged = (await page.locator("#dragged-caption").boundingBox())!;
+  await page.mouse.up();
+  await expect(page.locator("#dragged-caption")).toBeHidden();
+  await expectUnder(page, colors[2]!, "#ffffff");
+  const after = (await ink(page))!;
+  expect(after.x).toBeCloseTo(dragged.x + dragged.width / 2, -0.5);
+  expect(after.y).toBeCloseTo(dragged.y + dragged.height / 2, -0.5);
+  expect(after.y).toBeLessThan(y - 15);
+});
+
 test("a caption that has to go up goes past a face that is as wide as its photo", async ({ page }) => {
   const face = { x: 0, y: 0.3, width: 1, height: 0.6 };
   await openWithCaption(page, 2, "Mia", face);
@@ -423,18 +532,26 @@ async function openWithCaption(page: Page, index: number, words: string, face?: 
 
 /** The photo on all sides of the caption has this color. */
 async function expectOnPhoto(page: Page, color: string): Promise<void> {
+  await expectAround(page, ({ x, y, width, height }) => [[x - width / 2 - 3, y], [x + width / 2 + 3, y], [x, y - height / 2 - 3], [x, y + height / 2 + 2]], Array(4).fill(color));
+}
+
+/** It stands on paper, and right above that is the photo. */
+async function expectUnder(page: Page, color: string, paper: string): Promise<void> {
+  await expectAround(page, ({ x, y, width, height }) => [[x - width / 2 - 2, y], [x + width / 2 + 2, y], [x, y + height / 2 + 2], [x, y - height / 2 - 20]], [paper, paper, paper, color]);
+}
+
+async function expectAround(page: Page, around: (ink: { x: number; y: number; width: number; height: number }) => number[][], colors: string[]): Promise<void> {
   await expect.poll(async () => {
     const at = await ink(page);
     if (!at) return [];
-    const { x, y, width, height } = at;
-    const points = [[x - width / 2 - 3, y], [x + width / 2 + 3, y], [x, y - height / 2 - 3], [x, y + height / 2 + 2]];
+    const points = around(at);
     const screen = (await page.screenshot()).toString("base64");
     return page.evaluate(async ({ screen, points }) => {
       const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d")!;
       context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${screen}`)).blob()), 0, 0, innerWidth, innerHeight);
       return points.map(([x, y]) => `#${[...context.getImageData(Math.round(x!), Math.round(y!), 1, 1).data].slice(0, 3).map((value) => (Math.round(value / 16) * 16).toString(16).padStart(2, "0")).join("")}`);
     }, { screen, points });
-  }, { timeout: 15_000 }).toEqual(Array(4).fill(rounded(color)));
+  }, { timeout: 15_000 }).toEqual(colors.map(rounded));
 }
 
 const rounded = (color: string) => `#${[...Buffer.from(color.slice(1), "hex")].map((value) => (Math.round(value / 16) * 16).toString(16).padStart(2, "0")).join("")}`;

@@ -15,6 +15,7 @@ import type { PictureProblem } from "../../src/picture-problem.ts";
 import { savePicture, saveToFolder } from "../../src/save-picture.ts";
 import { loadTextFonts } from "../../src/text-fonts.ts";
 import { captionChecks } from "./captions.ts";
+import { stickerChecks } from "./stickers.ts";
 import { mixedTexts, textChecks } from "./text.ts";
 
 const CANVAS = { width: 1200, height: 800 };
@@ -105,7 +106,7 @@ async function pictureOf(changes: Partial<Collage> = {}): Promise<Picture> {
     margin: 40, gap: 13.3, cornerRadius: 0, background: [0.9, 0.5, 0.2, 1], ...changes,
   };
   const all = await photos;
-  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", captionSides: [], faces: [], backgroundPhoto: undefined };
+  return { collage, photos: all, placements: placePhotos(all.map(({ width, height }, i) => ({ id: `${i}`, width, height })), collage), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined };
 }
 
 /** Photos moved, resized, turned and stacked by hand. Some hang over the canvas's edge. */
@@ -146,18 +147,18 @@ const hasPicture = (background: Background) => background.kind === "photo" || ba
 
 async function onlyBackground(background: Background): Promise<Picture> {
   const { collage } = await pictureOf({ background });
-  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
+  return { collage, photos: [], placements: new Float32Array(), angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: hasPicture(background) ? (await photos)[5] : undefined };
 }
 
 /** Most checks have photos that are not turned, on a color. */
-type SimplePicture = Omit<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "captionSides" | "faces"> & Partial<Pick<Picture, "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "captionSides" | "faces">>;
+type SimplePicture = Omit<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces"> & Partial<Pick<Picture, "stickers" | "angles" | "adjustments" | "backgroundPhoto" | "crops" | "texts" | "captions" | "captionFont" | "hasOneSize" | "captionSides" | "faces">>;
 
 async function drawn(picture: SimplePicture, scale: number, bandPixels?: number, openTiles?: OpenTiles, adjustingWorkers?: number): Promise<Uint8ClampedArray> {
   const size = pictureSize(picture.collage, scale);
   const pixels = new Uint8ClampedArray(size.width * size.height * 4);
   let at = 0;
   let progress = 0;
-  await drawPicture({ angles: undefined, crops: [], adjustments: [], texts: [], captions: [], captionFont: "montserrat", captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
+  await drawPicture({ angles: undefined, crops: [], adjustments: [], texts: [], stickers: [], captions: [], captionFont: "montserrat", hasOneSize: false, captionSides: [], faces: [], backgroundPhoto: undefined, ...picture }, size, (rgba) => {
     pixels.set(rgba, at);
     at += rgba.length;
   }, (part) => {
@@ -190,7 +191,7 @@ async function preview({ collage, photos: all, placements, angles, crops, adjust
   }
   renderer.setView({ scale: drawnScale(collage, { width, height }), offsetX: 0, offsetY: 0 });
   for (const copy of renderer.updateSharperCopies()) {
-    const bitmap = await copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
+    const bitmap = copyForGraphicsCard(originals[Number(copy.photoId)]!, copy, copy.copyWidth, copy.copyHeight);
     renderer.setSharperCopy(copy, bitmap);
     bitmap.close();
   }
@@ -224,7 +225,7 @@ function expect(holds: boolean, what: string): void {
 }
 
 const checks: Record<string, () => Promise<void>> = {
-  ...textChecks,
+  ...textChecks, ...stickerChecks,
   ...captionChecks,
   "never lets the background through between photos that touch": async () => {
     for (const layout of [{ kind: "grid", columns: 3 }, { kind: "justified", rows: 3 }, { kind: "masonry", columns: 3 }, { kind: "mosaic", seed: 5 }] as const) {
@@ -722,6 +723,46 @@ checks["a shadow goes on in a band that its photo doesn't reach"] = async () => 
   const greenAt = (y: number) => whole[(y * 200 + 100) * 4 + 1]!;
   expect(greenAt(130) < greenAt(165) * 0.6, `no shadow at row 130: ${greenAt(130)}, below it ${greenAt(165)}`);
 };
+for (const [name, photoStyle] of [["no frame", {}], ["a shadow", { shadow: SHADOW }], ["a border", styles["a sharp shadow and a border"]!], ["paper", styles["a shadow and paper"]!]] as const)
+  checks[`saves strips under photos as the screen shows them, and nothing of their color anywhere else: ${name}`] = async () => {
+    for (const [cornerRadius, gap, isTurned] of [[0, 0, false], [30, 13.3, true]] as const) {
+      const changes = { photoStyle, cornerRadius, gap };
+      const plain = isTurned ? await freeformPicture(changes) : await pictureOf(changes);
+      const withStrips = (heights: Float32Array) => ({ ...plain, collage: { ...plain.collage, captionStrips: { heights, sizes: heights, color: [0, 1, 0, 1] as const } } });
+      const where = `corners ${cornerRadius}, gap ${gap}`;
+      const some = withStrips(Float32Array.from(plain.photos, (_, i) => (i % 3 === 0 ? 0 : plain.placements[i * 4 + 3]! * 0.2)));
+      const [saved, shown] = [await drawn(some, 1), await preview(some, 1)];
+      const { count, most, at } = compare(premultiplied(saved), premultiplied(shown), 24);
+      expect(count <= (saved.length / 4) * 0.004, `${where}: ${count} pixels are off, most ${most} at ${at % CANVAS.width},${Math.floor(at / CANVAS.width)}`);
+      // Where no photo has one, a line in its color would be seen around all photos.
+      const none = withStrips(new Float32Array(plain.photos.length));
+      for (const [what, draw] of [["saved", drawn], ["shown", preview]] as const) {
+        const { count, most } = compare(premultiplied(await draw(none, 1)), premultiplied(await draw(plain, 1)), 6);
+        expect(count <= (saved.length / 4) * 0.0005, `${where}: without strips ${count} pixels are ${what} otherwise, most ${most}`);
+      }
+    }
+  };
+
+checks["saves a photo with its strip, then the caption, the stickers and the texts over each other, in any bands"] = async () => {
+  const collage: Collage = { canvas: { width: 600, height: 400 }, layout: { kind: "grid", columns: 2 }, margin: 0, gap: 20, cornerRadius: 0, background: [0, 1, 0, 1], captionStrips: { heights: Float32Array.of(80, 80), sizes: Float32Array.of(20, 20), color: [0, 1, 0, 1] } };
+  const captioned = { collage, photos: (await photos).slice(0, 2), placements: Float32Array.of(0, 0, 290, 400, 310, 0, 290, 400), captions: ["WWWWWWWW", "WWWWWWWW"], hasOneSize: true };
+  const heart = { id: "s", drawing: "heart", x: 145 / 600, y: 350 / 400, size: 0.2, angle: 0, color: [1, 0, 0, 1] } as const;
+  const text = { ...mixedTexts[0]!, words: "I", x: heart.x, y: heart.y, width: 0.05, size: 0.05, angle: 0, color: [0, 0, 1, 1], backing: { kind: "box", color: [0, 0, 1, 1] } } as const;
+  await loadTextFonts([text, { words: "W", font: "montserrat" }]);
+  const [plain, all, inBands] = [await drawn(captioned, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1), await drawn({ ...captioned, stickers: [heart], texts: [text] }, 1, 600 * 90)];
+  const colorAt = (data: Uint8ClampedArray, x: number, y: number) => data.slice((y * 600 + x) * 4, (y * 600 + x) * 4 + 3).join();
+  const lettersIn = (data: Uint8ClampedArray, from: number, to: number) => {
+    let count = 0;
+    for (let y = 325; y < 375; y++) for (let x = from; x < to; x++) if (data[(y * 600 + x) * 4 + 1]! < 80 && data[(y * 600 + x) * 4]! < 80 && data[(y * 600 + x) * 4 + 2]! < 80) count++;
+    return count;
+  };
+  expect(lettersIn(plain, 115, 175) > 50 && lettersIn(all, 115, 175) < 5, `under the heart are ${lettersIn(all, 115, 175)} pixels of ${lettersIn(plain, 115, 175)}`);
+  expect(colorAt(all, 145, 350) === "0,0,255" && colorAt(all, 118, 335) === "255,0,0" && colorAt(all, 5, 395) === "0,255,0", `text ${colorAt(all, 145, 350)}, sticker ${colorAt(all, 118, 335)}, strip ${colorAt(all, 5, 395)}`);
+  expect(lettersIn(plain, 310, 600) > 100 && lettersIn(all, 310, 600) === lettersIn(plain, 310, 600), "the other caption changes");
+  const { count } = compare(premultiplied(all), premultiplied(inBands), 24);
+  expect(count < 60, `${count} pixels are otherwise in bands`);
+};
+
 checks["shadows and frames that don't show change nothing"] = async () => {
   for (const make of [pictureOf, freeformPicture]) {
     const plain = await drawn(await make({ cornerRadius: 20 }), 1);

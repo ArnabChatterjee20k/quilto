@@ -21,8 +21,11 @@ function specs(count: number, from = 0): PhotoSpec[] {
 async function open(page: Page, count: number): Promise<void> {
   await add(page, specs(count), count);
   await layoutButton(page).click();
-  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await isReady(page);
 }
+
+/** While the search for faces is held back, it waits for that first. */
+const isReady = (page: Page) => expect(page.locator("#status")).toHaveText("The photomosaic is ready", { timeout: 20_000 });
 
 /** No face is found until the returned function is called. */
 async function holdFaceSearch(page: Page): Promise<() => Promise<void>> {
@@ -44,6 +47,36 @@ async function add(page: Page, photos: readonly PhotoSpec[], total: number): Pro
   await page.locator("input[type=file][multiple]").first().setInputFiles(await generatePhotos(page, photos));
   await expect(page.locator("#photo-count")).toHaveText(`${total} photos`);
   await expect(page.locator("#status")).toContainText(`Added ${photos.length} photo`);
+}
+
+/** Notes when the program for the tints is built, and when the page has drawn that the mosaic is being made. */
+async function watchTints(page: Page): Promise<() => Promise<{ readonly builtAt?: number; readonly saidAt?: number }>> {
+  await page.addInitScript(() => {
+    const times: { builtAt?: number; saidAt?: number } = {};
+    Object.assign(window, { times });
+    const { shaderSource } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+      if (source.includes("#define TINTED") && !source.includes("#define ADJUSTED")) times.builtAt ??= performance.now();
+      shaderSource.call(this, shader, source);
+    };
+    const look = () => {
+      if (document.querySelector("#photomosaic-note")?.checkVisibility()) setTimeout(() => (times.saidAt = performance.now()));
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.reload();
+  return () => page.evaluate(() => (window as unknown as { times: { builtAt?: number; saidAt?: number } }).times);
+}
+/** No photomosaic is made until the returned function is called. */
+async function holdMosaics(page: Page): Promise<() => void> {
+  let make = () => {};
+  const untilMade = new Promise<void>((resolve) => (make = resolve));
+  await page.context().route(/photomosaic-worker/, async (route) => {
+    await untilMade;
+    await route.continue().catch(() => {}); // The page that asked can be gone.
+  });
+  return () => make();
 }
 
 const layoutButton = (page: Page) => page.locator('#layout [value="photomosaic"]');
@@ -85,6 +118,46 @@ async function halves(page: Page): Promise<[upper: number, lower: number]> {
   }, picture);
 }
 
+test("which photos look alike moves nothing once it is known, but the same photo chosen again gets them apart, and undo brings back the one before", async ({ page }) => {
+  test.slow();
+  let compare = () => {};
+  const untilCompared = new Promise<void>((resolve) => (compare = resolve));
+  await page.context().route(/alike-worker/, async (route) => {
+    await untilCompared;
+    await route.continue().catch(() => {}); // The page that asked can be gone.
+  });
+  await holdFaceSearch(page);
+  const alike = page.waitForEvent("worker", { predicate: (worker) => worker.url().includes("alike"), timeout: 60_000 }).then((worker) => worker.waitForEvent("close", { timeout: 60_000 }));
+  // Series of 6, each from the same scene.
+  await add(page, Array.from({ length: 90 }, (_, i) => ({ ...specs(1, Math.floor(i / 6) + 1)[0]!, name: `photo-${i}.jpg`, scene: { place: Math.floor(i / 6) + 1, zoom: 1 + (i % 6) / 100 } })), 90);
+  await layoutButton(page).click();
+  await isReady(page);
+  const chosen = page.locator("#formed-photos input:checked");
+  const early = await collagePicture(page);
+  await chosen.click();
+  await expect(page.locator("#export")).toBeEnabled();
+  expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
+
+  compare();
+  await alike;
+  await page.waitForTimeout(500);
+  expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
+  await chosen.click();
+  await expect(page.locator("#export")).toBeEnabled();
+  const apart = await collagePicture(page);
+  expect(await changedTiles(page, early, apart)).toBeGreaterThan(50);
+  await undo(page).click();
+  expect(await changedTiles(page, early, await collagePicture(page))).toBe(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
+  await chosen.click(); // Nothing more is known, so this is no step.
+  await undo(page).click();
+  await layoutButton(page).locator("xpath=preceding-sibling::*[1]").click();
+  await layoutButton(page).click();
+  await expect(page.locator("#export")).toBeEnabled();
+  expect(await changedTiles(page, apart, await collagePicture(page))).toBe(0);
+});
+
 test("many small photos form one of them, more so with the slider, and undo brings each step back", async ({ page }) => {
   test.slow();
   await holdFaceSearch(page); // A face that is found meanwhile moves the picture a little.
@@ -96,13 +169,13 @@ test("many small photos form one of them, more so with the slider, and undo brin
   expect(lower - upper).toBeGreaterThan(60);
   const first = await collagePicture(page);
 
-  await page.getByRole("slider", { name: "Likeness" }).press("End");
+  await page.getByRole("slider", { name: "Strength of the picture" }).press("End");
   const [moreUpper, moreLower] = await halves(page);
   expect(moreLower - moreUpper).toBeGreaterThan(lower - upper + 5);
   await expect(page.locator("#export")).toBeEnabled(); // Nothing is matched again.
 
   await page.locator("#formed-photos").getByRole("radio").nth(3).check();
-  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await isReady(page);
   await undo(page).click();
   expect(await halves(page)).toEqual([moreUpper, moreLower]);
   await undo(page).click();
@@ -128,7 +201,7 @@ test("the photo that is picked last comes first in the row, but forms the mosaic
     await expect(formed(page, "formed.jpg")).toBeChecked();
   }
   await row.first().check();
-  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
+  await isReady(page);
   await expect(row.first()).toBeChecked();
 });
 
@@ -167,46 +240,68 @@ test("a small photo has no Move, and removing the photo that the others form say
   await expect.poll(nameOfFormed).toBe("formed.jpg");
 });
 
-test("a face that is found later leaves the small photos where they are, also after Undo", async ({ page }) => {
+// Its middle shows the dark wall, and only the part around the face is light everywhere.
+const upright: PhotoSpec = { name: "upright.jpg", width: 400, height: 600, color: "#f0e0c0", topColor: "#102040", face: [0.5, 0.8, 0.2] };
+
+test("a person low in an upright photo can be recognized without Shuffle, also when the search for faces takes a while", async ({ page }) => {
   test.slow();
   const findFaces = await holdFaceSearch(page);
-  await open(page, 70);
-  const first = await collagePicture(page);
+  await add(page, [upright, ...specs(70, 1)], 71);
+  await layoutButton(page).click();
+  await formed(page, "upright.jpg").check();
+  await page.waitForTimeout(3000);
+  await expect(page.locator("#photomosaic-note")).toContainText("Finding the best place");
   await findFaces();
-  const changed = async () => changedTiles(page, first, await collagePicture(page));
-  await expect.poll(changed).toBeGreaterThan(0); // The picture moves a little, and the tints with it.
-  expect(await changed()).toBeLessThan(200);
-  await expect(page.locator("#export")).toBeEnabled();
-  const withFace = await collagePicture(page);
-  await page.locator("#formed-photos").getByRole("radio").nth(3).check();
-  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
-  await undo(page).click();
-  expect(await changedTiles(page, withFace, await collagePicture(page))).toBe(0);
+  await isReady(page);
+  expect((await halves(page))[0]).toBeGreaterThan(180);
 });
 
-for (const isLate of [false, true]) {
-  test(`a person low in an upright photo can be recognized without Shuffle${isLate ? ", also when the face is found late" : ""}`, async ({ page }) => {
+for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [320, 568]] as const)
+  test(`over the collage it says that the photomosaic is being made, at ${width} x ${height}`, async ({ page }) => {
     test.slow();
-    const findFaces = isLate ? await holdFaceSearch(page) : undefined;
-    // Its middle shows the dark wall, and only the part around the face is light everywhere.
-    const upright: PhotoSpec = { name: "upright.jpg", width: 400, height: 600, color: "#f0e0c0", topColor: "#102040", face: [0.5, 0.8, 0.2] };
-    await add(page, [upright, ...specs(70, 1)], 71);
+    await page.setViewportSize({ width, height });
+    const findFaces = await holdFaceSearch(page);
+    await add(page, [upright, ...specs(20, 1)], 21);
+    if (await page.locator("#panel-choice").isVisible()) await page.locator("#panel-choice [value=settings]").click();
+    const note = page.locator("#mosaic-note");
+    await expect(note).toBeHidden();
     await layoutButton(page).click();
-    await formed(page, "upright.jpg").check();
-    await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
-    if (findFaces) {
-      await expect.poll(async () => (await halves(page))[0]).toBeLessThan(120);
-      await findFaces();
-    }
-    await expect.poll(async () => (await halves(page))[0]).toBeGreaterThan(180); // With other tints alone it gets to 151.
-    await expect(page.locator("#export")).toBeEnabled();
-    const person = await collagePicture(page);
-    await page.locator("#formed-photos").getByRole("radio").nth(3).check();
-    await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
-    await undo(page).click();
-    expect(await changedTiles(page, person, await collagePicture(page))).toBe(0);
+    await expect(note).toBeVisible();
+    await expect(page.locator("#status")).toHaveText("Making the photomosaic…");
+    const isOnTop = () => note.evaluate((note) => {
+      const [{ left, right, top, bottom }, stage, zoom] = [note, document.querySelector("#stage")!, document.querySelector("#zoom")!].map((each) => each.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+      return left >= stage.left && right <= stage.right && top >= stage.top && bottom <= zoom.top;
+    });
+    expect(await isOnTop()).toBe(true);
+    // It is in nobody's way.
+    await page.locator('#layout [value="grid"]').click();
+    await expect(note).toBeHidden();
+    await layoutButton(page).click();
+    await expect(note).toBeVisible();
+    await findFaces();
+    await isReady(page);
+    await expect(note).toBeHidden();
   });
-}
+
+test("a face that is found too late moves nothing, and the same photo chosen again shows it", async ({ page }) => {
+  test.slow();
+  const findFaces = await holdFaceSearch(page);
+  await add(page, [upright, ...specs(70, 1)], 71);
+  await layoutButton(page).click();
+  await formed(page, "upright.jpg").check();
+  await isReady(page);
+  const wall = await collagePicture(page);
+  expect((await halves(page))[0]).toBeLessThan(120);
+  await findFaces();
+  await page.waitForTimeout(3000);
+  const later = await collagePicture(page);
+  // Only this photo itself shows its face now, where it is one of the small ones.
+  expect(await changedTiles(page, wall, later)).toBeLessThan(100);
+  await formed(page, "upright.jpg").click();
+  await expect.poll(async () => (await halves(page))[0]).toBeGreaterThan(180);
+  await undo(page).click();
+  expect(await changedTiles(page, later, await collagePicture(page))).toBe(0);
+});
 
 test("a photo in the mosaic can be locked, and it stays there through Shuffle", async ({ page }) => {
   test.slow();
@@ -247,7 +342,30 @@ test("adding a photo leaves the mosaic nearly as it was, and it is the same afte
   expect(await changedTiles(page, before, await collagePicture(page))).toBe(0);
   await findFaces();
   const changed = async () => changedTiles(page, before, await collagePicture(page));
-  await expect.poll(changed).toBeGreaterThan(0); // The tints follow the picture, which moves a little.
-  expect(await changed()).toBeLessThan(200);
+  await page.waitForTimeout(3000);
+  expect(await changed()).toBeLessThan(100); // Only the photo itself shows its face now, where it is one of the small ones.
   await expect(formed(page, "formed.jpg")).toBeChecked();
+});
+
+test("choosing it right after opening is answered before the graphics get ready for it, and nobody who presses is held up", async ({ page }) => {
+  test.slow();
+  const makeMosaics = await holdMosaics(page);
+  const times = await watchTints(page);
+  await add(page, specs(20), 20);
+  await layoutButton(page).hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.move(5, 5);
+  await page.mouse.down(); // Beside the collage. It is held for longer than the preparation waits after a click.
+  await expect(page.locator("#photomosaic-note")).toBeVisible();
+  await page.waitForTimeout(2000);
+  expect((await times()).saidAt).toBeDefined();
+  expect((await times()).builtAt).toBeUndefined();
+  await page.mouse.up();
+  await expect.poll(async () => (await times()).builtAt).toBeDefined(); // The mosaic doesn't have to wait for it later.
+  const { builtAt, saidAt } = await times();
+  expect(builtAt).toBeGreaterThan(saidAt!);
+  await expect(page.locator("#export")).toBeDisabled(); // It is still being made.
+  makeMosaics();
+  await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
 });

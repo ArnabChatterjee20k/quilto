@@ -357,6 +357,9 @@ void main() {
     return;
   }
   float outsidePhotoPx = hasFrame ? outsideOf(tilePointPx - photoAreaPx.xy, photoAreaPx.zw, photoRadiusPx) : 0.0;
+  // Without a frame only the strip under a photo is paper. Everywhere else the photo ends where the tile does, and smoothing that edge twice would show the paper there.
+  bool isAboveStrip = photoAreaPx.w >= halfSizePx.y || tilePointPx.y < photoAreaPx.y + photoAreaPx.w - photoRadiusPx;
+  if (photoAreaPx.z >= halfSizePx.x && isAboveStrip) outsidePhotoPx = -1e3;
   bool showsPhoto = hasFrame ? !leavesOutPhotos && outsidePhotoPx < 0.5 : hexagonReach == 0.0 || coverage > 0.0;
 #else
   // The corners of a hexagon's box are a quarter of it. Looking up the photo there would cost time.

@@ -45,9 +45,10 @@
           <p id="text-note" tabindex="-1" aria-live="polite"></p>
           <button type="button" id="show-text" hidden></button>
           <p id="jpeg-credit" hidden>For JPEG, this software is based in part on the work of the Independent JPEG Group.</p>
-          <div id="collage-file" hidden>
-            <p>To go on later or on another computer, save the collage itself, with all its photos.</p>
-            <button type="button" id="save-collage-file">Save collage file</button>
+          <div id="collage-file">
+            <p>To go on later or on another device, save the collage itself, with all its photos. <span id="collage-file-size"></span></p>
+            <p id="collage-file-is-earlier" hidden>Your last file has an earlier state of this collage.</p>
+            <button type="button" id="save-collage-file">Save as a file…</button>
           </div>
           <div class="dialog-buttons">
             <button type="button" id="go-to-note" class="quiet accent" hidden>Note below</button>
@@ -177,6 +178,20 @@
         <button type="button" class="primary">Try again</button>
       </section>
 
+      <section id="too-old" class="no-drawing" role="alert" hidden>
+        <div>
+          <h1>This browser is too old for Quilto</h1>
+          <p>Quilto needs Safari 16.4, Firefox 125, Chrome 111 or Edge 111, or a newer one.</p>
+        </div>
+        <p>Update your browser and open Quilto again. On an iPhone or iPad, that means updating iOS or iPadOS, and other browsers there don’t help.</p>
+        <p>A collage you made here before is still kept.</p>
+      </section>
+      <script>
+        // Before anything else, and in words that an old browser knows. Saving draws on a canvas in a worker, which Safari
+        // got last. Chrome got Array.prototype.with last, and Firefox Intl.Segmenter, which finds the letters of texts.
+        if (typeof OffscreenCanvas === "undefined" || !Array.prototype.with || !Intl.Segmenter) document.getElementById("too-old").hidden = false;
+      </script>
+
       <section id="graphics-stopped" class="no-drawing" role="alert" hidden>
         <div>
           <h1></h1>
@@ -195,7 +210,7 @@
         <div class="choices">
           <button type="button" class="primary" data-choose="photos">Choose photos</button>
           <button type="button" data-choose="folder">Choose a folder</button>
-          <button type="button" id="open-collage-file" hidden>Open a collage file</button>
+          <button type="button" id="open-collage-file">Open a collage file</button>
         </div>
         <section id="kept-collages" aria-labelledby="kept-collages-title" hidden>
           <h2 id="kept-collages-title">Your collages</h2>
@@ -233,6 +248,8 @@
         <button type="button" id="take-out" class="quiet accent"></button>
         <button type="button" id="dismiss-added-twice" class="quiet accent">Dismiss</button>
       </div>
+
+      <p id="mosaic-note" hidden>Making the photomosaic…</p>
 
       <div id="removed" class="message" hidden>
         <span></span>
@@ -339,6 +356,7 @@
       <ui-segmented-control-item value="presets">Presets</ui-segmented-control-item>
       <ui-segmented-control-item value="settings">Settings</ui-segmented-control-item>
       <ui-segmented-control-item value="text">Text</ui-segmented-control-item>
+      <ui-segmented-control-item value="stickers">Stickers</ui-segmented-control-item>
     </ui-segmented-control>
 
     <section id="presets" aria-labelledby="presets-title">
@@ -413,6 +431,14 @@
               <rect x="45" y="190" width="170" height="135" rx="15" transform="rotate(5 130 257.5)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
               <rect x="205" y="105" width="215" height="215" rx="15" transform="rotate(-4 312.5 212.5)" stroke="var(--tile)" stroke-width="22" paint-order="stroke" />
             </svg>Scatter</ui-segmented-control-item>
+            <ui-segmented-control-item value="photomosaic"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="0" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="58" width="48" height="50" rx="7" /><rect x="168" y="58" width="48" height="50" rx="7" /><rect x="224" y="58" width="48" height="50" rx="7" /><rect x="280" y="58" width="48" height="50" rx="7" /><rect x="336" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="58" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="116" width="48" height="50" rx="7" /><rect x="168" y="116" width="48" height="50" rx="7" /><rect x="224" y="116" width="48" height="50" rx="7" /><rect x="280" y="116" width="48" height="50" rx="7" /><rect x="336" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="116" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="174" width="48" height="50" rx="7" /><rect x="168" y="174" width="48" height="50" rx="7" /><rect x="224" y="174" width="48" height="50" rx="7" /><rect x="280" y="174" width="48" height="50" rx="7" /><rect x="336" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="174" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="232" width="48" height="50" rx="7" /><rect x="168" y="232" width="48" height="50" rx="7" /><rect x="224" y="232" width="48" height="50" rx="7" /><rect x="280" y="232" width="48" height="50" rx="7" /><rect x="336" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="232" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="290" width="48" height="50" rx="7" opacity="0.4" />
+            </svg><canvas id="photomosaic-preview" aria-hidden="true" hidden></canvas>Photomosaic</ui-segmented-control-item>
             <ui-segmented-control-item value="honeycomb"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
               <path d="M158 0l54 31v62l-54 31l-54 -31v-62zM282 0l54 31v62l-54 31l-54 -31v-62zM96 108l54 31v62l-54 31l-54 -31v-62zM220 108l54 31v62l-54 31l-54 -31v-62zM344 108l54 31v62l-54 31l-54 -31v-62zM158 215l54 31v62l-54 31l-54 -31v-62zM282 215l54 31v62l-54 31l-54 -31v-62z" />
             </svg>Honeycomb</ui-segmented-control-item>
@@ -425,14 +451,6 @@
               <circle cx="155" cy="282" r="57" />
               <circle cx="285" cy="282" r="57" />
             </svg>Circles</ui-segmented-control-item>
-            <ui-segmented-control-item value="photomosaic"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
-              <rect x="0" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="0" width="48" height="50" rx="7" opacity="0.4" />
-              <rect x="0" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="58" width="48" height="50" rx="7" /><rect x="168" y="58" width="48" height="50" rx="7" /><rect x="224" y="58" width="48" height="50" rx="7" /><rect x="280" y="58" width="48" height="50" rx="7" /><rect x="336" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="58" width="48" height="50" rx="7" opacity="0.4" />
-              <rect x="0" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="116" width="48" height="50" rx="7" /><rect x="168" y="116" width="48" height="50" rx="7" /><rect x="224" y="116" width="48" height="50" rx="7" /><rect x="280" y="116" width="48" height="50" rx="7" /><rect x="336" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="116" width="48" height="50" rx="7" opacity="0.4" />
-              <rect x="0" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="174" width="48" height="50" rx="7" /><rect x="168" y="174" width="48" height="50" rx="7" /><rect x="224" y="174" width="48" height="50" rx="7" /><rect x="280" y="174" width="48" height="50" rx="7" /><rect x="336" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="174" width="48" height="50" rx="7" opacity="0.4" />
-              <rect x="0" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="232" width="48" height="50" rx="7" /><rect x="168" y="232" width="48" height="50" rx="7" /><rect x="224" y="232" width="48" height="50" rx="7" /><rect x="280" y="232" width="48" height="50" rx="7" /><rect x="336" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="232" width="48" height="50" rx="7" opacity="0.4" />
-              <rect x="0" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="290" width="48" height="50" rx="7" opacity="0.4" />
-            </svg><canvas id="photomosaic-preview" aria-hidden="true" hidden></canvas>Photomosaic</ui-segmented-control-item>
             <ui-segmented-control-item value="freeform"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
               <rect x="20" y="40" width="200" height="150" rx="15" transform="rotate(-8 120 115)" />
               <rect x="235" y="10" width="180" height="130" rx="15" transform="rotate(6 325 75)" />
@@ -445,11 +463,11 @@
             <div id="formed-photos" class="swatches" role="radiogroup" aria-labelledby="formed-photo-label"></div>
             <p id="more-to-form" hidden>To use another photo, pick it in the collage or in All photos. It then comes first here.</p>
             <ui-slider id="likeness" min="0" max="100" default-value="25">
-              <div class="row"><span>Likeness</span><ui-slider-value></ui-slider-value></div>
+              <div class="row"><span>Strength of the picture</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Likeness"></ui-slider-thumb>
+                  <ui-slider-thumb aria-label="Strength of the picture"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
@@ -596,6 +614,11 @@
             </div>
             <div class="tiles" id="own-size"><ui-segmented-control-item value="own"><i id="own-shape"></i><span>Your own</span></ui-segmented-control-item></div>
           </ui-segmented-control>
+          <ui-segmented-control id="size-unit" class="tabs" hidden aria-label="Unit" default-value="px">
+            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
+            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
+          </ui-segmented-control>
           <div id="size-sides" data-only-turn>
             <span aria-hidden="true">Width</span>
             <span aria-hidden="true">Height</span>
@@ -603,11 +626,6 @@
             <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
             <button type="button" id="turn-size">Turn</button>
           </div>
-          <ui-segmented-control id="size-unit" class="tabs" hidden aria-label="Unit" default-value="px">
-            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
-            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
-          </ui-segmented-control>
           <p id="size-hint" role="status"></p>
         </div>
       </details>
@@ -715,11 +733,11 @@
                 </ui-slider-control>
               </ui-slider>
               <ui-slider id="background-grain" min="0" max="100" default-value="0">
-                <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
+                <div class="row"><span>Film grain</span><ui-slider-value></ui-slider-value></div>
                 <ui-slider-control>
                   <ui-slider-track>
                     <ui-slider-indicator></ui-slider-indicator>
-                    <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
+                    <ui-slider-thumb aria-label="Film grain"></ui-slider-thumb>
                   </ui-slider-track>
                 </ui-slider-control>
               </ui-slider>
@@ -732,11 +750,11 @@
         <summary><span>Photo style</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
           <ui-slider id="corners" min="0" max="80" default-value="0">
-            <div class="row"><span>Rounded corners</span><ui-slider-value></ui-slider-value></div>
+            <div class="row"><span>Round corners</span><ui-slider-value></ui-slider-value></div>
             <ui-slider-control>
               <ui-slider-track>
                 <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Rounded corners"></ui-slider-thumb>
+                <ui-slider-thumb aria-label="Round corners"></ui-slider-thumb>
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
@@ -759,6 +777,7 @@
               <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
               <ui-segmented-control-item value="paper"><i style="border: 3px solid #fbf9f2; border-bottom-width: 10px"></i>Paper</ui-segmented-control-item>
             </ui-segmented-control>
+            <p id="frame-note" hidden></p>
             <ui-slider id="frame-width" min="0.5" max="40" step="0.5" default-value="5" hidden>
               <div class="row"><span>Frame width</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
@@ -869,6 +888,15 @@
             </ui-segmented-control>
             <p id="caption-hidden" class="note" hidden></p>
           </div>
+          <details id="caption-look" hidden>
+            <summary>Look of all captions</summary>
+            <ui-segmented-control id="caption-place" class="tabs" aria-label="Place of all captions" default-value="photo">
+              <ui-segmented-control-item value="photo">On the photo</ui-segmented-control-item>
+              <ui-segmented-control-item value="under">Under the photo</ui-segmented-control-item>
+            </ui-segmented-control>
+            <p id="caption-sample" dir="auto" aria-hidden="true"></p>
+            <ui-segmented-control id="caption-font" class="tiles" aria-label="Font of all captions" default-value="montserrat"></ui-segmented-control>
+          </details>
           <div id="text-list" role="group" aria-label="Texts on the collage" hidden></div>
           <div id="text-controls" hidden>
             <div id="text-typing">
@@ -923,9 +951,67 @@
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
+            <div class="row" id="text-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
+            </div>
           </div>
           <button type="button" id="add-title">Add title</button>
           <button type="button" id="add-text">Add text</button>
+        </div>
+      </details>
+      <details name="settings" id="sticker-section">
+        <summary><span>Stickers</span><span class="summary"><span id="sticker-summary"></span></span></summary>
+        <div class="controls">
+          <ui-segmented-control id="sticker-group" class="tabs" aria-label="Kind of stickers"></ui-segmented-control>
+          <p id="stickers-full" class="note" hidden>There is no room for more: 100 stickers are on this collage.</p>
+          <div id="sticker-drawings" role="group" aria-label="Stickers to add"></div>
+          <div id="sticker-controls" role="group" aria-label="Selected sticker" hidden>
+            <div id="sticker-writing" hidden>
+              <label for="sticker-words">Words on it</label>
+              <div id="sticker-typing">
+                <input type="text" id="sticker-words" dir="auto" autocomplete="off" enterkeyhint="done" placeholder="Your words">
+                <button type="button" id="stop-writing" class="primary">Done</button>
+              </div>
+              <ui-segmented-control id="sticker-font" class="tiles" aria-label="Font of the words" hidden></ui-segmented-control>
+            </div>
+            <div class="swatch-group">
+              <h2>Color</h2>
+              <div id="sticker-colors" class="swatches" role="radiogroup" aria-label="Sticker colors">
+                <label title="Your own color"><input type="color" aria-label="Your own color" /><i></i></label>
+              </div>
+            </div>
+            <div class="row">
+              <label><ui-checkbox id="sticker-edge"><ui-checkbox-indicator><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 10.5 3.5 3.5L15 6.5" /></svg></ui-checkbox-indicator></ui-checkbox>White edge</label>
+              <button type="button" id="mirror-sticker" aria-pressed="false">Mirror</button>
+            </div>
+            <div class="row" id="sticker-pile">
+              <button type="button" data-to="front">To front</button>
+              <button type="button" data-to="back">To back</button>
+            </div>
+            <ui-slider id="sticker-size" min="2" max="60" step="0.5" default-value="20">
+              <div class="row"><span>Size</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Sticker size"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <ui-slider id="sticker-angle" min="-180" max="180" default-value="0">
+              <div class="row"><span>Angle</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Sticker angle"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+          </div>
+          <div id="sticker-list" hidden>
+            <h2>On the collage</h2>
+            <div role="group" aria-label="Stickers on the collage"></div>
+          </div>
         </div>
       </details>
       <p id="keeping-where"></p>

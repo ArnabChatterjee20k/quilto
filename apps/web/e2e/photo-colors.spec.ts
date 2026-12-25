@@ -38,6 +38,26 @@ test("a closed Adjust says which sliders were moved, but not again what a look s
   await expect(slider(page, "Fade")).toBeHidden();
 });
 
+test("the small pictures of the looks show the face, once it is found", async ({ page }) => {
+  test.slow(); // Finding faces takes seconds.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#choose-photos").setInputFiles(await generatePhotos(page, [{ name: "mia.jpg", color: "#a0c0e0", width: 600, height: 1200, face: [0.5, 0.78, 0.2] }]));
+  await expect(page.locator("#photo-count")).toHaveText("1 photo", { timeout: 15_000 });
+  const redOfMouth = async () => {
+    const picture = (await page.locator("#photo-looks canvas").first().screenshot()).toString("base64");
+    return page.evaluate(async (base64) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! - data[i + 1]! > 60) count++;
+      return count;
+    }, picture);
+  };
+  await expect.poll(redOfMouth, { timeout: 30_000 }).toBeGreaterThan(3);
+});
+
 test("a look changes all photos and can be changed further, each in one undo step", async ({ page }) => {
   test.slow();
   const summary = page.locator("#photo-colors-summary");

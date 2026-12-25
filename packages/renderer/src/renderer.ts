@@ -1,8 +1,9 @@
 import {
-  adjustmentAmounts, cornerRadiusOf, FLOATS_PER_TINT, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, visiblePhotoStyle,
+  adjustmentAmounts, cornerRadiusOf, drawnPhotoStyle, FLOATS_PER_TINT, frameMaterial, outlineOf, photoArea, photoInTile, photoShadow, stackLevels, stripUnder,
   type Background, type Collage, type Outline, type PhotoAdjustments, type PhotoCrop, type PhotoStyle, type Placements, type View,
 } from "@quilto/engine";
 import { createBackgroundDrawing, isOpaque, pictureIdOf, type BackgroundPicture, type CanvasPlace } from "./background-drawing.ts";
+import { createBitmapUpload } from "./bitmap-upload.ts";
 import { premultiplied, startProgram } from "./program.ts";
 import { fragmentShader, vertexShader, VERTICES } from "./shaders.ts";
 import type { ShaderParts } from "./shaders.ts";
@@ -88,9 +89,9 @@ export interface Renderer {
   prepareSharperCopies(): Promise<void>;
   /**
    * Copies a bitmap made as `copy` asks to the GPU, one per frame at most. Make it by drawing the part onto an
-   * OffscreenCanvas with high smoothing quality: cropping and shrinking in one createImageBitmap call skips pixels in
-   * Chromium. The caller still owns the bitmap and closes it. Ignored unless it is the latest
-   * request for its photo and not done yet. Draw afterwards.
+   * OffscreenCanvas in ordinary memory with high smoothing quality, and handing that over: cropping and shrinking in one
+   * createImageBitmap call skips pixels in Chromium. The caller still owns the bitmap and closes it. Ignored unless it is
+   * the latest request for its photo and not done yet. Draw afterwards.
    */
   setSharperCopy(copy: SharperCopy, bitmap: ImageBitmap): void;
   /** CSS size and device pixel ratio of the canvas element. */
@@ -145,6 +146,7 @@ interface Thumbnail {
   readonly width: number;
   readonly height: number;
   readonly photoSize: PhotoSize | undefined;
+  readonly isSeeThrough: boolean;
 }
 
 /** One texture with room for many thumbnails. */
@@ -235,6 +237,7 @@ export function createRenderer(
   /** Linked ahead of time by `prepare`, until something is drawn with it. */
   const started = new Map<PhotoProgram, StartedProgram>();
   let backgroundDrawing = createBackgroundDrawing(gl, BACKGROUND_UNIT);
+  const uploadBitmap = createBitmapUpload(gl);
 
   /** 0 until the first update: the limit is unknown while the context is lost. */
   let sharperTextureSize = 0;
@@ -374,10 +377,12 @@ export function createRenderer(
     return chunks.flatMap((chunk) => chunk?.layers ?? []);
   }
 
-  function uploadThumbnail(bitmap: ImageBitmap, { slot, width, height }: Thumbnail): void {
+  /** Returns whether it is see-through somewhere. */
+  function uploadThumbnail(bitmap: ImageBitmap, slot: Slot, width: number, height: number): boolean {
     pixelReader.clearRect(0, 0, SLOT_SIZE, SLOT_SIZE);
     pixelReader.drawImage(bitmap, 0, 0, width, height);
-    writeSlotPixels(pixelReader.getImageData(0, 0, width, height).data, width, height, slotPixels);
+    const pixels = pixelReader.getImageData(0, 0, width, height).data;
+    writeSlotPixels(pixels, width, height, slotPixels);
     gl!.activeTexture(gl!.TEXTURE0 + slot.chunk);
     let offset = 0;
     for (let level = 0; level < MIP_LEVELS; level++) {
@@ -386,6 +391,8 @@ export function createRenderer(
         gl!.RGBA, gl!.UNSIGNED_BYTE, slotPixels, offset);
       offset += size * size * 4;
     }
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i]! < 255) return true;
+    return false;
   }
 
   /** The crop, sharper copy and turn of photo i. */
@@ -476,7 +483,7 @@ export function createRenderer(
       if (adjustmentBuffer && adjustments) adjusting.set(adjustments.subarray(photo * FLOATS_PER_ADJUSTMENT, (photo + 1) * FLOATS_PER_ADJUSTMENT), i * FLOATS_PER_ADJUSTMENT);
       if (!stylingBuffer) return;
       const area = part === "whole"
-        ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline);
+        ? photoArea(width, height, outline === "rectangle" ? cornerRadius : 0, undefined, "rectangle") : photoArea(width, height, cornerRadius, frame, outline, stripUnder(collage!, photo));
       const { deviation, distance } = part === "shadow" ? photoShadow(width, height, shadow!) : { deviation: -1, distance: 0 };
       stylings.set([area.x, area.y, area.width, area.height, deviation, distance, area.cornerRadius], i * FLOATS_PER_STYLING);
     });
@@ -676,10 +683,10 @@ export function createRenderer(
     angles = nextAngles;
     photoCrops = nextCrops;
     whole = nextWhole;
-    photoStyle = visiblePhotoStyle(nextCollage.photoStyle);
+    photoStyle = drawnPhotoStyle(nextCollage);
     adjustments = adjustmentsOfPhotos(nextPhotoIds.length, nextCollage.adjustments, nextAdjustments);
     tints = nextTints;
-    photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, outline);
+    photoPlacements = placementsOfPhotos(nextPlacements, nextAngles, cornerRadius, photoStyle.frame, nextCollage);
     placementsChanged = cropsChanged = true;
   }
 
@@ -741,11 +748,9 @@ export function createRenderer(
       if (thumbnails.has(photoId)) dropBackgroundPhoto(photoId);
       const slot = thumbnails.get(photoId)?.slot ?? takeSlot();
       if (!slot) return false;
-      const thumbnail = { slot, width, height, photoSize };
-      thumbnails.set(photoId, thumbnail);
+      thumbnails.set(photoId, { slot, width, height, photoSize, isSeeThrough: uploadThumbnail(bitmap, slot, width, height) });
       sharperCopies.delete(photoId);
       requestedCopies.delete(photoId);
-      uploadThumbnail(bitmap, thumbnail);
       cropsChanged = true;
       return true;
     },
@@ -849,7 +854,7 @@ export function createRenderer(
       for (const { copy: other } of place.inTheWay) sharperCopies.delete(other.photoId);
       const square = { x: place.x, y: place.y, side };
       gl.activeTexture(gl.TEXTURE0 + SHARPER_UNIT);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, square.x, square.y, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      uploadBitmap(bitmap, thumbnails.get(photoId)?.isSeeThrough ?? true, square.x, square.y);
       makeSharperMipmaps(sharper, square, copyWidth, copyHeight);
       sharperCopies.set(photoId, { copy, ...square });
       cropsChanged = true;
@@ -954,11 +959,12 @@ function uprightImage(bottomUp: Uint8Array, width: number, height: number): Imag
 }
 
 /** Each photo's size without its frame. The middle hardly differs from the tile's, and only the size decides what is cropped. */
-function placementsOfPhotos(placements: Placements, angles: Float32Array | undefined, cornerRadius: number, frame: PhotoStyle["frame"], outline: Outline): Placements {
+function placementsOfPhotos(placements: Placements, angles: Float32Array | undefined, cornerRadius: number, frame: PhotoStyle["frame"], collage: Collage): Placements {
   if (!frame) return placements;
+  const outline = outlineOf(collage);
   const inside = Float32Array.from(placements);
   for (let i = 0; i + 3 < inside.length; i += 4) {
-    inside.set(photoInTile(placements.subarray(i, i + 4), angles?.[i / 4] ?? 0, cornerRadius, frame, outline), i);
+    inside.set(photoInTile(placements.subarray(i, i + 4), angles?.[i / 4] ?? 0, cornerRadius, frame, outline, stripUnder(collage, i / 4)), i);
   }
   return inside;
 }

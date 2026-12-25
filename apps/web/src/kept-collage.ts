@@ -1,8 +1,8 @@
-import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseTexts, photoZoomLimits, usableCaption } from "@quilto/engine";
+import { arrangementOf, collagePresets, largeSizeLimits, mostLarge, parseBackground, parsePhotoAdjustments, parsePhotoStyle, parseStickers, parseTexts, photoZoomLimits, textFonts, usableCaption } from "@quilto/engine";
 import type { Arrangement, Background, CanvasSize, FaceBox, Layout, Outline, PhotoAdjustments, PhotoCrop, Thumbnail, Tile, TitleRoom } from "@quilto/engine";
 import type { SwatchPicture } from "./swatch-drawing.ts";
 import { canvasSizes, cornersChoice, formerAutoGap, gapFor, hasSameLook, largeInFront, roundestCorners, startingChoices, widestGap, widestMargin } from "./collage-choices.ts";
-import type { CollageChoices, PhotoCaption } from "./collage-choices.ts";
+import type { CaptionLook, CollageChoices, PhotoCaption } from "./collage-choices.ts";
 import { sideLimits, withSide } from "./own-size.ts";
 import type { OwnSize } from "./own-size.ts";
 import type { KeptCells } from "./photomosaics.ts";
@@ -24,6 +24,8 @@ export interface KeptCollage {
   readonly places?: KeptPlaces | undefined;
   /** Only in a copy: the words both were called by, or "" without any. While it has the same, the list says that it is a copy. */
   readonly copiedWords?: string | undefined;
+  /** Which `changedAt` the last collage file has. Missing when there is none. */
+  readonly inFileAt?: number | undefined;
 }
 
 /** What a layout was given and where it put the photos, so that a collage stays the same when a newer Quilto has other rules. */
@@ -60,6 +62,7 @@ export type ReadCollage =
     readonly choices: CollageChoices;
     readonly places?: KeptPlaces | undefined;
     readonly copiedWords?: string | undefined;
+    readonly inFileAt?: number | undefined;
     readonly changedAt: number;
     readonly nameOf: ReadonlyMap<string, string>;
     /** Something could not be read and has its usual value. */
@@ -89,6 +92,7 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
   crops: (value) => entriesOf(value) as CollageChoices["crops"],
   ownAdjustments: (value) => entriesOf(value) as CollageChoices["ownAdjustments"],
   captions: (value) => entriesOf(value) as CollageChoices["captions"],
+  captionLook: (value) => (value === null ? null : captionLook(value)),
   placesTaken: (value) => entriesOf(value) as CollageChoices["placesTaken"],
   replacedShapes: (value) => entriesOf(value) as CollageChoices["replacedShapes"],
   largePhotoIds: photoIds,
@@ -125,6 +129,11 @@ const readers: { readonly [Name in keyof CollageChoices]-?: Reader<CollageChoice
     const { texts, problems } = parseTexts(value);
     if (problems.length > 0) noteRepair();
     return texts.filter(({ words }) => words.trim() !== ""); // Stored while its words were being typed again.
+  },
+  stickers: (value, noteRepair) => {
+    const { stickers, problems } = parseStickers(value);
+    if (problems.length > 0) noteRepair();
+    return stickers;
   },
   presetId: (value) => {
     if (value !== null && typeof value !== "string") throw new Unreadable();
@@ -186,6 +195,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     crops,
     ownAdjustments,
     captions,
+    captionLook: fields && !Object.hasOwn(fields, "captionLook") && Object.keys(captions).length > 0 ? null : choices.captionLook,
     placesTaken,
     replacedShapes,
     largePhotoIds: largeInFront(choices.photoIds, madeLarge.slice(0, mostLarge(MOST_PHOTOS))),
@@ -209,6 +219,7 @@ export function readCollage(value: unknown, pictureIds: ReadonlySet<string>): Re
     kind: "collage",
     places,
     copiedWords: typeof from?.copiedWords === "string" ? from.copiedWords : undefined,
+    inFileAt: typeof from?.inFileAt === "number" ? from.inFileAt : undefined,
     choices: {
       ...opened,
       presetId: isPresetAsStored ? opened.presetId : null,
@@ -228,6 +239,15 @@ function caption(value: unknown): PhotoCaption {
   const usable = typeof words === "string" ? usableCaption(words) : "";
   if (usable === "") throw new Unreadable();
   return { words: usable, ...((side === "top" || side === "bottom") && { side }) };
+}
+
+/** Another version can have other fonts and places. */
+function captionLook(value: unknown): CaptionLook {
+  const fields = fieldsOf(value);
+  if (!fields) throw new Unreadable();
+  const place = (["photo", "under"] as const).find((one) => one === fields.place);
+  const font = textFonts.find((one) => one === fields.font);
+  return { ...(place && { place }), ...(font && { font }) };
 }
 
 /** A broken one costs only itself. */
@@ -363,7 +383,7 @@ function ownSize(value: unknown): OwnSize {
 }
 
 function layout(value: unknown): Layout {
-  const { kind, columns, rows, seed, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
+  const { kind, columns, rows, seed, known, at, size, photoId: formed, likeness, gap, corners, lockedAt } = fieldsOf(value) ?? {};
   const count = (from: unknown) => (from === "auto" ? from : wholeNumber(from, 1, MOST_PHOTOS));
   switch (kind) {
     case "grid":
@@ -376,7 +396,7 @@ function layout(value: unknown): Layout {
     case "photomosaic": {
       const part = (from: unknown) => number(from, 0, 1);
       return {
-        kind, photoId: photoId(formed), seed: wholeNumber(seed, 0, Number.MAX_SAFE_INTEGER), likeness: part(likeness), gap: number(gap, 0, widestGap), corners: number(corners, 0, roundestCorners),
+        kind, photoId: photoId(formed), seed: wholeNumber(seed, 0, Number.MAX_SAFE_INTEGER), ...(known !== undefined && { known: wholeNumber(known, 0, Number.MAX_SAFE_INTEGER) }), likeness: part(likeness), gap: number(gap, 0, widestGap), corners: number(corners, 0, roundestCorners),
         lockedAt: Object.fromEntries(Object.entries(fieldsOf(lockedAt) ?? {}).map(([id, place]) => {
           const { x, y } = fieldsOf(place) ?? {};
           return [photoId(id), { x: part(x), y: part(y) }];
@@ -421,10 +441,13 @@ function keptPlaces(value: unknown): KeptPlaces {
 }
 
 function keptCells(value: unknown): KeptCells {
-  const { columns: across, rows: down, cells } = fieldsOf(value) ?? {};
+  const { columns: across, rows: down, cells, shown } = fieldsOf(value) ?? {};
   const [columns, rows] = [across, down].map((count) => wholeNumber(count, 1, MOST_PHOTOS * 2)) as [number, number];
   if (!Array.isArray(cells) || cells.length !== columns * rows) throw new Unreadable();
-  return { columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)) }; // -1 for a photo that is gone.
+  return {
+    columns, rows, cells: Array.from(cells, (photo) => wholeNumber(photo, -1, MOST_PHOTOS)), // -1 for a photo that is gone.
+    ...(shown !== undefined && { shown: [0, 1, 2, 3].map((i) => number((shown as readonly unknown[] | null)?.[i], 0, LARGEST_NUMBER)) as [number, number, number, number] }),
+  };
 }
 
 /** What stays of the places when photos can't be brought back, and `left` are the choices without them. Other layouts close up, but a photomosaic only has cells to fill, unless the photo that it shows is gone. */

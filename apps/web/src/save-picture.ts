@@ -7,6 +7,7 @@ import type { PictureProblem } from "./picture-problem.ts";
 import type { PictureNews, PictureRequest } from "./picture-worker.ts";
 import { saveFile } from "./save-file.ts";
 import { captionsAsText } from "./captions.ts";
+import { wordsOnStickers } from "./sticker-drawing.ts";
 import { loadedFontFiles } from "./text-fonts.ts";
 
 export interface PictureSaving {
@@ -20,7 +21,8 @@ export interface FinishedPicture extends TakenPicture {
   readonly file: File;
 }
 
-const areFilesHeld = holdPictureFiles();
+/** Then the private files of this page are safe from other tabs. */
+export const areFilesHeld = holdPictureFiles();
 
 /** Draws the picture in a worker, for a file with this name. Call `release` when nobody needs its file any more. */
 export function savePicture(picture: Picture, choices: PictureChoices, dpi: number, name: string, onProgress: (part: number) => void): PictureSaving {
@@ -58,7 +60,7 @@ export function savePicture(picture: Picture, choices: PictureChoices, dpi: numb
     const { file, release } = inMemory ? { file: inMemory, release() {} } : await takePicture(fileName, `image/${choices.format}`);
     return { kind: "finished", file: pictureFile(name, choices.format, [file]), release };
   };
-  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture)]) };
+  const request: PictureRequest = { picture, ...choices, dpi, fileName, fontFiles: loadedFontFiles([...picture.texts, ...captionsAsText(picture), ...wordsOnStickers(picture.stickers)]) };
   void areFilesHeld.then(() => !stopping.signal.aborted && worker.postMessage(request));
   return {
     result,
@@ -75,10 +77,10 @@ export function pictureFile(name: string, format: PictureFormat, parts: BlobPart
   return new File(parts, `${name}.${format === "png" ? "png" : "jpg"}`, { type: `image/${format}` });
 }
 
-/** Where the file is now, or why it isn't. "canceled" is when the person didn't pick a place for it. */
-export async function saveToFolder(file: File, signal: AbortSignal, onProgress?: (part: number) => void): Promise<{ readonly kind: "saved"; readonly folder: string } | "canceled" | PictureProblem> {
+/** Where the picture is now, or why it isn't. "canceled" is when the person didn't pick a place for it. */
+export async function saveToFolder(file: File, signal: AbortSignal): Promise<{ readonly kind: "saved"; readonly folder: string } | "canceled" | PictureProblem> {
   try {
-    const folder = await saveFile(file, file.name, signal, onProgress);
+    const folder = await saveFile(file, file.name, signal);
     return folder === undefined ? "canceled" : { kind: "saved", folder };
   } catch (error) {
     return problemOf(error);

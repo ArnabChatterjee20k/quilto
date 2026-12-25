@@ -10,7 +10,7 @@ export interface AlikePhotos {
 }
 
 /** Longer series have others in between anyway. With hundreds of photos of the same thing, all of theirs would take Shuffle far too long. */
-const FEW_ALIKE = 8;
+const FEW_ALIKE = 20;
 
 /** `shownIds` gives the photos of the collage. While the page `isInUse`, nothing is compared. */
 export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "pictureOf">, shownIds: () => readonly string[], isInUse: () => boolean): AlikePhotos {

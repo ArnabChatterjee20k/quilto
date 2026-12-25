@@ -124,6 +124,11 @@ export interface PhotomosaicLayout {
   readonly corners: number;
   /** A whole number. Another seed gives another mosaic of the same photos, whose order doesn't count. */
   readonly seed: number;
+  /**
+   * How much was known about the photos when the person chose this one: which look alike, and where the face is. Like another seed, another
+   * number gives another mosaic. So what is chosen anew uses all that is known by then, and undo brings back the one from before.
+   */
+  readonly known?: number;
   /** Where locked photos are, as parts of the area inside the margin. Photos that aren't locked any more can still be in it. */
   readonly lockedAt: Readonly<Record<string, Point>>;
 }
@@ -145,6 +150,16 @@ export interface TitleRoom {
   readonly keepsCornersOut?: true;
 }
 
+/** Strips under photos, for their captions. Like a frame, a strip takes its room from the photo, so tiles stay as they are. Only rectangles have them. */
+export interface CaptionStrips {
+  /** By the place of the photo in its Placements, up to the tile's lower edge. 0 for a photo without one. */
+  readonly heights: Float32Array;
+  /** The font size of each caption there. */
+  readonly sizes: Float32Array;
+  /** Of the strips, where photos have no frame. Else they are a part of the frame, in its color. */
+  readonly color: Color;
+}
+
 /** Every length is in canvas pixels. */
 export interface Collage {
   readonly canvas: CanvasSize;
@@ -158,6 +173,8 @@ export interface Collage {
   readonly outline?: Outline;
   /** Shadows and frames. Without it photos have neither. */
   readonly photoStyle?: PhotoStyle;
+  /** Unset, no photo has one. */
+  readonly captionStrips?: CaptionStrips;
   /** The colors of all photos that have none of their own. The background and frames keep theirs. */
   readonly adjustments?: PhotoAdjustments;
   /** A plain color is short for a solid background without grain. */

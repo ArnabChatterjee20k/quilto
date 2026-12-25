@@ -1,6 +1,7 @@
 import type { CollageText } from "@quilto/engine";
 import { describe, expect, it } from "vitest";
-import { isCutOff, movedText, placeOnCanvas, resizedText, SMALLEST_TEXT, turnedText } from "../src/text-dragging.ts";
+import { isCutOff, movedText, placeOnCanvas, resizedText, SMALLEST_TEXT, turnedText, resizedSticker } from "../src/text-dragging.ts";
+import { stickerFrame } from "../src/sticker-drawing.ts";
 
 const canvas = { width: 1000, height: 500 };
 const text: CollageText = {
@@ -127,5 +128,27 @@ describe("a text that grew", () => {
     expect(placed(at(0, 10, 200, 60), at(0, 10, 150, 60))).toEqual([0, 10]);
     expect(placed(at(0, 10, 200, 60), at(0, 40, 200, 60), canvas, { width: 1000, height: 2000 })).toEqual([0, 40]);
     expect(placed(at(500, 40, 200, 60), at(500, 20, 200, 60), canvas, { width: 1000, height: 250 })).toEqual([500, 30 + margin]);
+  });
+});
+
+describe("resizedSticker", () => {
+  const sticker = { id: "a", drawing: "banner", x: 0.5, y: 0.5, size: 0.2, angle: 0, color: [1, 0, 0, 1] } as const;
+  const canvas = { width: 1000, height: 500 };
+  it("keeps the shape and the opposite corner, also when it is turned", () => {
+    for (const angle of [0, 30, -170]) {
+      const turned = { ...sticker, angle };
+      const frame = stickerFrame(turned, canvas);
+      const turn = (angle * Math.PI) / 180;
+      const [dx, dy] = [(Math.cos(turn) * frame.width - Math.sin(turn) * frame.height) / 2, (Math.sin(turn) * frame.width + Math.cos(turn) * frame.height) / 2];
+      const larger = { ...turned, ...resizedSticker(turned, frame, canvas, "se", dx, dy) };
+      expect(larger.size).toBeCloseTo(0.3);
+      expect(larger.x * 1000).toBeCloseTo(500 + dx / 2);
+      expect(larger.y * 500).toBeCloseTo(250 + dy / 2);
+    }
+  });
+  it("stays within the limits", () => {
+    const frame = stickerFrame(sticker, canvas);
+    expect(resizedSticker(sticker, frame, canvas, "se", -9999, -9999).size).toBe(0.02);
+    expect(resizedSticker(sticker, frame, canvas, "nw", -99999, -99999).size).toBe(1.5);
   });
 });

@@ -1,4 +1,4 @@
-import { outlineOf, photoShadow, stackLevels, visiblePhotoStyle } from "@quilto/engine";
+import { outlineOf, photoShadow, stackLevels, drawnPhotoStyle } from "@quilto/engine";
 import type { Background, Collage } from "@quilto/engine";
 import { BACKGROUND_PICTURE_SIZE, turnOf } from "@quilto/renderer";
 import { copyForGraphicsCard } from "./picture-copy.ts";
@@ -44,7 +44,7 @@ export async function createPictureBackground(
   decode: (photo: PhotoToDraw) => Promise<ImageBitmap>, openTiles: OpenTiles = openOwnTiles,
 ): Promise<PictureBackground> {
   const background: Background = "kind" in collage.background ? collage.background : { kind: "solid", color: collage.background, grain: 0 };
-  const { shadow, frame } = visiblePhotoStyle(collage.photoStyle);
+  const { shadow, frame } = drawnPhotoStyle(collage);
   const isStyled = shadow !== undefined || frame !== undefined;
   const isPlain = background.kind === "transparent" || (background.kind === "solid" && background.grain <= 0);
   if (isPlain && !isStyled) {
@@ -70,7 +70,7 @@ export async function createPictureBackground(
     if (backgroundPhoto && (background.kind === "photo" || background.kind === "image")) {
       const { width, height } = backgroundPhoto;
       const longestSide = background.blur > 0 ? BACKGROUND_PICTURE_SIZE : tiles.mostPixelsPerSide; // Blur hides the rest.
-      const bitmap = await shrink(await decode(backgroundPhoto), Math.min(longestSide / Math.max(width, height), Math.sqrt(MOST_PICTURE_PIXELS / (width * height))));
+      const bitmap = shrink(await decode(backgroundPhoto), Math.min(longestSide / Math.max(width, height), Math.sqrt(MOST_PICTURE_PIXELS / (width * height))));
       await tiles.setPicture({ bitmap, width, height });
     }
   } catch (error) {
@@ -109,11 +109,11 @@ export async function createPictureBackground(
 }
 
 /** At most the original's size. Closes the original. */
-async function shrink(original: ImageBitmap, scale: number): Promise<ImageBitmap> {
+function shrink(original: ImageBitmap, scale: number): ImageBitmap {
   const { width, height } = original;
   const sideOf = (side: number) => Math.max(1, Math.floor(side * Math.min(1, scale)));
   try {
-    return await copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
+    return copyForGraphicsCard(original, { x: 0, y: 0, width, height }, sideOf(width), sideOf(height));
   } finally {
     original.close();
   }
