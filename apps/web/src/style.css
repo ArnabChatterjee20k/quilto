@@ -529,6 +529,8 @@ button.kept-collage:hover {
 #kept-collages .coming {
   height: 80px;
 }
+/* There the buttons stand below the name. */
+@media (width < 600px) { #kept-collages .coming { height: 116px; } }
 
 .kept-collage > :last-child {
   display: grid;
