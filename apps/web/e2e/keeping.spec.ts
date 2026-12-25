@@ -413,15 +413,8 @@ test("a click is kept although the worker ends before it hears that the page goe
   await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
 });
 
-test("in WebKit the choices are bytes, the page ends the worker when it goes, and loads again when Back shows it", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." });
-    const { terminate } = Worker.prototype;
-    Worker.prototype.terminate = function () {
-      Object.assign(window, { hasEnded: true });
-      terminate.call(this);
-    };
-  });
+test("in WebKit the choices are bytes, a frame of the page keeps them until the page goes, and Back loads it again", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." }));
   await page.reload();
   await choose(page, await photos(page, 3));
   await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
@@ -438,8 +431,9 @@ test("in WebKit the choices are bytes, the page ends the worker when it goes, an
   }));
   expect(await areBytes()).toEqual([true]);
 
+  await expect(page.locator("iframe")).toHaveCount(1);
   await page.evaluate(() => void dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
-  expect(await page.evaluate(() => "hasEnded" in window)).toBe(true);
+  await expect(page.locator("iframe")).toHaveCount(0);
   await Promise.all([page.waitForEvent("load"), page.evaluate(() => void setTimeout(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))))]);
   await expectPhotos(page, 3);
   await expect(page.getByRole("radio", { name: "Mosaic", exact: true })).toBeChecked();
@@ -448,6 +442,85 @@ test("in WebKit the choices are bytes, the page ends the worker when it goes, an
   await copyButton(page).click();
   await expect.poll(() => areBytes().catch(() => "The page is loading")).toEqual([true, true]);
 });
+
+for (const vendor of ["Apple Computer, Inc.", "Google Inc."])
+  test(`what is kept changes on requests of its own page only, ${vendor}`, async ({ page, context, baseURL }) => {
+    test.slow();
+    await context.addInitScript((vendor) => Object.defineProperty(Navigator.prototype, "vendor", { get: () => vendor }), vendor);
+    await context.route(/face-worker/, (route) => route.abort()); // Faces that are found are kept later, at some time or other.
+    await page.reload();
+    await choose(page, await photos(page, 2));
+    await kept(page);
+    await Promise.all([page.waitForEvent("load"), page.locator("#new-collage").click()]);
+    await choose(page, await photos(page, 3));
+    await kept(page);
+    await page.close();
+
+    await context.route("http://another.test/", (route) => route.fulfill({ contentType: "text/html", body: "<p>Another page</p>" }));
+    await context.route("**/without-the-app", (route) => route.fulfill({ contentType: "text/html", body: "<p>The storage of Quilto, without Quilto</p>" }));
+    const other = await context.newPage();
+    await other.goto("http://another.test/");
+    const [quilto] = await Promise.all([context.waitForEvent("page"), other.evaluate((url) => void Object.assign(window, { quilto: open(url, "quilto") }), baseURL!)]);
+    await expectPhotos(quilto, 3);
+    await kept(quilto, 2000);
+    const beside = await context.newPage();
+    await beside.goto("/without-the-app");
+    const everything = () => change(beside, `
+      const all = {};
+      for (const name of ["collages", "pictures", "originals"]) {
+        const [keys, values] = [await ask(stores(name).getAllKeys()), await ask(stores(name).getAll())];
+        keys.forEach((key, i) => (all[name + " " + key] = values[i]));
+      }
+      const bytesOf = async (value) => value instanceof Blob ? [...new Uint8Array(await value.arrayBuffer())].join() : ArrayBuffer.isView(value) ? value.join() : value && typeof value === "object" ? Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key, one]) => [key, await bytesOf(one)]))) : value;
+      const result = {};
+      later = async () => { Object.assign(result, await bytesOf(all)); };
+      return result;`) as Promise<Record<string, unknown>>;
+    // The small picture of the collage comes a little later.
+    let before = await everything();
+    await expect.poll(async () => {
+      const last = before;
+      before = await everything();
+      return JSON.stringify(last) === JSON.stringify(before);
+    }, { intervals: [3000], timeout: 30_000 }).toBe(true);
+    expect(Object.keys(before).length).toBeGreaterThanOrEqual(12); // 2 collages, and 5 photos with a small copy each.
+    const collages = (await read(beside, `await (async () => { const ids = await ask(stores("collages").getAllKeys()); const all = await ask(stores("collages").getAll()); return ids.map((id, i) => ({ id, changedAt: all[i].changedAt, photoCount: 2, hasPicture: false })); })()`)) as { id: string }[];
+    expect(collages).toHaveLength(2);
+
+    const sentTo = await other.evaluate((collages) => {
+      const { quilto } = window as unknown as { quilto: Window };
+      const photo = new File(["x"], "x.jpg", { type: "image/jpeg" });
+      const requests = [
+        ...collages.flatMap((other) => [
+          { task: "delete other collage", other }, { task: "copy other collage", id: other.id }, { task: "bring back other collage", id: other.id },
+          { task: "open", wantedId: other.id, lastOpenId: other.id, asksForRoom: false, isWebKit: true },
+        ]),
+        { task: "keep choices", choices: { photoIds: [] }, photoNames: [] }, { task: "keep picture", id: "photo-0", picture: { width: 1, height: 1 }, file: photo },
+        { task: "keep faces", id: "photo-0", faces: [] }, { task: "keep original", id: "photo-0", file: photo }, { task: "keep collage picture", picture: photo },
+        { task: "tell room", bytes: 0 }, { task: "send thumbnails", ids: ["photo-0"] }, { task: "list other collages" }, { task: "tell when settled" },
+        { task: "start anew" }, { task: "finish", mayComeBack: false }, { task: "prepare to close" },
+        // What the page hears from its worker.
+        { collageId: "another" }, { others: [] }, { opened: { collageId: "another", missing: [] } }, { state: { kind: "not kept" } },
+      ];
+      const windows = Array.from({ length: quilto.length }, (_, i) => quilto[i]!);
+      for (const name of ["keeping", "frame", "iframe", "worker"]) try {
+        const named = (quilto as unknown as Record<string, Window | undefined>)[name];
+        if (named) windows.push(named);
+      } catch {} // There is none of that name.
+      for (const each of [quilto, ...windows]) for (const request of requests) each.postMessage(request, "*");
+      return windows.length;
+    }, collages);
+    expect(sentTo).toBe(vendor.startsWith("Apple") ? 1 : 0);
+    await quilto.waitForTimeout(2000);
+    await expect(quilto.locator("#keeping")).toHaveText("Kept on this device");
+    await expectPhotos(quilto, 3);
+    await quilto.close();
+    await beside.waitForTimeout(1000);
+    const after = await everything();
+    expect(Object.keys(after)).toEqual(Object.keys(before));
+    expect(Object.keys(before).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]))).toEqual([]);
+    const later = await openTab(context);
+    await expectPhotos(later, 3);
+  });
 
 test("leaving asks while the originals are still being copied", async ({ page }) => {
   await choose(page, await photos(page, 3));
@@ -1886,7 +1959,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
   const values = async () => (await sliders.evaluateAll((all) => all.filter((slider) => slider.checkVisibility()).map((slider) => `${slider.id} ${(slider as HTMLElement & { value: unknown }).value}`)))
     .map((value) => value.replace("text-angle -180", "text-angle 180")); // The same angle.
   const seen = new Set<string>();
-  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
+  for (const [layout, background, pick] of [["Grid", "Pattern", "Dots"], ["Columns", "Gradient", "Butter"], ["Large photos", "Color", ""], ["Photomosaic", "Color", ""], ["Rows", "Photo", ""], ["Freeform", "Color", ""]] as const) {
     await page.getByRole("radio", { name: layout, exact: true }).click();
     const names = page.locator("aside > details > summary");
     const openAll = () => names.evaluateAll((all) => { for (const summary of all) { const details = summary.parentElement as HTMLDetailsElement; details.removeAttribute("name"); details.open = true; } });
@@ -1907,6 +1980,19 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
       await page.keyboard.type("Summer");
       await page.keyboard.press("Escape");
     }
+    // The ends of this slider are only looked for while it is in sight, and again after each change.
+    const largeSizeSettled = async () => {
+      if (layout !== "Large photos") return;
+      const slider = page.locator("#large-size");
+      await slider.scrollIntoViewIfNeeded();
+      const read = () => slider.evaluate(({ min, max, value }: HTMLElement & Record<"min" | "max" | "value", number>) => `${min} ${max} ${value}`);
+      await expect.poll(async () => {
+        const before = await read();
+        await page.waitForTimeout(700);
+        return (await read()) === before;
+      }, { timeout: 20_000 }).toBe(true);
+    };
+    await largeSizeSettled();
     for (const end of ["End", "Home"]) {
       const all = await sliders.all();
       // Backwards for the lowest values: without saturation, the Warmth below it can't be changed any more.
@@ -1918,6 +2004,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await page.keyboard.press(end);
       }
       await nextFrame(page); // Only then -180° is shown as 180°.
+      await largeSizeSettled();
       const before = await values();
       for (const value of before) seen.add(value.split(" ")[0]!);
       await kept(page, 1000);
@@ -1933,6 +2020,7 @@ test("every slider keeps what it is set to, at both ends and with many photos", 
         await page.locator("#text-list button").click();
         await expect(page.locator("#text-size")).toBeVisible();
       }
+      await largeSizeSettled();
       expect(await values(), `${layout}, ${background}, ${end}`).toEqual(before);
     }
   }
@@ -2202,6 +2290,26 @@ for (const how of ["the storage was cleared", "all photos were removed", "a phot
     await page.waitForTimeout(1500);
     expect(await storedIds(page)).toEqual({ collages: left, pictures: left, originals: left });
   });
+
+test("previews don't wait until all photos of a kept collage are open", async ({ page }) => {
+  await choose(page, await photos(page, 20));
+  await kept(page);
+  // The last photos never arrive.
+  await beforeKeepingWorker(page, `{
+    const post = self.postMessage.bind(self);
+    let sent = 0;
+    self.postMessage = (message, ...rest) => {
+      if (message.thumbnails) message.thumbnails = message.thumbnails.filter(() => ++sent <= 14);
+      post(message, ...rest);
+    };
+  }`);
+  await page.reload();
+  await expectPhotos(page, 20);
+  await expect(page.locator("#preset-strip")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+  const widths = await page.locator("#preset-strip canvas").evaluateAll((canvases) => (canvases as HTMLCanvasElement[]).map(({ width }) => width));
+  expect(widths).not.toContain(300); // As it is before anything is drawn.
+  await expect(page.locator("#export")).toBeDisabled(); // Some are still on their way.
+});
 
 test("the chosen preset is still marked after a reload, until the look changes", async ({ page }) => {
   test.slow();
