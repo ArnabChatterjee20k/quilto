@@ -47,12 +47,12 @@ export function placePhotos(photos: readonly Photo[], collage: Collage): Placeme
 }
 
 /**
- * From the smallest to the largest size of the large photos that this collage has room for, for a slider that never does
- * nothing. Both are 0 when only the usual size fits, and in other layouts. Finding them takes as long as many layouts, so it
+ * Every size of the large photos that this collage has room for, from small to large, for a slider where each step does
+ * something. 0 is the usual one, and the only one in other layouts. Finding them takes as long as many layouts, so it
  * pauses after each part. What is found stays for the next search and for layouts, as long as it is about the same photos.
  */
-export function* largeSizesFor(photos: readonly Photo[], collage: Collage): Generator<undefined, { readonly min: number; readonly max: number }> {
-  return collage.layout.kind === "feature" ? yield* largeSizesIn(photos, collage.layout, roomFor(collage)) : { min: 0, max: 0 };
+export function* largeSizesFor(photos: readonly Photo[], collage: Collage): Generator<undefined, readonly number[]> {
+  return collage.layout.kind === "feature" ? yield* largeSizesIn(photos, collage.layout, roomFor(collage)) : [0];
 }
 
 /** `shape` is the width over height that the photos are arranged for, and `untitledShape` what it would be without a title. */
