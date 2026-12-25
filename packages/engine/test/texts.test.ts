@@ -143,9 +143,10 @@ describe("addText and changeText", () => {
 describe("the collage's title", () => {
   const top: CollageText = { ...caption, titleAt: "top", followsBackground: true, clearOfApps: true };
 
-  it("is read back, and only the first of two", () => {
+  it("is read back, however many there are", () => {
     expect(parseTexts([title, top])).toEqual({ texts: [title, top], problems: [] });
-    expect(parseTexts([top, { ...title, titleAt: "bottom" }])).toEqual({ texts: [top, title], problems: ["texts[1] is a second title."] });
+    const others = [{ ...title, titleAt: "bottom" }, { ...title, id: "c", titleAt: "top" }];
+    expect(parseTexts([top, ...others])).toEqual({ texts: [top, ...others], problems: [] });
     expect(parseTexts([{ ...title, titleAt: "left" }]).texts).toEqual([]);
     expect(parseTexts([{ ...title, followsBackground: "yes", clearOfApps: 1 }]).texts).toEqual([title]);
   });
