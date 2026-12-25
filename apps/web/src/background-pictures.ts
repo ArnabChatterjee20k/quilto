@@ -5,7 +5,7 @@ import type { BackgroundAnswers, BackgroundRequest, DecodedPicture, PreparedPart
 import { standInFor } from "./missing-originals.ts";
 import { bitmapOf } from "./photo-sample.ts";
 import { createSwatchDrawing } from "./swatch-drawing.ts";
-import type { Swatch, SwatchPicture } from "./swatch-drawing.ts";
+import type { Swatch, SwatchDrawing, SwatchPicture } from "./swatch-drawing.ts";
 
 /** What it needs to know about the photos in the collage. */
 export interface BackgroundPhotos {
@@ -65,7 +65,7 @@ export function createBackgroundPictures(
   const swatchCalls = new WeakMap<HTMLCanvasElement, { readonly background: Background; readonly canvas: CanvasSize }>();
   let isDrawingSwatches = false;
   /** Only where the worker has no WebGL2. */
-  let pageSwatches: { readonly element: HTMLCanvasElement; readonly draw: (swatch: Swatch) => void } | undefined;
+  let pageSwatches: { readonly element: HTMLCanvasElement; readonly drawing: SwatchDrawing } | undefined;
 
   let worker: Worker | undefined;
   let requestCount = 0;
@@ -144,10 +144,11 @@ export function createBackgroundPictures(
     try {
       if (!pageSwatches) {
         const element = document.createElement("canvas");
-        pageSwatches = { element, draw: createSwatchDrawing(element) };
+        pageSwatches = { element, drawing: createSwatchDrawing(element) };
       }
-      const { element } = pageSwatches;
-      pageSwatches.draw(swatch);
+      const { element, drawing } = pageSwatches;
+      await drawing.prepareFor(swatch);
+      drawing.draw(swatch); // Copied at once, before another one is drawn.
       const copy = new OffscreenCanvas(element.width, element.height);
       copy.getContext("2d")!.drawImage(element, 0, 0);
       return copy.transferToImageBitmap();
