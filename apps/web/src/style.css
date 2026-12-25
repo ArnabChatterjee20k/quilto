@@ -2017,6 +2017,7 @@ ui-checkbox svg {
   height: 48px;
   border-radius: 6px;
   object-fit: cover;
+  object-position: var(--part);
 }
 
 /* A small photo on a light sheet, because a shadow and white paper need one to show. */

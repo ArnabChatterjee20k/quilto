@@ -111,6 +111,21 @@ test("a print on white paper brings a shadow in the same undo step, or it would 
   await expect(page.locator("#photo-style-summary")).toHaveText("Corners 0");
 });
 
+test("a white border on white says what makes it show, until something does", async ({ page }) => {
+  await start(page, 3);
+  const note = page.locator("#frame-note");
+  await choice(page, "Frame", "Border").click();
+  await expect(note).toBeHidden(); // It starts in a color that shows.
+  await page.locator("#frame-white button").click();
+  await expect(note).toHaveText("This frame hardly shows on this background. Another color or a shadow lifts it.");
+  await choice(page, "Shadow", "Soft").click();
+  await expect(note).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(note).toBeVisible();
+  await page.locator("#frame-gold button").click();
+  await expect(note).toBeHidden();
+});
+
 test("a dark background gets a white border and a word about its shadows", async ({ page }) => {
   await start(page, 3);
   await page.locator("aside > details > summary", { hasText: "Background" }).click();

@@ -67,7 +67,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     if (after !== lastOwn && typeof after !== "string") looked = { size: after, unit: asSeen(size).unit };
     resize("Size", after);
     showFields(name === "own");
-    if (name === "own") sides.scrollIntoView({ block: "nearest" });
+    if (name === "own") for (const part of [sides, unit]) part.scrollIntoView({ block: "nearest" }); // The unit is the more important one.
   });
   unit.addEventListener("valuechange", ({ detail }) => {
     looked = { size: editing.choices.size, unit: detail.value as SizeUnit };
@@ -114,7 +114,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
   });
   sides.addEventListener("keydown", (event) => {
     const isUndo = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z";
-    if (!isUndo || typed.length === 0 || typedFor !== editing.choices.size || (event.target as HTMLElement).closest("[data-typed]")) return; // There it undoes typing.
+    if (!isUndo || typed.length === 0 || typedFor !== editing.choices.size) return;
     event.preventDefault();
     const { side } = typed.at(-1)!;
     typed = typed.slice(0, -1);
@@ -158,6 +158,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags): Size
     hint.textContent = changed.length === 0 ? "" : whyNot(asked, after, changed.at(-1)!.side);
     explained = editing.choices;
     showNumbers(after);
+    if (hint.textContent) hint.scrollIntoView({ block: "nearest" });
   }
 
   function resize(label: string, size: ChosenSize): void {

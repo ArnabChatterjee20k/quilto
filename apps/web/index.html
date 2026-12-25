@@ -420,11 +420,11 @@
             <div id="formed-photos" class="swatches" role="radiogroup" aria-labelledby="formed-photo-label"></div>
             <p id="more-to-form" hidden>To use another photo, pick it in the collage or in All photos. It then comes first here.</p>
             <ui-slider id="likeness" min="0" max="100" default-value="25">
-              <div class="row"><span>Likeness</span><ui-slider-value></ui-slider-value></div>
+              <div class="row"><span>Strength of the picture</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>
                 <ui-slider-track>
                   <ui-slider-indicator></ui-slider-indicator>
-                  <ui-slider-thumb aria-label="Likeness"></ui-slider-thumb>
+                  <ui-slider-thumb aria-label="Strength of the picture"></ui-slider-thumb>
                 </ui-slider-track>
               </ui-slider-control>
             </ui-slider>
@@ -560,6 +560,11 @@
             </div>
             <div class="tiles" id="own-size"><ui-segmented-control-item value="own"><i id="own-shape"></i><span>Your own</span></ui-segmented-control-item></div>
           </ui-segmented-control>
+          <ui-segmented-control id="size-unit" class="tabs" hidden aria-label="Unit" default-value="px">
+            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
+            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
+            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
+          </ui-segmented-control>
           <div id="size-sides" data-only-turn>
             <span aria-hidden="true">Width</span>
             <span aria-hidden="true">Height</span>
@@ -567,11 +572,6 @@
             <ui-number-input id="size-height"><ui-number-input-control><input aria-label="Height" enterkeyhint="done" /></ui-number-input-control></ui-number-input>
             <button type="button" id="turn-size">Turn</button>
           </div>
-          <ui-segmented-control id="size-unit" class="tabs" hidden aria-label="Unit" default-value="px">
-            <ui-segmented-control-item value="px" aria-label="Pixels">px</ui-segmented-control-item>
-            <ui-segmented-control-item value="cm" aria-label="Centimeters">cm</ui-segmented-control-item>
-            <ui-segmented-control-item value="in" aria-label="Inches">inches</ui-segmented-control-item>
-          </ui-segmented-control>
           <p id="size-hint" role="status"></p>
         </div>
       </details>
@@ -679,11 +679,11 @@
                 </ui-slider-control>
               </ui-slider>
               <ui-slider id="background-grain" min="0" max="100" default-value="0">
-                <div class="row"><span>Grain</span><ui-slider-value></ui-slider-value></div>
+                <div class="row"><span>Film grain</span><ui-slider-value></ui-slider-value></div>
                 <ui-slider-control>
                   <ui-slider-track>
                     <ui-slider-indicator></ui-slider-indicator>
-                    <ui-slider-thumb aria-label="Grain"></ui-slider-thumb>
+                    <ui-slider-thumb aria-label="Film grain"></ui-slider-thumb>
                   </ui-slider-track>
                 </ui-slider-control>
               </ui-slider>
@@ -696,11 +696,11 @@
         <summary><span>Photo style</span><span class="summary"><span id="photo-style-summary"></span></span></summary>
         <div class="controls">
           <ui-slider id="corners" min="0" max="80" default-value="0">
-            <div class="row"><span>Rounded corners</span><ui-slider-value></ui-slider-value></div>
+            <div class="row"><span>Round corners</span><ui-slider-value></ui-slider-value></div>
             <ui-slider-control>
               <ui-slider-track>
                 <ui-slider-indicator></ui-slider-indicator>
-                <ui-slider-thumb aria-label="Rounded corners"></ui-slider-thumb>
+                <ui-slider-thumb aria-label="Round corners"></ui-slider-thumb>
               </ui-slider-track>
             </ui-slider-control>
           </ui-slider>
@@ -723,6 +723,7 @@
               <ui-segmented-control-item value="print"><i style="border: 4px solid #fff"></i>Print</ui-segmented-control-item>
               <ui-segmented-control-item value="paper"><i style="border: 3px solid #fbf9f2; border-bottom-width: 10px"></i>Paper</ui-segmented-control-item>
             </ui-segmented-control>
+            <p id="frame-note" hidden></p>
             <ui-slider id="frame-width" min="0.5" max="40" step="0.5" default-value="5" hidden>
               <div class="row"><span>Frame width</span><ui-slider-value></ui-slider-value></div>
               <ui-slider-control>

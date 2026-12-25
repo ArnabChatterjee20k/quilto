@@ -47,7 +47,7 @@ export function createPhotomosaicPanel(editing: Editing, renderer: Renderer, pho
   /** What the pictures show, so they are drawn once. */
   let drawnFor = "";
 
-  changesInDrags(likeness, "Likeness", (value) => {
+  changesInDrags(likeness, "Strength of the picture", (value) => {
     const mosaic = photomosaicIn(editing.choices);
     return mosaic ? { layout: { ...mosaic, likeness: value / 100 } } : {};
   });

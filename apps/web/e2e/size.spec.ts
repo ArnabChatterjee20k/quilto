@@ -143,6 +143,37 @@ test("Ctrl+Z takes back a number that waits for the other side first, and then t
   await expect(summary).toHaveText("Photo 3:2");
 });
 
+test("after several Ctrl+Z and Escape, both fields still say the size of the collage", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const width = page.getByRole("textbox", { name: "Width", exact: true });
+  await page.getByRole("radio", { name: "A4", exact: true }).click();
+  await chooseOwn(page);
+  await width.click();
+  for (const number of ["40", "30"]) {
+    await page.keyboard.type(number);
+    await page.keyboard.press("Enter");
+  }
+  await expect(page.locator("#size-summary")).toHaveText("40 × 30 cm");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "21", "29.7");
+
+  await width.click();
+  await page.keyboard.type("30");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("45");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "30", "29.7");
+  await page.keyboard.press("Control+z");
+  await expectSides(page, "21", "29.7");
+  await width.click();
+  await page.keyboard.press("Escape");
+  await expectSides(page, "21", "29.7");
+  await page.evaluate(() => navigator.clipboard.writeText("60\t40"));
+  await page.keyboard.press("Control+v");
+  await expect(page.locator("#size-summary")).toHaveText("60 × 40 cm");
+  await expectSides(page, "60", "40");
+});
+
 test("two cells from a table fill both sides, and never become one number", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const summary = page.locator("#size-summary");

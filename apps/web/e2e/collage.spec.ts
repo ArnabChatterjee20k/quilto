@@ -4364,6 +4364,20 @@ test("undo lets go of a photo that it takes out of the collage, and redo doesn't
   await expect(page.locator("#picked-ring")).toBeHidden();
 });
 
+test("the angle slider stays at the end where it is", async ({ page }) => {
+  const [first] = await startFreeform(page, 4);
+  await page.mouse.click(first.x, first.y);
+  const angle = page.getByRole("slider", { name: "Angle" });
+  for (const [key, end] of [["Home", "-180"], ["End", "180"], ["Home", "-180"]] as const) {
+    await angle.press(key);
+    await nextFrame(page);
+    await expect(angle).toHaveValue(end);
+    await expect(page.getByRole("textbox", { name: "Angle in degrees" })).toHaveValue(`${end}°`);
+  }
+  await angle.press("ArrowRight");
+  await expect(angle).toHaveValue("-179.9");
+});
+
 test("a photo's exact width, height and angle can be typed, each as one undo step", async ({ page }) => {
   const [first, second] = await startFreeform(page, 4);
   const canvasBox = await wholeCanvas(page);

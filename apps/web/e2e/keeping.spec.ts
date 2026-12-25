@@ -2768,6 +2768,32 @@ for (const width of [390, 360])
     await expect.poll(async () => (await collage()).width).toBeGreaterThan(width - 40);
   });
 
+test("on a phone, the collage doesn't move after its first frame when a message comes with it", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await choose(page, await photos(page, 4));
+  await kept(page);
+  await page.close();
+  const next = await context.newPage();
+  await next.setViewportSize({ width: 390, height: 844 });
+  await next.addInitScript(() => {
+    const places: string[] = [];
+    Object.assign(window, { places });
+    const look = () => {
+      const { transform, height } = document.querySelector<HTMLElement>("#collage-edge")?.style ?? {};
+      if (transform && !document.body.hasAttribute("data-empty")) places.push(`${transform} ${height}`);
+      requestAnimationFrame(() => setTimeout(look)); // After the page has drawn.
+    };
+    look();
+  });
+  await next.goto("/");
+  await expect(next.locator("#kept-note")).toContainText("Your last collage is back.");
+  await expect(next.locator("#photo-count")).toHaveText("4 photos", { timeout: 15_000 });
+  await next.waitForTimeout(500);
+  const places = await next.evaluate(() => (window as unknown as { places: string[] }).places);
+  expect(places.length).toBeGreaterThan(3);
+  expect([...new Set(places)]).toHaveLength(1);
+});
+
 test("a damaged small copy is made again from the original", async ({ page }) => {
   await choose(page, await photos(page, 3));
   await kept(page);

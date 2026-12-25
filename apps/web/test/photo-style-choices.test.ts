@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { collagePresets, lookOf, parsePhotoStyle, photoArea } from "@quilto/engine";
 import type { Background, PhotoStyle } from "@quilto/engine";
-import { solid } from "../src/background-choices.ts";
+import { colorOf, solid } from "../src/background-choices.ts";
 import { canvasSizes, collageFrom, startingChoices } from "../src/collage-choices.ts";
-import { hidesShadows, shadowChoiceOf, shadows, styleInWords, widestUsefulFrame, withFrame, withShadow } from "../src/photo-style-choices.ts";
+import { hidesShadows, isLostOn, shadowChoiceOf, shadows, styleInWords, widestUsefulFrame, withFrame, withShadow } from "../src/photo-style-choices.ts";
 
 const [light, dark] = [solid("#ffffff"), solid("#141416")];
 const kinds = ["border", "print", "paper"] as const;
@@ -33,6 +33,19 @@ describe("shadows and frames", () => {
     }
     expect([hidesShadows(light), hidesShadows(dark), hidesShadows(solid("#e8b4a0"))]).toEqual([false, true, false]);
     for (const preset of collagePresets) expect(typeof hidesShadows(lookOf(preset, { ids: ["a"], colors: [] }).background)).toBe("boolean");
+  });
+
+  it("know which frames can hardly be seen", () => {
+    const border = (hex: string): PhotoStyle => ({ frame: { kind: "border", width: 5, color: colorOf(hex) } });
+    expect(isLostOn(light, border("#ffffff"))).toBe(true);
+    expect(isLostOn(light, border("#fbf9f2"))).toBe(true);
+    expect(isLostOn(light, border("#e8b4a0"))).toBe(false);
+    expect(isLostOn(light, { ...border("#ffffff"), shadow: shadows.soft })).toBe(false);
+    expect(isLostOn(light, {})).toBe(false);
+    expect(isLostOn(light, { frame: { kind: "paper", width: 8 } })).toBe(true);
+    expect(isLostOn(dark, border("#1b1b1c"))).toBe(true);
+    expect(isLostOn(dark, border("#ffffff"))).toBe(false);
+    expect(isLostOn({ kind: "transparent" }, border("#ffffff"))).toBe(true);
   });
 
   it("bring back the width and color a kind had before", () => {

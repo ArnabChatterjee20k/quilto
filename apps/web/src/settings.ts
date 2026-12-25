@@ -90,7 +90,7 @@ export function createSettings(
   // A photomosaic has its own, so the other layouts keep theirs.
   changesInDrags(gap, "Space between photos", (value) => inPhotomosaic({ gap: value }) ?? { gap: value });
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
-  changesInDrags(corners, "Rounded corners", (value) => inPhotomosaic({ corners: value }) ?? { corners: cornersChoice(value, shownPhotoCount) });
+  changesInDrags(corners, "Round corners", (value) => inPhotomosaic({ corners: value }) ?? { corners: cornersChoice(value, shownPhotoCount) });
   const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
@@ -188,7 +188,7 @@ export function createSettings(
       for (const group of document.querySelectorAll<HTMLElement>(".style-group")) group.hidden = mosaic !== undefined;
       if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
 
-      summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, gap ${drawnGap}` : name);
+      summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, space ${drawnGap}` : name);
       summarize("size", sizeName(choices.size));
       showSizeButton.textContent = sizeName(choices.size);
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
