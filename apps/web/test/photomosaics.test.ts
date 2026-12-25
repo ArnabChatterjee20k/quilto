@@ -17,6 +17,7 @@ const photosIn = ({ photoIds }: CollageChoices) => photoIds.map((id) => library.
 
 /** Answers when told to. Without a mosaic from before, each request gets the photos one place further on. */
 class HeldWorker {
+  addEventListener() {}
   static all: HeldWorker[] = [];
   requests: PhotomosaicRequest[] = [];
   onmessage: ((event: { data: PhotomosaicAnswer | null }) => void) | undefined;

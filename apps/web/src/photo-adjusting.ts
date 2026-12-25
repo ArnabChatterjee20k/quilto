@@ -1,6 +1,7 @@
 import { adjustPixels } from "@quilto/engine";
 import type { AdjustmentAmounts } from "@quilto/engine";
 import type { RowsToAdjust } from "./adjusting-worker.ts";
+import { noteFailures } from "./new-version.ts";
 import type { PictureSize } from "./picture.ts";
 
 /** Rows changed at once. */
@@ -60,7 +61,7 @@ interface AdjustingWorker {
 }
 
 function startWorker(): AdjustingWorker {
-  const worker = new Worker(new URL("./adjusting-worker.ts", import.meta.url), { type: "module" });
+  const worker = noteFailures(new Worker(new URL("./adjusting-worker.ts", import.meta.url), { type: "module" }));
   const waiting: ((pixels: Uint8ClampedArray<ArrayBuffer> | undefined) => void)[] = [];
   let hasFailed = false;
   worker.onmessage = ({ data }: MessageEvent<Uint8ClampedArray<ArrayBuffer>>) => waiting.shift()!(data); // In the order they were asked for.

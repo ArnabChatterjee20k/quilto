@@ -360,7 +360,8 @@ test("opening the section gets the graphics ready for the first change of the co
     const { linkProgram } = WebGL2RenderingContext.prototype;
     WebGL2RenderingContext.prototype.linkProgram = function (program) {
       const { dataset } = document.body;
-      if ((this.canvas as HTMLElement).id === "collage") dataset.programs = `${Number(dataset.programs ?? 0) + 1}`;
+      const drawsPhotos = this.getAttachedShaders(program)!.some((shader) => this.getShaderSource(shader)!.includes("hexagonReach")); // Backgrounds can be prepared at any time.
+      if (drawsPhotos && (this.canvas as HTMLElement).id === "collage") dataset.programs = `${Number(dataset.programs ?? 0) + 1}`;
       linkProgram.call(this, program);
     };
   });
