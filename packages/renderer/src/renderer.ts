@@ -532,13 +532,11 @@ export function createRenderer(
       const right = offsetX + collage.canvas.width * scale;
       const bottom = offsetY + collage.canvas.height * scale;
       const checkerPx = options.showsCheckerboard && !isOpaque(background) ? Math.round(CHECK_SIZE * pixelRatio) : 0;
-      // A saved picture ends with the canvas anyway. Firefox on a Mac leaves out some shadows and frames with a scissor.
-      const isCropped = levelToDraw === undefined;
-      if (isCropped) gl!.enable(gl!.SCISSOR_TEST);
       // Crops everything to the pixels the canvas touches. Those it covers only partly are drawn in full, then faded.
       const left = Math.floor(offsetX);
       const lowest = Math.ceil(bottom);
       const keepToCanvas = () => gl!.scissor(left, heightPx - lowest, Math.ceil(right) - left, lowest - Math.floor(offsetY));
+      gl!.enable(gl!.SCISSOR_TEST);
       keepToCanvas();
       if (levelToDraw) {
         // The background is on level 0.
@@ -553,15 +551,25 @@ export function createRenderer(
 
       const photoCount = Math.min(photoIds.length, placements.length / 4);
       const used = photoCount > 0 ? preparePhotos(collage, photoCount, { scale, offsetX, offsetY }) : undefined;
-      if (used) drawInstances(used, 0, tileInstanceCount);
+      if (used) {
+        // Firefox on a Mac leaves out some shadows and frames with a scissor. So what hangs over is cleared afterwards.
+        gl!.disable(gl!.SCISSOR_TEST);
+        drawInstances(used, 0, tileInstanceCount);
+        gl!.enable(gl!.SCISSOR_TEST);
+        gl!.clearColor(0, 0, 0, 0);
+        for (const [x, y, width, height] of around(left, heightPx - lowest, Math.ceil(right), heightPx - Math.floor(offsetY), widthPx, heightPx)) {
+          gl!.scissor(x, y, width, height);
+          gl!.clear(gl!.COLOR_BUFFER_BIT);
+        }
+      }
 
       // Fading the finished picture once, not each photo, keeps what is covered from showing through.
-      for (const { at, covered } of isCropped ? partlyCovered(offsetX, right) : []) {
+      for (const { at, covered } of partlyCovered(offsetX, right)) {
         gl!.scissor(at, 0, 1, heightPx);
         backgroundDrawing.fade(covered);
         drawCalls++;
       }
-      for (const { at, covered } of isCropped ? partlyCovered(offsetY, bottom) : []) {
+      for (const { at, covered } of partlyCovered(offsetY, bottom)) {
         gl!.scissor(0, heightPx - at - 1, widthPx, 1);
         backgroundDrawing.fade(covered);
         drawCalls++;
@@ -1074,6 +1082,14 @@ function sharperBytes(textureSize: number): number {
   let bytes = 0;
   for (let level = 0; level < SHARPER_MIP_LEVELS; level++) bytes += (textureSize >> level) ** 2 * 4;
   return bytes;
+}
+
+/** The parts of the element next to the canvas, as x, y, width and height. Without empty ones. */
+function around(left: number, bottom: number, right: number, top: number, width: number, height: number): [number, number, number, number][] {
+  const parts: [number, number, number, number][] = [
+    [0, 0, left, height], [right, 0, width - right, height], [0, 0, width, bottom], [0, top, width, height - top],
+  ];
+  return parts.filter(([, , partWidth, partHeight]) => partWidth > 0 && partHeight > 0);
 }
 
 /** The first and last pixel between two positions, where they cover only a part of it, and how much: 0 to 1. */
