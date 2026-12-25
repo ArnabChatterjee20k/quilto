@@ -7,6 +7,8 @@ mod linux;
 mod picture_file;
 mod room;
 mod small_copies;
+#[cfg(target_os = "linux")]
+mod starting;
 
 use tauri::http::header::{CONTENT_SECURITY_POLICY, HeaderValue};
 use tauri::webview::NewWindowResponse;

@@ -53,6 +53,7 @@ pub fn prepare(window: &WebviewWindow) -> tauri::Result<()> {
     });
     window.with_webview(move |webview| {
         let webview = webview.inner();
+        crate::starting::say_so(&webview);
         if let Some(settings) = WebViewExt::settings(&webview) {
             turn_on_needed(&settings);
         }
