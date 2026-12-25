@@ -13,7 +13,8 @@ Writes PNG and JPEG pictures from horizontal strips of RGBA pixels. It never hol
 
 - JPEG can store sides up to 65,535 px, but libjpeg, which Chromium and many other programs use, opens nothing over 65,500.
 - Strips are straight (not premultiplied) RGBA, 8 bits per channel, whole rows without padding. Any number of rows works.
-- The picture is marked as sRGB: an `sRGB` chunk in PNG, an Exif tag in JPEG. There is no embedded ICC profile.
+- Every picture carries an sRGB color profile, because some print programs look for nothing else. It adds about 0.6 KB to a PNG and 0.8 KB to a JPEG. JPEG also says sRGB in an Exif tag. PNG has no `sRGB` chunk, because the standard advises against having both.
+- The profile is `sRGB-v2-magic.icc` from [Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles), unchanged and in the public domain (CC0 1.0). It is an ICC version 2 profile, which older programs read too.
 - PNG stores pixels per metre, so 300 DPI reads back as 299.9994.
 - JPEG quality 90 and up keeps colour at full resolution; below that, colour is halved in both directions.
 - Bad settings and strips give an error. Running out of memory ends the process, or this encoder's wasm instance; memory needed depends on the width and the strip size, not the height.
@@ -30,7 +31,7 @@ An A2 picture at 300 DPI (4961 x 7016, 139 MB of pixels) with some grain, in str
 | Chromium wasm memory | 4.7 MB | 2.9 MB |
 | File size | 46 MB | 6.5 MB |
 
-The wasm file is 189 KB, 84 KB with gzip.
+The wasm file is 162 KB, 74 KB with gzip.
 
 ## Dependencies
 

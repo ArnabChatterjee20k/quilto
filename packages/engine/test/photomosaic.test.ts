@@ -272,7 +272,7 @@ expect(differenceIn(matchPhotomosaic({ ...more, clearCells: new Set(middle) })))
       const apart = matchPhotomosaic(match);
       const without = matchPhotomosaic({ ...match, before: apart.map((photo) => (photo === 7 ? -1 : photo)) });
       expect(touching(without, match)).toBe(0);
-      expect([...without.keys()].filter((cell) => without[cell] !== apart[cell]).every((cell) => apart[cell] === 7)).toBe(true);
+      expect([...without.keys()].filter((cell) => without[cell] !== apart[cell]).every((cell) => apart[cell] === 7 || without[cell] === 7)).toBe(true);
     });
   });
 
@@ -303,11 +303,27 @@ expect(differenceIn(matchPhotomosaic({ ...more, clearCells: new Set(middle) })))
       }
     });
 
-    it("gives a new photo one cell, not that of a locked one, and leaves the others", () => {
+    it("uses new photos about as often as those from before, only where they come closer to the picture", () => {
+      for (const [from, to] of [[300, 330], [400, 500], [900, 1000]] as const) {
+        const match = matchOf(grid, to);
+        const before = matchPhotomosaic({ ...match, photos: match.photos.slice(0, from * VALUES) });
+        const chosen = matchPhotomosaic({ ...match, before });
+        const cellsOfNew = chosen.filter((photo) => photo >= from).length;
+        const atOnce = matchPhotomosaic(match).filter((photo) => photo >= from).length;
+        expect(cellsOfNew).toBeGreaterThan(atOnce * 0.7);
+        expect(cellsOfNew).toBeLessThan(atOnce * 1.3);
+        chosen.forEach((photo, cell) => photo < from && expect(photo).toBe(before[cell]));
+        expect(new Set(chosen).size).toBe(to);
+        expect(nearestCopy(chosen, 60)).toBeGreaterThanOrEqual(4);
+        expect(difference(match, chosen)).toBeLessThan(difference(match, matchPhotomosaic(match)) * 1.02);
+      }
+    });
+
+    it("gives a new photo a cell, not that of a locked one, and leaves the others", () => {
       const before = matchPhotomosaic(madeOf(0, 299));
       const chosen = matchPhotomosaic({ ...all, before });
       const changed = [...chosen.keys()].filter((cell) => chosen[cell] !== before[cell]);
-      expect(changed.map((cell) => chosen[cell])).toEqual([299]);
+      expect(new Set(changed.map((cell) => chosen[cell]))).toEqual(new Set([299]));
       expect(new Set(chosen).size).toBe(300);
       const locked = matchPhotomosaic({ ...all, before, lockedCells: new Map([[before[changed[0]!]!, changed[0]!]]) });
       expect(locked[changed[0]!]).toBe(before[changed[0]!]);

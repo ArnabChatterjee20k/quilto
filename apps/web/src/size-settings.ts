@@ -234,6 +234,7 @@ export function createSizeSettings(editing: Editing, joinDrags: JoinDrags, other
       if (unit.value !== own.unit) unit.value = own.unit;
       showNumbers(typed.reduce((numbers, { side, value }) => ({ ...numbers, [side]: value }), own));
       turn.disabled = own.width === own.height;
+      turn.textContent = own.width < own.height ? "Turn sideways" : "Turn upright";
       showShape(element("own-shape"), tile === "own" ? own : lastOwn ?? own);
       for (const item of listed) {
         const name = item.value === other ? size as string : String(item.value);

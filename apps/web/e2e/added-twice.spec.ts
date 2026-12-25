@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -63,6 +63,24 @@ test("photos that were all there already are told of as such, and stay when noth
   await add(page, paths, 3);
   await page.waitForTimeout(500);
   await expect(note).toBeHidden();
+});
+
+test("a photo with the same name, size and second is told of only when one of the dates has no finer part", async ({ page }) => {
+  const [path] = await onDisk(page, 1);
+  const [note, status] = [page.locator("#added-twice"), page.locator("#status")];
+  const addAt = async (seconds: number, count: number) => {
+    await utimes(path!, seconds, seconds);
+    await add(page, [path!], count);
+    await expect(status).toHaveText(/^Added 1 photo/);
+  };
+  await addAt(1_700_000_000.25, 1);
+  await addAt(1_700_000_000.75, 2);
+  await page.waitForTimeout(500);
+  await expect(note).toBeHidden();
+  await removeAllPhotos(page);
+  await addAt(1_700_000_005.25, 1);
+  await addAt(1_700_000_005, 2); // As WebKit would give it.
+  await expect(note).toContainText("photo-0.jpg was already in the collage");
 });
 
 test("no photo is lost: a copy stays when the older one was removed or replaced, or when the person did something with it", async ({ page }) => {
@@ -145,7 +163,7 @@ async function add(page: Page, paths: readonly string[], countAfter: number): Pr
   const status = page.locator("#status");
   await status.evaluate((line) => (line.textContent = ""));
   await page.locator("#choose-photos").setInputFiles(paths);
-  await expect(page.locator("#photo-count")).toHaveText(`${countAfter} photos`);
+  await expect(page.locator("#photo-count")).toHaveText(countAfter === 1 ? "1 photo" : `${countAfter} photos`);
   await expect(page.locator("#import-progress")).toBeHidden({ timeout: 15_000 });
   await expect(status).toHaveText(/^Added /, { timeout: 15_000 }); // The count is there from the start.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));

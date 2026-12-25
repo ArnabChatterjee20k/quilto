@@ -192,14 +192,16 @@ try {
   const address = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
   await inPage((url) => fetch(url, { mode: "no-cors" }).then(() => {}, () => {}), address);
   expect(visits === 0, "the page reached the network");
-  const worker = await inPage((url) => new Promise<string>((tell) => {
-    const started = new Worker("/reach-network.js");
-    started.onmessage = ({ data }) => tell(data);
-    started.onerror = () => tell("not started");
-    started.postMessage(url);
-  }), address);
-  if (PROFILE === "debug") expect(worker === "refused", `the worker that tries the network: ${worker}`);
-  expect(visits === 0, "a worker reached the network");
+  if (PROFILE === "debug") { // An installer has no such file, and the page would write an error.
+    const worker = await inPage((url) => new Promise<string>((tell) => {
+      const started = new Worker("/reach-network.js");
+      started.onmessage = ({ data }) => tell(data);
+      started.onerror = () => tell("not started");
+      started.postMessage(url);
+    }), address);
+    expect(worker === "refused", `the worker that tries the network: ${worker}`);
+    expect(visits === 0, "a worker reached the network");
+  }
   expect(await inPage((url) => new FontFace("Another", `url(${url}font.woff2)`).load().then(() => false, () => true), address), "a font came from another site");
   expect(visits === 0, "a font reached the network");
   const rulesOf = (path: string) => inPage(async (at) => (await fetch(at)).headers.get("content-security-policy") ?? "", path);
@@ -482,6 +484,7 @@ try {
   await rm(outside, { recursive: true, force: true });
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
 }
+problems.push(...messages.filter((message) => / s (error|unhandled): /.test(message)).map((message) => `the page wrote ${message}`));
 for (const problem of problems) console.error(`FAIL ${problem}`);
 if (problems.length > 0) {
   const kept = join(import.meta.dirname, "../test-results");

@@ -40,6 +40,7 @@ for (const [type, scaleName, scale] of [["PNG", "Full quality", 1], ["JPEG", "Qu
     const collage = collageFrom({ ...startingChoices, corners: 30 }, photos.length);
     const saved = await openSaved(page, await exportPicture(page, type, scaleName));
     expect([saved.width, saved.height, saved.dpi]).toEqual([2400 * scale, 1600 * scale, 300]);
+    expect(saved.hasColorProfile).toBe(true);
 
     const cells = cellsOf(collage).map((cell) => cell.map((length) => length * scale) as [number, number, number, number]);
     const expected: [number, number, string][] = [[2, 2, "#ffffff"], [saved.width - 2, saved.height - 2, "#ffffff"]];
@@ -436,6 +437,57 @@ test("Quick share is at least 1080 pixels, and left out when it would be as larg
   await expect(choice("Large print")).toBeChecked();
 });
 
+test("the picture for messages of a large poster is a JPEG of a few MB, and half the print is a choice of its own", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await page.locator("aside > details > summary", { hasText: "Size" }).click();
+  await page.getByRole("radio", { name: "70 × 100 cm" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Export your collage" });
+  const choice = (name: string) => dialog.getByRole("radio", { name });
+  await expect(dialog.locator("#export-scale span:first-child").filter({ visible: true })).toHaveText(["For printing, 70 × 100 cm", "For a smaller print, 35 × 50 cm", "Quick share, for messages"]);
+  await choice("For a smaller print").click();
+  await expect(choice("PNG")).toBeChecked();
+  await expect(dialog.locator("#print-note")).toContainText("Prints 35 × 50 cm at 300 dpi");
+  await choice("Quick share").click();
+  await expect(choice("JPEG")).toBeChecked();
+  await expect(dialog.getByText("Independent JPEG Group")).toBeVisible();
+  // For a print it is as before.
+  await choice("For printing").click();
+  await expect(choice("PNG")).toBeChecked();
+  await choice("Quick share").click();
+  const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Save image" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/ small .*\.jpg$/);
+  const bytes = await readFile(await download.path());
+  expect(bytes.length).toBeLessThan(5e6);
+  const saved = await openSaved(page, bytes);
+  expect([saved.width, saved.height]).toEqual([1792, 2560]);
+
+  // Somebody who wants it as a PNG gets that the next time too, and it doesn't change the type for a print.
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(choice("JPEG")).toBeChecked();
+  await choice("PNG").click();
+  await choice("For printing").click();
+  await choice("JPEG").click();
+  await choice("Quick share").click();
+  await expect(choice("PNG")).toBeChecked();
+});
+
+test("a see-through picture for messages stays a PNG", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  const dialog = page.getByRole("dialog", { name: "Export your collage" });
+  const openAndShare = async () => {
+    await page.getByRole("button", { name: "Export" }).click();
+    await dialog.getByRole("radio", { name: "Quick share" }).click();
+  };
+  await openAndShare();
+  await expect(dialog.getByRole("radio", { name: "JPEG" })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.locator("aside > details > summary", { hasText: "Background" }).click();
+  await page.getByRole("radio", { name: "None", exact: true }).click();
+  await openAndShare();
+  await expect(dialog.getByRole("radio", { name: "PNG" })).toBeChecked();
+});
+
 test("print sizes keep their size on paper, and JPEG names the work it is based on", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await page.locator("aside > details > summary", { hasText: "Size" }).click();
@@ -443,7 +495,7 @@ test("print sizes keep their size on paper, and JPEG names the work it is based 
   await page.getByRole("button", { name: "Turn" }).click();
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export your collage" });
-  await expect(dialog.locator("#export-scale .note")).toHaveText(["4961 × 3508", "9922 × 7016", "2481 × 1754"]); // The one for printing comes first.
+  await expect(dialog.locator("#export-scale .note").filter({ visible: true })).toHaveText(["4961 × 3508", "9922 × 7016", "2481 × 1754"]); // The one for printing comes first.
   await expect(dialog.getByRole("radio", { name: "For printing, A3 landscape" })).toBeChecked();
   await expect(dialog.getByText("Independent JPEG Group")).toBeHidden();
   await dialog.getByRole("radio", { name: "JPEG" }).click();
@@ -1229,8 +1281,8 @@ test.describe("on a phone that can share files", () => {
   const shared = (page: Page) => page.evaluate(() => (window as unknown as { shared: { name: string; type: string; base64: string }[] }).shared);
   const prepare = async (page: Page, type: "PNG" | "JPEG") => {
     await page.getByRole("button", { name: "Export" }).tap();
-    await page.getByRole("radio", { name: type }).tap();
     await page.getByRole("radio", { name: "Quick share" }).tap();
+    await page.getByRole("radio", { name: type }).tap();
     for (const name of ["Cancel", "Share", "Save image"]) await expect(page.getByRole("dialog").getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
     await page.getByRole("dialog").getByRole("button", { name: "Share", exact: true }).tap();
   };
@@ -1262,7 +1314,8 @@ test.describe("on a phone that can share files", () => {
       const [file, ...others] = await shared(page);
       expect(others).toEqual([]);
       expect([file!.name, file!.type]).toEqual([expect.stringMatching(type === "PNG" ? /^Quilto .+\.png$/ : /^Quilto .+\.jpg$/), type === "PNG" ? "image/png" : "image/jpeg"]);
-      expect((await openSaved(page, Buffer.from(file!.base64, "base64"))).width).toBe(1620);
+      const opened = await openSaved(page, Buffer.from(file!.base64, "base64"));
+      expect([opened.width, opened.hasColorProfile]).toEqual([1620, true]);
       expect(downloads).toEqual([]);
     });
 
@@ -1665,8 +1718,8 @@ async function typeSide(page: Page, name: "Width" | "Height", text: string): Pro
 
 async function choosePicture(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {
   await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("radio", { name: scale }).click(); // It can choose another type.
   await page.getByRole("radio", { name: type }).click();
-  await page.getByRole("radio", { name: scale }).click();
 }
 
 async function startExport(page: Page, type: "PNG" | "JPEG", scale: string): Promise<void> {
@@ -1738,6 +1791,8 @@ async function openSaved(page: Page, file: Buffer) {
   const { width, height } = await look([]);
   return {
     width, height,
+    /** Some print shops look for nothing else to know the colors. */
+    hasColorProfile: file.includes(density > 0 ? "iCCP" : "ICC_PROFILE\0"),
     dpi: density > 0 ? Math.round(file.readUInt32BE(density + 4) * 0.0254) : file.readUInt16BE(14),
     colorsAt: async (points: readonly (readonly [number, number])[]) => (await look(points.map(([x, y]) => [x, y, ""]))).colors,
     async wrongColors(expected: readonly (readonly [number, number, string])[], leastOpacity = 255) {
