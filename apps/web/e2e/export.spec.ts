@@ -1255,6 +1255,85 @@ test("where a size can't be made, a smaller one is saved and the message says so
   expect(await storedPictures(page)).toBe(1); // Nothing is left of the tries before.
 });
 
+test("a size that is made instead has its own name, and the message still says so after a change", async ({ page }) => {
+  await beforePictureWorker(page, `{
+    const { getContext } = OffscreenCanvas.prototype;
+    const go = fetch("/go-on");
+    globalThis.createImageBitmap = ((create) => async (...asked) => (await go, create(...asked)))(createImageBitmap);
+    OffscreenCanvas.prototype.getContext = function (...asked) { return this.width > 2500 ? null : getContext.apply(this, asked); };
+  }`);
+  let goOn = () => {};
+  const untilChanged = new Promise<void>((resolve) => (goOn = resolve));
+  await page.route("**/go-on", async (route) => (await untilChanged, route.fulfill({ body: "" })));
+  await choose(page, await generatePhotos(page, photos));
+  const download = page.waitForEvent("download", { timeout: 40_000 });
+  await startExport(page, "PNG", "Large print");
+  await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).click();
+  goOn();
+  expect((await download).suggestedFilename()).toMatch(/^Quilto photo \d{4}-\d\d-\d\d\.png$/);
+  await expect(page.locator("#saving-result-text")).toHaveText("Saved, but smaller than you chose: 2400 × 1600 pixels. This device couldn’t make the larger one. Your collage has changed since.");
+});
+
+test("a save that was cut off is told once at the next visit, and the next one takes the least memory", async ({ page }) => {
+  await choose(page, await generatePhotos(page, photos));
+  await expect(page.locator("#keeping")).toHaveText("Kept on this device", { timeout: 20_000 });
+  const letGo = await holdSaving(page);
+  await startExport(page, "PNG", "Full quality");
+  expect(await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("saving-")).map(([, value]) => value))).toEqual(['{"kind":"picture","hasDied":true}']);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload(); // The person did this, so it says nothing about memory.
+  letGo();
+  const message = page.locator("#saving-result-text");
+  const said = "Your picture was not saved, because Quilto was closed before it was ready. Export again, and pick a smaller size if that happens once more.";
+  await expect(message).toHaveText(said);
+  for (const [width, height] of [[1200, 800], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await expectReadable(page);
+  }
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.reload();
+  await expect(page.locator("#photo-count")).toHaveText(`${photos.length} photos`);
+  await expect(message).toBeHidden();
+
+  await page.evaluate(() => localStorage.setItem("saving-of-a-page-that-died", JSON.stringify({ kind: "picture", hasDied: true })));
+  await page.reload();
+  await expect(message).toHaveText(said);
+  await page.unrouteAll();
+  await page.route(/picture-worker/, (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ progress: 0 }); throw new Error('memory');" }));
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startExport(page, "PNG", "Quick share");
+  await page.getByRole("button", { name: "Copy details" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  const details = await page.evaluate(() => navigator.clipboard.readText());
+  expect(details).toContain("least memory");
+  expect(details).not.toContain("usual memory");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saving-")))).toEqual([]);
+});
+
+test("on a phone, the message about many files that are gone can be read in full", async ({ page }) => {
+  const letGo = await holdSaving(page, "unreadable");
+  await choose(page, await generatePhotos(page, photos));
+  await startExport(page, "PNG", "Full quality");
+  letGo();
+  await expect(page.locator("#saving-result-text")).toContainText("photos were moved, deleted or changed. Put them back or remove the photos, then export again.");
+  for (const [width, height] of [[390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await expectReadable(page);
+  }
+});
+
+/** Nothing of the message is cut off, and its buttons are below it. */
+async function expectReadable(page: Page): Promise<void> {
+  await expect.poll(() => page.locator("#saving-result-text").evaluate((text) => {
+    const { top, bottom, left, right } = text.getBoundingClientRect();
+    return text.scrollHeight <= text.clientHeight + 1 && top >= 0 && left >= 0 && right <= innerWidth && bottom <= innerHeight;
+  })).toBe(true);
+  if (page.viewportSize()!.width > 400) return;
+  const text = (await page.locator("#saving-result-text").boundingBox())!;
+  const dismiss = (await page.locator("#dismiss-saving-result").boundingBox())!;
+  expect(dismiss.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+}
+
 test("a saved picture is kept for an hour and removed on a later visit", async ({ page }) => {
   await choose(page, await generatePhotos(page, photos));
   await exportPicture(page, "PNG", "Quick share");
@@ -1291,8 +1370,7 @@ test("a program with its own way to save gets the picture, and the message says 
   await expect(message).toHaveText("Your picture is now in <b>Trips</b>");
   expect(await page.evaluate(() => (window as unknown as { given: unknown }).given)).toEqual([expect.stringMatching(/^Quilto photo \d{4}-\d\d-\d\d\.png$/), "image/png", true]);
   await save(); // The dialog for the place is closed.
-  await expect(page.locator("#saving")).toBeVisible();
-  await expect(page.locator("#saving")).toBeHidden();
+  await expect(page.locator("#status")).toHaveText("Export canceled");
   await expect(message).toBeHidden();
   await save();
   await expect(message).toContainText("There isn’t enough free space");
@@ -1453,6 +1531,26 @@ test.describe("on a phone that can share files", () => {
     expect((await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
   });
 
+  test("a picture that was saved isn't made again to share it, until the collage changes", async ({ page }) => {
+    const saved = await exportPicture(page, "PNG", "Quick share");
+    await page.locator("#dismiss-saving-result").tap();
+    let workers = 0;
+    page.on("worker", (worker) => /picture-worker/.test(worker.url()) && workers++);
+    await page.getByRole("button", { name: "Export" }).tap();
+    await page.locator("#share-picture").tap();
+    await expect.poll(async () => (await shared(page)).map(({ base64 }) => base64)).toEqual([saved.toString("base64")]);
+    await expect(page.locator(result)).toBeHidden();
+    const again = await exportPicture(page, "PNG", "Quick share");
+    expect(again.equals(saved)).toBe(true);
+    expect(workers).toBe(0);
+    expect(await storedPictures(page)).toBe(1);
+    await exportPicture(page, "JPEG", "Quick share");
+    expect(workers).toBe(1);
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click());
+    await exportPicture(page, "JPEG", "Quick share");
+    expect(workers).toBe(2);
+  });
+
   test("next to a program's own way to save, sharing works too, and Save asks that program again", async ({ page }) => {
     const downloads = downloadsOf(page);
     await page.evaluate(() => {
@@ -1464,6 +1562,7 @@ test.describe("on a phone that can share files", () => {
     await expect(page.locator(result)).toContainText("Your picture is now in Trips");
     await page.locator("#share-saved").tap();
     await expect(page.locator(result)).toContainText("Sharing didn’t work, but it is in Trips.");
+    await page.locator("#preset-strip").getByRole("radio", { name: "Classic" }).evaluate((preset: HTMLElement) => preset.click()); // Or it is shared at once.
     await prepare(page, "PNG");
     await expect(page.locator(result)).toContainText("ready to share");
     await page.locator("#share-saved").tap();
