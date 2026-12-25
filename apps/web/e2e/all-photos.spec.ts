@@ -1709,6 +1709,21 @@ for (const isSmall of [false, true]) test(`the photo in the middle stays with ${
     expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), steps.join(" and ")).toBeLessThan(7);
   }
 
+  // After another size and scrolling, also when the photos are placed again before the turn.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await twoFrames();
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 4));
+  await twoFrames();
+  for (let i = 0; i < 2; i++) await page.locator("#photo-size").click();
+  await list(page).evaluate((element) => element.scrollTo(0, element.scrollHeight / 2));
+  await twoFrames();
+  const before = photoNumber(await nameInMiddle(page));
+  for (const [width, height] of [[391, 844], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await twoFrames();
+  }
+  expect(Math.abs(photoNumber(await nameInMiddle(page)) - before), "after another size").toBeLessThan(7);
+
   // At the start, it stays there.
   await list(page).evaluate((element) => element.scrollTo(0, 0));
   for (const [width, height] of [[844, 844], [844, 390], [390, 390], [390, 844]] as const) {
