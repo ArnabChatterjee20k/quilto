@@ -831,34 +831,35 @@ checks["zz at 2"] = async () => {
   }
   throw new Error(out.join("\n     "));
 };
-checks["yy offsets"] = async () => {
+checks["yy ways"] = async () => {
   const out: string[] = [];
   for (const [name, free] of [["a print", false], ["a shadow", true]] as const) {
     const { collage, placements, angles } = await (free ? freeformPicture : pictureOf)({ cornerRadius: 40, gap: 13.3, photoStyle: styles[name]!, ...(free ? {} : { layout: { kind: "grid", columns: 3 } }) } as Partial<Collage>) as SimplePicture;
     const H = 1600, scale = 2;
-    const make = (width: number) => {
-      const canvas = new OffscreenCanvas(width, H); const renderer = createRenderer(canvas, { onRestored() {} }); const gl = canvas.getContext("webgl2")!;
-      renderer.resize(width, H, 1); renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
-      const read = () => { const data = new Uint8Array(width * H * 4); gl.readPixels(0, 0, width, H, gl.RGBA, gl.UNSIGNED_BYTE, data); return (x: number, y: number, c: number) => data[((H - 1 - y) * width + x) * 4 + c]!; };
-      const copied = () => { const c = new OffscreenCanvas(width, H).getContext("2d", { willReadFrequently: true })!; c.drawImage(canvas, 0, 0); const { data } = c.getImageData(0, 0, width, H); return (x: number, y: number, k: number) => data[(y * width + x) * 4 + k]!; };
-      return { renderer, read, copied, gl };
-    };
-    const whole = make(2400); whole.renderer.setView({ scale, offsetX: 0, offsetY: 0 }); whole.renderer.drawUnderPhotos(0); const right = whole.read();
-    out.push(`${name} on ${whole.renderer.stats.gpuName}`);
-    const tile = make(2048);
-    const differ = (of: (x: number, y: number, c: number) => number, ox: number, oy: number) => { let [n, l, r, t, b] = [0, 1e9, -1, 1e9, -1]; for (let y = 0; y < H - oy; y++) for (let x = 0; x < Math.min(2048, 2400 - ox); x++) if (Math.max(...[0, 1, 2].map((c) => Math.abs(of(x, y, c) - right(x + ox, y + oy, c)))) > 8) { n++; l = Math.min(l, x + ox); r = Math.max(r, x + ox); t = Math.min(t, y + oy); b = Math.max(b, y + oy); } return n ? `${n} in ${l},${t}-${r},${b}` : "0"; };
-    for (const [ox, oy] of [[0, 0], [2048, 0], [2048, 700], [2047, 0], [2000, 0], [1800, 0], [1500, 0], [1000, 0], [500, 0], [0, 700], [100, 700], [2048, 0]] as const) {
-      tile.renderer.setView({ scale, offsetX: -ox, offsetY: -oy }); tile.renderer.drawUnderPhotos(0);
-      out.push(`  ${ox},${oy}: read ${differ(tile.read(), ox, oy)}, copied ${differ(tile.copied(), ox, oy)}`);
-    }
-    // As the picture does it, without reading in between.
-    for (const waits of [false, true]) {
+    const run = async (way: string, onPage: boolean): Promise<Uint8ClampedArray> => {
+      const canvas = onPage ? Object.assign(document.createElement("canvas"), { width: 2048, height: H }) : new OffscreenCanvas(2048, H);
+      const renderer = createRenderer(canvas, { onRestored() {} }); const gl = (canvas as OffscreenCanvas).getContext("webgl2")!;
+      renderer.resize(2048, H, 1); renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
       const c = new OffscreenCanvas(2400, H).getContext("2d", { willReadFrequently: true })!;
-      for (const ox of [0, 2048]) { tile.renderer.setView({ scale, offsetX: -ox, offsetY: 0 }); tile.renderer.drawUnderPhotos(0); c.drawImage(tile.gl.canvas as OffscreenCanvas, ox, 0); if (waits) await new Promise((resolve) => setTimeout(resolve, 50)); }
-      const { data } = c.getImageData(0, 0, 2400, H);
-      out.push(`  both tiles, waits ${waits}: ${differ((x, y, k) => data[(y * 2400 + x) * 4 + k]!, 0, 0)} (left), ${differ((x, y, k) => data[(y * 2400 + x + 2048) * 4 + k]!, 2048, 0)} (right)`);
-    }
-    whole.renderer.dispose(); tile.renderer.dispose();
+      for (const ox of [0, 2048]) {
+        for (let k = 0; k < (way === "twice" ? 2 : 1); k++) {
+          if (way === "again") renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
+          renderer.setView({ scale, offsetX: -ox, offsetY: 0 }); renderer.drawUnderPhotos(0);
+          if (way === "finish") gl.finish();
+          if (way === "task") await new Promise((resolve) => setTimeout(resolve, 30));
+          if (way === "frame") await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        c.drawImage(canvas, ox, 0);
+      }
+      renderer.dispose(); gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return c.getImageData(0, 0, 2400, H).data;
+    };
+    const all: Record<string, Uint8ClampedArray[]> = {};
+    for (let n = 0; n < 6; n++) for (const way of ["once", "twice", "finish", "task", "again", "page"]) (all[way] ??= []).push(await run(way, way === "page"));
+    // What most of them show is right: a part that is missing is missing in some only.
+    const flat = Object.values(all).flat(); const right = new Uint8ClampedArray(flat[0]!.length);
+    for (let i = 0; i < right.length; i++) { const v = flat.map((one) => one[i]!).sort((a, b) => a - b); right[i] = v[v.length >> 1]!; }
+    for (const [way, tries] of Object.entries(all)) out.push(`${name}, ${way}: ${tries.map((one) => { let [n, l, r] = [0, 1e9, -1]; for (let i = 0; i < one.length; i += 4) if (Math.abs(one[i]! - right[i]!) > 8 || Math.abs(one[i + 1]! - right[i + 1]!) > 8) { n++; const x = (i / 4) % 2400; l = Math.min(l, x); r = Math.max(r, x); } return n ? `${n} (${l}-${r})` : "0"; }).join(", ")}`);
   }
   throw new Error(out.join("\n     "));
 };
