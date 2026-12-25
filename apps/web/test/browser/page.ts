@@ -831,18 +831,34 @@ checks["zz at 2"] = async () => {
   }
   throw new Error(out.join("\n     "));
 };
-checks["yy tiles"] = async () => {
+checks["yy offsets"] = async () => {
   const out: string[] = [];
-  const named = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
-    let [l, t, r, m, n, most] = [1e9, 1e9, -1, -1, 0, 0]; let first = -1;
-    for (let i = 0; i < a.length; i += 4) { const d = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(a[i + c]! - b[i + c]!))); if (d <= 8) continue; const x = (i / 4) % 2400, y = Math.floor(i / 9600); if (x >= 2040) { n++; if (d > most) { most = d; first = i / 4; } l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); m = Math.max(m, y); } }
-    return `${n} over 8 right of 2040, most ${most}, in ${l},${t} to ${r},${m}${first < 0 ? "" : `, ${first % 2400},${Math.floor(first / 2400)}: ${lines4(a, 2400, first)} / ${lines4(b, 2400, first)}`}`;
-  };
-  for (const [name, free] of [["a print", false], ["a shadow", true]] as const) for (const cropped of [true, false]) {
-    const base = await (free ? freeformPicture : pictureOf)({ cornerRadius: 40, gap: 13.3, photoStyle: styles[name]!, ...(free ? {} : { layout: { kind: "grid", columns: 3 } }) } as Partial<Collage>);
-    const picture = { ...base, crops: cropped ? chosenCrops : [] };
-    const [whole, banded, again, shown] = [premultiplied(await drawn(picture, 2)), premultiplied(await drawn(picture, 2, 2400 * 700)), premultiplied(await drawn(picture, 2, 2400 * 700)), premultiplied(await preview(picture, 2))];
-    out.push(`${name} cropped ${cropped}: bands and whole ${named(banded, whole)}\n       bands twice ${named(banded, again)}\n       whole and screen ${named(whole, shown)}\n       bands and screen ${named(banded, shown)}`);
+  for (const [name, free] of [["a print", false], ["a shadow", true]] as const) {
+    const { collage, placements, angles } = await (free ? freeformPicture : pictureOf)({ cornerRadius: 40, gap: 13.3, photoStyle: styles[name]!, ...(free ? {} : { layout: { kind: "grid", columns: 3 } }) } as Partial<Collage>) as SimplePicture;
+    const H = 1600, scale = 2;
+    const make = (width: number) => {
+      const canvas = new OffscreenCanvas(width, H); const renderer = createRenderer(canvas, { onRestored() {} }); const gl = canvas.getContext("webgl2")!;
+      renderer.resize(width, H, 1); renderer.setCollage(collage, Array.from({ length: placements.length / 4 }, (_, i) => `${i}`), placements, angles);
+      const read = () => { const data = new Uint8Array(width * H * 4); gl.readPixels(0, 0, width, H, gl.RGBA, gl.UNSIGNED_BYTE, data); return (x: number, y: number, c: number) => data[((H - 1 - y) * width + x) * 4 + c]!; };
+      const copied = () => { const c = new OffscreenCanvas(width, H).getContext("2d", { willReadFrequently: true })!; c.drawImage(canvas, 0, 0); const { data } = c.getImageData(0, 0, width, H); return (x: number, y: number, k: number) => data[(y * width + x) * 4 + k]!; };
+      return { renderer, read, copied, gl };
+    };
+    const whole = make(2400); whole.renderer.setView({ scale, offsetX: 0, offsetY: 0 }); whole.renderer.drawUnderPhotos(0); const right = whole.read();
+    out.push(`${name} on ${whole.renderer.stats.gpuName}`);
+    const tile = make(2048);
+    const differ = (of: (x: number, y: number, c: number) => number, ox: number, oy: number) => { let [n, l, r, t, b] = [0, 1e9, -1, 1e9, -1]; for (let y = 0; y < H - oy; y++) for (let x = 0; x < Math.min(2048, 2400 - ox); x++) if (Math.max(...[0, 1, 2].map((c) => Math.abs(of(x, y, c) - right(x + ox, y + oy, c)))) > 8) { n++; l = Math.min(l, x + ox); r = Math.max(r, x + ox); t = Math.min(t, y + oy); b = Math.max(b, y + oy); } return n ? `${n} in ${l},${t}-${r},${b}` : "0"; };
+    for (const [ox, oy] of [[0, 0], [2048, 0], [2048, 700], [2047, 0], [2000, 0], [1800, 0], [1500, 0], [1000, 0], [500, 0], [0, 700], [100, 700], [2048, 0]] as const) {
+      tile.renderer.setView({ scale, offsetX: -ox, offsetY: -oy }); tile.renderer.drawUnderPhotos(0);
+      out.push(`  ${ox},${oy}: read ${differ(tile.read(), ox, oy)}, copied ${differ(tile.copied(), ox, oy)}`);
+    }
+    // As the picture does it, without reading in between.
+    for (const waits of [false, true]) {
+      const c = new OffscreenCanvas(2400, H).getContext("2d", { willReadFrequently: true })!;
+      for (const ox of [0, 2048]) { tile.renderer.setView({ scale, offsetX: -ox, offsetY: 0 }); tile.renderer.drawUnderPhotos(0); c.drawImage(tile.gl.canvas as OffscreenCanvas, ox, 0); if (waits) await new Promise((resolve) => setTimeout(resolve, 50)); }
+      const { data } = c.getImageData(0, 0, 2400, H);
+      out.push(`  both tiles, waits ${waits}: ${differ((x, y, k) => data[(y * 2400 + x) * 4 + k]!, 0, 0)} (left), ${differ((x, y, k) => data[(y * 2400 + x + 2048) * 4 + k]!, 2048, 0)} (right)`);
+    }
+    whole.renderer.dispose(); tile.renderer.dispose();
   }
   throw new Error(out.join("\n     "));
 };
