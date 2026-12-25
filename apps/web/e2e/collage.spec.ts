@@ -2776,7 +2776,7 @@ test("on small phones held sideways, nothing lies over the choices beside Shuffl
   }
 });
 
-test("on a phone the layouts are in a row that shows there are more, and the chosen one is always in sight", async ({ page }) => {
+test("on a phone the layouts are in two rows that show there are more, also the photomosaic, and the chosen one is always in sight", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await choose(page, await solidPhotos(page, Array(12).fill([200, 200])));
   await importFinished(page, "12 photos");
@@ -2786,22 +2786,36 @@ test("on a phone the layouts are in a row that shows there are more, and the cho
   const cut = () => row.evaluate((row) => {
     const { right } = row.getBoundingClientRect();
     const last = [...row.children].map((tile) => tile.getBoundingClientRect()).findLast(({ left }) => left < right)!;
-    return (right - last.left) / last.width;
+    return Math.min(1, (right - last.left) / last.width);
   });
-  for (const [width, height] of [[320, 568], [360, 740], [390, 844], [430, 932], [520, 900], [568, 320], [667, 375], [844, 390]] as const) {
+  for (const [width, height] of [[320, 568], [360, 740], [384, 740], [385, 740], [390, 844], [430, 932], [480, 900], [520, 900], [568, 320], [667, 375], [844, 390]] as const) {
     await page.setViewportSize({ width, height });
-    await expect.poll(cut, `${width} x ${height}`).toBeCloseTo(0.5, 1);
+    await expect.poll(cut, `${width} x ${height}`).toBeCloseTo(width >= 480 && height > 520 ? 1 : 0.5, 1); // There all fit.
     expect(await row.evaluate((row) => [...row.children].filter((tile) => tile.scrollWidth > tile.clientWidth).map((tile) => tile.textContent!.trim())), `${width} x ${height}`).toEqual([]);
-    await expect(tile("Rows")).toBeInViewport({ ratio: 1 });
+    for (const name of ["Rows", "Photomosaic"]) await expect(tile(name)).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await tile("Rows").press("ArrowRight");
-  for (const name of ["Patchwork", "Large photos", "Scatter", "Honeycomb", "Circles", "Photomosaic"]) {
+  for (const name of ["Patchwork", "Large photos", "Scatter", "Photomosaic", "Honeycomb", "Circles", "Freeform"]) {
     await page.keyboard.press("ArrowRight");
     await expect(tile(name)).toBeFocused();
     await expect(tile(name)).toBeInViewport({ ratio: 1 });
   }
-  await expect(page.locator("#formed-photos label").first()).toBeInViewport({ ratio: 1 });
+  for (const [width, height, least] of [[390, 844, 1], [360, 640, 0.6], [320, 568, 0.3], [844, 390, 1], [667, 375, 0.9]] as const) {
+    await page.setViewportSize({ width, height });
+    await tile("Rows").click();
+    await page.locator("aside").evaluate((settings) => (settings.scrollTop = 0));
+    await tile("Photomosaic").click();
+    await expect(page.locator("#formed-photos")).toBeInViewport({ ratio: least });
+    await expect(tile("Photomosaic")).toBeInViewport({ ratio: 1 });
+  }
+  // Nothing scrolls back what the person scrolled.
+  await expect(page.locator("#export")).toBeEnabled();
+  await page.locator("aside").evaluate((settings) => (settings.scrollTop = 0));
+  await page.locator("#formed-photos input").nth(2).evaluate((input: HTMLInputElement) => input.click());
+  await expect(page.locator("#export")).toBeEnabled();
+  expect(await page.locator("aside").evaluate((settings) => settings.scrollTop)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
   // Also when something else chooses it, or while the row can't be seen.
   await page.getByRole("radio", { name: "Presets" }).click();
   await page.locator("#preset-strip").getByRole("radio").first().click();
