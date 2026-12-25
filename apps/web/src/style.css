@@ -2847,7 +2847,7 @@ body[data-keyboard] {
 }
 
 /* The presets go below both, so that some are in sight beside Shuffle. */
-@media (480px <= width < 800px) and (height <= 520px) {
+@media (480px <= width < 880px) and (height <= 520px) {
   #presets {
     grid-column: 1 / -1;
   }

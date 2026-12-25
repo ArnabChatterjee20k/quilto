@@ -771,6 +771,7 @@ test.describe("on a phone", () => {
     for (const section of ["Background", "Layout"]) {
       await openSection(section);
       if (section === "Background") await openSection("Your own color");
+      if (section === "Background") await page.locator("#background-adjustments > summary").click();
       for (const control of await settings.locator("ui-slider-control, ui-color-picker-slider, ui-color-picker-area").all()) {
         if (!(await control.isVisible())) continue;
         await scrollTo(control);
@@ -2703,7 +2704,7 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
 test("on small phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
   await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
   await importFinished(page, "4 photos");
-  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390]] as const) {
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [667, 375], [740, 360], [799, 390], [844, 390], [879, 390], [880, 390]] as const) {
     await page.setViewportSize({ width, height });
     const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
       const { left, right, top, bottom } = choice.getBoundingClientRect();

@@ -70,6 +70,7 @@ export function createSettings(
   const countLabel = document.querySelector<HTMLElement>("#count-label")!;
   let shownCount = "";
   let shownPhotoCount = 0;
+  let layoutInSight = "";
   /** The key that began the current drag. */
   let heldKey: string | undefined;
   /** The open drag is one of these controls'. Photo drags end by themselves. */
@@ -144,10 +145,9 @@ export function createSettings(
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
-      if (layout.value !== shownLayout) {
-        layout.value = shownLayout;
-        showLayoutInRow();
-      }
+      if (layout.value !== shownLayout) layout.value = shownLayout;
+      if (layoutInSight !== shownLayout) showLayoutInRow(); // Also the one just pressed, which can be cut by the end of the row.
+      layoutInSight = shownLayout;
       sizeSettings.show(choices);
 
       count.hidden = choices.isFreeform || counts === undefined;
