@@ -313,7 +313,7 @@ describe("kept files", () => {
   const picture = { name: "é <b>.jpg", width: 4000, height: 3000, fileSize: 5e6, fileDate: 1.7e12, sample, small: new Uint8Array([1, 2, 3]) };
 
   it("gives back what was packed", async () => {
-    expect(await unpackCollage(packCollage(stored))).toEqual(stored);
+    expect(await unpackCollage(packCollage(stored, false))).toEqual(stored);
     expect(await unpackCollage(packCollage(stored, true))).toEqual(stored);
     expect(await unpackPicture(packPicture(picture))).toEqual(picture);
     const { small: _, ...image } = picture;
@@ -328,7 +328,7 @@ describe("kept files", () => {
   });
 
   it("puts nothing about the photos outside of files", () => {
-    expect(Object.keys(packCollage(stored))).toEqual(["format", "changedAt", "data"]);
+    expect(Object.keys(packCollage(stored, false))).toEqual(["format", "changedAt", "data"]);
   });
 
   it("doesn't trip over a file that is cut off or something else", async () => {
@@ -337,7 +337,7 @@ describe("kept files", () => {
     for (const value of [undefined, null, 3, {}, new Blob(["x".repeat(99)])]) expect(await unpackPicture(value)).toBeUndefined();
     for (const value of [undefined, null, 3, {}, { format: 1, data: new Blob(["{"]) }, { format: 1, data: new Blob(["null"]) }])
       expect(readCollage(await unpackCollage(value), new Set(["photo-1"]))).toMatchObject({ kind: "collage", isRepaired: true });
-    expect(readCollage(await unpackCollage({ ...packCollage(stored), format: 99 }), pictures)).toEqual({ kind: "newer" });
+    expect(readCollage(await unpackCollage({ ...packCollage(stored, false), format: 99 }), pictures)).toEqual({ kind: "newer" });
   });
 });
 

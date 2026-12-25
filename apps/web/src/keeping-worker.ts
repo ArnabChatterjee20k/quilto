@@ -217,6 +217,7 @@ const watched = new Set<string>();
 let deleteTimer: ReturnType<typeof setTimeout> | undefined;
 let asksForRoom = false;
 let isWebKit = false;
+const pack = (collage: KeptCollage) => packCollage(collage, isWebKit);
 let onRoom = (_bytes: number | undefined) => {};
 let toldRoom: Promise<number | undefined> | undefined;
 
@@ -591,7 +592,7 @@ async function copyTo(copyId: string, id: string): Promise<CopiedCollage> {
     for (const original of originals) await copy("originals", [original]);
     const picture = await stored<Blob | undefined>("pictures", (files) => files.get([COLLAGE_PICTURE, id]));
     // As it is stored, with its places, so it looks the same.
-    const packed = packCollage({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
+    const packed = pack({ ...(collage.value as KeptCollage), changedAt: Date.now(), copiedWords: wordsOf(read.choices.texts) ?? "" });
     await keep("collages", [[copyId, packed]], (stores) => picture && stores("pictures").put(picture, [COLLAGE_PICTURE, copyId]));
     return { id: copyId, hasNoRoom: false };
   } catch (error) {
@@ -820,7 +821,7 @@ async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const owner = collageId;
   const leave = (stores: Stores) => deletePictures(stores, owner, leaving);
   let haveLeft = true;
-  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, packCollage(writing, isWebKit)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
+  if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, pack(writing)]], (stores) => stores("pictures").delete([COLLAGE_PICTURE, owner]), leave);
   else await write(ALL_STORES, (stores) => { // Nothing to come back to.
     stores("collages").delete(owner);
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
