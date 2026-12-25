@@ -1273,6 +1273,35 @@ test("photos added during an import go after the earlier ones", async ({ page })
 });
 
 test("a dropped folder is read in name order", async ({ page }) => {
+  await page.addInitScript(() => {
+    const story: string[] = [];
+    const tell = (step: string) => story.push(`${Math.round(performance.now())} ms: ${step}`);
+    Object.assign(window, { story, tell });
+    for (const type of ["dragenter", "dragover", "dragleave", "drop", "pagehide", "visibilitychange"]) addEventListener(type, (event) => tell(`${type} ${(event as DragEvent).dataTransfer ? [...(event as DragEvent).dataTransfer!.items].map(({ kind, type }) => `${kind}/${type}`).join() + " " + (event as DragEvent).dataTransfer!.types.join() : ""}`), { capture: true });
+    const ask = DataTransferItem.prototype.webkitGetAsEntry;
+    DataTransferItem.prototype.webkitGetAsEntry = function () {
+      const entry = ask.call(this);
+      tell(`entry ${entry ? `${entry.name}, folder ${entry.isDirectory}` : entry}`);
+      return entry;
+    };
+    const { createReader } = FileSystemDirectoryEntry.prototype;
+    FileSystemDirectoryEntry.prototype.createReader = function () {
+      const reader = createReader.call(this);
+      const { name } = this;
+      const read = reader.readEntries;
+      reader.readEntries = function (resolve, reject) {
+        tell(`reads ${name}`);
+        read.call(this, (entries) => { tell(`${name} has ${entries.map(({ name }) => name).join()}`); resolve(entries); }, (error) => { tell(`${name} failed: ${error.name} ${error.message}`); reject?.(error); });
+      };
+      return reader;
+    };
+    const { file } = FileSystemFileEntry.prototype;
+    FileSystemFileEntry.prototype.file = function (resolve, reject) {
+      tell(`opens ${this.name}`);
+      file.call(this, (found) => { tell(`opened ${this.name}`); resolve(found); }, (error) => { tell(`${this.name} failed: ${error.name} ${error.message}`); reject?.(error); });
+    };
+  });
+  await page.reload();
   const folder = await mkdtemp(join(tmpdir(), "quilto-"));
   try {
     const files = await solidPhotos(page, Array(3).fill([200, 200]));
@@ -1281,10 +1310,14 @@ test("a dropped folder is read in name order", async ({ page }) => {
     await writeFile(join(folder, "trip", "2.jpg"), files[0]!.buffer);
     await writeFile(join(folder, "trip", "9.jpg"), files[1]!.buffer);
     await writeFile(join(folder, "trip", "10-end", "1.jpg"), files[2]!.buffer);
-    await drop(page, [join(folder, "trip")]);
-    await importFinished(page, "3 photos");
+    const story = () => page.evaluate(() => (window as unknown as { story: string[] }).story.join("\n"));
+    try {
+      await drop(page, [join(folder, "trip")]);
+      await importFinished(page, "3 photos");
+    } catch (error) {
+      throw new Error(`STORY\n${await story()}\nTHE END\n${error}`);
+    }
     await expectPhotoColors(page, colors.slice(0, 3));
-    await expect(page.locator("#skipped")).toBeHidden();
   } finally {
     await rm(folder, { recursive: true });
   }

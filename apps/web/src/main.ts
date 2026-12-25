@@ -701,7 +701,11 @@ const dropTargets: DropTargets = {
 };
 listenForFiles(dropTargets, async (files, droppedOn) => {
   choicesBeingRead++;
+  (window as unknown as { tell?: (step: string) => void }).tell?.("asked for files");
+  void files.then((all) => (window as unknown as { tell?: (step: string) => void }).tell?.(`files are there: ${all.length}`), (error) => (window as unknown as { tell?: (step: string) => void }).tell?.(`files failed: ${error}`));
+  void Promise.resolve(comeBack).then(() => (window as unknown as { tell?: (step: string) => void }).tell?.("came back"));
   const [chosen] = await Promise.all([files, comeBack]).finally(() => choicesBeingRead--);
+  (window as unknown as { tell?: (step: string) => void }).tell?.(`goes on with ${chosen.length}, closing ${isClosing()}`);
   if (isClosing()) return; // Quilto is closing.
   if (chosen.length === 0) return;
   if (chosen.length === 1 && isCollageFile(chosen[0]!)) return void openCollageFile(chosen[0]!);
