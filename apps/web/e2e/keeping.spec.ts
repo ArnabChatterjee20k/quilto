@@ -2006,10 +2006,10 @@ test("photos added while the storage didn't answer stay in this window when it f
 for (const [where, breakIt] of [
   ["the worker", (page: Page) => beforeKeepingWorker(page, `Blob.prototype.text = () => Promise.reject(new Error("no")); TextDecoder.prototype.decode = () => { throw new Error("no"); };`)],
   ["the page", (page: Page) => page.addInitScript(() => {
-    const { lastIndexOf } = String.prototype;
-    String.prototype.lastIndexOf = function (...args) {
-      if (String(this) === "photo-1") throw new Error("no");
-      return lastIndexOf.apply(this, args);
+    const { set } = Map.prototype;
+    Map.prototype.set = function (key, value) {
+      if (key === "photo-1") throw new Error("no");
+      return set.call(this, key, value);
     };
   })],
 ] as const)
