@@ -1,7 +1,7 @@
 import type { FaceBox } from "@quilto/engine";
 import type { CollageChoices } from "./collage-choices.ts";
 import { withoutPhotos } from "./collage-choices.ts";
-import { KEPT_FORMAT, pictureIdOf, pictureIdsOf, readCollage } from "./kept-collage.ts";
+import { KEPT_FORMAT, pictureIdOf, pictureIdsOf, placesWithout, readCollage } from "./kept-collage.ts";
 import type { KeptCollage, KeptPicture, KeptPlaces } from "./kept-collage.ts";
 import { packCollage, packPicture, unpackCollage, unpackPicture } from "./kept-files.ts";
 import type { PackedCollage } from "./kept-files.ts";
@@ -336,7 +336,7 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const { nameOf } = read;
   const missing = read.choices.photoIds.filter((id) => !usable.has(id));
   const choices = missing.length > 0 ? withoutPhotos(read.choices, new Set(missing)) : read.choices;
-  const places = missing.length > 0 ? undefined : read.places; // The others close up.
+  const places = placesWithout(read.places, read.choices, choices);
   needed = pictureIdsOf(choices);
   // The steps that could bring back the others are gone.
   await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id))).catch(noteProblem);
