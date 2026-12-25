@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -24,6 +24,8 @@ declare global {
   interface Window {
     savedFile?: Blob;
     folderChosen?: string;
+    /** What the page said to the console, and its errors. */
+    messages?: string[];
   }
 }
 
@@ -43,6 +45,9 @@ let driver = startDriver();
 let visits = 0;
 const site = createServer((_, response) => void (visits++, response.end("Hello"))).listen(0, "127.0.0.1");
 let session = "";
+/** For when something goes wrong. */
+const seenPictures: string[] = [];
+const messages: string[] = [];
 const open = async (...args: string[]) => {
   // The app before this one ends a moment after its session. Until then, a new one would only hand over to it.
   await until(async () => {
@@ -57,6 +62,19 @@ const open = async (...args: string[]) => {
   session = `/session/${sessionId}`;
   await ask("POST", `${session}/timeouts`, { script: 60_000 });
   await until(() => inPage(() => document.querySelector("#choose-photos") !== null), "the page didn't open");
+  await inPage(() => {
+    window.messages = [];
+    const note = (kind: string, text: unknown) => window.messages!.push(`${(performance.now() / 1000).toFixed(1)} s ${kind}: ${text}`);
+    for (const kind of ["warn", "error"] as const) {
+      const say = console[kind];
+      console[kind] = (...words) => {
+        note(kind, words.join(" "));
+        say(...words);
+      };
+    }
+    addEventListener("error", ({ message }) => note("error", message));
+    addEventListener("unhandledrejection", ({ reason }) => note("unhandled", reason));
+  });
 };
 const isKeptWhole = () => inPage(() => document.querySelector("#keeping")!.textContent === "Kept on this device");
 const problems: string[] = [];
@@ -72,7 +90,7 @@ try {
   await giveFiles("#choose-photos", paths);
   await until(() => inPage(() => document.querySelector("#status")!.textContent!.includes("Added 6 photos")), "the photos were not added");
   await new Promise((done) => setTimeout(done, 5000)); // Sharper copies come once the view was still for a moment.
-  const seen = await colorsOf(await ask("GET", `${session}/screenshot`));
+  const seen = await colorsOf(await takePicture());
   await until(() => inPage(async () => (await window.smallCopies!.size()).count === 6), "there are not 6 small copies on the disk");
   for (const color of COLORS) expect(seen.has(String(nearest(color))), `the photo in rgb(${color}) is not shown`);
 
@@ -80,7 +98,7 @@ try {
   const pressInPage = (label: string) => inPage((label) => [...document.querySelectorAll("button")].find((button) => button.textContent!.trim() === label && button.checkVisibility())!.click(), label);
   await pressInPage("All photos");
   await new Promise((done) => setTimeout(done, 5000));
-  const seenInList = await colorsOf(await ask("GET", `${session}/screenshot`));
+  const seenInList = await colorsOf(await takePicture());
   for (const color of COLORS) expect(seenInList.has(String(nearest(color))), `the photo in rgb(${color}) is not shown in the list`);
   await pressInPage("Done");
 
@@ -257,6 +275,7 @@ try {
   await until(isKeptWhole, "the collage from the file is not kept whole after a start");
 
   // With graphics from before WebGL2, a message comes instead of the start screen.
+  await noteMessages();
   await ask("DELETE", session);
   session = "";
   await new Promise((done) => setTimeout(done, 1000));
@@ -269,7 +288,11 @@ try {
   expect(await inPage(() => document.createElement("canvas").getContext("webgl2") === null), "there still is WebGL2, so the message wasn't tested");
   const words = await inPage(() => document.querySelector("#no-graphics")!.textContent!);
   expect(words.includes("Starting your computer again") && !words.includes("browser"), `without WebGL2 it says: ${words}`);
+} catch (error) {
+  problems.push(error instanceof Error ? error.message : String(error));
+  await takePicture().catch(() => messages.push("The page gives no picture any more"));
 } finally {
+  await noteMessages();
   if (session) await ask("DELETE", session).catch(() => {});
   await new Promise((done) => setTimeout(done, 1000)); // The driver ends the app a moment after its session.
   driver.kill();
@@ -279,8 +302,27 @@ try {
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // The app may still be closing.
 }
 for (const problem of problems) console.error(`FAIL ${problem}`);
+if (problems.length > 0) {
+  const kept = join(import.meta.dirname, "../test-results");
+  await rm(kept, { recursive: true, force: true });
+  await mkdir(kept, { recursive: true });
+  for (const [i, picture] of seenPictures.entries()) await writeFile(join(kept, `${i + 1}.png`), Buffer.from(picture, "base64"));
+  await writeFile(join(kept, "messages.txt"), [...problems.map((problem) => `FAIL ${problem}`), ...messages].join("\n"));
+  console.error(`What the page showed and said is in ${kept}`);
+}
 console.log(problems.length === 0 ? "The window works" : `${problems.length} problems`);
 process.exitCode = problems.length === 0 ? 0 : 1;
+
+async function takePicture(): Promise<string> {
+  const picture = (await ask("GET", `${session}/screenshot`)) as string;
+  seenPictures.push(picture);
+  return picture;
+}
+
+/** Before its session ends. */
+async function noteMessages(): Promise<void> {
+  messages.push(...(await inPage(() => window.messages ?? []).catch((error) => [`The page doesn't answer: ${error}`])));
+}
 
 async function ask(method: string, path: string, body?: object): Promise<any> {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, body: body && JSON.stringify(body) });
