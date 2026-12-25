@@ -72,6 +72,8 @@ export interface PhotoLibrary {
   findFacesIn(photoId: string, picture: Blob): void;
   /** Call it when the page is no longer in use. */
   goOnFindingFaces(): void;
+  /** Looks for faces in this photo next, also while the page is in use, and they count at once. Undefined when nothing is left to wait for. */
+  findFacesFirst(photoId: string): Promise<void> | undefined;
   /** The largest first. Undefined until they were looked for. */
   facesOf(photoId: string): readonly FaceBox[] | undefined;
   /** Uses the faces that were found since the last time, so call it when photos may move in their frames. Returns the photos that have some now. */
@@ -180,11 +182,15 @@ export function createPhotoLibrary(
   /** Starts with the first photo. When it can't, photos are shown as if nobody was in them. */
   let faceWorker: Worker | undefined;
   let isFindingFaces = false;
+  /** The photo that somebody waits for. */
+  let first: { readonly photoId: string; readonly noteSearched: () => void } | undefined;
+  const failedToSearch = new Set<string>();
 
   /** Goes on with the next photo. An import comes first: looking for faces beside it takes half as long again. So does the person, because it slows down every frame. */
   function findFaces(): void {
-    if (loading.size > 0 || isFindingFaces || isInUse()) return;
-    const next = unsearched.entries().next().value;
+    const firstPicture = first && unsearched.get(first.photoId);
+    if (isFindingFaces || (!firstPicture && (loading.size > 0 || isInUse()))) return;
+    const next = firstPicture ? [first!.photoId, firstPicture] as const : unsearched.entries().next().value;
     if (!next) return;
     const [photoId, picture] = next;
     unsearched.delete(photoId);
@@ -203,6 +209,12 @@ export function createPhotoLibrary(
 
   function noteFaces({ photoId, faces }: FacesOfPhoto): void {
     const entry = library.get(photoId);
+    if (!faces) failedToSearch.add(photoId);
+    if (first?.photoId === photoId) {
+      if (entry && faces) entry.faces = faces;
+      first.noteSearched();
+      first = undefined;
+    }
     if (!entry || !faces) return;
     if (faces.length > 0) foundFaces.push({ photoId, faces });
     else entry.faces = faces;
@@ -369,6 +381,19 @@ export function createPhotoLibrary(
       findFaces();
     },
     goOnFindingFaces: findFaces,
+    findFacesFirst(photoId) {
+      const entry = library.get(photoId);
+      if (!entry || entry.faces || entry.unreadable || isStandIn(entry.file) || failedToSearch.has(photoId)) return undefined;
+      const found = foundFaces.find((one) => one.photoId === photoId);
+      if (found) {
+        entry.faces = found.faces;
+        return undefined;
+      }
+      return new Promise((noteSearched) => {
+        first = { photoId, noteSearched };
+        findFaces();
+      });
+    },
     facesOf: (photoId) => library.get(photoId)?.faces,
     takeFaces() {
       const taken = foundFaces;

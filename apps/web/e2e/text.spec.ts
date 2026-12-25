@@ -43,7 +43,7 @@ test("a typed text is one undo step, and presets, layouts, sizes and Shuffle lea
   await page.locator("#preset-strip ui-segmented-control-item").nth(3).click();
   await page.locator("#shuffle").click();
   await page.locator("summary", { hasText: "Layout" }).click();
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await page.locator("summary", { hasText: "Size" }).click();
   await page.getByRole("radio", { name: "Story 9:16" }).click();
   await expect(page.locator("#text-summary")).toHaveText("Mia is 7! 100+ - 0");
@@ -335,6 +335,31 @@ for (const [what, comeBack] of [
     fail();
     await expect.poll(status).toBe("loaded");
     expect(asked).toBe(2);
+  });
+
+for (const missing of ["cyrillic", "latin"])
+  test(`two files of a font that fail one after the other are both asked for once more, also when the ${missing} one is really missing`, async ({ page }) => {
+    const [asked, fail]: [Record<string, number>, Record<string, () => void>] = [{}, {}];
+    await page.route(/pacifico-(latin|cyrillic)-(?!ext)/, async (route) => {
+      const letters = /pacifico-([a-z]+)/.exec(route.request().url())![1]!;
+      asked[letters] = (asked[letters] ?? 0) + 1;
+      if (asked[letters] === 1) await new Promise<void>((resolve) => (fail[letters] = resolve));
+      return asked[letters] === 1 || letters === missing ? route.abort() : route.continue();
+    });
+    await addText(page, "ЛЕТО Mira");
+    await page.getByRole("radio", { name: "Pacifico" }).click();
+    await expect.poll(() => asked).toEqual({ latin: 1, cyrillic: 1 });
+    const status = (letters: string) => page.evaluate((letters) => [...document.fonts].find(({ family, unicodeRange }) => family.includes("pacifico") && new RegExp(letters, "i").test(unicodeRange))?.status, letters);
+    await page.locator("#text-words").focus();
+    fail.latin!();
+    await expect.poll(() => asked.latin).toBe(2);
+    await expect.poll(() => status("U\\+0+-0*FF")).toBe(missing === "latin" ? "error" : "loaded");
+    expect(asked).toEqual({ latin: 2, cyrillic: 1 });
+    fail.cyrillic!();
+    await expect.poll(() => asked).toEqual({ latin: 2, cyrillic: 2 });
+    await expect.poll(() => status("U\\+0?400")).toBe(missing === "latin" ? "loaded" : "error");
+    await page.waitForTimeout(1000);
+    expect(asked).toEqual({ latin: 2, cyrillic: 2 });
   });
 
 test("a waiting new text and a font that can't be loaded cost nothing", async ({ page }) => {

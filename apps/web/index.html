@@ -410,6 +410,14 @@
               <circle cx="155" cy="282" r="57" />
               <circle cx="285" cy="282" r="57" />
             </svg>Circles</ui-segmented-control-item>
+            <ui-segmented-control-item value="photomosaic"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
+              <rect x="0" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="0" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="0" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="58" width="48" height="50" rx="7" /><rect x="168" y="58" width="48" height="50" rx="7" /><rect x="224" y="58" width="48" height="50" rx="7" /><rect x="280" y="58" width="48" height="50" rx="7" /><rect x="336" y="58" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="58" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="116" width="48" height="50" rx="7" /><rect x="168" y="116" width="48" height="50" rx="7" /><rect x="224" y="116" width="48" height="50" rx="7" /><rect x="280" y="116" width="48" height="50" rx="7" /><rect x="336" y="116" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="116" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="174" width="48" height="50" rx="7" /><rect x="168" y="174" width="48" height="50" rx="7" /><rect x="224" y="174" width="48" height="50" rx="7" /><rect x="280" y="174" width="48" height="50" rx="7" /><rect x="336" y="174" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="174" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="232" width="48" height="50" rx="7" /><rect x="168" y="232" width="48" height="50" rx="7" /><rect x="224" y="232" width="48" height="50" rx="7" /><rect x="280" y="232" width="48" height="50" rx="7" /><rect x="336" y="232" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="232" width="48" height="50" rx="7" opacity="0.4" />
+              <rect x="0" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="56" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="112" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="168" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="224" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="280" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="336" y="290" width="48" height="50" rx="7" opacity="0.4" /><rect x="392" y="290" width="48" height="50" rx="7" opacity="0.4" />
+            </svg><canvas id="photomosaic-preview" aria-hidden="true" hidden></canvas>Photomosaic</ui-segmented-control-item>
             <ui-segmented-control-item value="freeform"><svg aria-hidden="true" width="44" height="34" viewBox="0 0 440 340">
               <rect x="20" y="40" width="200" height="150" rx="15" transform="rotate(-8 120 115)" />
               <rect x="235" y="10" width="180" height="130" rx="15" transform="rotate(6 325 75)" />
@@ -417,6 +425,22 @@
               <rect x="215" y="165" width="200" height="150" rx="15" transform="rotate(-4 315 240)" />
             </svg>Freeform</ui-segmented-control-item>
           </ui-segmented-control>
+          <div id="photomosaic" hidden>
+            <h2 id="formed-photo-label">Which photo do the others form?</h2>
+            <div id="formed-photos" class="swatches" role="radiogroup" aria-labelledby="formed-photo-label"></div>
+            <p id="more-to-form" hidden>To use another photo, pick it in the collage or in All photos. It then comes first here.</p>
+            <ui-slider id="likeness" min="0" max="100" default-value="25">
+              <div class="row"><span>Likeness</span><ui-slider-value></ui-slider-value></div>
+              <ui-slider-control>
+                <ui-slider-track>
+                  <ui-slider-indicator></ui-slider-indicator>
+                  <ui-slider-thumb aria-label="Likeness"></ui-slider-thumb>
+                </ui-slider-track>
+              </ui-slider-control>
+            </ui-slider>
+            <p>More brings the photos’ colors closer to the picture. Less leaves them as they are.</p>
+            <p id="photomosaic-note" hidden></p>
+          </div>
           <div id="large-photo" hidden>
             <ui-segmented-control id="large-at" class="tabs" aria-label="Place of the large photos" default-value="corner">
               <ui-segmented-control-item value="corner">In the corner</ui-segmented-control-item>
@@ -688,6 +712,7 @@
             </ui-slider-control>
           </ui-slider>
           <p id="no-corners" hidden></p>
+          <p id="no-shadows-or-frames" hidden>Shadows and frames would hide the picture that these photos form, so they are left out here.</p>
           <div class="style-group">
             <h2>Shadow</h2>
             <ui-segmented-control id="shadow" class="tiles styles" aria-label="Shadow" default-value="none">
@@ -808,7 +833,7 @@
               <ui-segmented-control-item value="bottom">Bottom</ui-segmented-control-item>
               <ui-segmented-control-item value="top">Top</ui-segmented-control-item>
             </ui-segmented-control>
-            <p id="caption-hidden" class="note" hidden>This caption is hidden, because there is no place on its photo where all of it can be seen.</p>
+            <p id="caption-hidden" class="note" hidden></p>
           </div>
           <div id="text-list" role="group" aria-label="Texts on the collage" hidden></div>
           <div id="text-controls" hidden>

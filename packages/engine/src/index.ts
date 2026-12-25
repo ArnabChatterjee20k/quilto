@@ -1,5 +1,5 @@
 export type * from "./collage.ts";
-export { placeLayout, placePhotos } from "./place-photos.ts";
+export { areaForPhotos, placeLayout, placePhotos } from "./place-photos.ts";
 export { largeCount, mostLarge } from "./feature.ts";
 export type * from "./background.ts";
 export { backgroundLimits } from "./background.ts";
@@ -12,6 +12,9 @@ export type { ParsedPhotoStyle } from "./parse-photo-style.ts";
 export type * from "./photo-adjustments.ts";
 export { adjustmentAmounts, adjustmentLimits, adjustPixels, noAdjustments, photoLooks } from "./photo-adjustments.ts";
 export { parsePhotoAdjustments } from "./parse-photo-adjustments.ts";
+export { averageColor, cellColors, cellTint, FLOATS_PER_TINT, matchPhotomosaic, photomosaicGrid, placePhotomosaic } from "./photomosaic.ts";
+export type { Rgb } from "./oklab.ts";
+export type { Area, CellTint, PhotomosaicGrid, PhotomosaicMatch } from "./photomosaic.ts";
 export { stackLevels } from "./stack-levels.ts";
 export { gradientExtent, gradientRamp, meshColorAt, meshSharpness, meshUniforms } from "./background-colors.ts";
 export type { GradientExtent } from "./background-colors.ts";
@@ -35,7 +38,7 @@ export { coverCrop, movePhotoInFrame, photoZoomLimits, usablePhotoZoom, wholePho
 export { cornerRadiusOf, hexagonCorners, isInOutline, outlineOf, tilesOverlap } from "./outline.ts";
 export type { PlacedTile } from "./outline.ts";
 export { fitView, zoomViewAt, panView, keepCanvasInView, photoIndexAt } from "./view.ts";
-export { captionPlace, captionPlacesOnPhoto } from "./caption-place.ts";
+export { captionPlace, captionPlaceOnPhoto, captionPlacesOnPhoto } from "./caption-place.ts";
 export type { CaptionPlace } from "./caption-place.ts";
 export { addText, captionLimits, changeText, textFonts, textLimits, usableCaption, usableWords } from "./text.ts";
 export type { CollageText, TextAlign, TextBacking, TextFont } from "./text.ts";

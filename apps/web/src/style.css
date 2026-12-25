@@ -487,6 +487,22 @@ canvas[data-is-lost] {
   gap: 4px;
 }
 
+#kept-collages li > div:not(.kept-collage) {
+  display: flex;
+}
+
+/* Side by side, they would leave no room for the name. */
+@media (width < 600px) {
+  #kept-collages li {
+    flex-wrap: wrap;
+  }
+
+  #kept-collages li > div:not(.kept-collage) {
+    width: 100%;
+    margin: -12px 0 0 74px;
+  }
+}
+
 .kept-collage {
   display: flex;
   flex: 1;
@@ -513,6 +529,8 @@ button.kept-collage:hover {
 #kept-collages .coming {
   height: 80px;
 }
+/* There the buttons stand below the name. */
+@media (width < 600px) { #kept-collages .coming { height: 116px; } }
 
 .kept-collage > :last-child {
   display: grid;
@@ -525,6 +543,16 @@ button.kept-collage:hover {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.kept-collage strong:has(span) {
+  display: flex;
+  white-space: pre;
+}
+
+.kept-collage strong > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The whole collage, however wide or tall it is. */
@@ -1842,6 +1870,19 @@ aside > details > summary:focus-visible {
   gap: 8px;
 }
 
+#photomosaic {
+  display: grid;
+  gap: 14px;
+}
+
+/* In place of the icon, and as large. */
+#photomosaic-preview {
+  width: 44px;
+  height: 34px;
+  border-radius: 2px;
+  object-fit: contain;
+}
+
 #freeform-settings,
 #tile-shape {
   display: grid;
@@ -1849,6 +1890,8 @@ aside > details > summary:focus-visible {
 }
 
 #large-photo p,
+#photomosaic p,
+#no-shadows-or-frames,
 #freeform-settings p {
   margin: 0;
   color: var(--quiet);
@@ -2329,6 +2372,18 @@ ui-color-picker-input input {
   height: 100%;
   border-radius: inherit;
   object-fit: cover;
+}
+
+/* On the photo that is picked in the collage. */
+.swatches label > span {
+  position: absolute;
+  inset: auto 0 0;
+  border-radius: 0 0 9px 9px;
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
 }
 
 .swatches label::after {
@@ -2817,27 +2872,31 @@ body[data-keyboard] {
   }
 }
 
-/* On the smallest ones, the settings leave more room, so that Shuffle is in sight. */
+/* On the smallest ones, the settings leave more room for the collage. */
 @media (480px <= width < 620px) and (height <= 520px) {
   body:not([data-empty]) {
     grid-template-columns: minmax(0, 1fr) 256px;
   }
 }
 
-/* There, the rest scrolls below Shuffle, and the header has more room than there is beside the zoom buttons. */
+/* The presets go below both, so that some are in sight beside Shuffle. */
+@media (480px <= width < 660px) and (height <= 520px) {
+  #presets {
+    grid-column: 1 / -1;
+  }
+
+  aside {
+    grid-row: 2;
+  }
+}
+
+/* There, the header has more room than there is beside the zoom buttons. */
 @media (480px <= width < 552px) and (height <= 520px) {
   #collage-facts {
     position: static;
     max-width: none;
     margin: -2px 0; /* The header stays as high as it is. */
     background: none;
-  }
-
-  #shuffle {
-    position: sticky;
-    right: 4px;
-    background: var(--stage);
-    box-shadow: 0 0 4px 4px var(--stage);
   }
 }
 

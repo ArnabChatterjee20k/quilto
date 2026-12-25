@@ -65,7 +65,7 @@ test("photos of mixed sizes fill every layout in the order they were chosen", as
   await previewsDrawn(page); // Until then, the first picture can take long.
   await expectPhotoColors(page, colors, {}, sizes);
   for (const [name, layout] of [["Grid", { kind: "grid", columns: "auto" }], ["Columns", { kind: "masonry", columns: "auto" }], ["Mosaic", { kind: "mosaic", seed: 3 }], ["Large photos", { kind: "feature", at: "corner" }], ["Scatter", { kind: "scatter" }], ["Honeycomb", { kind: "honeycomb" }], ["Circles", { kind: "circles" }]] as const) {
-    await page.getByRole("radio", { name }).click();
+    await page.getByRole("radio", { name, exact: true }).click();
     await expectPhotoColors(page, colors, { layout }, sizes);
   }
 });
@@ -1382,7 +1382,7 @@ test("the rows and columns sliders show the number drawn", async ({ page }) => {
   await columns.press("End");
   await expect(page.locator("#count ui-slider-value")).toHaveText("5");
   await expectPhotoColors(page, colors.slice(0, 11), { layout: { kind: "grid", columns: 5 } });
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await expect(columns).toBeHidden();
 });
 
@@ -1504,7 +1504,7 @@ test("in Columns, exactly the two swapped photos trade places, and stay so", asy
   const swapped = colors.slice(0, 9).with(6, colors[7]!).with(7, colors[6]!);
   await expectPhotoColors(page, swapped, inColumns, sizes);
 
-  await page.getByRole("radio", { name: "Mosaic" }).click();
+  await page.getByRole("radio", { name: "Mosaic", exact: true }).click();
   await page.getByRole("radio", { name: "Columns" }).click();
   await expectPhotoColors(page, swapped, inColumns, sizes);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
@@ -2696,6 +2696,21 @@ test("Shuffle is in sight at every width, also next to the name of the person's 
       return [left + 2, right - 2].every((x) => button.contains(document.elementFromPoint(x, top + height / 2)));
     });
     await expect.poll(isOnTop, `${width} x ${height}`).toBe(true); // The settings can lie over it.
+  }
+});
+
+test("on the smallest phones held sideways, nothing lies over the choices beside Shuffle, and presets are in sight", async ({ page }) => {
+  await choose(page, await solidPhotos(page, Array(4).fill([200, 200])));
+  await importFinished(page, "4 photos");
+  for (const [width, height] of [[480, 320], [533, 320], [568, 320], [619, 340], [640, 360], [659, 360]] as const) {
+    await page.setViewportSize({ width, height });
+    const covered = () => page.locator("#preset-controls").evaluate((controls) => [...controls.querySelectorAll<HTMLElement>("label, button")].filter((choice) => {
+      const { left, right, top, bottom } = choice.getBoundingClientRect();
+      return ![left + 2, right - 2].every((x) => [top + 6, bottom - 6].every((y) => choice.contains(document.elementFromPoint(x, y))));
+    }).map(({ textContent }) => textContent));
+    await expect.poll(covered, `${width} x ${height}`).toEqual([]);
+    for (const preset of await page.locator("#preset-strip canvas").all().then((all) => all.slice(0, 2))) await expect(preset).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("radio", { name: "Large photos" })).toBeInViewport({ ratio: 1 });
   }
 });
 
