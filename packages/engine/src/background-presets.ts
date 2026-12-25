@@ -63,7 +63,7 @@ export const gradientPresets: readonly BackgroundPreset[] = [
   linear("tangerine", "Tangerine", "Vivid", 135, "#ffa53a", "#ff3f74"),
   linear("limeade", "Limeade", "Vivid", 140, "#e6ee4a", "#20b574"),
   linear("electric", "Electric", "Vivid", 135, "#2f8bff", "#7a2be6"),
-  linear("citrus", "Citrus", "Vivid", 140, "#fff04f", "#ff9a3c", "#ff5f6d"),
+  linear("mango", "Mango", "Vivid", 140, "#fff04f", "#ff9a3c", "#ff5f6d"),
   linear("sundown", "Sundown", "Vivid", 180, "#4a36a8", "#a5469c", "#ea667a", "#ffb765"),
 ];
 
