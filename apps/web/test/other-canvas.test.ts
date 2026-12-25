@@ -1,8 +1,13 @@
-import type { CollageSticker } from "@quilto/engine";
-import { expect, test } from "vitest";
+import type { CollageSticker, CollageText } from "@quilto/engine";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { canvasOf, startingChoices } from "../src/collage-choices.ts";
 import type { CollageChoices } from "../src/collage-choices.ts";
 import { createOtherCanvas } from "../src/other-canvas.ts";
+
+// Every letter is half as wide as high.
+const letters = { measureText: (words: string) => ({ width: words.length * 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: words.length * 50, actualBoundingBoxAscent: 70, actualBoundingBoxDescent: 20 }) };
+beforeAll(() => void vi.stubGlobal("OffscreenCanvas", class { getContext() { return letters; } }));
+afterAll(() => void vi.unstubAllGlobals());
 
 /** One large photo, with this much free at the top and little at the other sides. */
 const photoBelow = (top: (width: number, height: number) => number) => (choices: CollageChoices) => {
@@ -64,4 +69,65 @@ test("one that the person moved in another size starts from there", () => {
   let choices: CollageChoices = { ...collage([heart]), size: square, ...canvas.move(collage([heart]), square) };
   choices = { ...choices, stickers: [{ ...choices.stickers[0]!, x: 0.6, y: 0.7 }] };
   expect(canvas.move(choices, wide).stickers[0]).toMatchObject({ x: 0.6, y: 0.7 });
+});
+
+const title: CollageText = {
+  id: "title", words: "Mia", x: 0.5, y: 0.5, width: 0.5, size: 0.07, angle: 0, font: "montserrat", color: [0, 0, 0, 1], align: "center",
+  backing: { kind: "none" }, titleAt: "top", followsBackground: true,
+};
+const tall = { width: 2000, height: 4000, unit: "px" } as const;
+
+test("one in the middle of the lower edge stays there, though it covers a little more", () => {
+  // Free below the photo: 200 of 2000, and then 130.
+  const canvas = createOtherCanvas(({ size }) => {
+    const { width, height } = canvasOf(size);
+    return { placements: [0, 0, width, height - (width === height ? 130 : 200)], angles: [0] };
+  });
+  const [moved] = canvas.move(collage([{ ...heart, x: 0.5, y: 0.94, size: 0.1 }]), square).stickers;
+  expect(moved!.x).toBe(0.5);
+  expect(moved!.y).toBeGreaterThan(0.9);
+});
+
+test("one goes only a few times its own size to stay beside the photos, and else to the corner on its side", () => {
+  // In the square, only the strip below is free.
+  const canvas = createOtherCanvas(({ size }) => {
+    const { width, height } = canvasOf(size);
+    return { placements: width === height ? [0, 0, width, height * 0.7] : [0, height * 0.3, width, height * 0.7], angles: [0] };
+  });
+  const [moved] = canvas.move(collage([{ ...heart, x: 0.3, size: 0.05, y: 0.1 }]), square).stickers;
+  expect(moved!.x).toBeLessThan(0.05);
+  expect(moved!.y).toBeLessThan(0.05);
+});
+
+test("a title that was added after a size was tried is gone by, as without that", () => {
+  const places = photoBelow((width) => width * 0.2);
+  const small = { ...heart, size: 0.05, y: 0.05 };
+  const tried = createOtherCanvas(places);
+  const there = { ...collage([small]), size: square, ...tried.move(collage([small]), square) };
+  const back = { ...there, size: wide, ...tried.move(there, wide), texts: [title] };
+  expect(back.stickers).toEqual([small]);
+  const moved = tried.move(back, tall).stickers;
+  expect(moved).toEqual(createOtherCanvas(places).move(back, tall).stickers);
+  expect(moved[0]!.y).not.toBeCloseTo(0.05, 3); // It goes along with the title.
+});
+
+test("photos that are somewhere else after a size was tried are gone by, and the way back gives the first places", () => {
+  let free = 600;
+  const canvas = createOtherCanvas((choices) => photoBelow(() => free)(choices));
+  const first = collage([{ ...heart, x: 0.4 }]);
+  const there = { ...first, size: square, ...canvas.move(first, square) };
+  const back = { ...there, size: wide, ...canvas.move(there, wide) };
+  free = 5; // As with a preset that leaves no strip.
+  const other = { ...back, margin: back.margin + 1 };
+  const moved = canvas.move(other, square).stickers[0]!;
+  expect(moved).toMatchObject({ x: 0.4, y: 0.15 }); // On a photo it keeps its share.
+  expect(canvas.move({ ...other, size: square, stickers: [moved] }, wide).stickers).toEqual(first.stickers);
+});
+
+test("a preset chosen in another size leaves the way back to the first places", () => {
+  const canvas = createOtherCanvas(photoBelow((width, height) => (width === height ? 5 : 600)));
+  const first = collage([{ ...heart, x: 0.4 }]);
+  const there = { ...first, size: square, ...canvas.move(first, square) };
+  expect(there.stickers).not.toEqual(first.stickers);
+  expect(canvas.move({ ...there, margin: there.margin + 1 }, wide).stickers).toEqual(first.stickers);
 });
