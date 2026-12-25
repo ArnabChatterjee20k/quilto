@@ -323,6 +323,11 @@ function stripOf(choices: CollageChoices): [title: CollageText, canvas: CanvasSi
   return [title, canvas, (marginFor(choices) * canvas.width) / 1000];
 }
 
+/** The texts in the order in which a collage is named after them: its title, then the largest, and of equal ones the upper. Which one is in front doesn't count. */
+export function textsForName(texts: readonly CollageText[]): readonly CollageText[] {
+  return texts.toSorted((a, b) => Number(b.titleAt !== undefined) - Number(a.titleAt !== undefined) || b.size - a.size || a.y - b.y || (a.id < b.id ? -1 : 1));
+}
+
 const textsFor = new WeakMap<CollageChoices["texts"], readonly CollageText[]>();
 
 /** The texts as they are drawn: a title follows the size, the margin and the background, and words are whole. The same list until one looks different. */
