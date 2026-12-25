@@ -230,49 +230,55 @@ test("a sticker goes to the front and to the back", async ({ page }) => {
   await expect.poll(() => count(page, RED)).toBe(covered);
 });
 
-test("in other sizes a sticker beside the title stays beside it, and the first size gives back the first places", async ({ page }) => {
-  const size = async (name: string) => {
-    await page.locator("#size-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
-    await page.getByRole("radio", { name }).click();
-    await nextFrame(page);
-  };
-  await size("Photo 3:2");
-  await page.locator("#text-section > summary").click();
-  await page.locator("#add-title").click();
-  await page.keyboard.type("Mia");
-  await page.keyboard.press("Escape");
-  const title = await ring(page);
-  await page.keyboard.press("Escape");
-  await add(page, "Heart");
-  for (let i = 0; i < 40 && (await ring(page)).height > title.height; i++) await page.getByLabel("Sticker size").press("ArrowLeft");
-  await drag(page, await ring(page), { x: (await edge(page)).x + 60, y: title.y });
-  await add(page, "Ribbon");
-  await drag(page, await ring(page), { x: (await edge(page)).x + 200, y: (await edge(page)).y + (await edge(page)).height - 20 });
-  await page.keyboard.press("Escape");
-  const placesOf = async () => {
-    const collage = await edge(page);
-    const places = [];
-    for (const [section, buttons] of [["#text-section", "#text-list button"], ["#sticker-section", "#sticker-list button"]] as const) {
-      if ((await page.locator(section).getAttribute("open")) === null) await page.locator(`${section} > summary`).click();
-      for (const button of await page.locator(buttons).all()) {
-        await button.click();
-        const { x, y, height } = await ring(page);
-        places.push({ x: (x - collage.x) / collage.width, y: y - collage.y, height, bottom: y + height / 2 - collage.y - collage.height });
-        await page.keyboard.press("Escape");
-      }
+for (const layout of ["in rows", "in a photomosaic"]) {
+  test(`in other sizes a sticker beside the title stays beside it, and the first size gives back the first places, ${layout}`, async ({ page }) => {
+    const size = async (name: string) => {
+      await page.locator("#size-section").evaluate((section: HTMLDetailsElement) => (section.open = true));
+      await page.getByRole("radio", { name }).click();
+      await nextFrame(page);
+    };
+    if (layout === "in a photomosaic") {
+      await page.locator('#layout [value="photomosaic"]').click();
+      await expect(page.locator("#status")).toHaveText("The photomosaic is ready");
     }
-    return places as [Place, Place, Place];
-  };
-  interface Place { x: number; y: number; height: number; bottom: number }
-  const first = await placesOf();
-  for (const name of ["Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"]) {
-    await size(name);
-    const [title, heart] = await placesOf();
-    expect(Math.abs(heart.y - title.y), name).toBeLessThan((heart.height + title.height) / 2);
-  }
-  await size("Photo 3:2");
-  expect(await placesOf()).toEqual(first);
-});
+    await size("Photo 3:2");
+    await page.locator("#text-section > summary").click();
+    await page.locator("#add-title").click();
+    await page.keyboard.type("Mia");
+    await page.keyboard.press("Escape");
+    const title = await ring(page);
+    await page.keyboard.press("Escape");
+    await add(page, "Heart");
+    for (let i = 0; i < 40 && (await ring(page)).height > title.height; i++) await page.getByLabel("Sticker size").press("ArrowLeft");
+    await drag(page, await ring(page), { x: (await edge(page)).x + 60, y: title.y });
+    await add(page, "Ribbon");
+    await drag(page, await ring(page), { x: (await edge(page)).x + 200, y: (await edge(page)).y + (await edge(page)).height - 20 });
+    await page.keyboard.press("Escape");
+    const placesOf = async () => {
+      const collage = await edge(page);
+      const places = [];
+      for (const [section, buttons] of [["#text-section", "#text-list button"], ["#sticker-section", "#sticker-list button"]] as const) {
+        if ((await page.locator(section).getAttribute("open")) === null) await page.locator(`${section} > summary`).click();
+        for (const button of await page.locator(buttons).all()) {
+          await button.click();
+          const { x, y, height } = await ring(page);
+          places.push({ x: (x - collage.x) / collage.width, y: y - collage.y, height, bottom: y + height / 2 - collage.y - collage.height });
+          await page.keyboard.press("Escape");
+        }
+      }
+      return places as [Place, Place, Place];
+    };
+    interface Place { x: number; y: number; height: number; bottom: number }
+    const first = await placesOf();
+    for (const name of ["Banner 2:1", "50 × 70 cm", "Story 9:16", "Square"]) {
+      await size(name);
+      const [title, heart] = await placesOf();
+      expect(Math.abs(heart.y - title.y), name).toBeLessThan((heart.height + title.height) / 2);
+    }
+    await size("Photo 3:2");
+    expect(await placesOf()).toEqual(first);
+  });
+}
 
 test("the saved picture has the sticker in the same place", async ({ page }) => {
   await add(page, "Heart");

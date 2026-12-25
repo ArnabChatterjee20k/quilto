@@ -65,6 +65,9 @@ export function lookWhereItLands(last: Pick<CollageText, "color" | "backing">, i
 export function isOnPhoto(x: number, y: number, placements: ArrayLike<number>, angles: ArrayLike<number> | undefined): boolean {
   for (let i = 0; i * 4 < placements.length; i++) {
     const [left, top, width, height] = [placements[i * 4]!, placements[i * 4 + 1]!, placements[i * 4 + 2]!, placements[i * 4 + 3]!];
+    // Most of a thousand photos are far away, whatever their angle.
+    const reach = (width + height) / 2;
+    if (Math.abs(x - left - width / 2) > reach || Math.abs(y - top - height / 2) > reach) continue;
     if (isIn({ x: left + width / 2, y: top + height / 2, width, height, angle: angles?.[i] ?? 0 }, x, y)) return true;
   }
   return false;

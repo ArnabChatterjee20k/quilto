@@ -304,10 +304,6 @@ const freeform = createFreeform(editing, layoutPlaces, {
 /** Also of a collage that isn't shown yet. */
 const otherCanvas = createOtherCanvas((choices) => {
   const photos = photosInPlaces(library.photosOf(choices.photoIds), choices);
-  if (photomosaicIn(choices)) { // It fills its area without gaps, and for another size it still has to be made.
-    const { x, y, width, height } = areaForPhotos(collageFrom(choices, photos.length));
-    return { placements: [x, y, width, height], angles: [0] };
-  }
   return choices.isFreeform && choices.arrangement ? placeTiles(freeform.arrangement, canvasOf(choices.size)) : layoutPlaces.place(photos, choices);
 });
 let backgroundPanel: BackgroundPanel;
