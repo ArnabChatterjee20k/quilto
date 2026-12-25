@@ -82,10 +82,13 @@ export interface FeatureLayout {
   /**
    * Where the large photo is: at the top left, or in the middle with others on opposite sides. The middle needs at least
    * 5 photos, and up to 12 it is only used if it does not cut the others much more. With fewer it is the same as the corner.
+   * "spread" puts several apart from each other, all over the canvas. One alone is then in the middle.
    */
-  readonly at: "corner" | "center";
-  /** How many of the first photos are large. They are put together in one block. At most 6 and a third of all photos, and 1 if it is missing. */
+  readonly at: "corner" | "center" | "spread";
+  /** How many of the first photos are large. They are put together in one block, except with "spread". At most 6 and a third of all photos, and 1 if it is missing. */
   readonly large?: number;
+  /** How large they are, from -100 to 100. Without it, or with 0, they have the usual size. At both ends they are still clearly larger than all others. */
+  readonly size?: number;
 }
 
 /**
