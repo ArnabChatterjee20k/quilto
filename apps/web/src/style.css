@@ -344,12 +344,14 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
   white-space: nowrap;
 }
 
+#jpeg-note:empty,
 #print-note:empty,
 #faces-note:empty,
 #text-note:empty {
   display: none;
 }
 
+#jpeg-note,
 #print-note,
 #faces-note,
 #text-note {

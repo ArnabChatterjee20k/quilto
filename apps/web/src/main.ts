@@ -162,6 +162,8 @@ let isMosaicDue = false;
 let sayMosaicDue: ReturnType<typeof setTimeout> | undefined;
 /** Before that is said aloud, in milliseconds. Most are made sooner. */
 const SAY_MOSAIC_DUE_AFTER = 1000;
+/** What Undo or Redo said, until something else is said or changed. */
+let stepSaid: string | undefined;
 /** The mosaic on the layout's button. */
 let previewedMosaic: unknown;
 /** Faces that were found can be used, as soon as nobody is disturbed by that. */
@@ -258,6 +260,7 @@ const preparation = createGraphicsPreparation([
 /** For the photomosaic that is being made. It can hold up the page for seconds, so whoever chose it sees first that something happens. Once the mosaic is drawn, that has built it. */
 const tintsPreparation = createGraphicsPreparation([() => renderer.prepareTints()], () => isMosaicDue, () => true, () => isPressed || !searchPause.isQuiet);
 const editing = createEditing(startingChoices, (before) => {
+  stepSaid = undefined;
   noteLarge(editing.choices);
   if (!looksTheSame(editing.choices, before)) {
     exporting.noteChange();
@@ -1123,6 +1126,7 @@ function settlePicked(): void {
 function afterStep(text: string): void {
   keepFocus(showScreen);
   announce(text);
+  stepSaid = text;
 }
 
 /** Moves the keyboard focus to the collage or the start screen if `change` hides or turns off what had it. */
@@ -1691,7 +1695,7 @@ function placeAll(): void {
   if (mosaic && !isMosaicDue) showMosaicPreview(mosaic);
   // Not after photos were added or removed: that was said just before.
   const isReady = wasDue && !isMosaicDue && mosaic;
-  if (isSameCount && (isReady || news)) announce(!isReady ? news! : news ? `The photomosaic is ready. ${news}` : "The photomosaic is ready");
+  if (isSameCount && (isReady || news)) announce([stepSaid, isReady && "The photomosaic is ready", news].filter(Boolean).join(". "));
   keepFocus(showScreen);
 }
 
@@ -1874,5 +1878,6 @@ function letSkippedGiveWay(): void {
 }
 
 function announce(text: string): void {
+  stepSaid = undefined;
   element("status").textContent = text;
 }
