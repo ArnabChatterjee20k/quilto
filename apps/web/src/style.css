@@ -380,13 +380,13 @@ ui-dialog-content ui-segmented-control-item[data-checked] {
 
 #collage-file p,
 #leave-text,
-#open-file-title {
-  overflow-wrap: anywhere; /* A file name can be one long word. */
-}
-
 #open-file-text {
   margin: 0;
   color: #b9b7b3;
+}
+
+#open-file-title {
+  overflow-wrap: anywhere; /* A file name can be one long word. */
 }
 
 /* Always in sight. What scrolls below them fades out. */
