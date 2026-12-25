@@ -234,6 +234,7 @@ test("the keys bring a sticker to the front and back, and stay on the button tha
   await add(page, "Heart");
   await add(page, "Star");
   const [front, back] = [page.locator("#sticker-pile [data-to=front]"), page.locator("#sticker-pile [data-to=back]")];
+  await expect(back).toBeVisible(); // With the next frame. A hidden button takes no focus.
   await back.focus();
   await page.keyboard.press("Enter");
   await expect(back).toBeDisabled();
