@@ -4,7 +4,7 @@ import { backgroundChecks } from "./backgrounds.ts";
 import { photoAdjustmentChecks } from "./photo-adjustments.ts";
 import { photoStyleChecks } from "./photo-styles.ts";
 import {
-  BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, GREEN, grid, ids, loseAndRestore, openStage,
+  BLUE, CLEAR, collageOf, countCalls, disposeStage, expectEqual, expectPixel, expectSame, giveCopy, GREEN, grid, ids, loseAndRestore, openStage,
   photo, RED, turnsOf, WHITE, YELLOW, type Color, type Stage,
 } from "./stage.ts";
 
@@ -109,7 +109,7 @@ async function sharpen(stage: Stage, originalOf: (photoId: string) => Original):
     if (round === 5) throw new Error(`still asks for ${missing.length} copies, first ${JSON.stringify(missing[0])}`);
     for (const copy of missing) {
       const bitmap = copyOf(originalOf(copy.photoId), copy);
-      stage.renderer.setSharperCopy(copy, bitmap);
+      await giveCopy(stage.renderer, copy, bitmap);
       bitmap.close();
       made++;
     }
@@ -547,7 +547,7 @@ const checks: Record<string, () => Promise<void>> = {
         const before = stage.pixels();
         for (const copy of stage.renderer.updateSharperCopies()) {
           const bitmap = copyOf(originalOf(copy.photoId), copy);
-          stage.renderer.setSharperCopy(copy, bitmap);
+          await giveCopy(stage.renderer, copy, bitmap);
           if (count < 12) expectClose(before, stage.pixels(), "one copy");
         }
         expectClose(before, stage.pixels(), "all copies");
@@ -647,12 +647,12 @@ const checks: Record<string, () => Promise<void>> = {
     if (!missing) throw new Error("zooming in to 3x should need sharper copies");
     const bitmap = copyOf(originalOf(missing.photoId), missing);
     stage.renderer.removeThumbnail(missing.photoId);
-    stage.renderer.setSharperCopy(missing, bitmap); // removed
+    await giveCopy(stage.renderer, missing, bitmap); // removed
     stage.renderer.setView({ ...view, scale: view.scale / 10 });
     stage.renderer.updateSharperCopies();
-    stage.renderer.setSharperCopy({ ...missing, photoId: "photo-1" }, bitmap); // no longer needed
+    await giveCopy(stage.renderer, { ...missing, photoId: "photo-1" }, bitmap); // no longer needed
     stage.renderer.dispose();
-    stage.renderer.setSharperCopy({ ...missing, photoId: "photo-1" }, bitmap);
+    await giveCopy(stage.renderer, { ...missing, photoId: "photo-1" }, bitmap);
     expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for after dispose");
     expectEqual(stage.renderer.stats.sharperCopyCount, 0, "sharper copies");
     for (const name of ["texSubImage2D", "texSubImage3D", "texStorage2D", "blitFramebuffer"]) expectEqual(calls[name], 0, name);
@@ -669,17 +669,17 @@ const checks: Record<string, () => Promise<void>> = {
     // The photo is replaced, or removed and added again, while its copy is being made.
     await setOriginal(stage, "photo-0", red);
     const redCopy = next();
-    const deliverRed = () => {
-      renderer.setSharperCopy(redCopy, copyOf(red, redCopy));
+    const deliverRed = async () => {
+      await giveCopy(renderer, redCopy, copyOf(red, redCopy));
       expectEqual(renderer.stats.sharperCopyCount, 0, "copies of the earlier photo");
     };
     await setOriginal(stage, "photo-0", blue);
-    deliverRed();
+    await deliverRed();
     next();
-    deliverRed();
+    await deliverRed();
     renderer.removeThumbnail("photo-0");
     await setOriginal(stage, "photo-0", blue);
-    deliverRed();
+    await deliverRed();
     expectPixel(stage, stage.pixels(), 550, 400, BLUE);
     // The same request keeps its number, so it is not made twice.
     const small = next();
@@ -689,10 +689,61 @@ const checks: Record<string, () => Promise<void>> = {
     renderer.setView({ ...view, scale: view.scale * 2.5 });
     const large = next();
     if (large.copyWidth <= small.copyWidth) throw new Error("zooming in should need a larger copy");
-    const calls = countCalls(stage.gl, ["texSubImage2D"]);
-    for (const copy of [small, large, small, large]) renderer.setSharperCopy(copy, copyOf(blue, copy));
-    expectEqual(calls.texSubImage2D, 1, "uploads, only the large one once");
+    const calls = countCalls(stage.gl, ["texStorage2D"]); // For the parts of a large one.
+    for (const copy of [small, large, small, large]) await giveCopy(renderer, copy, copyOf(blue, copy));
+    expectEqual(calls.texStorage2D, 1, "uploads, only the large one once");
     expectEqual(renderer.updateSharperCopies().length, 0, "copies asked for after the large one");
+  },
+
+  async "a large copy comes in parts, and the photo looks as before until all are in"() {
+    for (const opacity of [1, 0.5]) {
+      const { stage, originalOf } = await openFitted([smoothOriginal(4032, 3024, opacity)], 1, 1);
+      const { renderer } = stage;
+      await sharpen(stage, originalOf);
+      renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      const [copy] = renderer.updateSharperCopies();
+      if (!copy || copy.copyWidth <= 2048) throw new Error(`a copy ${copy?.copyWidth} pixels wide, not a large one`);
+      const bitmap = copyOf(originalOf(copy.photoId), copy);
+      const [before, { textureBytes }] = [stage.pixels(), renderer.stats];
+      const uploaded: number[] = [];
+      const { texSubImage2D } = stage.gl;
+      stage.gl.texSubImage2D = (...args: unknown[]) => (uploaded.push(Number(args[4]) * Number(args[5])), (texSubImage2D as (...args: unknown[]) => void).apply(stage.gl, args));
+      for (let calls = 1; renderer.setSharperCopy(copy, bitmap); calls++) {
+        if (calls % 4 === 1) expectSame(stage.pixels(), before);
+        if (calls === 2) renderer.updateSharperCopies(); // The same goes on after the view moved a little.
+        await new Promise(requestAnimationFrame);
+      }
+      if (Math.max(...uploaded) > 2 ** 20) throw new Error(`a part has ${Math.max(...uploaded)} pixels`);
+      expectEqual(uploaded.reduce((sum, pixels) => sum + pixels, 0), copy.copyWidth * copy.copyHeight, "pixels uploaded");
+      expectEqual(renderer.stats.textureBytes, textureBytes, "texture bytes once all are in");
+      const after = stage.pixels();
+      const worst = after.reduce((most, value, i) => Math.max(most, Math.abs(value - before[i]!)), 0);
+      if (worst > 6) throw new Error(`the copy changed a pixel by ${worst} at opacity ${opacity}`);
+      if (worst === 0) throw new Error("nothing got sharper");
+      expectEqual(renderer.updateSharperCopies().length, 0, "copies asked for after it");
+    }
+  },
+
+  async "the parts of a large copy that isn't needed any more are let go"() {
+    const { stage, originalOf, view } = await openFitted([smoothOriginal(4032, 3024)], 1, 1);
+    const { renderer } = stage;
+    const begin = () => {
+      renderer.setView({ scale: 1, offsetX: 0, offsetY: 0 });
+      const { textureBytes } = renderer.stats;
+      const copy = renderer.updateSharperCopies()[0]!;
+      const bitmap = copyOf(originalOf(copy.photoId), copy);
+      const expected = Math.max(textureBytes, renderer.stats.textureBytes);
+      expectEqual(renderer.setSharperCopy(copy, bitmap), true, "whether there is more");
+      return { copy, bitmap, expected };
+    };
+    const first = begin();
+    renderer.setView(view);
+    await sharpen(stage, originalOf);
+    expectEqual(renderer.stats.textureBytes, first.expected, "texture bytes after zooming out");
+    const second = begin();
+    await setOriginal(stage, "photo-0", originalOf("photo-0"));
+    expectEqual(renderer.setSharperCopy(second.copy, second.bitmap), false, "whether there is more of a photo that is replaced");
+    expectEqual(renderer.stats.textureBytes, second.expected, "texture bytes after replacing the photo");
   },
 
   async "a late copy that is too large now is ignored, and removing a photo removes its copy"() {
@@ -702,7 +753,7 @@ const checks: Record<string, () => Promise<void>> = {
     stage.renderer.setView(view);
     await sharpen(stage, originalOf);
     expectEqual(stage.renderer.stats.sharperCopyCount, 12, "copies at the fitted view");
-    stage.renderer.setSharperCopy(tooLarge, copyOf(originalOf(tooLarge.photoId), tooLarge));
+    await giveCopy(stage.renderer, tooLarge, copyOf(originalOf(tooLarge.photoId), tooLarge));
     expectEqual(stage.renderer.stats.sharperCopyCount, 12, "copies after a late large one");
     expectEqual(stage.renderer.updateSharperCopies().length, 0, "copies asked for after a late large one");
     stage.renderer.removeThumbnail("photo-3");
@@ -1539,7 +1590,7 @@ async function measure(photos: number): Promise<Measurement> {
   };
 }
 
-/** Time to upload one copy, and to have it and one draw finished, by size. The first also waits for the new texture. */
+/** The longest step of uploading one copy, and the time to have it and one draw finished, by size. The first also waits for the new texture. */
 async function measureCopies(): Promise<Record<string, string>> {
   const times: Record<string, string> = {};
   const large = detailedOriginal(4096, 4096, 40);
@@ -1555,10 +1606,15 @@ async function measureCopies(): Promise<Record<string, string>> {
       const bitmap = copyOf(large, copy!);
       stage.pixels();
       const startedAt = performance.now();
-      stage.renderer.setSharperCopy(copy!, bitmap);
-      const called = performance.now() - startedAt;
+      let longest = 0;
+      for (let isMore = true; isMore;) {
+        const partAt = performance.now();
+        isMore = stage.renderer.setSharperCopy(copy!, bitmap);
+        longest = Math.max(longest, performance.now() - partAt);
+        if (isMore) await new Promise(requestAnimationFrame);
+      }
       stage.pixels();
-      times[`${copy!.copyWidth} x ${copy!.copyHeight}${id === "a" ? " first" : ""}`] = `${called.toFixed(1)} / ${(performance.now() - startedAt).toFixed(1)} ms`;
+      times[`${copy!.copyWidth} x ${copy!.copyHeight}${id === "a" ? " first" : ""}`] = `${longest.toFixed(1)} / ${(performance.now() - startedAt).toFixed(1)} ms`;
       bitmap.close();
     }
   }
