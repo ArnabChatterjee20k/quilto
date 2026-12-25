@@ -24,6 +24,8 @@ export interface Picture {
   readonly angles: Float32Array | undefined;
   /** The own colors of each photo. Undefined for those of the collage. */
   readonly adjustments: readonly (PhotoAdjustments | undefined)[];
+  /** Those of a photomosaic, as in `TilePlacements`. */
+  readonly tints?: Float32Array | undefined;
   readonly texts: readonly CollageText[];
   /** Below the texts. */
   readonly stickers: readonly CollageSticker[];

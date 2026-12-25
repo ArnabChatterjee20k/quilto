@@ -90,8 +90,9 @@ export function createFreeform(editing: Editing, places: LayoutPlaces, now: Arra
 
   function layOut(choices: CollageChoices, photos: readonly Photo[]): Arrangement {
     return withEarlyRooms(() => {
-      const collage = collageFrom(choices, photos.length); // `now.collage` can still be for the number drawn before.
-      const { placements, angles } = places.place(photos, choices);
+      const inFreeform = { ...choices, isFreeform: true }; // It can be asked for before.
+      const collage = collageFrom(inFreeform, photos.length); // `now.collage` can still be for the number drawn before.
+      const { placements, angles } = places.place(photos, inFreeform);
       return arrangementFrom(photos, placements, collage.canvas, angles, outlineOf(collage));
     });
   }

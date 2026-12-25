@@ -2,10 +2,11 @@ import "@ui-sdk/web/segmented-control";
 import "@ui-sdk/web/slider";
 import type { FeatureLayout, Layout, Outline, Placements } from "@quilto/engine";
 import type { BackgroundPanel } from "./background-panel.ts";
-import { cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, sizeName } from "./collage-choices.ts";
+import { cornersChoice, cornersFor, gapFor, marginFor, mostSpacing, photomosaicIn, sizeName } from "./collage-choices.ts";
 import type { CollageChoices } from "./collage-choices.ts";
 import type { Editing } from "./editing.ts";
 import type { Freeform } from "./freeform.ts";
+import type { PhotomosaicPanel } from "./photomosaic-panel.ts";
 import { styleInWords } from "./photo-style-choices.ts";
 import { createPhotoStylePanel } from "./photo-style-panel.ts";
 import type { OtherCanvas } from "./other-canvas.ts";
@@ -28,6 +29,8 @@ const layouts: Record<LayoutKind, { name: string; counts?: "Rows" | "Columns"; w
   scatter: { name: "Scatter", withCount: () => ({ kind: "scatter" }) },
   honeycomb: { name: "Honeycomb", withCount: () => ({ kind: "honeycomb" }) },
   circles: { name: "Circles", withCount: () => ({ kind: "circles" }) },
+  // Which photo they form is up to the panel, which has the photos.
+  photomosaic: { name: "Photomosaic", withCount: () => ({ kind: "photomosaic", photoId: "", seed: 1, likeness: 0, gap: 0, corners: 0, lockedAt: {} }) },
 };
 
 export const layoutNames = Object.fromEntries(Object.entries(layouts).map(([kind, { name }]) => [kind, name])) as Record<LayoutKind, string>;
@@ -44,7 +47,9 @@ export interface Settings {
 
 /** What the layout made of the choices. */
 export interface DrawnLayout {
+  /** One for each tile, so a photomosaic has each photo several times. */
   readonly ids: readonly string[];
+  readonly photoCount: number;
   readonly placements: Placements;
   readonly rowsOrColumns: number;
   /** The first photo is in the top left corner. */
@@ -55,6 +60,7 @@ export interface DrawnLayout {
 /** The settings panel. Every step of a slider drag changes the collage, and the whole drag is one undo step. */
 export function createSettings(
   editing: Editing, freeform: Freeform, otherCanvas: OtherCanvas, createBackgroundPanel: (joinDrags: JoinDrags) => BackgroundPanel,
+  createPhotomosaicPanel: (changesInDrags: SliderChanges) => PhotomosaicPanel,
 ): Settings {
   const layout = document.querySelector<SegmentedControl>("#layout")!;
   const count = slider("count");
@@ -73,7 +79,7 @@ export function createSettings(
   layout.addEventListener("valuechange", (event) => {
     if (event.detail.value === "freeform") return freeform.start();
     const { name, withCount } = layouts[event.detail.value as LayoutKind];
-    const layout = event.detail.value === "feature" ? layoutWithLarge() : withCount("auto"); // It is still where it was the last time.
+    const layout = event.detail.value === "feature" ? layoutWithLarge() : event.detail.value === "photomosaic" ? photomosaicPanel.layoutToStart() : withCount("auto"); // It is still where it was the last time.
     editing.change(`${name} layout`, { layout, isFreeform: false, arrangement: freeform.kept });
   });
   largeAt.addEventListener("valuechange", (event) => editing.change("Place of the large photos", { layout: largeIn(event.detail.value) }));
@@ -81,14 +87,21 @@ export function createSettings(
   const showSizeButton = document.querySelector<HTMLButtonElement>("#show-size")!;
 
   changesInDrags(count, "Rows or columns", (value) => ({ layout: layouts[editing.choices.layout.kind].withCount(value || "auto") }));
-  changesInDrags(gap, "Space between photos", (value) => ({ gap: value }));
+  // A photomosaic has its own, so the other layouts keep theirs.
+  changesInDrags(gap, "Space between photos", (value) => inPhotomosaic({ gap: value }) ?? { gap: value });
   changesInDrags(margin, "Space around the edge", (value) => ({ margin: value }));
-  changesInDrags(corners, "Rounded corners", (value) => ({ corners: cornersChoice(value, shownPhotoCount) }));
+  changesInDrags(corners, "Rounded corners", (value) => inPhotomosaic({ corners: value }) ?? { corners: cornersChoice(value, shownPhotoCount) });
+  const photomosaicPanel = createPhotomosaicPanel(changesInDrags);
   const photoStylePanel = createPhotoStylePanel(editing, joinDrags, changesInDrags);
   const backgroundPanel = createBackgroundPanel(joinDrags);
   // After the background panel, which fills its section when it opens.
   for (const section of document.querySelectorAll<HTMLDetailsElement>("aside > details")) section.addEventListener("toggle", () => section.open && showFromTop(section));
   scrollOverSliders(document.querySelectorAll<HTMLElement>("ui-slider-control, ui-color-picker-slider, ui-color-picker-area"));
+
+  function inPhotomosaic(changed: { readonly gap: number } | { readonly corners: number }): Partial<CollageChoices> | undefined {
+    const mosaic = photomosaicIn(editing.choices);
+    return mosaic && { layout: { ...mosaic, ...changed } };
+  }
 
   function changesInDrags(control: Slider, label: string, changed: (value: number) => Partial<CollageChoices>): void {
     joinDrags(control, label);
@@ -122,7 +135,7 @@ export function createSettings(
   return {
     changesInDrags,
     joinDrags,
-    show(choices, { ids: { length: photoCount }, placements, rowsOrColumns: drawnCount, startsInCorner, outline }) {
+    show(choices, { photoCount, placements, rowsOrColumns: drawnCount, startsInCorner, outline }) {
       shownPhotoCount = photoCount;
       const { name, counts } = layouts[choices.layout.kind];
       const shownLayout = choices.isFreeform ? "freeform" : choices.layout.kind;
@@ -158,17 +171,20 @@ export function createSettings(
       const drawnCorners = cornersFor(choices, photoCount);
       showWithin(corners, drawnCorners, most.corners);
       // Also in Freeform, where photos keep the shape of the layout it started from.
+      const mosaic = photomosaicIn(choices);
       const shape = outline === "hexagon" ? "Hexagons" : outline === "circle" ? "Circles" : undefined;
       corners.hidden = shape !== undefined;
       const noCorners = document.querySelector<HTMLElement>("#no-corners")!;
       noCorners.hidden = shape === undefined;
+      document.querySelector<HTMLElement>("#no-shadows-or-frames")!.hidden = !mosaic;
+      for (const group of document.querySelectorAll<HTMLElement>(".style-group")) group.hidden = mosaic !== undefined;
       if (shape) noCorners.textContent = `${shape} have no corners to round. The other layouts do.`;
 
       summarize("layout", choices.isFreeform ? "Freeform" : hasGap ? `${name}, gap ${drawnGap}` : name);
       summarize("size", sizeName(choices.size));
       showSizeButton.textContent = sizeName(choices.size);
       showSizeButton.ariaLabel = `Size: ${sizeName(choices.size)}`;
-      summarize("photo-style", styleInWords(shape ?? drawnCorners, choices.photoStyle));
+      summarize("photo-style", styleInWords(shape ?? drawnCorners, mosaic ? {} : choices.photoStyle));
       photoStylePanel.show(choices, placements);
       backgroundPanel.show(choices);
     },
