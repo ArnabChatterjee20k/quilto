@@ -21,7 +21,7 @@ export type KeepingRequest =
   /** The answer to `needsRoom`: how many bytes may still be kept, if that is known. */
   | { readonly task: "tell room"; readonly bytes: number | undefined }
   /** Answered with `storedChoices` and the same number, unless newer ones come before that. */
-  | { readonly task: "keep choices"; readonly number: number } & Pick<KeptCollage, "choices" | "photoNames" | "places">
+  | { readonly task: "keep choices"; readonly number: number; /** Not when only the places are other ones. */ readonly isChange: boolean } & Pick<KeptCollage, "choices" | "photoNames" | "places">
   /** The browser may keep the page in memory, and Back shows it again. Then Undo still needs the files of removed photos. */
   | { readonly task: "finish"; readonly mayComeBack: boolean }
   /** The program closes, and waits for `isReadyToClose`: everything that Undo could bring back is removed by then. */
@@ -181,6 +181,12 @@ const DELETED = "deleted";
 const COLLAGE_PICTURE = "collage picture";
 /** Among the pictures, `[UNNEEDED, id]` says that files are stored which left that collage. Then the next start deletes them, whichever collage it opens. */
 const UNNEEDED = "unneeded";
+/**
+ * Among the pictures, `[FROM_NOTE, id]` says that a note of what somebody did right before leaving took photos out of that collage, "some"
+ * or "all". Such a note alone never deletes a file: they stay until the person has changed something in a later visit. One without photos
+ * stays as it is, but nobody sees it.
+ */
+const FROM_NOTE = "from a note";
 const LISTED_PHOTOS = 4;
 /** Of a collage file that are read at once. */
 const PART_BYTES = 4 * 1024 * 1024;
@@ -227,6 +233,11 @@ const notReadBack = new Set<string>();
 let needed: ReadonlySet<string> = new Set();
 let waitingChoices: KeptCollage | undefined;
 let choicesNumber = 0;
+/** Something in `waitingChoices` was changed by the person. */
+let isChanged = false;
+/** Files that a note took out of this collage. See `FROM_NOTE`. */
+const heldBack = new Set<string>();
+let hasRemovedEmptied = false;
 /** The collage as it was opened or last changed. */
 let latest: KeptCollage | undefined;
 /** Of the collage with its last choices. */
@@ -364,10 +375,10 @@ async function sendThumbnails(ids: readonly string[]): Promise<void> {
 }
 
 /**
- * Stores what somebody did right before leaving. The files of photos that were removed then go later, because what is
- * stored doesn't need them any more. Such a note alone never deletes a photo of a collage that has others (#408).
+ * Stores what somebody did right before leaving. A note doesn't count when it leaves out what its page never had in this collage, nor
+ * when it also needs a file that isn't stored, such as one that replaced another. Then both would be gone.
  */
-async function storeLeft({ collageId: id, changedAt, ...left }: LeftChoices, waits: boolean): Promise<void> {
+async function storeLeft({ collageId: id, changedAt, had, ...left }: LeftChoices, waits: boolean): Promise<void> {
   const options: LockOptions = waits ? { signal: AbortSignal.timeout(WAIT_FOR_LAST_MS) } : { ifAvailable: true };
   await navigator.locks.request(lockName(id), options, async (lock) => {
     if (!lock) return; // Another tab has it, and stores what is newer.
@@ -375,26 +386,37 @@ async function storeLeft({ collageId: id, changedAt, ...left }: LeftChoices, wai
     if (stored && !stored.isNewer && stored.changedAt < changedAt) {
       if (stored.value === undefined) return; // It may be readable next time.
       const collage = { ...(stored.value as KeptCollage), ...left, format: KEPT_FORMAT, changedAt } as const;
-      const read = readCollage(collage, new Set());
-      const before = readCollage(stored.value, new Set());
-      const staying = new Set(read.kind === "newer" ? [] : read.choices.photoIds);
-      if (read.kind === "newer" || read.isRepaired || before.kind === "newer") console.warn("The last change can’t be read");
-      else if (before.choices.photoIds.some((photoId) => !staying.has(photoId)) && !(await areAllStored(id, read.choices.photoIds)))
-        console.warn("The last change needs a photo that isn’t stored"); // Such as one that replaced another. Then both would be gone.
-      else if (read.choices.photoIds.length === 0) await removeCollage(id);
-      else await keep("collages", [[id, pack(collage)]], (stores) => {
-        stores("pictures").delete([COLLAGE_PICTURE, id]);
-        stores("pictures").put(true, [UNNEEDED, id]);
-      });
+      const files = await fileIdsOf(id);
+      const read = readCollage(collage, files);
+      const before = readCollage(stored.value, files);
+      if (read.kind === "newer" || read.isRepaired || before.kind === "newer") console.warn("The last change can’t be used");
+      else {
+        const neededThen = pictureIdsOf(read.choices);
+        const leaves = [...pictureIdsOf(before.choices)].filter((fileId) => files.has(fileId) && !neededThen.has(fileId));
+        const isSure = leaves.every((fileId) => had.includes(fileId)) && (leaves.length === 0 || [...neededThen].every((fileId) => files.has(fileId)));
+        if (!isSure) console.warn("The last change would lose photos");
+        else if (read.choices.photoIds.length === 0) await write(["pictures"], (stores) => stores("pictures").put("all", [FROM_NOTE, id]));
+        else await keep("collages", [[id, pack(collage)]], (stores) => {
+          stores("pictures").delete([COLLAGE_PICTURE, id]);
+          if (leaves.length > 0) stores("pictures").put("some", [FROM_NOTE, id]);
+        });
+      }
     }
     tell({ leftAreDone: [id] });
   });
 }
 
-async function areAllStored(id: string, photoIds: readonly string[]): Promise<boolean> {
-  const keys = await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(id)));
-  const ids = new Set(keys.map(([, pictureId]) => pictureId));
-  return photoIds.every((photoId) => ids.has(photoId));
+/** Of which something is stored, a small copy or the original. */
+async function fileIdsOf(id: string): Promise<Set<string>> {
+  const keys = await Promise.all((["pictures", "originals"] as const).map((name) => stored<[string, string][]>(name, (files) => files.getAllKeys(ofCollage(id)))));
+  return new Set(keys.flat().map(([, fileId]) => fileId));
+}
+
+/** The collages that a note took photos out of. */
+async function notedCollages(): Promise<ReadonlyMap<string, "some" | "all">> {
+  const ids = (await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys(ofCollage(FROM_NOTE)))).map(([, id]) => id);
+  const values = await stored<("some" | "all")[]>("pictures", (pictures) => pictures.getAll(ofCollage(FROM_NOTE)));
+  return new Map(ids.map((id, i) => [id, values[i]!]));
 }
 
 async function openCollage(wantedId: string | undefined, lastOpenId: string | undefined): Promise<OpenedCollage> {
@@ -453,8 +475,9 @@ async function openCollage(wantedId: string | undefined, lastOpenId: string | un
   const places = placesWithout(read.places, read.choices, choices);
   latest = { format: KEPT_FORMAT, changedAt: read.changedAt, choices, photoNames: choices.photoIds.map((id) => nameOf.get(id) ?? ""), places, copiedWords, inFileAt };
   needed = pictureIdsOf(choices);
-  // The steps that could bring back the others are gone.
-  await remove([...storedPictures, ...storedOriginals].filter((id) => !needed.has(id)), isNoted).catch(noteProblem);
+  const unneeded = [...storedPictures, ...storedOriginals].filter((id) => !needed.has(id));
+  if ((await notedCollages()).has(collageId)) for (const id of unneeded) heldBack.add(id);
+  else await remove(unneeded, isNoted).catch(noteProblem); // The steps that could bring them back are gone.
 
   const openedPictures = [...needed].filter((id) => usable.has(id)).map((id): OpenedPicture => {
     const picture = pictureOf.get(id);
@@ -483,7 +506,8 @@ async function allCollages(): Promise<Omit<StoredCollage, "value">[]> {
   const ids = await stored<string[]>("collages", (collages) => collages.getAllKeys());
   const all = await stored<Partial<PackedCollage>[]>("collages", (collages) => collages.getAll());
   const deletedAt = await deletionTimes();
-  return ids.map((id, i) => ({ id, isDeleted: deletedAt.has(id), ...headOf(all[i]) })).sort((a, b) => b.changedAt - a.changedAt);
+  const noted = await notedCollages();
+  return ids.flatMap((id, i) => (noted.get(id) === "all" ? [] : [{ id, all: all[i] }])).map(({ id, all }) => ({ id, isDeleted: deletedAt.has(id), ...headOf(all) })).sort((a, b) => b.changedAt - a.changedAt);
 }
 
 const keptCollages = async () => (await allCollages()).filter(({ isDeleted }) => !isDeleted);
@@ -557,11 +581,12 @@ async function removeOrphans(): Promise<void> {
     ...(await stored<[string, string][]>("pictures", (pictures) => pictures.getAllKeys())),
     ...(await stored<[string, string][]>("originals", (originals) => originals.getAllKeys())),
   ];
+  const noted = await notedCollages();
   const stillThere = async () => new Set(await stored<string[]>("collages", (collages) => collages.getAllKeys()));
   // The lock only for these, or a collage would seem open to a tab that looks for one now.
   const withOwner = (await stillThere()).add(collageId);
   for (const id of new Set(keys.map(([owner]) => owner)))
-    if (!withOwner.has(id) && ![DELETED, COLLAGE_PICTURE, UNNEEDED].includes(id)) await whileFree(id, async () => {
+    if (!withOwner.has(id) && ![DELETED, COLLAGE_PICTURE, UNNEEDED, FROM_NOTE].includes(id) && !noted.has(id)) await whileFree(id, async () => {
       if (!(await stillThere()).has(id)) await removeCollage(id);
     });
 }
@@ -586,9 +611,8 @@ async function removeUnneededOfOthers(): Promise<void> {
 async function removeUnneededOf(id: string): Promise<void> {
   const collage = await lookAt(id);
   if (!collage) return write(["pictures"], (stores) => stores("pictures").delete([UNNEEDED, id]));
-  if (collage.value === undefined || collage.isNewer) return;
-  const keys = await Promise.all((["pictures", "originals"] as const).map((name) => stored<[string, string][]>(name, (files) => files.getAllKeys(ofCollage(id)))));
-  const fileIds = new Set(keys.flat().map(([, fileId]) => fileId));
+  if (collage.value === undefined || collage.isNewer || (await notedCollages()).has(id)) return;
+  const fileIds = await fileIdsOf(id);
   const read = readCollage(collage.value, fileIds);
   if (read.kind === "newer" || read.isRepaired) return;
   const neededThere = pictureIdsOf(read.choices);
@@ -774,7 +798,8 @@ async function startAnew(): Promise<void> {
   waitingChoices = latest = waitingPicture = undefined;
   isFailing = !database;
   writeAgainAt = undefined;
-  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt]) memory.clear();
+  for (const memory of [known, storedPictures, storedOriginals, withoutFaces, onlyStored, lost, notReadBack, removeAt, heldBack]) memory.clear();
+  isChanged = false;
   tell({ collageId });
   toldState = ""; // The page didn't take it for the next collage.
   await hold(collageId, false);
@@ -788,17 +813,22 @@ function removeCollage(id: string): Promise<void> {
     stores("pictures").delete([DELETED, id]);
     stores("pictures").delete([COLLAGE_PICTURE, id]);
     stores("pictures").delete([UNNEEDED, id]);
+    stores("pictures").delete([FROM_NOTE, id]);
     stores("originals").delete(ofCollage(id));
   });
 }
 
 // Keeping
 
-function keepChoices({ choices, photoNames, places, number }: Extract<KeepingRequest, { task: "keep choices" }>): void {
+function keepChoices({ choices, photoNames, places, number, isChange }: Extract<KeepingRequest, { task: "keep choices" }>): void {
   const before = needed;
   needed = pictureIdsOf(choices);
   waitingChoices = latest = { format: KEPT_FORMAT, changedAt: Date.now(), choices, photoNames, places, copiedWords, inFileAt };
   choicesNumber = number;
+  if (isChange) {
+    isChanged = true;
+    heldBack.clear();
+  }
   waitingPicture = undefined;
   // Photos that came or went can have changed what fits.
   if (needed.size !== before.size || [...needed].some((id) => !before.has(id))) hasNoRoom = false;
@@ -950,6 +980,7 @@ function* waitingOriginals(): Generator<string, undefined> {
 async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   const writing = waitingChoices!;
   const number = choicesNumber;
+  const areChanged = isChanged;
   const owner = collageId;
   const staysMore = [...removeAt.keys()].some((id) => !leaving.includes(id));
   const leave = (stores: Stores) => {
@@ -959,6 +990,7 @@ async function writeChoices(leaving: readonly string[] = []): Promise<void> {
   let haveLeft = true;
   if (writing.choices.photoIds.length > 0) haveLeft = await keep("collages", [[owner, pack(writing)]], (stores) => {
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
+    if (areChanged) stores("pictures").delete([FROM_NOTE, owner]);
     if (removeAt.size > 0) stores("pictures").put(true, [UNNEEDED, owner]);
     else stores("pictures").delete([UNNEEDED, owner]);
   }, leave);
@@ -966,17 +998,32 @@ async function writeChoices(leaving: readonly string[] = []): Promise<void> {
     stores("collages").delete(owner);
     stores("pictures").delete([COLLAGE_PICTURE, owner]);
     stores("pictures").delete([UNNEEDED, owner]);
+    if (areChanged) stores("pictures").delete([FROM_NOTE, owner]);
     leave(stores);
   });
-  if (haveLeft) forget(leaving);
-  if (waitingChoices === writing) waitingChoices = undefined;
+  if (haveLeft && owner === collageId) forget(leaving);
+  if (waitingChoices === writing) {
+    waitingChoices = undefined;
+    isChanged = false;
+  }
+  if (areChanged && !hasRemovedEmptied) {
+    hasRemovedEmptied = true;
+    void removeEmptied().catch(noteProblem);
+  }
   if (owner === collageId) tell({ storedChoices: number });
+}
+
+/** The collages whose last photo was removed right before leaving. */
+async function removeEmptied(): Promise<void> {
+  for (const [id, taken] of await notedCollages()) if (taken === "all") await whileFree(id, () => removeCollage(id));
 }
 
 async function keepOriginal(id: string): Promise<void> {
   const file = known.get(id)!.file!;
   const owner = collageId;
-  if (!(await canRead(file))) {
+  const isReadable = await canRead(file);
+  if (owner !== collageId) return; // The page started another collage, which can have a photo with the same id.
+  if (!isReadable) {
     lost.add(id);
     return;
   }
@@ -994,11 +1041,13 @@ async function keepOriginal(id: string): Promise<void> {
     if (owner === collageId) storedOriginals.add(id);
   } catch (error) {
     if (error instanceof NotReadBack) {
-      notReadBack.add(id);
+      if (owner === collageId) notReadBack.add(id);
       throw error;
     }
     // Browsers have several names for a full disk. When the file can still be read, it wasn't moved while it was copied.
-    if (await canRead(file)) {
+    const isReadable = await canRead(file);
+    if (owner !== collageId) return;
+    if (isReadable) {
       hasNoRoom = true;
       lookForRoomAt = Date.now() + LOOK_FOR_ROOM_MS;
     } else lost.add(id);
@@ -1025,7 +1074,7 @@ async function hasRoomFor(bytes: number): Promise<boolean> {
 
 /** It can have left the collage while it was written. */
 function removeLaterIfUnneeded(ids: readonly string[]): void {
-  for (const id of ids) if (!needed.has(id)) removeAt.set(id, isClosing ? 0 : onlyStored.has(id) ? Infinity : Date.now() + REMOVE_AFTER_MS);
+  for (const id of ids) if (!needed.has(id) && !heldBack.has(id)) removeAt.set(id, isClosing ? 0 : onlyStored.has(id) ? Infinity : Date.now() + REMOVE_AFTER_MS);
 }
 
 async function removeUnneeded(until: number): Promise<boolean> {
