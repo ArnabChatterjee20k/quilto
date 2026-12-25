@@ -9,6 +9,9 @@ export interface AlikePhotos {
   to(photoId: string): ReadonlySet<string> | undefined;
 }
 
+/** Enough for a series of 20, of which some pairs aren't recognized. With hundreds of photos of the same thing, all of theirs would take Shuffle far too long. */
+const FEW_ALIKE = 16;
+
 /** `shownIds` gives the photos of the collage. While the page `isInUse`, nothing is compared. */
 export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "pictureOf">, shownIds: () => readonly string[], isInUse: () => boolean): AlikePhotos {
   const alike = new Map<string, Set<string>>();
@@ -83,7 +86,10 @@ export function createAlikePhotos(library: Pick<PhotoLibrary, "isImporting" | "p
     if (!all) {
       const found = new Set(own);
       // One step further only. Whole chains can join photos that have nothing in common.
-      for (const other of own) for (const theirs of alike.get(other) ?? []) if (theirs !== photoId) found.add(theirs);
+      for (const other of own) {
+        const theirs = alike.get(other)!;
+        if (theirs.size <= FEW_ALIKE) for (const id of theirs) if (id !== photoId) found.add(id);
+      }
       withTheirs.set(photoId, (all = found));
     }
     return all;

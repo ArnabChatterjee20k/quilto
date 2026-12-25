@@ -86,6 +86,27 @@ test("the same list comes back when nothing looks alike or everything does", () 
   expect(all).toEqual({ photoIds: ids, pairsBeside: 12 });
 });
 
+/** Photos of 100 x 20, one below the other, `step` from middle to middle. */
+const oneBelowTheOther = (photoIds: readonly string[], step: number, angle: number): TilePlacements => ({
+  photoIds, placements: Float32Array.from(photoIds.flatMap((_, i) => [0, i * step, 100, 20])), angles: new Float32Array(photoIds.length).fill(angle),
+});
+const alikeByLetter = (ids: readonly string[]) => (id: string) => new Set(ids.filter((other) => other !== id && other[0] === id[0]));
+
+test("a turned photo reaches as far as it does on the canvas", () => {
+  const ids = ["a1", "a2", "b", "c"];
+  const pairsAt = (angle: number) => photosKeptApart(ids, (order) => oneBelowTheOther(order, 110, angle), alikeByLetter(ids), new Set(ids)).pairsBeside;
+  expect(pairsAt(0)).toBe(0); // 90 lie between them.
+  expect(pairsAt(90)).toBe(1); // Upright, only 10 do.
+  expect(pairsAt(-90)).toBe(1);
+});
+
+test("the best order counts, not the last one", () => {
+  const ids = ["a1", "a2", "b1", "c", "b2"];
+  // With any other order, this layout moves all photos onto one place, where each is beside each.
+  const place = (order: readonly string[]) => oneBelowTheOther(order, order.join() === ids.join() ? 30 : 0, 0);
+  expect(photosKeptApart(ids, place, alikeByLetter(ids), new Set())).toEqual({ photoIds: ids, pairsBeside: 1 });
+});
+
 test("it stops when there is no time left", () => {
   const { ids, place, alikeTo } = photosInSeries(60, 5);
   expect(photosKeptApart(ids, place(grid), alikeTo, new Set(), () => false).photoIds).toBe(ids);
