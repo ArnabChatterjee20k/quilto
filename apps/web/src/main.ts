@@ -13,6 +13,7 @@ import { listenForFiles } from "./chosen-files.ts";
 import type { DropTargets } from "./chosen-files.ts";
 import { collageFrom, photoReplaced, photosInPlaces, placesAllAnew, sheetOf, startingChoices, textsOf, titleIn, withSpacesFor } from "./collage-choices.ts";
 import { createCollageKeeping } from "./collage-keeping.ts";
+import type { OpenedWithPictures } from "./collage-keeping.ts";
 import { collagePicture } from "./collage-picture.ts";
 import { createCollageList } from "./collage-list.ts";
 import type { CollageChoices } from "./collage-choices.ts";
@@ -653,16 +654,40 @@ async function bringBack(): Promise<void> {
       announce("Opening your collage…");
       hasSaidSo = true;
     }, Math.max(0, SAY_OPENING_AFTER_MS - performance.now()));
-  });
+  }, openLate);
   clearTimeout(timer);
   element("opening").hidden = true;
   if (!opened.choices) collageList.expect(opened.otherCount);
   document.body.removeAttribute("data-opening");
+  if (opened.isStillOpening) for (const press of ["pointerdown", "keydown"]) addEventListener(press, () => (hasBegun = true), { capture: true, once: true });
+  bringBackOpened(opened, hasSaidSo);
+}
+
+/** Since the page started without waiting any longer for the storage, the person pressed something. */
+let hasBegun = false;
+
+/** The storage answered after all. What the person has begun meanwhile stays. */
+function openLate(opened: OpenedWithPictures): (() => void) | undefined {
+  const offer = () => announce(keepingNotes.offerLast(() => void leave(() => goTo(opened.collageId))));
+  // The worker never got these photos.
+  if (isLeaving || keeping.hasMissedPictures || reachablePhotoIds(editing.history).size > 0) {
+    if (opened.choices) offer();
+    return undefined;
+  }
+  return () => {
+    keepingNotes.hideWaiting();
+    if (!opened.choices || !(hasBegun || choicesBeingRead > 0)) return bringBackOpened(opened, true);
+    void keeping.startAnew().then(() => keeping.listOthers());
+    offer();
+  };
+}
+
+function bringBackOpened(opened: OpenedWithPictures & { readonly isStillOpening?: boolean }, hasSaidSo: boolean): void {
   try {
     showOpened(opened);
   } catch (error) {
     console.warn("The last collage can’t be shown:", error);
-    return setAside("Your collage couldn’t be opened.");
+    return void setAside("Your collage couldn’t be opened.");
   }
   const news = keepingNotes.showOpened(opened);
   if (!opened.choices) keeping.listOthers();
@@ -704,7 +729,7 @@ async function setAside(problem: string): Promise<void> {
   keeping.listOthers();
 }
 
-function showOpened({ choices, places, pictures }: Awaited<ReturnType<typeof keeping.open>>): void {
+function showOpened({ choices, places, pictures }: OpenedWithPictures): void {
   if (choices) {
     const isImage = ({ id }: { readonly id: string }) => id.startsWith("image-");
     library.restore(pictures.filter((picture) => !isImage(picture)));
@@ -1214,6 +1239,7 @@ function makeRoomForTitle(): void {
   const isSameRoom = isSame(room, titleRoom);
   titleRoom = room;
   if (isSameRoom) return;
+  if (shownChoices() === editing.choices) keeping.notePlaces();
   if (layoutChanged) return;
   picking.stopCropping(); // Its frame is about to be somewhere else.
   layoutChanged = true;
@@ -1344,7 +1370,7 @@ function finishImport({ openedIds, unreadableIds, keptIds }: FinishedImport): vo
   if (keptIds.length > 0) news.push(keepingNotes.showUnreadable(keptIds.map((id) => library.fileOf(id).name)));
   for (const id of unreadableIds) replacements.delete(id);
   editing.forgetPhotos(unreadableIds);
-  keeping.noteImported();
+  keeping.notePlaces();
   if (editing.choices.photoIds.length === 0) {
     textPanel.stopTyping();
     textPicking.pick(undefined);

@@ -6,6 +6,7 @@ import { createPhotoDates } from "./photo-dates.ts";
 import { createPhotoLook } from "./photo-look.ts";
 import { cellAt, indexAt, isOnLook, isOnTick, listAsCollage, LOOK_BUTTON_SIZE, lookButtonAt, photoCountText, placeList, shortNameOf, shownBetween, TICK_SIZE, tickAt } from "./photo-list.ts";
 import type { PhotoList } from "./photo-list.ts";
+import { ignoreSecondTap } from "./second-tap.ts";
 
 /** What it needs to know about the page. */
 export interface ListedPhotos {
@@ -290,7 +291,7 @@ export function createAllPhotos(
     element("keep-ticked").hidden = goneIds.length === 0;
     element("keep-ticked").querySelector("small")!.textContent = `${numbers.format(goneIds.length)} ${goneIds.length === 1 ? "goes" : "go"}${lockedCount > 0 ? `, ${numbers.format(lockedCount)} locked` : ""}`;
     element("show-ticked").ariaPressed = `${onlyIds !== undefined}`;
-    element("remove-ticked").textContent = `Remove ${photoCountText(ticked.size)}`;
+    element("remove-ticked").ariaLabel = element("remove-ticked").querySelector("span")!.textContent = `Remove ${photoCountText(ticked.size)}`;
     element("ticked-locks").textContent = locksText();
   }
 
@@ -403,6 +404,7 @@ export function createAllPhotos(
     if (isDue) placePhotos();
     const index = indexOf(photoId);
     if (index < 0) return;
+    ignoreSecondTap();
     currentId = photoId;
     range = undefined;
     removedFromLook.clear();
@@ -422,6 +424,7 @@ export function createAllPhotos(
   function stopLooking(): void {
     if (isDue) placePhotos();
     if (!look.isOpen) return;
+    ignoreSecondTap();
     closeLook();
     const wasOnlyTicked = onlyIds !== undefined;
     placePhotos(); // The window can have another size now, and none can be ticked.
@@ -592,7 +595,10 @@ export function createAllPhotos(
     if (hasTouch && photo.isOnLook) return lookAt(photo.id);
     if (event.shiftKey && ticked.size > 0) tickUpTo(photo.index, lastTicked !== undefined && ticked.has(lastTicked) ? lastTicked : currentId!);
     else if (photo.isOnTick || event.shiftKey || event.ctrlKey || event.metaKey || ticked.size > 0) tick(photo.index); // Once one is ticked, all of a photo is the target.
-    else close(marked = currentId = photo.id);
+    else {
+      ignoreSecondTap();
+      close(marked = currentId = photo.id);
+    }
   });
   scroller.addEventListener("pointermove", (event) => {
     if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_REACH) stopHolding();
@@ -658,30 +664,22 @@ export function createAllPhotos(
     stopTicking(); // Another photo is under the finger now.
     if (look.isOpen) spreadStage();
   });
-  element("all-photos-done").addEventListener("click", () => close());
-  element("remove-ticked").addEventListener("click", () => {
-    remove([...ticked]);
-    if (isOpen) scroller.focus({ preventScroll: true });
+  element("all-photos-done").addEventListener("click", () => {
+    ignoreSecondTap();
+    close();
   });
-  element("keep-ticked").addEventListener("click", () => {
-    keepTicked();
-    if (isOpen) scroller.focus({ preventScroll: true });
-  });
-  element("tick-all").addEventListener("click", () => {
-    tickAll();
-    scroller.focus({ preventScroll: true });
-  });
-  element("show-ticked").addEventListener("click", () => {
-    showAllOrTicked();
-    scroller.focus({ preventScroll: true });
-  });
-  element("untick-photos").addEventListener("click", () => {
-    tickNone();
-    scroller.focus({ preventScroll: true });
-  });
+  /** The other buttons of the bar move when they have done their work. */
+  for (const [id, act] of Object.entries({ "remove-ticked": () => remove([...ticked]), "keep-ticked": keepTicked, "tick-all": tickAll, "show-ticked": showAllOrTicked, "untick-photos": tickNone })) {
+    element(id).addEventListener("click", () => {
+      ignoreSecondTap();
+      act();
+      if (isOpen) scroller.focus({ preventScroll: true });
+    });
+  }
 
   function open(photoId: string | undefined): void {
     if (isOpen) return;
+    ignoreSecondTap();
     isOpen = true;
     if (photoId !== undefined && onlyIds && !onlyIds.has(photoId)) onlyIds = undefined;
     marked = photoId ?? marked;
@@ -765,10 +763,7 @@ export function createAllPhotos(
         }
         const placement = [0, 1, 2, 3].map((side) => placements[i * 4 + side]!) as [number, number, number, number];
         const isTicked = ticked.has(id);
-        if (isTicked) {
-          context.fillStyle = "rgb(22 22 23 / 55%)";
-          context.fillRect(...placement);
-        }
+        if (isTicked) drawFrame(context, placement, accent);
         drawTick(context, placement, isTicked, accent);
         if (hasTouch) drawLookButton(context, arrows, placement);
         if (locked.has(id)) drawPadlock(context, padlock, placement[0] + placement[2] - TICK_SIZE - 6, placement[1] + 6, TICK_SIZE);
@@ -800,6 +795,13 @@ function drawLookButton(context: CanvasRenderingContext2D, arrows: Path2D, place
   context.strokeStyle = "#f4f3f1";
   context.stroke(arrows);
   context.restore();
+}
+
+/** Nothing on the photo gets darker, because people look at it to decide. */
+function drawFrame(context: CanvasRenderingContext2D, [x, y, width, height]: readonly [number, number, number, number], accent: string): void {
+  context.strokeStyle = accent;
+  context.lineWidth = 4;
+  context.strokeRect(x, y, width, height);
 }
 
 function drawTick(context: CanvasRenderingContext2D, placement: ArrayLike<number>, isTicked: boolean, accent: string): void {
