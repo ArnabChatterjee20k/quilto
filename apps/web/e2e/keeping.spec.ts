@@ -4071,7 +4071,7 @@ function storedNames(page: Page): Promise<string[]> {
 async function withShortMinute(page: Page, script = ""): Promise<void> {
   await page.route(/keeping-worker/, async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replace(/3e4|30000|30_000/, "1000")}` });
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), "cache-control": "no-store" }, body: `${script}\n${(await answer.text()).replace(/6e4|60000|60_000/, "300").replaceAll(/3e4|30000|30_000/g, "1000")}` });
   });
 }
 
