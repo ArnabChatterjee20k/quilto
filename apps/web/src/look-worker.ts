@@ -24,7 +24,7 @@ addEventListener("message", async ({ data: { photoId, file, area, zoom } }: Mess
     const size: Size = { width: original.width, height: original.height };
     const part = neededPart(size, area, zoom);
     const side = (length: number) => Math.max(1, Math.round(length * part.scale));
-    const bitmap = await copyForGraphicsCard(original, part, side(part.width), side(part.height));
+    const bitmap = copyForGraphicsCard(original, part, side(part.width), side(part.height));
     postMessage({ photoId, read: { bitmap, part, original: size } } satisfies LargePhoto, { transfer: [bitmap] });
   } catch {
     postMessage({ photoId } satisfies LargePhoto);
